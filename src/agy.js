@@ -117,15 +117,31 @@ function healthz(port) {
     req.on('error', () => resolve(false)); req.on('timeout', () => { req.destroy(); resolve(false); });
   });
 }
-// The service's port and its one-time local CSRF token come from its own start-up line. The token stays in memory.
+// The service's one-time local key (and, from Antigravity 2.35, its ports). Older Antigravity put the key on
+// the language server's start-up line (--csrf_token). 2.35 (Nov 2026) passes it only to its own helpers and
+// writes it, with the ports, to ~/.gemini/antigravity/daemon/hub_<port>.json for local tools; without it
+// every read was refused. The file must be the running server's (its pid): files of servers that have
+// stopped stay behind. The key stays in memory.
+const DAEMON_DIR = path.join(HOME, '.gemini', 'antigravity', 'daemon');
+function serviceKey(cmd, pid, dir = DAEMON_DIR) {
+  const parts = String(cmd || '').split(/\s+/); let csrf = '';
+  for (let i = 0; i < parts.length; i++) { if (parts[i] === '--csrf_token') csrf = parts[i + 1] || ''; else if (parts[i].startsWith('--csrf_token=')) csrf = parts[i].slice(13); }
+  if (csrf) return { csrf, ports: [] };
+  let names = []; try { names = fs.readdirSync(dir).filter((f) => /^hub_\d+\.json$/.test(f)); } catch { return { csrf: '', ports: [] }; }
+  for (const f of names) {
+    let j = null; try { j = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { continue; }
+    if (!j || j.pid !== pid || typeof j.csrfToken !== 'string' || !j.csrfToken) continue;
+    return { csrf: j.csrfToken, ports: [j.httpsPort, j.httpPort].map(Number).filter((p) => p > 0) };
+  }
+  return { csrf: '', ports: [] };
+}
 async function findService() {
   const out = await ps("Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'language_server*' -and $_.CommandLine -like '*antigravity*' } | Select-Object -First 1 | ForEach-Object { $_.ProcessId; $_.ExecutablePath; $_.CommandLine }");
   const [pidLine, exe, ...rest] = out.split(/\r?\n/); const pid = Number(pidLine); const cmd = rest.join(' ');
   if (!pid) return null;
   if (svc && svc.pid === pid && await healthz(svc.port)) return svc;
-  const parts = cmd.split(/\s+/); let csrf = '';
-  for (let i = 0; i < parts.length; i++) { if (parts[i] === '--csrf_token') csrf = parts[i + 1]; else if (parts[i].startsWith('--csrf_token=')) csrf = parts[i].slice(13); }
-  const ports = await listenPorts(pid);
+  const { csrf, ports: known } = serviceKey(cmd, pid);
+  const ports = known.length ? known : await listenPorts(pid);
   for (const port of ports) if (await healthz(port)) { svc = { pid, exe: exe.trim(), port, ports, address: `localhost:${port}`, csrf }; return svc; }
   return null;
 }
@@ -298,4 +314,4 @@ function models() {
   ];
 }
 
-module.exports = { installed, list, items, run, rename, MODELS, models, refreshModels, quota, CONV_DIR, APP_EXE };
+module.exports = { installed, list, items, run, rename, MODELS, models, refreshModels, quota, serviceKey, CONV_DIR, APP_EXE };
