@@ -416,6 +416,25 @@ every answer is back. A run_agent step also shows its task (or "3 tasks: a | b |
 chat's history, where before it showed nothing after "Ask another agent". Picture: docs/helpers.png
 (demo state `helpers`).
 
+## Drafts per chat, and pictures inside the app (Nov 26, 2026)
+
+**Each chat keeps its own unsent message.** The typed words were already kept per chat; the attached
+files were one shared tray, so a screenshot pasted in one chat followed you into every chat. Now a chat's
+files are kept with its words in the window's storage (`tm-files:<chat>` beside `tm-draft:<chat>`), and
+switching chats swaps both; a restart keeps both; sending clears both. A picture still being saved when you
+switch chats lands in the chat you pasted it in. A send refused before it starts gives the files back, in
+front of anything attached since. Any chat with something unsent says "Draft" in the list, in place of its
+time (one step brighter and heavier than the time, no new colour); the New chat button says it too, in
+place of its Ctrl N hint.
+
+**Pictures open here.** A click on a picture, in a message you sent, in a run's file card or in the
+message box, opens it over the chat instead of in the Windows Photos app: fitted with a 32 px margin and
+never blown up past its own size, a click on it for actual size, Esc, Close or a click outside to close,
+and Show in folder. A picture that was deleted says "This picture is not on this PC any more." Pasted
+pictures are still saved, in the app's own folder (`<data>/attachments`), never in Pictures: Claude, GPT
+and Gemini read a picture from a file. Other files still open in their own program. Checked by the window
+tests `drafts-test` (14 checks) and `viewer-test` (12) and the gallery states `drafts` and `viewer`.
+
 ## The queue (Nov 24, 2026)
 
 While a reply is being written, the send button is Stop until you type; then it queues (aria-label
