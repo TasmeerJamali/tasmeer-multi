@@ -212,7 +212,7 @@
   };
   // "sent-files": messages with files attached show the files (pictures whole, other files as cards). The
   // pictures are this project's own README pictures, so the demo shows real images without any user data.
-  if (state === 'sent-files' || state === 'files-test') {
+  if (state === 'sent-files' || state === 'files-test' || state === 'viewer-test' || state === 'viewer') {
     const REPO = decodeURIComponent(location.pathname.replace(/^\//, '')).replace(/\/src\/app\.html$/, '').replace(/\//g, '\\');
     chats['claude:long'].push(
       { role: 'user', text: 'Why is the bar for the team account red, and does the renewal change our limits?\n\nAttached files (open from these paths):\n- ' + REPO + '\\docs\\pick-who-answers.png\n- ' + HOME + '\\Downloads\\Vendor agreement - Acme Hosting - signed renewal (August).pdf', ts: iso(3 * MIN), via: 'Tasmeer Multi' },
@@ -429,6 +429,8 @@
       await wait(200); await typeInto('compare these two', 5);
     },
     fold: () => { const d = document.querySelector('#log details.steps'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } },
+    // a picture you sent, opened inside the app
+    viewer: async () => { await wait(300); $('#log .sent-img')?.click(); await wait(300); },
     // unsent messages kept per chat: a picture and words waiting here, words waiting in another chat and in a new one
     drafts: async () => {
       try { localStorage.setItem('tm-draft:claude:g1', 'ask Dana whether the onboarding copy is final'); localStorage.setItem('tm-draft:new', 'compare the two release pages'); } catch { /* storage off */ }
@@ -626,6 +628,53 @@
       if (errs.length) r.errors = errs.slice(0, 3);
       window.removeEventListener('unhandledrejection', onErr); window.removeEventListener('error', onErr);
       window.__draftsResult = r; console.log('DRAFTS ' + JSON.stringify(r));
+    },
+    // Pictures open inside the app (Nov 26, 2026), not in the Windows Photos app: a sent picture, the message
+    // box's chip and a run's file card. Esc, Close and a click outside the picture close it; a click on the
+    // picture switches between fitted and actual size; files that are not pictures still open outside.
+    'viewer-test': async () => {
+      const r = {}; const key = 'claude:long';
+      const REPO = decodeURIComponent(location.pathname.replace(/^\//, '')).replace(/\/src\/app\.html$/, '').replace(/\//g, '\\');
+      let opened = 0; const realOpen = window.multi.openFile; window.multi.openFile = () => { opened += 1; return Promise.resolve(''); };
+      const shown = () => !!$('#viewer') && !$('#viewer').hidden;
+      const vimg = () => $('#viewer-img');
+      const fits = (b) => !!b && b.width > 0 && b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
+      const paste = async (w, h, label) => { const dt = new DataTransfer(); dt.items.add(await picture(w, h, label)); $('#input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); await wait(400); };
+      await wait(300);
+      const first = $('#log .sent-img'); const name = first ? decodeURIComponent(first.src.split('/').pop()) : '';
+      first?.click(); await wait(400);
+      r.opens = !!name && shown() && !!vimg() && decodeURIComponent(vimg().src).endsWith(name);
+      r.photosNotCalled = opened === 0;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(150);
+      r.escCloses = !shown() && document.activeElement === $('#input');
+      showPicture(REPO + '\\docs\\screenshot.png'); await wait(500); // 1280 x 860, as big as this window
+      r.bigFits = shown() && fits(vimg()?.getBoundingClientRect());
+      vimg()?.click(); await wait(200);
+      const actual = vimg()?.getBoundingClientRect().width;
+      vimg()?.click(); await wait(200);
+      r.zoomToggles = Math.round(actual) === vimg()?.naturalWidth && vimg().getBoundingClientRect().width < actual;
+      $('#viewer').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 4, clientY: innerHeight - 4 })); await wait(150);
+      r.scrimCloses = !shown();
+      showPicture(REPO + '\\build\\icon.png'); await wait(400); // 256 x 256: never blown up
+      const ib = vimg()?.getBoundingClientRect();
+      r.smallNotUpscaled = shown() && !!ib && ib.width > 0 && ib.width <= vimg().naturalWidth;
+      $('#viewer-close')?.click(); await wait(150);
+      r.closeButton = !shown();
+      await paste(800, 450, 'chip');
+      $('#attach .file-chip img')?.click(); await wait(300);
+      r.chipOpens = shown() && /chip\.png/.test($('#viewer-name')?.textContent || '') && opened === 0;
+      $('#viewer-close')?.click(); await wait(150);
+      showPicture('C:\\Users\\you\\Pictures\\gone.png'); await wait(400);
+      r.missingSaysSo = shown() && ($('#viewer')?.textContent || '').includes('This picture is not on this PC any more.') && (!vimg() || vimg().hidden || !vimg().naturalWidth);
+      $('#viewer-close')?.click(); await wait(150);
+      $('#log .sent-file:not(.missing)')?.click(); await wait(150);
+      r.pdfStillOpens = opened === 1;
+      emit('append', { key, items: [{ role: 'files', files: [REPO + '\\docs\\usage.png'], caption: 'shots', ts: new Date().toISOString() }] }); await wait(400);
+      [...document.querySelectorAll('#log .fthumb')].pop()?.click(); await wait(300);
+      r.runCardOpens = shown() && opened === 1;
+      $('#viewer-close')?.click();
+      window.multi.openFile = realOpen;
+      window.__viewerResult = r; console.log('VIEWER ' + JSON.stringify(r));
     },
     // what a run asks you: one click answers one question; several questions, a typed answer that
     // survives a redraw, and a permission denied with a reason

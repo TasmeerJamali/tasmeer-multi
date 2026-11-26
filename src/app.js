@@ -416,12 +416,12 @@ function attachedNode(files) {
     const card = (missing) => {
       const c = el('button', 'sent-file' + (missing ? ' missing' : '')); c.type = 'button';
       c.title = f + (missing ? '\n(not on this PC any more)' : '\nClick to open');
-      c.append(el('span', 'file-ext', ext), el('span', 'file-name', name)); c.onclick = () => M.openFile(f);
+      c.append(el('span', 'file-ext', ext), el('span', 'file-name', name)); c.onclick = () => (IMG.test(f) ? showPicture(f) : M.openFile(f));
       return c;
     };
     if (IMG.test(f)) {
-      const im = document.createElement('img'); im.className = 'sent-img'; im.alt = name; im.title = name + '\nClick to open it full size';
-      im.loading = 'lazy'; im.src = fileUrl(f); im.onclick = () => M.openFile(f); im.onerror = () => im.replaceWith(card(true));
+      const im = document.createElement('img'); im.className = 'sent-img'; im.alt = name; im.title = name + '\nClick to see it bigger';
+      im.loading = 'lazy'; im.src = fileUrl(f); im.onclick = () => showPicture(f); im.onerror = () => im.replaceWith(card(true));
       row.append(im);
     } else row.append(card(false));
   }
@@ -444,16 +444,42 @@ function renderFiles(p) {
     if (isImg) {
       const im = document.createElement('img'); im.className = 'fthumb'; im.alt = name; im.loading = 'lazy'; im.src = fileUrl(f);
       im.onerror = () => { card.classList.remove('img'); card.classList.add('missing'); im.replaceWith(el('span', 'file-ext', ext)); };
-      im.onclick = () => M.openFile(f); card.append(im);
+      im.onclick = () => showPicture(f); card.append(im);
     } else card.append(el('span', 'file-ext', ext));
     const info = el('div', 'finfo'); info.append(el('span', 'file-name', name), el('span', 'file-meta', f.split(/[\\/]/).slice(0, -1).join('\\')));
     const acts = el('div', 'facts');
-    const open = el('button', 'ghost-btn', 'Open'); open.type = 'button'; open.onclick = () => M.openFile(f);
+    const open = el('button', 'ghost-btn', 'Open'); open.type = 'button'; open.onclick = () => (isImg ? showPicture(f) : M.openFile(f));
     const show = el('button', 'ghost-btn', 'Show in folder'); show.type = 'button'; show.onclick = () => M.revealFile(f);
     acts.append(open, show); info.append(acts); card.append(info); row.append(card);
   }
   box.append(row); return box;
 }
+// ---------- a picture, inside the app ----------
+// A click on a picture opens it here, over the chat, instead of in the Windows Photos app (Nov 26, 2026).
+// Fitted to the window and never blown up past its own size; a click on it shows it at actual size, another
+// fits it again. Esc, Close or a click outside the picture closes it. Other files still open outside.
+let viewerPath = '';
+function showPicture(p) {
+  const v = $('#viewer'); const im = $('#viewer-img'); const miss = $('#viewer-missing');
+  viewerPath = String(p || '');
+  v.classList.remove('actual'); miss.hidden = true; im.hidden = false;
+  im.onerror = () => { im.hidden = true; im.removeAttribute('src'); miss.hidden = false; };
+  im.src = fileUrl(viewerPath);
+  $('#viewer-name').textContent = viewerPath.split(/[\\/]/).pop().replace(/^\d{10,}-[0-9a-f]{6,}-/, ''); // a pasted picture's saved name starts with a time and an id
+  v.hidden = false; $('#viewer-close').focus();
+}
+function closePicture() {
+  const v = $('#viewer'); if (v.hidden) return;
+  v.hidden = true; $('#viewer-img').removeAttribute('src'); viewerPath = ''; input.focus();
+}
+$('#viewer-close').addEventListener('click', closePicture);
+$('#viewer-folder').addEventListener('click', () => { if (viewerPath) M.revealFile(viewerPath); });
+$('#viewer').addEventListener('click', (e) => {
+  if (e.target === $('#viewer-img')) { $('#viewer').classList.toggle('actual'); return; }
+  if (!e.target.closest('.viewer-bar')) closePicture();
+});
+// first in line for Esc (capture), so a menu or the message box does not take it while a picture is open
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#viewer').hidden) { e.preventDefault(); e.stopImmediatePropagation(); closePicture(); } }, true);
 function renderAsked(p) { // what Claude asked you and what you chose
   const pending = cur && lives[cur.key] && lives[cur.key].ask;
   if (!p.answered && pending) return null; // it is on screen as a live card right now
@@ -1210,7 +1236,7 @@ function renderAttach() {
   attachments.forEach((f, i) => {
     const chip = el('span', 'file-chip' + (f.thumb ? ' pic' : '')); chip.title = f.path;
     // a picture shows whole, 64 px tall, the way the Claude app shows it before you send; a click opens it
-    if (f.thumb) { const im = document.createElement('img'); im.src = f.thumb; im.alt = ''; im.title = 'Open it full size'; im.onclick = () => M.openFile(f.path); chip.append(im); }
+    if (f.thumb) { const im = document.createElement('img'); im.src = f.thumb; im.alt = ''; im.title = 'See it bigger'; im.onclick = () => showPicture(f.path); chip.append(im); }
     else chip.append(el('span', 'file-ext', f.ext || 'FILE'));
     const info = el('span', 'file-info'); info.append(el('span', 'file-name', f.name), el('span', 'file-meta', [f.ext, f.dims, f.size != null ? fmtSize(f.size) : ''].filter(Boolean).join(', ')));
     chip.append(info);
