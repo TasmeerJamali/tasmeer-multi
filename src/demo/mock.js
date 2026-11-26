@@ -429,6 +429,13 @@
       await wait(200); await typeInto('compare these two', 5);
     },
     fold: () => { const d = document.querySelector('#log details.steps'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } },
+    // unsent messages kept per chat: a picture and words waiting here, words waiting in another chat and in a new one
+    drafts: async () => {
+      try { localStorage.setItem('tm-draft:claude:g1', 'ask Dana whether the onboarding copy is final'); localStorage.setItem('tm-draft:new', 'compare the two release pages'); } catch { /* storage off */ }
+      const dt = new DataTransfer(); dt.items.add(await picture(1600, 900, 'Screenshot 2026-11-26 203114'));
+      $('#input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      await wait(300); await typeInto('why does this row still say 3m', 5);
+    },
     accounts: () => { const a = $('#accounts'); a.scrollTop = a.scrollHeight; }, // the Codex accounts: three usage windows, a same-login warning
     // "just sent" bubbles: gone once the file has the message or anything newer; long runs show their step
     'pending-test': async () => {
@@ -572,6 +579,53 @@
       r.queuedShowsCard = !!(q && q.querySelector('.sent-file') && !/Attached file/.test(q.textContent));
       emit('queue', { key, items: [] });
       window.__filesResult = r; console.log('FILES ' + JSON.stringify(r));
+    },
+    // Each chat keeps its own unsent files with its text (Nov 26, 2026): a screenshot pasted in one chat used
+    // to follow you into every chat. A chat with something unsent says "Draft" in the list.
+    'drafts-test': async () => {
+      const r = {}; const A = 'claude:long'; const B = 'claude:g1';
+      const chips = () => document.querySelectorAll('#attach .file-chip').length;
+      const rowHasDraft = (k) => !!$(`.chat[data-key="${k}"] .draft-mark`);
+      const stored = (k) => { try { return JSON.parse(localStorage.getItem('tm-files:' + k) || '[]').length; } catch { return -1; } };
+      const paste = async (name, w = 800, h = 450) => { const dt = new DataTransfer(); dt.items.add(await picture(w, h, name)); $('#input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); };
+      const openRow = async (k) => { $(`.chat[data-key="${k}"]`).click(); await wait(250); };
+      const setText = (t) => { $('#input').value = t; $('#input').dispatchEvent(new Event('input', { bubbles: true })); };
+      const errs = []; const onErr = (e) => errs.push(String((e && (e.reason || e.message)) || e));
+      window.addEventListener('unhandledrejection', onErr); window.addEventListener('error', onErr);
+      await wait(200);
+      await paste('shot-a'); await wait(400);
+      r.chipInA = chips() === 1;
+      r.storedInA = stored(A) === 1;
+      r.markOnA = rowHasDraft(A);
+      await openRow(B);
+      r.noChipInB = chips() === 0 && $('#attach').hidden;
+      r.noMarkOnB = !rowHasDraft(B);
+      await typeInto('x', 5); await wait(100);
+      r.textMarksB = rowHasDraft(B);
+      await openRow(A);
+      r.chipBackInA = chips() === 1 && /shot-a\.png/.test($('#attach .file-name')?.textContent || '');
+      await paste('shot-race'); $(`.chat[data-key="${B}"]`).click(); await wait(600); // switched before the picture was saved
+      r.raceStaysInA = chips() === 0 && stored(A) === 2;
+      await openRow(A);
+      const realSend = window.multi.send; window.multi.send = () => Promise.resolve('refused');
+      setText('try'); $('#composer').requestSubmit(); await wait(300);
+      r.refusedGivesFilesBack = $('#input').value === 'try' && chips() === 2;
+      window.multi.send = realSend;
+      $('#composer').requestSubmit(); await wait(300);
+      r.sentClears = chips() === 0 && localStorage.getItem('tm-files:' + A) === null && !rowHasDraft(A);
+      const realSet = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('tm-files:')) throw new DOMException('full', 'QuotaExceededError'); return realSet.call(this, k, v); };
+      await paste('shot-q'); await wait(400);
+      r.quotaSafe = errs.length === 0 && chips() === 1;
+      Storage.prototype.setItem = realSet;
+      $('#new').click(); await wait(250);
+      await typeInto('y', 5); await wait(100);
+      const newOn = !!$('#new .draft-mark');
+      setText(''); await wait(100);
+      r.newMark = newOn && !$('#new .draft-mark');
+      if (errs.length) r.errors = errs.slice(0, 3);
+      window.removeEventListener('unhandledrejection', onErr); window.removeEventListener('error', onErr);
+      window.__draftsResult = r; console.log('DRAFTS ' + JSON.stringify(r));
     },
     // what a run asks you: one click answers one question; several questions, a typed answer that
     // survives a redraw, and a permission denied with a reason

@@ -102,6 +102,7 @@ function chatRow(s, where) {
   const mt = metaOf(s.key);
   const working = !!(s.running || s.active);
   const done = !working && !!s.done;
+  const draft = hasDraft(s.key); // something typed or attached here and not sent
   const b = el('button', 'chat' + (cur && s.key === cur.key ? ' on' : '') + (working ? ' working' : '') + (done ? ' done' : ''));
   b.type = 'button'; b.draggable = true; b.dataset.key = s.key; b.dataset.where = where;
   b.append(el('span', 'emark ' + s.engine), el('span', 'tt', titleOf(s)));
@@ -110,7 +111,7 @@ function chatRow(s, where) {
   if (mt.star) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
   if (s.asking) { const q = el('span', 'ask-dot', '?'); q.title = 'Waiting for your answer'; right.append(q); }
   else if (working) { const eq = el('span', 'eq'); for (const o of [-200, -500, -800]) eq.append(inPhase(el('i'), 900, o)); right.append(eq); }
-  else { if (done) right.append(doneDot(s.key)); right.append(el('span', 'when', ago(s.updated))); }
+  else { if (done) right.append(doneDot(s.key)); right.append(draft ? el('span', 'draft-mark', 'Draft') : el('span', 'when', ago(s.updated))); }
   b.append(right);
   const p = project(s.cwd);
   b.title = [
@@ -118,6 +119,7 @@ function chatRow(s, where) {
     `${ENGINE_NAME[s.engine] || s.engine} chat in ${p.name}${p.tree ? ' (worktree ' + p.tree + ')' : ''}`,
     s.cwd,
     working ? 'Working right now.' : done ? 'Finished while you were away.' : 'Last message ' + when(s.updated) + '.',
+    draft ? 'Unsent message saved here.' : '',
     s.archivedFile ? 'Its history file was moved to the archive folder.' : '',
     'Right-click: pin, star, rename, folders, delete. Drag to move.',
   ].filter(Boolean).join('\n');
@@ -162,8 +164,16 @@ function dropTarget(node, onDrop) {
   node.ondrop = (e) => { e.preventDefault(); const k = drag; clearDrop(); if (k) onDrop(k); };
   return node;
 }
+// The New chat button says "Draft" too when the new chat has something unsent (in place of its Ctrl N hint).
+function newDraftMark() {
+  const b = $('#new'); if (!b) return;
+  const on = hasDraft('new'); let m = b.querySelector('.draft-mark'); const kb = b.querySelector('kbd');
+  if (on && !m) { m = el('span', 'draft-mark', 'Draft'); b.insertBefore(m, kb); } else if (!on && m) m.remove();
+  if (kb) kb.hidden = on;
+}
 function renderSide() {
   if (drag) { sideDirty = true; return; }
+  newDraftMark();
   const box = $('#chats'); const keep = box.scrollTop; box.textContent = '';
   // the drop targets a dragged chat needs, shown only while dragging (stays at the top as the list scrolls)
   const bar = el('div', 'dnd-bar');
@@ -945,14 +955,24 @@ function submit(opts = {}) { // opts.now: while a reply runs, send into it inste
   const running = isRunning();
   if (running && key() === 'new') return; // a brand-new chat takes its next message once it has its name
   if (!running) delete lives[key()];
-  input.value = ''; grow(); saveDraft();
-  if (key() === 'new') sentFromNew = Date.now();
-  if (!running) lastSent[key()] = text; // to give it back if the send is refused before it starts
-  const files = attachments.map((x) => x.path);
-  attachments = []; renderAttach();
   const k = key();
+  input.value = ''; grow(); saveDraft();
+  if (k === 'new') sentFromNew = Date.now();
+  const sent = attachments; const files = sent.map((x) => x.path);
+  if (!running) { lastSent[k] = text; lastFiles[k] = sent; } // to give them back if the send is refused before it starts
+  attachments = []; renderAttach(); saveFiles(k, []);
   const go = running && opts.now && M.sendNow ? M.sendNow : M.send;
-  go(k, text, files).then((r) => { if (r === 'refused' && cur && cur.key === k && !input.value.trim()) { input.value = text; grow(); saveDraft(); } });
+  go(k, text, files).then((r) => {
+    if (r !== 'refused') return;
+    if (cur && cur.key === k && !input.value.trim()) { input.value = text; grow(); saveDraft(); }
+    filesBack(k, sent);
+  });
+}
+// A send refused before it started gives your files back to the chat they were for, open or not.
+function filesBack(k, list) {
+  if (!list || !list.length) return;
+  if (cur && cur.key === k) { if (attachments.length) return; attachments = list.slice(); renderAttach(); renderSend(); saveFiles(k); }
+  else if (!loadFiles(k).length) saveFiles(k, list.slice());
 }
 
 // ---------- header / misc ----------
@@ -1025,14 +1045,30 @@ M.onSessions((list) => {
   renderSide(); renderPicker();
 });
 M.onCollapsed((c) => { collapsed = c || {}; renderSide(); });
-// Drafts are kept per chat, and survive a restart: switching chats never loses what you typed.
+// Drafts are kept per chat, and survive a restart: switching chats never loses what you typed, nor the files
+// you attached (Nov 26, 2026: a screenshot pasted in one chat used to follow you into every chat). A chat with
+// something unsent says "Draft" in the list.
 const draftKey = (k) => 'tm-draft:' + k;
-function saveDraft() { try { if (input.value) localStorage.setItem(draftKey(key()), input.value); else localStorage.removeItem(draftKey(key())); } catch { /* storage off */ } }
+const filesKey = (k) => 'tm-files:' + k;
+function loadFiles(k) {
+  try { const a = JSON.parse(localStorage.getItem(filesKey(k)) || '[]'); return Array.isArray(a) ? a.filter((f) => f && typeof f.path === 'string') : []; } catch { return []; }
+}
+function saveFiles(k = key(), list = attachments) {
+  try { if (list.length) localStorage.setItem(filesKey(k), JSON.stringify(list)); else localStorage.removeItem(filesKey(k)); } catch { /* storage full or off: the files stay in the message box, just not kept */ }
+  markDraft(k);
+}
+function hasDraft(k) { try { return !!(localStorage.getItem('tm-draft:' + k) || localStorage.getItem('tm-files:' + k)); } catch { return false; } } // no consts: the list can draw before they exist
+const draftShown = new Map(); // chat key -> whether the list shows it as a draft
+function markDraft(k) { const on = hasDraft(k); if (draftShown.get(k) === on) return; draftShown.set(k, on); renderSide(); }
+function saveDraft() { const k = key(); try { if (input.value) localStorage.setItem(draftKey(k), input.value); else localStorage.removeItem(draftKey(k)); } catch { /* storage off */ } markDraft(k); }
 let sentFromNew = 0; // a new chat just sent: its follow-up draft moves with it when it gets its own key
 M.onView((v) => {
-  const carry = cur && cur.key === 'new' && v.key !== 'new' && Date.now() - sentFromNew < 120000 ? input.value : '';
+  const moving = cur && cur.key === 'new' && v.key !== 'new' && Date.now() - sentFromNew < 120000;
+  const carry = moving ? input.value : ''; const carryFiles = moving ? attachments.slice() : [];
   cur = { ...v, justOpened: true }; prefs = null;
   try { if (carry) { localStorage.setItem(draftKey(v.key), carry); localStorage.removeItem(draftKey('new')); } input.value = localStorage.getItem(draftKey(v.key)) || ''; } catch { input.value = carry; }
+  if (carryFiles.length) { saveFiles(v.key, carryFiles); saveFiles('new', []); }
+  attachments = carryFiles.length ? carryFiles : loadFiles(v.key); renderAttach();
   grow(); renderHead(); renderLog(); renderSide(); renderPicker(); input.focus();
 });
 M.onAppend((d) => { if (!cur || d.key !== cur.key) return; delete held[d.key]; cur.items.push(...d.items); cur.appended = (cur.appended || 0) + d.items.length; redraw('tail'); });
@@ -1051,8 +1087,9 @@ function savedAlready(k, text) {
   return false;
 }
 // A send refused before it started (Codex: the chat is open in the Codex app) gives your message back.
-const lastSent = {};
+const lastSent = {}; const lastFiles = {};
 function giveBack(k) {
+  const files = lastFiles[k]; delete lastFiles[k]; filesBack(k, files);
   const text = lastSent[k]; delete lastSent[k]; if (!text) return;
   if (cur && cur.key === k) { if (!input.value.trim()) { input.value = text; grow(); saveDraft(); input.focus(); } }
   else { try { if (!localStorage.getItem(draftKey(k))) localStorage.setItem(draftKey(k), text); } catch { /* storage off */ } }
@@ -1166,7 +1203,7 @@ $('#speaker').addEventListener('click', () => { org.readAloud = !org.readAloud; 
 $('#speaker').addEventListener('contextmenu', (e) => { e.preventDefault(); if (cur && cur.key !== 'new') M.speakLast(cur.key); });
 
 // ---------- attach, paste and drop files ----------
-let attachments = []; // { path, name, ext, size, thumb, dims }
+let attachments = []; // the open chat's files: { path, name, ext, size, thumb, dims }, kept per chat (saveFiles)
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B');
 function renderAttach() {
   const box = $('#attach'); box.textContent = ''; box.hidden = !attachments.length;
@@ -1178,7 +1215,7 @@ function renderAttach() {
     const info = el('span', 'file-info'); info.append(el('span', 'file-name', f.name), el('span', 'file-meta', [f.ext, f.dims, f.size != null ? fmtSize(f.size) : ''].filter(Boolean).join(', ')));
     chip.append(info);
     const x = el('button', 'icon-btn'); x.type = 'button'; x.title = 'Remove'; x.setAttribute('aria-label', 'Remove ' + f.name); x.innerHTML = icon('close', 12);
-    x.onclick = () => { attachments.splice(i, 1); renderAttach(); renderSend(); };
+    x.onclick = () => { attachments.splice(i, 1); renderAttach(); renderSend(); saveFiles(); };
     chip.append(x); box.append(chip);
   });
 }
@@ -1198,20 +1235,26 @@ function thumbOf(file) {
     im.src = url;
   });
 }
-async function addFiles(fileList) {
+// k: the chat the files were added in. Saving a pasted picture takes a moment; if you switch chats meanwhile,
+// the files still go to the chat you added them in, not to the one now open.
+async function addFiles(fileList, k = key()) {
+  const add = [];
   for (const f of fileList) {
     let p = M.pathOf(f);
     if (!p) { // pasted image or screenshot: no file on disk yet, so save it
       const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
       p = await M.saveAttachment(f.name && f.name !== 'image.png' ? f.name : 'pasted.' + ext, await f.arrayBuffer());
     }
-    if (p && !attachments.some((x) => x.path === p)) {
+    if (p && !add.some((x) => x.path === p)) {
       const name = p.split(/[\\/]/).pop().replace(/^\d+-[0-9a-f]+-/, '');
       const t = await thumbOf(f);
-      attachments.push({ path: p, name, ext: (name.includes('.') ? name.split('.').pop() : (f.type.split('/')[1] || '')).toUpperCase().slice(0, 5), size: f.size, thumb: t && t.thumb, dims: t && t.dims });
+      add.push({ path: p, name, ext: (name.includes('.') ? name.split('.').pop() : (f.type.split('/')[1] || '')).toUpperCase().slice(0, 5), size: f.size, thumb: t && t.thumb, dims: t && t.dims });
     }
   }
-  renderAttach(); renderSend(); input.focus();
+  const open = key() === k; const list = open ? attachments : loadFiles(k);
+  for (const a of add) if (!list.some((x) => x.path === a.path)) list.push(a);
+  if (open) { renderAttach(); renderSend(); input.focus(); }
+  saveFiles(k, list);
 }
 $('#attach-btn').addEventListener('click', () => $('#file-pick').click());
 $('#file-pick').addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addFiles(files); });

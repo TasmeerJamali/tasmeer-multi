@@ -145,6 +145,8 @@ kbd { font: 500 10.5px var(--mono); color: var(--fg-3); }
 .chat.done .tt { color: var(--fg); font-weight: 600; }
 .chat .right { display: flex; align-items: center; gap: 7px; flex: none; color: var(--fg-3); }
 .chat .when { font-size: 11px; font-variant-numeric: tabular-nums; }
+/* something typed or attached in that chat and not sent: one step brighter and heavier than the time it replaces */
+.draft-mark { font-size: 11px; font-weight: 600; color: var(--fg-2); letter-spacing: .01em; }
 .chat .star { color: var(--fg-2); }
 .chat .arch { color: var(--warn); }
 .chat.dragging { opacity: .4; }
