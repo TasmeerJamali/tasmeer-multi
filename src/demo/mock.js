@@ -620,11 +620,29 @@
       await paste('shot-q'); await wait(400);
       r.quotaSafe = errs.length === 0 && chips() === 1;
       Storage.prototype.setItem = realSet;
+      // a send refused while you already pasted something new: both come back, the refused ones first
+      await openRow(B);
+      await paste('r1'); await wait(400);
+      let refuse = null; window.multi.send = () => new Promise((res) => { refuse = () => res('refused'); });
+      $('#composer').requestSubmit(); await wait(50);
+      await paste('r2');
+      for (let i = 0; i < 40 && chips() < 1; i += 1) await wait(50); // the new picture is in the box first
+      if (refuse) refuse(); await wait(300); // then the send comes back refused
+      const names = [...document.querySelectorAll('#attach .file-name')].map((n) => n.textContent);
+      r.refusedMergesWithNew = names.length === 2 && /r1\.png/.test(names[0]) && /r2\.png/.test(names[1]);
+      window.multi.send = realSend;
       $('#new').click(); await wait(250);
       await typeInto('y', 5); await wait(100);
       const newOn = !!$('#new .draft-mark');
       setText(''); await wait(100);
       r.newMark = newOn && !$('#new .draft-mark');
+      // a new chat's follow-up draft moved to its real key: the next new chat's draft still shows the mark
+      await typeInto('y', 5); await wait(100);
+      sentFromNew = Date.now(); // as right after a new chat's first send
+      await openRow(A); // the chat gets its key: the follow-up moves there
+      $('#new').click(); await wait(250);
+      await typeInto('z', 5); await wait(150);
+      r.newMarkAfterCarry = !!$('#new .draft-mark');
       if (errs.length) r.errors = errs.slice(0, 3);
       window.removeEventListener('unhandledrejection', onErr); window.removeEventListener('error', onErr);
       window.__draftsResult = r; console.log('DRAFTS ' + JSON.stringify(r));

@@ -102,7 +102,7 @@ function chatRow(s, where) {
   const mt = metaOf(s.key);
   const working = !!(s.running || s.active);
   const done = !working && !!s.done;
-  const draft = hasDraft(s.key); // something typed or attached here and not sent
+  const draft = hasDraft(s.key); draftShown.set(s.key, draft); // something typed or attached here and not sent
   const b = el('button', 'chat' + (cur && s.key === cur.key ? ' on' : '') + (working ? ' working' : '') + (done ? ' done' : ''));
   b.type = 'button'; b.draggable = true; b.dataset.key = s.key; b.dataset.where = where;
   b.append(el('span', 'emark ' + s.engine), el('span', 'tt', titleOf(s)));
@@ -167,7 +167,7 @@ function dropTarget(node, onDrop) {
 // The New chat button says "Draft" too when the new chat has something unsent (in place of its Ctrl N hint).
 function newDraftMark() {
   const b = $('#new'); if (!b) return;
-  const on = hasDraft('new'); let m = b.querySelector('.draft-mark'); const kb = b.querySelector('kbd');
+  const on = hasDraft('new'); draftShown.set('new', on); let m = b.querySelector('.draft-mark'); const kb = b.querySelector('kbd');
   if (on && !m) { m = el('span', 'draft-mark', 'Draft'); b.insertBefore(m, kb); } else if (!on && m) m.remove();
   if (kb) kb.hidden = on;
 }
@@ -994,11 +994,13 @@ function submit(opts = {}) { // opts.now: while a reply runs, send into it inste
     filesBack(k, sent);
   });
 }
-// A send refused before it started gives your files back to the chat they were for, open or not.
+// A send refused before it started gives your files back to the chat they were for, open or not, in front of
+// anything you attached since (never twice: both ways back can fire for one send).
 function filesBack(k, list) {
   if (!list || !list.length) return;
-  if (cur && cur.key === k) { if (attachments.length) return; attachments = list.slice(); renderAttach(); renderSend(); saveFiles(k); }
-  else if (!loadFiles(k).length) saveFiles(k, list.slice());
+  const merged = (have) => [...list, ...have.filter((x) => !list.some((y) => y.path === x.path))];
+  if (cur && cur.key === k) { attachments = merged(attachments); renderAttach(); renderSend(); saveFiles(k); }
+  else saveFiles(k, merged(loadFiles(k)));
 }
 
 // ---------- header / misc ----------
@@ -1084,7 +1086,7 @@ function saveFiles(k = key(), list = attachments) {
   markDraft(k);
 }
 function hasDraft(k) { try { return !!(localStorage.getItem('tm-draft:' + k) || localStorage.getItem('tm-files:' + k)); } catch { return false; } } // no consts: the list can draw before they exist
-const draftShown = new Map(); // chat key -> whether the list shows it as a draft
+const draftShown = new Map(); // chat key -> whether the list, as last drawn, shows it as a draft (set by the drawing itself)
 function markDraft(k) { const on = hasDraft(k); if (draftShown.get(k) === on) return; draftShown.set(k, on); renderSide(); }
 function saveDraft() { const k = key(); try { if (input.value) localStorage.setItem(draftKey(k), input.value); else localStorage.removeItem(draftKey(k)); } catch { /* storage off */ } markDraft(k); }
 let sentFromNew = 0; // a new chat just sent: its follow-up draft moves with it when it gets its own key
@@ -1118,7 +1120,7 @@ function giveBack(k) {
   const files = lastFiles[k]; delete lastFiles[k]; filesBack(k, files);
   const text = lastSent[k]; delete lastSent[k]; if (!text) return;
   if (cur && cur.key === k) { if (!input.value.trim()) { input.value = text; grow(); saveDraft(); input.focus(); } }
-  else { try { if (!localStorage.getItem(draftKey(k))) localStorage.setItem(draftKey(k), text); } catch { /* storage off */ } }
+  else { try { if (!localStorage.getItem(draftKey(k))) localStorage.setItem(draftKey(k), text); } catch { /* storage off */ } markDraft(k); }
 }
 M.onLive((d) => {
   ranHere[d.key] = Date.now();
