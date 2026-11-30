@@ -133,7 +133,18 @@
     '',
     'Motion: springs for anything that can be interrupted, nothing that loops at rest. Check every state with hard content: long emails, a title that runs on, emoji first, a failed usage check.',
   ].join('\n');
+  // a chat using your own browser (the README's picture; made-up supplier portal)
+  if (state === 'browser-chat') sessions.unshift(S('claude:web', 'Has the supplier shipped order 4471?', 70e3, [HOME, 'code', 'shop-api'].join(String.fromCharCode(92))));
   const chats = {
+    'claude:web': [
+      { role: 'user', text: 'has the supplier shipped order 4471 yet? their portal is open in my Chrome, I am signed in', ts: iso(3 * MIN), via: 'Tasmeer Multi' },
+      { role: 'thinking', text: 'The portal is in Chrome. List the browsers, open the orders page, find 4471 and read its status.', ts: iso(2.95 * MIN) },
+      ...tools([
+        ['List browsers', ''], ['Open page', 'https://portal.example.com/orders'], ['Read page', ''], ['Type', '4471'],
+        ['Press keys', 'Enter'], ['Click', 'element 12'], ['Read page', ''], ['Screenshot', ''],
+      ], 2.9 * MIN, 11e3),
+      { role: 'assistant', text: 'Yes. Order **4471** shipped on Nov 28 by ground freight, tracking `1Z 999 AA1 01 2345 6784`, and the portal expects it on Dec 3. The order is open in a new tab in your Chrome, in the "Tasmeer Multi" group.', ts: iso(70e3), model: 'claude-opus-5-5' },
+    ],
     'claude:long': [
       { role: 'user', text: 'Make the UI feel designed (inspiration attached), without removing any feature: /unslop-ui it.', ts: iso(52 * MIN), via: 'Tasmeer Multi' },
       { role: 'assistant', text: 'Starting with an audit: before photos in dark and light, then a count of the slop.', ts: iso(51.5 * MIN), model: 'claude-opus-5-5' },
@@ -308,7 +319,7 @@
 
   // ---------- what the app asks for ----------
   if (state === 'empty') { accounts = []; sessions = []; }
-  const START = { helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice' }[state] || 'claude:long';
+  const START = { 'browser-chat': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice' }[state] || 'claude:long';
   let firstOpen = true; let view = null;
   function open(key) {
     if (firstOpen && key === 'new') key = START;
@@ -460,6 +471,8 @@
       await wait(300); await typeInto('why does this row still say 3m', 5);
     },
     accounts: () => { const a = $('#accounts'); a.scrollTop = a.scrollHeight; }, // the Codex accounts: three usage windows, a same-login warning
+    // a chat that used your browser: its steps unfolded (the README's picture)
+    'browser-chat': async () => { await wait(200); document.querySelectorAll('#log details.steps').forEach((x) => { x.open = true; }); await wait(250); },
     // the Browsers panel: one profile in every state, a long name, an older extension
     browsers: async () => { await wait(200); },
     // plugging a profile in: the three steps, the copied folder, waiting for the extension
