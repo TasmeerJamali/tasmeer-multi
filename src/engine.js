@@ -582,6 +582,47 @@ function probeUsage(root, acct) {
   });
 }
 // Codex writes its limits into the chat file after each turn.
+const windowLabel = (mins, fallback) => (mins >= 10000 ? 'Weekly' : mins >= 1400 ? 'Daily' : mins ? Math.round(mins / 60) + '-hour' : fallback);
+// Codex usage straight from Codex (Nov 30, 2026): its app server's account/rateLimits/read gives the limits as they
+// are now. The chat file below only knows what was true at the last Codex reply, so a reset or a change on OpenAI's
+// side stayed hidden until the next GPT message (Codex had just moved to one weekly limit and reset credits).
+// Codex signs in by itself: this app never sees the login.
+function codexLimitsFrom(r) {
+  const s = (r && r.rateLimits) || {}; const windows = [];
+  for (const k of ['primary', 'secondary']) {
+    const w = s[k]; if (!w) continue;
+    windows.push({ label: windowLabel(w.windowDurationMins || 0, k), used: Math.round(w.usedPercent || 0), resetsAt: w.resetsAt ? w.resetsAt * 1000 : null });
+  }
+  const credits = r && r.rateLimitResetCredits && r.rateLimitResetCredits.availableCount;
+  const extra = [s.planType ? 'plan: ' + s.planType : '', credits ? `${credits} reset credit${credits === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
+  return { windows, status: s.rateLimitReachedType || '', extra };
+}
+let appVersion = '0.0.0'; try { appVersion = require(path.join(__dirname, '..', 'package.json')).version || appVersion; } catch { /* unknown */ }
+// One quiet check (about 1 to 4 s, no window, nothing left running): start `codex app-server`, ask, close it.
+function codexLimits(root, acct, { timeoutMs = 30000 } = {}) {
+  return new Promise((resolve) => {
+    let done = false; let buf = '';
+    const child = spawn('codex', ['app-server'], { shell: true, windowsHide: true, env: envFor(root, acct), stdio: ['pipe', 'pipe', 'pipe'] });
+    const finish = (out) => { if (done) return; done = true; clearTimeout(timer); try { child.kill(); } catch { /* gone */ } resolve(out); };
+    const timer = setTimeout(() => finish({ error: 'Codex did not answer the usage check in time' }), timeoutMs);
+    const send = (m) => { try { child.stdin.write(JSON.stringify(m) + '\n'); } catch { /* closed */ } };
+    child.on('error', (e) => finish({ error: 'Could not start codex: ' + e.message }));
+    child.on('close', () => finish({ error: 'Codex stopped before answering the usage check' }));
+    if (child.stderr) child.stderr.on('data', () => {}); // keep its log from filling the pipe
+    child.stdout.on('data', (d) => {
+      buf += d; let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        let m; try { m = JSON.parse(line); } catch { continue; }
+        if (m.id === 0) {
+          if (m.error) { finish({ error: String(m.error.message || 'Codex refused to start the usage check') }); return; }
+          send({ method: 'initialized' }); send({ method: 'account/rateLimits/read', id: 1 });
+        } else if (m.id === 1) finish(m.error ? { error: String(m.error.message || 'Codex refused the usage check') } : { at: Date.now(), ...codexLimitsFrom(m.result), source: 'codex' });
+      }
+    });
+    send({ method: 'initialize', id: 0, params: { clientInfo: { name: 'tasmeer-multi', title: 'Tasmeer Multi', version: appVersion } } });
+  });
+}
 function codexUsage(file) {
   try {
     const st = fs.statSync(file); const len = Math.min(st.size, 600 * 1024);
@@ -593,10 +634,10 @@ function codexUsage(file) {
     for (const k of ['primary', 'secondary']) {
       const w = r[k]; if (!w) continue;
       const mins = w.window_minutes || 0;
-      windows.push({ label: mins >= 10000 ? 'Weekly' : mins >= 1400 ? 'Daily' : mins ? Math.round(mins / 60) + '-hour' : k, used: Math.round(w.used_percent || 0), resetsAt: (w.resets_at || 0) * 1000, status: '' });
+      windows.push({ label: windowLabel(mins, k), used: Math.round(w.used_percent || 0), resetsAt: (w.resets_at || 0) * 1000, status: '' });
     }
     return { at: st.mtimeMs, windows, status: r.rate_limit_reached_type || '', extra: r.plan_type ? 'plan: ' + r.plan_type : '' };
   } catch { return null; }
 }
 
-module.exports = { parseUsageText, probeUsage, codexUsage, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal };
+module.exports = { parseUsageText, probeUsage, codexUsage, codexLimits, codexLimitsFrom, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal };

@@ -340,8 +340,36 @@ async function refreshGemini(force = false) {
     }
   } catch { geminiNextAt = Date.now() + 3 * 60000; } finally { geminiBusy = false; }
 }
+// Codex: its limits straight from Codex every minute (one quiet check of about 1 to 4 s, nothing left running), for
+// every Codex account, so a reset or a change on OpenAI's side shows without a GPT chat having to run first
+// (Nov 30, 2026). If Codex does not answer, the newest Codex chat file stands in (one Codex account only: the file
+// holds the limits of whichever login ran last), and the check backs off for 3 minutes.
+let codexBusy = false; let codexNextAt = 0;
+async function refreshCodex(force = false) {
+  const cx = prefs.accounts.filter((a) => a.engine === 'codex' && engine.isSignedIn(root(), a));
+  if (!cx.length || codexBusy || (!force && Date.now() < codexNextAt)) return;
+  codexBusy = true;
+  try {
+    for (const a of cx) {
+      const q = await engine.codexLimits(root(), a);
+      const have = prefs.usage && prefs.usage[a.id];
+      if (q && q.windows && q.windows.length) {
+        codexNextAt = 0;
+        if (have && usageSig(have) === usageSig(q) && have.extra === q.extra && have.status === q.status) { have.at = q.at; have.source = q.source; delete have.failedAt; pushAccounts(); } // same numbers: just fresher
+        else { setUsage(a.id, q); usageLog(label(a) + ' (' + a.id + '): ' + q.windows.map((w) => w.label + ' ' + w.used + '% used').join('; ') + (q.extra ? ' [' + q.extra + ']' : '')); }
+        continue;
+      }
+      codexNextAt = Date.now() + 3 * 60000;
+      const newest = cx.length === 1 ? sessions.find((s) => s.engine === 'codex') : null;
+      const f = newest ? engine.codexUsage(newest.file) : null;
+      if (f && f.windows && f.windows.length && (!have || f.at > (have.at || 0))) setUsage(a.id, f); // only ever newer than what is shown
+      else if (have) { have.failedAt = Date.now(); have.failReason = (q && q.error) || 'Codex did not answer'; pushAccounts(); }
+    }
+  } catch { codexNextAt = Date.now() + 3 * 60000; } finally { codexBusy = false; }
+}
 async function refreshUsage(force = false) {
   if (force) refreshGemini(true);
+  refreshCodex(force);
   if (usageBusy) return; usageBusy = true; lastUsageRun = Date.now();
   try {
     // One check at a time (each starts a full Claude Code process), and none while the PC is short of memory.
@@ -363,16 +391,13 @@ async function refreshUsage(force = false) {
       }
       })();
     }
-    // Codex: the newest Codex chat file holds the limits of the Codex login that ran last (only safe to show with one Codex account)
-    const cx = prefs.accounts.filter((a) => a.engine === 'codex');
-    if (cx.length === 1) { const newest = sessions.find((s) => s.engine === 'codex'); if (newest) setUsage(cx[0].id, engine.codexUsage(newest.file)); }
   } finally { usageBusy = false; send('usage-done', true); }
 }
 ipcMain.handle('refresh-usage', () => refreshUsage(true));
 ipcMain.handle('init', () => {
   lastPushed = '';
   if (!commands.length) { try { commands = JSON.parse(fs.readFileSync(commandsFile(), 'utf8')); } catch { /* first run */ } }
-  if (!global.__probed) { global.__probed = true; setTimeout(() => refreshUsage(true), 4000); setInterval(() => refreshUsage(), 3 * 60 * 1000); setInterval(() => refreshGemini(), 30 * 1000); refreshCommands(); setInterval(refreshCommands, 30 * 60 * 1000); scheduleResetCheck(); } refreshModels(); pushAccounts(); pushOrg(); refreshSessions(); send('collapsed', prefs.collapsed); if (updateReady) send('update', { ready: true, waiting: restartWhenIdle }); return true; });
+  if (!global.__probed) { global.__probed = true; setTimeout(() => refreshUsage(true), 4000); setInterval(() => refreshUsage(), 3 * 60 * 1000); setInterval(() => refreshGemini(), 30 * 1000); setInterval(() => refreshCodex(), 60 * 1000); refreshCommands(); setInterval(refreshCommands, 30 * 60 * 1000); scheduleResetCheck(); } refreshModels(); pushAccounts(); pushOrg(); refreshSessions(); send('collapsed', prefs.collapsed); if (updateReady) send('update', { ready: true, waiting: restartWhenIdle }); return true; });
 let firstOpen = true;
 ipcMain.handle('open', (_e, key) => {
   // after an update restart, the window's first "New chat" becomes the chat you were in
@@ -771,7 +796,7 @@ function finishRun(entry, ev) {
   for (const h of entry.helpers || []) { try { h.stop(); } catch { /* gone */ } } // its helpers stop with it
   lastRunEnd.set(key, Date.now());
   if (restartWhenIdle && !runs.size) setTimeout(() => { if (!runs.size) restartApp(); }, 3000); // the update you asked for
-  if (acct.engine === 'codex') { const cs = sessions.find((x) => x.key === key); if (cs) setUsage(acct.id, engine.codexUsage(cs.file)); }
+  if (acct.engine === 'codex') refreshCodex(true); // after a GPT reply: the limits as Codex now has them
   if (acct.engine === 'antigravity') setTimeout(() => refreshGemini(true), 1500); // what that reply cost
   if (ev.error && ev.error !== 'Stopped.') {
     live.error = ev.error; live.errorDetail = ev.detail && ev.detail !== ev.error ? String(ev.detail).slice(0, 2000) : '';
