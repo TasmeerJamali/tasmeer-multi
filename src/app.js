@@ -322,7 +322,7 @@ function groupItems(items) {
 // Tool names as people read them: the app's own chat tools by what they do, other MCP tools by name
 // and server ("navigate (Chrome)"), Claude Code's own tools as they are (Bash, Read, Edit).
 const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent',
-  browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page', browser_find: 'Find on page' };
+  browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page', browser_find: 'Find on page', browser_hover: 'Hover', browser_drag: 'Drag' };
 function niceTool(name) {
   const n = String(name || 'step');
   const dotted = /^tasmeer_multi\.(\w+)$/.exec(n); // how some Codex versions name an MCP tool

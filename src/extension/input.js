@@ -1,0 +1,104 @@
+// Real input for the extension's service worker (Dec 2, 2026), loaded by background.js with importScripts: the
+// debugger call, the mouse (clicks of every kind, with keys held), the drag (a mouse drag, and HTML drag and drop)
+// and the key presses with their tables. It shares the worker's globals with background.js (glide, pointerCall, ...).
+const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
+
+// Keys as the person would press them: "Enter", "ctrl+a", "shift+Tab", "Tab Tab Enter".
+const NAMED = {
+  enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' }, tab: { key: 'Tab', code: 'Tab', keyCode: 9 },
+  escape: { key: 'Escape', code: 'Escape', keyCode: 27 }, esc: { key: 'Escape', code: 'Escape', keyCode: 27 },
+  backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 }, delete: { key: 'Delete', code: 'Delete', keyCode: 46 },
+  arrowup: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 }, up: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 },
+  arrowdown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 }, down: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 },
+  arrowleft: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 }, left: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 },
+  arrowright: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 }, right: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
+  home: { key: 'Home', code: 'Home', keyCode: 36 }, end: { key: 'End', code: 'End', keyCode: 35 },
+  pageup: { key: 'PageUp', code: 'PageUp', keyCode: 33 }, pagedown: { key: 'PageDown', code: 'PageDown', keyCode: 34 },
+  space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' },
+};
+const MODS = { alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, win: 4, shift: 8 };
+function parseKey(combo) {
+  const parts = combo.split('+').filter(Boolean);
+  let modifiers = 0; let main = null;
+  for (const p of parts) { const lo = p.toLowerCase(); if (MODS[lo] && parts.length > 1 && p !== parts[parts.length - 1]) modifiers |= MODS[lo]; else main = p; }
+  if (!main) throw new Error(`"${combo}" is not a key.`);
+  let k = NAMED[main.toLowerCase()];
+  if (!k && /^f([1-9]|1[0-2])$/i.test(main)) { const f = Number(main.slice(1)); k = { key: 'F' + f, code: 'F' + f, keyCode: 111 + f }; }
+  if (!k && main.length === 1) {
+    const ch = modifiers & 8 ? main.toUpperCase() : main;
+    k = { key: ch, code: /[a-z]/i.test(main) ? 'Key' + main.toUpperCase() : /\d/.test(main) ? 'Digit' + main : '', keyCode: main.toUpperCase().charCodeAt(0), text: ch };
+  }
+  if (!k) throw new Error(`"${combo}" is not a key Tasmeer Multi knows (try Enter, Tab, Escape, Backspace, an arrow, or one character).`);
+  if (modifiers & (1 | 2 | 4)) k = { ...k, text: undefined }; // ctrl+a selects, it does not type an "a"
+  return { ...k, modifiers };
+}
+async function pressKey(tabId, k) {
+  const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode, modifiers: k.modifiers || 0 };
+  await cdp(tabId, 'Input.dispatchKeyEvent', { type: k.text ? 'keyDown' : 'rawKeyDown', ...base, ...(k.text ? { text: k.text, unmodifiedText: k.text } : {}) });
+  await cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+}
+
+// "ctrl", "shift" or "ctrl+shift" as the bit mask the debugger takes (alt 1, ctrl 2, meta 4, shift 8).
+function parseModifiers(text) {
+  let mask = 0;
+  for (const p of String(text || '').split('+').map((x) => x.trim().toLowerCase()).filter(Boolean)) {
+    if (!MODS[p]) throw new Error('"modifiers" are keys like "ctrl", "shift" or "ctrl+shift".');
+    mask |= MODS[p];
+  }
+  return mask;
+}
+
+// The mouse: move to the point, then press and release `count` times (clickCount 1..count), the keys held on every event.
+const BUTTONS = { left: 1, right: 2, middle: 4 };
+async function mouse(tabId, { x, y, button = 'left', count = 1, modifiers = 0, move = true }) {
+  const buttons = BUTTONS[button] || 1;
+  const at = { x, y, modifiers };
+  if (move) await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
+  for (let i = 1; i <= count; i += 1) {
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', ...at, button, buttons, clickCount: i });
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', ...at, button, buttons: 0, clickCount: i });
+  }
+}
+
+// Dragging: press at `from`, move to `to` in steps, release. A page with HTML drag and drop (draggable elements) never
+// gets the mouse moves of a drag: Chrome starts a drag of its own that a debugger cannot move, so interception is on
+// while dragging, and the drag Chrome would have started comes back as Input.dragIntercepted; it is then finished
+// with dragEnter, dragOver and drop events at `to`. Answers { html5 }: true when that path was taken.
+const dragWatch = new Map(); // tab id -> { data } (the intercepted drag, once there is one)
+chrome.debugger.onEvent.addListener((src, method, params) => {
+  const w = src && src.tabId !== undefined ? dragWatch.get(src.tabId) : null;
+  if (w && method === 'Input.dragIntercepted') w.data = (params && params.data) || {};
+});
+const DRAG_STEPS = 8;
+async function drag(tabId, from, to, who) {
+  const watch = { data: null };
+  dragWatch.set(tabId, watch);
+  const move = (x, y) => cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
+  let intercepting = false;
+  try {
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y });
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
+    await cdp(tabId, 'Input.setInterceptDrags', { enabled: true });
+    intercepting = true;
+    let pointer = null;
+    for (let i = 1; i <= DRAG_STEPS && !watch.data; i += 1) {
+      const x = from.x + ((to.x - from.x) * i) / DRAG_STEPS; const y = from.y + ((to.y - from.y) * i) / DRAG_STEPS;
+      await move(x, y);
+      pointer = pointerCall(tabId, 'moveTo', x, y); // the pointer follows (not waited for between steps)
+      await new Promise((r) => setTimeout(r, 25)); // the intercepted drag arrives as an event, a moment after the move
+    }
+    await pointer;
+    const html5 = !!watch.data;
+    if (html5) {
+      const at = { x: to.x, y: to.y, data: watch.data, modifiers: 0 };
+      await cdp(tabId, 'Input.dispatchDragEvent', { type: 'dragEnter', ...at });
+      await cdp(tabId, 'Input.dispatchDragEvent', { type: 'dragOver', ...at });
+      await cdp(tabId, 'Input.dispatchDragEvent', { type: 'drop', ...at });
+    }
+    await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', buttons: 0, clickCount: 1 });
+    return { html5 };
+  } finally {
+    dragWatch.delete(tabId);
+    if (intercepting) { try { await cdp(tabId, 'Input.setInterceptDrags', { enabled: false }); } catch { /* the tab went away */ } }
+  }
+}

@@ -37,14 +37,45 @@ const BROWSER_TOOLS = [{
   }),
 }, {
   name: 'browser_click',
-  description: 'Clicks like a person, by element number or by point.',
+  description: "Clicks like a person, by element number or by point: left, right (the page's own menu, if it has one) or middle button, once, twice or three times, with keys like ctrl or shift held.",
   inputSchema: obj({
     element: { type: 'number', description: 'The number of the thing to click, from browser_read or browser_find.' },
     name: NAME,
     x: { type: 'number', description: 'Or a point: pixels from the left of the last screenshot.' },
     y: { type: 'number', description: 'Pixels from the top of the last screenshot.' },
+    button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Which button. Default: left.' },
+    count: { type: 'number', description: '1, 2 (double click) or 3 (triple click). Default: 1.' },
+    modifiers: { type: 'string', description: 'Keys held during the click: "ctrl", "shift", "alt", "meta", or several like "ctrl+shift".' },
     tab: TAB, browser: BROWSER,
   }),
+}, {
+  name: 'browser_hover',
+  description: 'Moves the pointer over a thing and leaves it there, so menus and tips that open on hover show (then browser_read or browser_screenshot).',
+  inputSchema: obj({
+    element: { type: 'number', description: 'The number of the thing to hover over, from browser_read or browser_find.' },
+    name: NAME,
+    x: { type: 'number', description: 'Or a point: pixels from the left of the last screenshot.' },
+    y: { type: 'number', description: 'Pixels from the top of the last screenshot.' },
+    tab: TAB, browser: BROWSER,
+  }),
+}, {
+  name: 'browser_drag',
+  description: 'Drags from one spot to another with the mouse: a slider handle, a card into a column, a file onto a drop zone. Pages with HTML drag and drop work too.',
+  inputSchema: obj({
+    from: obj({
+      element: { type: 'number', description: 'The number of the thing to pick up, from browser_read or browser_find.' },
+      name: NAME,
+      x: { type: 'number', description: 'Or a point: pixels from the left of the last screenshot.' },
+      y: { type: 'number', description: 'Pixels from the top of the last screenshot.' },
+    }),
+    to: obj({
+      element: { type: 'number', description: 'The number of the thing to drop on, from browser_read or browser_find.' },
+      name: NAME,
+      x: { type: 'number', description: 'Or a point: pixels from the left of the last screenshot.' },
+      y: { type: 'number', description: 'Pixels from the top of the last screenshot.' },
+    }),
+    tab: TAB, browser: BROWSER,
+  }, ['from', 'to']),
 }, {
   name: 'browser_type',
   description: 'Types into an element, or into the focused one; never into password fields.',
@@ -67,7 +98,7 @@ const BROWSER_TOOLS = [{
   name: 'browser_scroll',
   description: 'Scrolls like a mouse wheel over a spot: an element, a point, else where the pointer last was. Use an element or point inside a pane (a log, a list) to scroll that pane.',
   inputSchema: obj({
-    direction: { type: 'string', enum: ['up', 'down'], description: 'up or down.' },
+    direction: { type: 'string', enum: ['up', 'down', 'left', 'right'], description: 'up, down, left or right (left and right move a wide board or table sideways).' },
     amount: { type: 'number', description: 'How far, in pixels. Default: about one screen.' },
     element: { type: 'number', description: 'Scroll over this element (a number from browser_read or browser_find).' },
     name: NAME,

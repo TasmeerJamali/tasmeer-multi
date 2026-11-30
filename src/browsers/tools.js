@@ -5,8 +5,8 @@ const fs = require('fs');
 const path = require('path');
 const { formatRead, formatFind, clip, where } = require('./answers.js');
 
-const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find' };
-const ACTING = new Set(['click', 'type', 'keys', 'scroll']); // these move the pointer, tagged with who is acting
+const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find', browser_hover: 'hover', browser_drag: 'drag' };
+const ACTING = new Set(['click', 'hover', 'drag', 'type', 'keys', 'scroll']); // these move the pointer, tagged with who is acting
 const secs = (ms) => String(Math.round((Number(ms) || 0) / 100) / 10);
 const NONE = 'No browser is plugged into Tasmeer Multi yet. The user can plug one in from the Browsers panel.';
 const STATE_WORDS = { closed: 'closed', paused: 'disconnected in the browser', new: 'not plugged in' };
@@ -15,6 +15,9 @@ const usable = (r) => r.state === 'connected' && r.allowed;
 const profileOf = (r) => r.profile || ((/'(.*)'$/.exec(r.label) || [])[1]) || '';
 const browserOf = (r) => r.browser || String(r.label).split(' ')[0];
 const norm = (s) => String(s || '').trim().replace(/^['"]|['"]$/g, '').trim().toLowerCase();
+// One end of a drag as the extension takes it: { n, name, x, y } (the chat's "element" is the number)
+const pointOf = (t) => (t && typeof t === 'object' ? Object.fromEntries(Object.entries({ n: t.element, name: t.name, x: t.x, y: t.y }).filter(([, v]) => v !== undefined && v !== null)) : {});
+const hasTarget = (t) => !!t && (t.n !== undefined || !!String(t.name || '').trim() || (t.x !== undefined && t.y !== undefined));
 const listOf = (rows) => rows.map((r) => r.label).join(', ');
 
 // Why this browser cannot be used right now (null when it can).
@@ -111,15 +114,23 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   const r = pick.row;
   const sent = {};
   for (const [k, v] of Object.entries(args)) if (k !== 'browser' && k !== 'element' && k !== 'tab' && v !== undefined) sent[k] = v;
+  if (cmd === 'drag') for (const k of ['from', 'to']) sent[k] = pointOf(args[k]);
   if (args.element !== undefined && args.element !== null) sent.n = args.element;
   if (cmd === 'open') { if (!args.url) return { error: 'Say which page to open ("url").' }; if (args.tab !== undefined) sent.tab = args.tab; } // a new tab unless one is named
   else if (cmd === 'close') { if (args.tab === undefined || args.tab === null) return { error: 'Say which tab to close ("tab": an id from browser_list).' }; sent.tab = args.tab; }
   else sent.tab = args.tab !== undefined && args.tab !== null ? args.tab : (run.browserTabs.has(r.id) ? run.browserTabs.get(r.id) : 'active');
-  if (cmd === 'click' && sent.n === undefined && !String(sent.name || '').trim() && (sent.x === undefined || sent.y === undefined)) return { error: 'Say what to click: "element" (a number from browser_read), "name" (what it says), or "x" and "y" (pixels in the last screenshot).' };
+  if ((cmd === 'click' || cmd === 'hover') && sent.n === undefined && !String(sent.name || '').trim() && (sent.x === undefined || sent.y === undefined)) return { error: `Say what to ${cmd === 'click' ? 'click' : 'hover over'}: "element" (a number from browser_read), "name" (what it says), or "x" and "y" (pixels in the last screenshot).` };
+  if (cmd === 'click') {
+    if (sent.button !== undefined && !['left', 'right', 'middle'].includes(sent.button)) return { error: '"button" is left, right or middle.' };
+    if (sent.count !== undefined && ![1, 2, 3].includes(Number(sent.count))) return { error: '"count" is 1, 2 or 3.' };
+    if (sent.modifiers !== undefined && !/^(alt|ctrl|control|meta|cmd|win|shift)(\+(alt|ctrl|control|meta|cmd|win|shift))*$/i.test(String(sent.modifiers).trim())) return { error: '"modifiers" are keys like "ctrl", "shift" or "ctrl+shift".' };
+    if (sent.count !== undefined) sent.count = Number(sent.count);
+  }
+  if (cmd === 'drag' && !(hasTarget(sent.from) && hasTarget(sent.to))) return { error: 'Say where to drag from and to ("from" and "to", each an element, a name or x and y).' };
   if (cmd === 'find' && !String(sent.text || '').trim()) return { error: 'Say what to find ("text").' };
   if (cmd === 'type' && (sent.text === undefined || sent.text === null)) return { error: 'Say what to type ("text").' };
   if (cmd === 'keys' && !sent.keys) return { error: 'Say which keys to press ("keys"), like "Enter" or "ctrl+a".' };
-  if (cmd === 'scroll' && !['up', 'down'].includes(sent.direction)) return { error: 'Say which way to scroll ("direction": up or down).' };
+  if (cmd === 'scroll' && !['up', 'down', 'left', 'right'].includes(sent.direction)) return { error: 'Say which way to scroll ("direction": up, down, left or right).' };
   if (cmd === 'wait') sent.seconds = Math.min(30, Math.max(1, Math.round(Number(args.seconds) || 10)));
   if (ACTING.has(cmd) && who) sent.who = who;
 
@@ -155,13 +166,23 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
     return { text: `Screenshot of tab ${t.id} "${clip(t.title, 120)}" (${data.width}x${data.height}), saved at ${file}. browser_click x and y are pixels in this picture.`, image: file };
   }
   const head = `${r.label}, tab ${t.id}:`;
-  if (cmd === 'click') return { text: `${head} clicked ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}. Now: ${where(t)}` };
+  if (cmd === 'click') {
+    const times = { 2: 'double', 3: 'triple' }[sent.count]; const kind = { right: 'right', middle: 'middle' }[sent.button];
+    const verb = times && kind ? `${kind}-${times}-clicked` : times ? `${times}-clicked` : kind ? `${kind}-clicked` : 'clicked';
+    const keys = sent.modifiers ? ` with ${String(sent.modifiers).trim()} held` : '';
+    const note = data.menu === 'none' ? " The page showed no menu of its own here (the browser's own menu is not visible to a chat)." : '';
+    return { text: `${head} ${verb} ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}${keys}.${note} Now: ${where(t)}` };
+  }
+  if (cmd === 'hover') return { text: `${head} moved the pointer over ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}; menus that open on hover are showing now (browser_read or browser_screenshot to see them). Now: ${where(t)}` };
+  if (cmd === 'drag') return { text: `${head} dragged ${data.from || 'the start'} to ${data.to || 'the end'} (${data.html5 ? 'drag and drop' : 'mouse drag'}). Now: ${where(t)}` };
   if (cmd === 'type') return { text: `${head} typed ${String(sent.text).length} characters${sent.submit ? ' and pressed Enter' : ''}. Now: ${where(t)}` };
   if (cmd === 'keys') return { text: `${head} pressed ${sent.keys}. Now: ${where(t)}` };
   if (cmd === 'scroll') {
     const there = data.where || 'the page';
     if (data.moved === null) return { text: `${head} scrolled ${sent.direction} over a frame; it cannot see inside to tell whether anything moved.` };
-    return { text: data.moved === false ? `${head} nothing scrolled there (${there}); try another element or point.` : `${head} scrolled ${sent.direction} inside ${there}; the page is ${data.scrollY} pixels down of ${data.scrollHeight}.` };
+    const sideways = sent.direction === 'left' || sent.direction === 'right';
+    const state = sideways && data.scrollX !== undefined ? `${data.scrollX} pixels across of ${data.scrollWidth}` : `${data.scrollY} pixels down of ${data.scrollHeight}`;
+    return { text: data.moved === false ? `${head} nothing scrolled there (${there}); try another element or point.` : `${head} scrolled ${sent.direction} inside ${there}; the page is ${state}.` };
   }
   if (cmd === 'wait') {
     if (data.ready) return { text: `${head} ready after ${secs(data.waitedMs)} s. Now: ${where(t)}` };

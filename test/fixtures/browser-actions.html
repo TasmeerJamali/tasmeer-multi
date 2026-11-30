@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Actions</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; }
+  .row { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+  .col { width: 200px; min-height: 70px; border: 1px solid #999; padding: 6px; }
+  #hovmenu { position: absolute; border: 1px solid #999; background: #fff; padding: 4px; }
+  #board { width: 300px; overflow-x: auto; border: 1px solid #ccc; }
+  #board .wide { width: 1500px; height: 50px; background: linear-gradient(90deg, #eee, #bbb); }
+  tm-pointer { display: none !important; }
+</style>
+</head>
+<body>
+<!-- A made-up page for the mouse tests: every kind of click, hover, drag and sideways scroll. -->
+<div class="row">
+  <button id="rc" type="button" oncontextmenu="event.preventDefault(); document.getElementById('menu').textContent = 'Page menu'">Right-click me</button>
+  <span id="menu"></span>
+  <button id="plain" type="button">No menu here</button>
+</div>
+<div class="row">
+  <button id="dbl" type="button" ondblclick="this.dataset.n = (+this.dataset.n || 0) + 1; document.getElementById('dblout').textContent = 'dblclick ' + this.dataset.n">Double-click me</button>
+  <span id="dblout"></span>
+  <button id="mod" type="button" onclick="document.getElementById('modout').textContent = [event.ctrlKey && 'ctrl', event.shiftKey && 'shift', event.altKey && 'alt'].filter(Boolean).join('+')">Modifier probe</button>
+  <span id="modout"></span>
+</div>
+<div class="row">
+  <button id="hov" type="button">Hover me</button>
+  <div id="hovmenu" hidden><button type="button">Hover menu item</button></div>
+</div>
+<div class="row" style="margin-top: 40px">
+  <div id="todo" class="col" tabindex="0" aria-label="To do column"><div id="cardA" draggable="true" tabindex="0" aria-label="Card A">Card A</div></div>
+  <div id="done" class="col" tabindex="0" aria-label="Done column"></div>
+</div>
+<div class="row">
+  <input id="vol" type="range" min="0" max="100" value="10" aria-label="Volume" style="width: 240px">
+</div>
+<div id="board" tabindex="0" aria-label="Board"><div class="wide">A wide board</div></div>
+<script>
+  const hov = document.getElementById('hov'); const hm = document.getElementById('hovmenu');
+  hov.addEventListener('mouseenter', () => { hm.hidden = false; });
+  document.getElementById('cardA').addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', 'cardA'); e.dataTransfer.effectAllowed = 'move'; });
+  for (const col of document.querySelectorAll('.col')) {
+    col.addEventListener('dragover', (e) => e.preventDefault());
+    col.addEventListener('drop', (e) => { e.preventDefault(); col.appendChild(document.getElementById(e.dataTransfer.getData('text/plain'))); });
+  }
+</script>
+</body>
+</html>

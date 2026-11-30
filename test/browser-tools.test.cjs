@@ -321,3 +321,23 @@ test('a thing in a frame that cannot be located has no number and says to use a 
   assert.match(out, /^- button "Hidden go" \(in the ads\.example\.net frame; not clickable by number; use a screenshot point\)$/m);
   assert.ok(!/\[null\]/.test(out));
 });
+
+test('click, hover and drag arguments are checked', async () => {
+  const run = (tool, args) => runTool(ctx([personal], fakeHub()), tool, args);
+  assert.deepEqual(await run('browser_click', { name: 'Save', button: 'back' }), { error: '"button" is left, right or middle.' });
+  assert.deepEqual(await run('browser_click', { name: 'Save', count: 4 }), { error: '"count" is 1, 2 or 3.' });
+  assert.deepEqual(await run('browser_click', { name: 'Save', modifiers: 'ctrl+hyper' }), { error: '"modifiers" are keys like "ctrl", "shift" or "ctrl+shift".' });
+  assert.deepEqual(await run('browser_hover', {}), { error: 'Say what to hover over: "element" (a number from browser_read), "name" (what it says), or "x" and "y" (pixels in the last screenshot).' });
+  const drag = { error: 'Say where to drag from and to ("from" and "to", each an element, a name or x and y).' };
+  assert.deepEqual(await run('browser_drag', {}), drag);
+  assert.deepEqual(await run('browser_drag', { from: { name: 'A' } }), drag);
+  assert.deepEqual(await run('browser_drag', { from: { name: 'A' }, to: { x: 5 } }), drag);
+  // good arguments go through: the element number becomes "n", the kinds are passed as they are
+  const hub = fakeHub({ click: () => ({ tab: TAB, target: 'button "Save"', menu: 'none' }), drag: () => ({ tab: TAB, from: 'card "A"', to: 'the point 5, 6', html5: true }) });
+  const r = await runTool(ctx([personal], hub), 'browser_click', { name: 'Save', button: 'right', count: 2, modifiers: 'ctrl+shift' });
+  assert.deepEqual(hub.calls[0].args, { tab: 'active', name: 'Save', button: 'right', count: 2, modifiers: 'ctrl+shift' });
+  assert.match(r.text, /no menu of its own here/);
+  const d = await runTool(ctx([personal], hub), 'browser_drag', { from: { element: 3 }, to: { x: 5, y: 6 } });
+  assert.deepEqual(hub.calls[1].args, { tab: 'active', from: { n: 3 }, to: { x: 5, y: 6 } });
+  assert.match(d.text, /drag and drop/);
+});

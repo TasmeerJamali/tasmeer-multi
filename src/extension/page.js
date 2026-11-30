@@ -44,6 +44,10 @@
       .observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
   } catch { /* no document yet */ }
 
+  // The page's context menus, for a right click: read after the page's handlers ran (defaultPrevented = it made its own menu).
+  let lastMenuEvent = null; let lastMenuAt = 0;
+  addEventListener('contextmenu', (e) => { lastMenuEvent = e; lastMenuAt = Date.now(); });
+
   // ---------- numbers: an element keeps its number while the page lives ----------
   let nums = { doc: null, byEl: null, byN: null, next: 1 };
   function table() {
@@ -363,17 +367,20 @@
       const { frame, pane } = paneAt(x, y);
       const se = document.scrollingElement || document.documentElement;
       const bodyY = document.body && document.body !== se ? Math.round(document.body.scrollTop) : 0; // pages whose body is the scroller
+      const bodyX = document.body && document.body !== se ? Math.round(document.body.scrollLeft) : 0;
       const name = pane && clean(pane.getAttribute('aria-label') || pane.getAttribute('title') || (pane.id ? '#' + pane.id : pane.tagName.toLowerCase())).slice(0, 60);
-      return { winY: Math.round(scrollY) + bodyY, height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), frame, pane: pane ? { top: Math.round(pane.scrollTop), left: Math.round(pane.scrollLeft), desc: `the "${name}" pane` } : null };
+      return { winY: Math.round(scrollY) + bodyY, winX: Math.round(scrollX) + bodyX, width: Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0), height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), frame, pane: pane ? { top: Math.round(pane.scrollTop), left: Math.round(pane.scrollLeft), desc: `the "${name}" pane` } : null };
     },
     // The wheel's work done by the page itself: for a frame in its own process, whose wheel the browser does not always
     // deliver. Scrolls the nearest pane at the point (else the page) by dy.
-    scrollBy(x, y, dy) {
+    scrollBy(x, y, dy, dx = 0) {
       const { pane } = paneAt(x, y);
       const el = pane || document.scrollingElement || document.documentElement;
-      el.scrollBy({ top: dy, behavior: 'instant' });
+      el.scrollBy({ top: dy, left: dx, behavior: 'instant' });
       return true;
     },
+    // the last context menu event here: when, and whether the page's own handlers cancelled the browser's menu (it opened its own)
+    lastMenu() { return lastMenuEvent ? { at: lastMenuAt, prevented: lastMenuEvent.defaultPrevented } : null; },
     // ----- frames -----
     frameHello() { return { token: TOKEN, site: location.hostname.replace(/^www\./, '') }; },
     measureFrames,

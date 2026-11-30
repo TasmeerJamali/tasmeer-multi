@@ -6,6 +6,7 @@
 // - Stoppable: the popup's Disconnect, the app's switch per browser, and Cancel on Chrome's bar.
 // - Commands on one tab run one after another; the debugger lets go of a tab after it has been idle.
 importScripts('frames.js'); // frames, numbers and pointing (inPage, locateTarget, readTab, ...)
+importScripts('input.js'); // real input (cdp, mouse, drag, keys)
 const VERSION = chrome.runtime.getManifest().version;
 const BACKOFF = [1000, 2000, 5000, 10000];
 const GROUP = 'Tasmeer Multi';
@@ -133,7 +134,7 @@ async function onMessage(sock, data) {
 }
 
 // ---------- tabs ----------
-const COMMANDS = { list, open, read, find, shot, click, type, keys, scroll, close, wait };
+const COMMANDS = { list, open, read, find, shot, click, hover, drag: dragCmd, type, keys, scroll, close, wait };
 // Every command gets a time limit of its own (pairing.cmdMs, 25 s; open 40 s), below the app's, so a stuck page
 // (an endless loop, a dialog) gives a clear answer, and the tab's next commands are not stuck behind it.
 const cmdMs = () => (pairing && pairing.cmdMs) || 25000;
@@ -338,63 +339,60 @@ async function detach(tabId) {
   clearTimeout(attached.get(tabId)); attached.delete(tabId);
   try { await chrome.debugger.detach({ tabId }); } catch { /* already gone */ }
 }
-const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
-async function mouseClick(tabId, x, y) {
-  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
-  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
-  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+const noTarget = (verb) => `Say what to ${verb}: "element" (a number from browser_read), "name" (what it says), or "x" and "y" (pixels in the last screenshot).`;
+// Finds the spot, glides the pointer there (following an element that moves meanwhile) and returns it.
+async function pointAt(tabId, target, verb, who, { gently = false } = {}) {
+  const at = await locateTarget(tabId, target, { gently });
+  if (!at) throw new Error(noTarget(verb));
+  let { x, y } = at;
+  await glide(tabId, x, y, who);
+  if (at.n !== undefined) ({ x, y } = await follow(tabId, at.n, x, y, who)); // it may have moved while the pointer glided
+  return { x, y, desc: at.desc, frameId: at.frameId };
 }
-async function click(tabId, { n, name, x, y, who }) {
+async function click(tabId, { n, name, x, y, button, count, modifiers, who }) {
   const before = (await guard(tabId)).url;
+  const kind = button || 'left'; const times = Number(count) || 1; const mask = parseModifiers(modifiers);
   // attach first, then find the point: the bar Chrome shows on attach can move the page under it
   if (await attach(tabId)) await new Promise((r) => setTimeout(r, 150));
-  const at = await locateTarget(tabId, { n, name, x, y });
-  if (!at) throw new Error('Say what to click: "element" (a number from browser_read), "name" (what it says), or "x" and "y" (pixels in the last screenshot).');
-  let px = at.x; let py = at.y; const target = at.desc;
-  await glide(tabId, px, py, who);
-  if (at.n !== undefined) ({ x: px, y: py } = await follow(tabId, at.n, px, py, who)); // it may have moved while the pointer glided
+  const at = await pointAt(tabId, { n, name, x, y }, 'click', who);
+  if (kind === 'right') await inPage(tabId, 'lastMenu', [], at.frameId || 0).catch(() => null); // makes sure the page script listens for the menu
+  const t0 = Date.now();
   await pointerCall(tabId, 'press');
-  await mouseClick(tabId, px, py);
+  await mouse(tabId, { x: at.x, y: at.y, button: kind, count: times, modifiers: mask });
+  let menu;
+  if (kind === 'right') { // did the page open a menu of its own? (the browser's own menu is not drawn in the page)
+    await new Promise((r) => setTimeout(r, 60));
+    const m = await inPage(tabId, 'lastMenu', [], at.frameId || 0).catch(() => null);
+    menu = m && m.at >= t0 - 50 && m.prevented ? 'page' : 'none';
+  }
   await settleAfter(tabId, before);
   touch(tabId);
-  return { tab: await tabInfo(tabId), target };
+  return { tab: await tabInfo(tabId), target: at.desc, ...(menu ? { menu } : {}) };
+}
+async function hover(tabId, { n, name, x, y, who }) {
+  await guard(tabId);
+  if (await attach(tabId)) await new Promise((r) => setTimeout(r, 150));
+  const at = await pointAt(tabId, { n, name, x, y }, 'hover over', who);
+  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+  await new Promise((r) => setTimeout(r, 150)); // a menu that opens on hover needs a moment to show
+  touch(tabId);
+  return { tab: await tabInfo(tabId), target: at.desc };
+}
+async function dragCmd(tabId, { from, to, who }) {
+  const before = (await guard(tabId)).url;
+  const ok = (t) => t && typeof t === 'object' && ((t.n !== undefined && t.n !== null) || String(t.name || '').trim() || (t.x !== undefined && t.x !== null && t.y !== undefined && t.y !== null));
+  if (!ok(from) || !ok(to)) throw new Error('Say where to drag from and to ("from" and "to", each an element, a name or x and y).');
+  if (await attach(tabId)) await new Promise((r) => setTimeout(r, 150));
+  const a = await pointAt(tabId, from, 'drag', who);
+  const b = await locateTarget(tabId, to, { gently: true }); // found after the start: scrolling to the start may have moved it
+  await pointerCall(tabId, 'press');
+  const { html5 } = await drag(tabId, a, b, who);
+  await settleAfter(tabId, before);
+  touch(tabId);
+  return { tab: await tabInfo(tabId), from: a.desc, to: b.desc, html5 };
 }
 
-// Keys as the person would press them: "Enter", "ctrl+a", "shift+Tab", "Tab Tab Enter".
-const NAMED = {
-  enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' }, tab: { key: 'Tab', code: 'Tab', keyCode: 9 },
-  escape: { key: 'Escape', code: 'Escape', keyCode: 27 }, esc: { key: 'Escape', code: 'Escape', keyCode: 27 },
-  backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 }, delete: { key: 'Delete', code: 'Delete', keyCode: 46 },
-  arrowup: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 }, up: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 },
-  arrowdown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 }, down: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 },
-  arrowleft: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 }, left: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 },
-  arrowright: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 }, right: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
-  home: { key: 'Home', code: 'Home', keyCode: 36 }, end: { key: 'End', code: 'End', keyCode: 35 },
-  pageup: { key: 'PageUp', code: 'PageUp', keyCode: 33 }, pagedown: { key: 'PageDown', code: 'PageDown', keyCode: 34 },
-  space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' },
-};
-const MODS = { alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, win: 4, shift: 8 };
-function parseKey(combo) {
-  const parts = combo.split('+').filter(Boolean);
-  let modifiers = 0; let main = null;
-  for (const p of parts) { const lo = p.toLowerCase(); if (MODS[lo] && parts.length > 1 && p !== parts[parts.length - 1]) modifiers |= MODS[lo]; else main = p; }
-  if (!main) throw new Error(`"${combo}" is not a key.`);
-  let k = NAMED[main.toLowerCase()];
-  if (!k && /^f([1-9]|1[0-2])$/i.test(main)) { const f = Number(main.slice(1)); k = { key: 'F' + f, code: 'F' + f, keyCode: 111 + f }; }
-  if (!k && main.length === 1) {
-    const ch = modifiers & 8 ? main.toUpperCase() : main;
-    k = { key: ch, code: /[a-z]/i.test(main) ? 'Key' + main.toUpperCase() : /\d/.test(main) ? 'Digit' + main : '', keyCode: main.toUpperCase().charCodeAt(0), text: ch };
-  }
-  if (!k) throw new Error(`"${combo}" is not a key Tasmeer Multi knows (try Enter, Tab, Escape, Backspace, an arrow, or one character).`);
-  if (modifiers & (1 | 2 | 4)) k = { ...k, text: undefined }; // ctrl+a selects, it does not type an "a"
-  return { ...k, modifiers };
-}
 const SAFE_IN_SECRET = new Set(['tab', 'shift+tab', 'escape', 'esc']);
-async function pressKey(tabId, k) {
-  const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode, modifiers: k.modifiers || 0 };
-  await cdp(tabId, 'Input.dispatchKeyEvent', { type: k.text ? 'keyDown' : 'rawKeyDown', ...base, ...(k.text ? { text: k.text, unmodifiedText: k.text } : {}) });
-  await cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
-}
 async function keys(tabId, { keys: list, who }) {
   const before = (await guard(tabId)).url;
   const combos = String(list || '').trim().split(/\s+/).filter(Boolean);
@@ -451,17 +449,19 @@ async function scroll(tabId, { direction, amount, n, name, x, y, who }) {
     const top = await inPage(tabId, 'scrollState', [px, py]);
     if (!frame) return top;
     const inner = await inPage(tabId, 'scrollState', [px - frame.x, py - frame.y], frame.frameId).catch(() => null);
-    return inner ? { ...inner, topY: top.winY, frame: false, inFrame: true } : top;
+    return inner ? { ...inner, topY: top.winY, topX: top.winX, frame: false, inFrame: true } : top;
   };
   let frame = null;
   const first = await inPage(tabId, 'scrollState', [px, py]);
   if (first.frame) frame = await frameAtPoint(tabId, px, py);
   const before = await stateOf(frame);
-  const dy = Math.max(1, Math.round(Number(amount) || vp.clientHeight * 0.85));
-  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: px, y: py, deltaX: 0, deltaY: direction === 'up' ? -dy : dy });
+  const sideways = direction === 'left' || direction === 'right';
+  const dist = Math.max(1, Math.round(Number(amount) || (sideways ? vp.clientWidth : vp.clientHeight) * 0.85));
+  const dy = sideways ? 0 : direction === 'up' ? -dist : dist; const dx = !sideways ? 0 : direction === 'left' ? -dist : dist;
+  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: px, y: py, deltaX: dx, deltaY: dy });
   // a wheel scroll glides for a moment: read the state every 60 ms until it has stopped (two equal reads after a
   // change), or nothing moved for 300 ms, or 1.2 s have passed
-  const sig = (st) => JSON.stringify([st.winY, st.pane && st.pane.top, st.pane && st.pane.left, st.topY]);
+  const sig = (st) => JSON.stringify([st.winY, st.winX, st.pane && st.pane.top, st.pane && st.pane.left, st.topY, st.topX]);
   let after = before; let prev = sig(before); let changed = false; const t0 = Date.now();
   for (;;) {
     await new Promise((r) => setTimeout(r, 60));
@@ -472,18 +472,18 @@ async function scroll(tabId, { direction, amount, n, name, x, y, who }) {
     if (changed || Date.now() - t0 >= 300) break;
   }
   if (frame && !changed) { // the browser did not deliver the wheel to a frame in its own process (it needs a moment after the frame moved): the frame scrolls itself
-    await inPage(tabId, 'scrollBy', [px - frame.x, py - frame.y, direction === 'up' ? -dy : dy], frame.frameId).catch(() => null);
+    await inPage(tabId, 'scrollBy', [px - frame.x, py - frame.y, dy, dx], frame.frameId).catch(() => null);
     await new Promise((r) => setTimeout(r, 100));
     after = await stateOf(frame);
   }
   const paneMoved = !!(before.pane && after.pane && (before.pane.top !== after.pane.top || before.pane.left !== after.pane.left));
-  const pageMoved = before.winY !== after.winY; // the page, or the frame's own page when the wheel was over a frame
-  const outerMoved = before.topY !== after.topY; // the page around a frame
+  const pageMoved = before.winY !== after.winY || before.winX !== after.winX; // the page, or the frame's own page when the wheel was over a frame
+  const outerMoved = before.topY !== after.topY || before.topX !== after.topX; // the page around a frame
   touch(tabId);
-  if (!paneMoved && !pageMoved && !outerMoved && before.frame) return { tab: await tabInfo(tabId), moved: null, where: 'a frame', scrollY: after.winY, scrollHeight: after.height }; // a frame that could not be read
+  if (!paneMoved && !pageMoved && !outerMoved && before.frame) return { tab: await tabInfo(tabId), moved: null, where: 'a frame', scrollY: after.winY, scrollHeight: after.height, scrollX: after.winX, scrollWidth: after.width }; // a frame that could not be read
   const whole = before.inFrame ? 'the frame' : 'the page';
   const where = paneMoved || (!pageMoved && !outerMoved && before.pane) ? before.pane.desc : pageMoved ? whole : outerMoved ? 'the page' : whole;
-  return { tab: await tabInfo(tabId), moved: paneMoved || pageMoved || outerMoved, where, scrollY: after.winY, scrollHeight: after.height };
+  return { tab: await tabInfo(tabId), moved: paneMoved || pageMoved || outerMoved, where, scrollY: after.winY, scrollHeight: after.height, scrollX: after.winX, scrollWidth: after.width };
 }
 
 
