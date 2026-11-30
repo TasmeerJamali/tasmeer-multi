@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Inside a frame</title>
+<style>body { font: 14px sans-serif; margin: 8px } #log { height: 90px; overflow: auto; border: 1px solid #999 }</style></head>
+<body>
+<!-- Made-up page that sits in a frame of browser-frames.html: the same page for both sites, told apart by ?who= -->
+<p id="who">Inside the frame</p>
+<button id="btn">Frame button</button>
+<input id="box" type="text" aria-label="Frame box">
+<div id="log" aria-label="Frame log"></div>
+<script>
+  const who = new URLSearchParams(location.search).get('who') || 'none';
+  document.getElementById('who').textContent = `Inside the frame (${who})`;
+  const btn = document.getElementById('btn');
+  btn.textContent = `Frame button (${who})`;
+  btn.onclick = () => { btn.textContent = `Frame button (${who}) clicked`; };
+  document.getElementById('box').setAttribute('aria-label', `Frame box (${who})`);
+  const log = document.getElementById('log');
+  log.setAttribute('aria-label', `Frame log (${who})`);
+  for (let i = 1; i <= 30; i += 1) { const d = document.createElement('div'); d.textContent = `Log line ${i}`; log.appendChild(d); }
+</script>
+</body>
+</html>

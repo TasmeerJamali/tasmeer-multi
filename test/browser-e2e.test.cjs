@@ -361,11 +361,12 @@ test('a page whose body scrolls is not "nothing scrolled"', { skip: SKIP }, asyn
   await tool('browser_close', { tab });
 });
 
-test('scrolling over a frame says it cannot tell', { skip: SKIP }, async () => {
+test('scrolling over a frame says what moved inside it', { skip: SKIP }, async () => {
   const { tab, page } = await openFixture('overframe');
   const at = await page.evaluate(() => { document.getElementById('login').scrollIntoView({ block: 'center' }); const b = document.getElementById('login').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
   const r = await tool('browser_scroll', { x: at.x, y: at.y, direction: 'down' });
-  assert.equal(r.text, `${LABEL}, tab ${tab}: scrolled down over a frame; it cannot see inside to tell whether anything moved.`);
+  assert.match(r.text || '', new RegExp(`^${LABEL}, tab ${tab}: scrolled down inside the frame; the page is [1-9]\\d* pixels down of [1-9]\\d*\\.$`), JSON.stringify(r));
+  assert.ok(await page.frames().find((f) => f.url().includes('browser-frame.html')).evaluate(() => scrollY) > 0, 'the frame itself scrolled');
   await tool('browser_close', { tab });
 });
 

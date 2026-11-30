@@ -299,3 +299,15 @@ test('an old extension asked to find gets the Reload hint', async () => {
   const r = await runTool(ctx([{ ...personal, update: true }], hub), 'browser_find', { text: 'order' });
   assert.deepEqual(r, { error: "unknown command find (Chrome 'Personal' has an older Tasmeer Multi extension; the user must click Reload on its extensions page.)" });
 });
+
+test('a read lists each frame under its site, and its things say which frame they are in', () => {
+  const out = formatRead("Chrome 'Personal'", {
+    tab: TAB, text: 'Top text', cut: false,
+    elements: [{ n: 1, kind: 'button', name: 'Go' }, { n: 2, kind: 'button', name: 'Pay', frame: 'pay.example.com' }],
+    frames: [{ site: 'pay.example.com', text: 'Inside the pay frame', clickable: 1 }, { site: 'ads.example.net', text: '', clickable: 0 }],
+  });
+  assert.match(out, /^Frame \(pay\.example\.com\):\nInside the pay frame\n\(1 thing to click or type into in this frame, listed below\)$/m);
+  assert.match(out, /^Frame \(ads\.example\.net\):\n\(no text in this frame\)$/m);
+  assert.match(out, /^\[2\] button "Pay" \(in the pay\.example\.com frame\)$/m);
+  assert.match(out, /^\[1\] button "Go"$/m);
+});

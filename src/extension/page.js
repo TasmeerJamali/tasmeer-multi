@@ -9,6 +9,9 @@
 //   now stands in its place.
 // - Web components are walked too, closed ones as well (chrome.dom opens them for an extension), so a page
 //   built from them (GHL, Gmail) reads and clicks like any other. The walk is one pass, with a cap on what it lists.
+// - Frames (Dec 2, 2026): every frame has this script too. A frame says where it sits in the top window through a
+//   postMessage handshake (the parent posts its child frames' content boxes, each child repeats for its own), which
+//   works for frames from other sites as well, and the extension adds the offset to a point found inside a frame.
 // Injected by the extension only when a page does not have it yet, or has an older one: it carries a version stamp
 // (the extension's version; a plain page without chrome.runtime, as in the tests, gets 'plain'), and redefines itself
 // when the stamp differs.
@@ -209,6 +212,56 @@
   const withoutSecretChoices = (text) => (secretChoices.size ? text.split('\n').filter((l) => !secretChoices.has(clean(l))).join('\n') : text);
   const pageLines = () => withoutSecretChoices(document.body ? document.body.innerText : '').split('\n').map(clean).filter(Boolean);
 
+  // ---------- frames: where this frame sits in the top window ----------
+  const TOKEN = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const offsets = new Map(); // nonce -> where this frame's content starts in the top window (the last few reads)
+  const framesHere = () => { // every frame element of this document, web components too, in document order (the index is stable)
+    const out = []; const stack = [document.documentElement];
+    while (stack.length) {
+      const el = stack.pop();
+      if (!el || SKIP.has(el.tagName)) continue;
+      if (/^(IFRAME|FRAME)$/.test(el.tagName)) out.push(el);
+      const root = el instanceof HTMLElement ? rootOf(el) : null; // (an SVG element has no shadow root to ask for)
+      if (root) for (let i = root.children.length - 1; i >= 0; i -= 1) stack.push(root.children[i]);
+      for (let i = el.children.length - 1; i >= 0; i -= 1) stack.push(el.children[i]);
+    }
+    return out;
+  };
+  function measureFrames(nonce, ox, oy) { // tell each visible child frame where its content box is; the child tells its own
+    let posted = 0; const list = framesHere();
+    for (let idx = 0; idx < list.length; idx += 1) {
+      const el = list[idx];
+      if (!visible(el) || !el.contentWindow) continue;
+      const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
+      const x = ox + r.left + el.clientLeft + (parseFloat(cs.paddingLeft) || 0);
+      const y = oy + r.top + el.clientTop + (parseFloat(cs.paddingTop) || 0);
+      try { el.contentWindow.postMessage({ __tm: nonce, x, y, parentToken: TOKEN, idx }, '*'); posted += 1; } catch { /* a frame that is gone */ }
+    }
+    return posted;
+  }
+  addEventListener('message', (ev) => {
+    const d = ev.data;
+    if (window.parent === window || ev.source !== window.parent || !d || typeof d !== 'object') return; // only what my own parent says
+    if (typeof d.__tm !== 'string' || !/^[0-9a-f]{16,64}$/.test(d.__tm) || offsets.has(d.__tm)) return;
+    if (!Number.isFinite(d.x) || !Number.isFinite(d.y)) return;
+    offsets.set(d.__tm, { x: d.x, y: d.y, parentToken: String(d.parentToken || '').slice(0, 32), idx: Number(d.idx) || 0 });
+    if (offsets.size > 20) offsets.delete(offsets.keys().next().value);
+    try { measureFrames(d.__tm, d.x, d.y); } catch { /* the page is going away */ }
+  });
+
+  // The element at a point (into web components), whether it is a frame, and the nearest pane that can scroll there.
+  function paneAt(x, y) {
+    let el = document.elementFromPoint(x, y); let pane = null;
+    while (el && el.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; } // into web components
+    const frame = !!el && /^(IFRAME|FRAME)$/.test(el.tagName);
+    for (let n = el; n && n !== document.body && n !== document.documentElement;) {
+      const cs = getComputedStyle(n);
+      if (/(auto|scroll|overlay)/.test(cs.overflowY + ' ' + cs.overflowX) && (n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1)) { pane = n; break; }
+      n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
+    }
+    return { frame, pane };
+  }
+
   globalThis.__tmPage = {
     v: V,
     read({ maxText = 15000, maxElements = 300 } = {}) {
@@ -234,6 +287,15 @@
       if (!pool.length) return { ok: false, error: ERR.nobody(clean(name)) };
       const list = pool.slice(0, MAX_CANDIDATES).map((el) => `[${numberOf(el)}] ${kindOf(el)} "${nameOf(el)}"`).join(', ');
       return { ok: false, error: ERR.several(clean(name), list) };
+    },
+    // Like byName, but for the extension to merge across frames: whether the matches are exact ones, how many there are,
+    // and the first few (numbers are given out to those only).
+    matches(name) {
+      const want = squash(name);
+      const exact = []; const part = [];
+      if (want) scan((el) => { const nm = squash(nameOf(el)); if (!nm) return; if (nm === want) exact.push(el); else if (nm.includes(want)) part.push(el); });
+      const isExact = exact.length > 0; const pool = isExact ? exact : part;
+      return { exact: isExact, total: pool.length, items: pool.slice(0, MAX_CANDIDATES).map((el) => ({ n: numberOf(el), kind: kindOf(el), name: nameOf(el) })) };
     },
     // Things on the page that match all the words (in a name, a value, a link address or a label), and text lines that do.
     find(words, kind) {
@@ -298,19 +360,26 @@
     focusedFrame() { const a = deepActive(); return !!a && /^(IFRAME|FRAME)$/.test(a.tagName); }, // the focus is on a frame: the frame's own page script says what is in it
     // what a wheel at this point would scroll: the nearest pane that can scroll there, and the page
     scrollState(x, y) {
-      let el = document.elementFromPoint(x, y); let pane = null;
-      while (el && el.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; } // into web components
-      const frame = !!el && /^(IFRAME|FRAME)$/.test(el.tagName);
-      for (let n = el; n && n !== document.body && n !== document.documentElement;) {
-        const cs = getComputedStyle(n);
-        if (/(auto|scroll|overlay)/.test(cs.overflowY + ' ' + cs.overflowX) && (n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1)) { pane = n; break; }
-        n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
-      }
+      const { frame, pane } = paneAt(x, y);
       const se = document.scrollingElement || document.documentElement;
       const bodyY = document.body && document.body !== se ? Math.round(document.body.scrollTop) : 0; // pages whose body is the scroller
       const name = pane && clean(pane.getAttribute('aria-label') || pane.getAttribute('title') || (pane.id ? '#' + pane.id : pane.tagName.toLowerCase())).slice(0, 60);
       return { winY: Math.round(scrollY) + bodyY, height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), frame, pane: pane ? { top: Math.round(pane.scrollTop), left: Math.round(pane.scrollLeft), desc: `the "${name}" pane` } : null };
     },
+    // The wheel's work done by the page itself: for a frame in its own process, whose wheel the browser does not always
+    // deliver. Scrolls the nearest pane at the point (else the page) by dy.
+    scrollBy(x, y, dy) {
+      const { pane } = paneAt(x, y);
+      const el = pane || document.scrollingElement || document.documentElement;
+      el.scrollBy({ top: dy, behavior: 'instant' });
+      return true;
+    },
+    // ----- frames -----
+    frameHello() { return { token: TOKEN, site: location.hostname.replace(/^www\./, '') }; },
+    measureFrames,
+    offsetFor(nonce) { const o = offsets.get(String(nonce)); return o ? { ...o, token: TOKEN, w: innerWidth, h: innerHeight } : null; },
+    scrollFrameIntoView(idx) { const el = framesHere()[idx]; if (!el) return false; el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); return true; },
+    viewport() { return { w: innerWidth, h: innerHeight }; },
     quiet(text) { return { quietMs: Math.round(performance.now() - lastChange), found: !text || (document.body ? document.body.innerText : '').includes(String(text)) }; },
     // where the focused box is, for the pointer (null when nothing visible has the focus)
     focusPoint() {

@@ -16,6 +16,7 @@ function elementLine(e) {
   if (e.selected) line += ' (selected)';
   if (Array.isArray(e.options) && e.options.length) line += ` (options: ${e.options.map((o) => clip(o, 40)).join(', ')}${e.moreOptions ? `, and ${e.moreOptions} more` : ''})`;
   if (e.href) line += ` -> ${clip(e.href, 80)}`;
+  if (e.frame) line += ` (in the ${clip(e.frame, 60)} frame)`;
   return line;
 }
 
@@ -27,6 +28,11 @@ function formatRead(label, data) {
   if (comps.length) {
     out.push('', 'Text inside web components:');
     for (const c of comps) out.push(`- ${clip(c.host, 60)}: ${clip(c.text, 2000)}`);
+  }
+  const frames = Array.isArray(data.frames) ? data.frames : [];
+  for (const f of frames) {
+    out.push('', `Frame (${clip(f.site, 60)}):`, String(f.text || '').trim() || '(no text in this frame)');
+    if (f.clickable) out.push(`(${f.clickable} thing${f.clickable === 1 ? '' : 's'} to click or type into in this frame, listed below)`);
   }
   out.push('');
   const els = Array.isArray(data.elements) ? data.elements : [];
