@@ -42,14 +42,14 @@ async function bridge(reply) {
 test('lists the browser tools only when TM_BROWSERS=1', async () => {
   const on = await toolNames({ TM_BROWSERS: '1', TM_BRIDGE_PORT: '1', TM_BRIDGE_TOKEN: 'k' });
   const off = await toolNames({ TM_BRIDGE_PORT: '1', TM_BRIDGE_TOKEN: 'k' });
-  for (const n of ['browser_list', 'browser_open', 'browser_read', 'browser_screenshot', 'browser_click', 'browser_type', 'browser_keys', 'browser_scroll', 'browser_close']) assert.ok(on.includes(n), n);
+  for (const n of ['browser_list', 'browser_open', 'browser_read', 'browser_screenshot', 'browser_click', 'browser_type', 'browser_keys', 'browser_scroll', 'browser_close', 'browser_wait']) assert.ok(on.includes(n), n);
   assert.ok(on.includes('send_user_file') && on.includes('list_chats'), 'the other tools stay');
   assert.ok(!off.some((n) => n.startsWith('browser_')), 'no browser tools without TM_BROWSERS');
 });
 
 test('TM_TOOLSET=browsers lists only the browser tools', async () => {
   const names = await toolNames({ TM_BROWSERS: '1', TM_TOOLSET: 'browsers', TM_BRIDGE_PORT: '1', TM_BRIDGE_TOKEN: 'k' });
-  assert.equal(names.length, 9);
+  assert.equal(names.length, 10);
   assert.ok(names.every((n) => n.startsWith('browser_')));
 });
 

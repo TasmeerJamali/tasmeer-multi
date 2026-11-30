@@ -76,8 +76,8 @@ test('open, read, click, type, keys, scroll and close work on a real page', { sk
   assert.ok(r3.text, JSON.stringify(r3));
   assert.equal(await until(() => page.evaluate(() => location.hash), 3000, 'the form to submit'), '#sent');
   const r4 = await tool('browser_scroll', { direction: 'down' });
-  assert.match(r4.text, /scrolled down; now (\d+) pixels down/);
-  assert.ok(Number(/now (\d+) pixels/.exec(r4.text)[1]) > 0, r4.text);
+  assert.match(r4.text, /scrolled down inside the page; the page is (\d+) pixels down of \d+\./);
+  assert.ok(Number(/the page is (\d+) pixels down/.exec(r4.text)[1]) > 0, r4.text);
   // a screenshot, then a click by a point in it
   const shot = await tool('browser_screenshot');
   assert.ok(shot.image && fs.existsSync(shot.image), JSON.stringify(shot));

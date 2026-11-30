@@ -172,6 +172,40 @@ test('browser_list shows each connected browser with its tabs and the others in 
   assert.deepEqual(hub.calls.map((x) => x.id), ['chrome:Default', 'edge:Default']);
 });
 
+test("the chat's engine rides along with acting commands only", async () => {
+  const who = { name: 'Claude', color: '#d97757' };
+  const hub = fakeHub({ list: () => ({ tabs: [] }), wait: () => ({ tab: TAB, ready: true, waitedMs: 10 }), close: () => ({}), shot: () => ({ tab: TAB, png: '', width: 1, height: 1, scale: 1 }) });
+  const c = ctx([personal], hub, { who });
+  for (const [tool, args] of [['browser_click', { element: 2 }], ['browser_type', { text: 'hi' }], ['browser_keys', { keys: 'Enter' }], ['browser_scroll', { direction: 'down' }],
+    ['browser_read', {}], ['browser_open', { url: 'https://example.com' }], ['browser_screenshot', {}], ['browser_list', {}], ['browser_wait', {}], ['browser_close', { tab: 5 }]]) await runTool(c, tool, args);
+  const carried = hub.calls.filter((x) => x.args && x.args.who).map((x) => x.cmd);
+  assert.deepEqual(carried, ['click', 'type', 'keys', 'scroll']);
+  assert.deepEqual(hub.calls[0].args.who, who);
+});
+
+test('a wait answers ready, or still not ready, never as an error', async () => {
+  const ready = fakeHub({ wait: () => ({ tab: TAB, ready: true, waitedMs: 1400 }) });
+  const r = await runTool(ctx([personal], ready), 'browser_wait', { text: 'Result is ready' });
+  assert.equal(r.text, 'Chrome \'Personal\', tab 5: ready after 1.4 s. Now: "Orders" https://example.com/orders');
+  assert.deepEqual(ready.calls[0], { id: 'chrome:Default', cmd: 'wait', args: { tab: 'active', text: 'Result is ready', seconds: 10 }, timeoutMs: 15000 });
+  const late = fakeHub({ wait: () => ({ tab: TAB, ready: false, waitedMs: 1000 }) });
+  const r2 = await runTool(ctx([personal], late), 'browser_wait', { text: 'never here', seconds: 1 });
+  assert.deepEqual(r2, { text: 'Chrome \'Personal\', tab 5: still not ready after 1 s (no "never here" on the page yet).' });
+  const capped = fakeHub({ wait: () => ({ tab: TAB, ready: true, waitedMs: 0 }) });
+  await runTool(ctx([personal], capped), 'browser_wait', { seconds: 99 });
+  assert.deepEqual([capped.calls[0].args.seconds, capped.calls[0].timeoutMs], [30, 35000]);
+});
+
+test('scroll aims at an element or a point and says when nothing moved', async () => {
+  const moved = fakeHub({ scroll: () => ({ tab: TAB, moved: true, where: 'clickable "Log"', scrollY: 0, scrollHeight: 3400 }) });
+  const r = await runTool(ctx([personal], moved), 'browser_scroll', { element: 4, direction: 'down' });
+  assert.equal(r.text, 'Chrome \'Personal\', tab 5: scrolled down inside clickable "Log"; the page is 0 pixels down of 3400.');
+  assert.deepEqual(moved.calls[0].args, { tab: 'active', direction: 'down', n: 4 });
+  const still = fakeHub({ scroll: () => ({ tab: TAB, moved: false, where: 'the page', scrollY: 0, scrollHeight: 3400 }) });
+  const r2 = await runTool(ctx([personal], still), 'browser_scroll', { direction: 'up' });
+  assert.equal(r2.text, 'Chrome \'Personal\', tab 5: nothing scrolled there (the page); try another element or point.');
+});
+
 test('an older extension says to click Reload', async () => {
   const hub = fakeHub({ read: () => new Error('unknown command read') });
   const r = await runTool(ctx([{ ...personal, update: true }], hub), 'browser_read', {});

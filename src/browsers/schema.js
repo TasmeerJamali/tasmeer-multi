@@ -53,12 +53,23 @@ const BROWSER_TOOLS = [{
   }, ['keys']),
 }, {
   name: 'browser_scroll',
-  description: 'Scrolls like a mouse wheel over the middle of the page.',
+  description: 'Scrolls like a mouse wheel over a spot: an element, a point, else where the pointer last was. Use an element or point inside a pane (a log, a list) to scroll that pane.',
   inputSchema: obj({
     direction: { type: 'string', enum: ['up', 'down'], description: 'up or down.' },
     amount: { type: 'number', description: 'How far, in pixels. Default: about one screen.' },
+    element: { type: 'number', description: 'Scroll over this element (a number from browser_read).' },
+    x: { type: 'number', description: 'Or over a point: pixels from the left of the last screenshot.' },
+    y: { type: 'number', description: 'Pixels from the top of the last screenshot.' },
     tab: TAB, browser: BROWSER,
   }, ['direction']),
+}, {
+  name: 'browser_wait',
+  description: 'Waits until the page has loaded and gone quiet, or until some text shows on it, up to a number of seconds (default 10, at most 30). Use this instead of waiting in a shell.',
+  inputSchema: obj({
+    text: { type: 'string', description: 'Wait until this text is on the page.' },
+    seconds: { type: 'number', description: 'Longest wait, in seconds (default 10, at most 30).' },
+    tab: TAB, browser: BROWSER,
+  }),
 }, {
   name: 'browser_close',
   description: 'Closes a tab.',

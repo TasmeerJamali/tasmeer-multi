@@ -19,6 +19,11 @@ test('browser steps read as what they did, with what they did it on', () => {
   assert.equal(step('mcp__tasmeer_multi__browser_read', { browser: "Chrome 'Personal'" }).detail, "Chrome 'Personal'");
 });
 
+test('browser_wait reads as Wait for page', () => {
+  assert.deepEqual(step('mcp__tasmeer_multi__browser_wait', { text: 'Result is ready' }), { role: 'tool', name: 'Wait for page', detail: 'Result is ready', ts: 5, id: 't1' });
+  assert.equal(step('mcp__tasmeer_multi__browser_wait', { seconds: 5 }).detail, '5 s');
+});
+
 test('the dotted names some Codex versions use read the same', () => {
   assert.equal(step('tasmeer_multi.browser_open', { url: 'https://example.com' }).name, 'Open page');
 });

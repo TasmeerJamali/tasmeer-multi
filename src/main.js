@@ -905,7 +905,8 @@ async function bridgeTool(entry, tool, args) {
     if (!browsers) return { error: 'The browsers are not ready yet; try again in a moment.' };
     const ck = renamed.get(entry.key) || entry.key;
     if (!browserTabs.has(ck)) browserTabs.set(ck, {});
-    return browsers.tool(browserTabs.get(ck), tool, args);
+    const who = entry.acct && entry.acct.engine === 'codex' ? { name: 'GPT', color: '#a8a4f8' } : { name: 'Claude', color: '#d97757' }; // the pointer's tag
+    return browsers.tool(browserTabs.get(ck), tool, args, who);
   }
   if (entry.toolset === 'browsers') return { error: 'Only the browser tools are open to this run.' };
   if (tool === 'list_chats') return { text: listChatsText(entry, args) };

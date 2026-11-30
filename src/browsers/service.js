@@ -86,9 +86,9 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     save(); changed();
   }
 
-  async function tool(run, name, args) {
+  async function tool(run, name, args, who) { // who: { name, color } of the chat acting (its pointer's tag)
     if (note) return { error: note };
-    const r = await runTool({ hub, rows: state().rows, run, shotsDir, now }, name, args);
+    const r = await runTool({ hub, rows: state().rows, run, shotsDir, now, who }, name, args);
     if (r && r.error) {
       for (const id of [...stopped]) {
         const label = labelFor(id);

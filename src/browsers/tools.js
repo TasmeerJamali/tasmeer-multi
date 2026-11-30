@@ -4,7 +4,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close' };
+const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait' };
+const ACTING = new Set(['click', 'type', 'keys', 'scroll']); // these move the pointer, tagged with who is acting
+const secs = (ms) => String(Math.round((Number(ms) || 0) / 100) / 10);
 const NONE = 'No browser is plugged into Tasmeer Multi yet. The user can plug one in from the Browsers panel.';
 const STATE_WORDS = { closed: 'closed', paused: 'disconnected in the browser', new: 'not plugged in' };
 
@@ -105,7 +107,7 @@ function shotFile(dir, at, tabId) {
 }
 
 // ---------- one tool call ----------
-async function runTool({ hub, rows, run, shotsDir, now = Date.now }, tool, args = {}) {
+async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, args = {}) {
   const cmd = COMMAND[tool];
   if (!cmd) return { error: `Unknown browser tool: ${tool}` };
   args = args || {};
@@ -139,10 +141,13 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now }, tool, args 
   if (cmd === 'type' && (sent.text === undefined || sent.text === null)) return { error: 'Say what to type ("text").' };
   if (cmd === 'keys' && !sent.keys) return { error: 'Say which keys to press ("keys"), like "Enter" or "ctrl+a".' };
   if (cmd === 'scroll' && !['up', 'down'].includes(sent.direction)) return { error: 'Say which way to scroll ("direction": up or down).' };
+  if (cmd === 'wait') sent.seconds = Math.min(30, Math.max(1, Math.round(Number(args.seconds) || 10)));
+  if (ACTING.has(cmd) && who) sent.who = who;
 
   let data;
   const fromMemory = cmd !== 'open' && cmd !== 'close' && (args.tab === undefined || args.tab === null) && run.browserTabs.has(r.id);
-  const ask = (a) => hub.command(r.id, cmd, a, { timeoutMs: cmd === 'open' ? 50000 : 30000 }); // a page gets up to 30 s to load
+  const timeoutMs = cmd === 'open' ? 50000 : cmd === 'wait' ? (sent.seconds + 5) * 1000 : 30000; // a page gets up to 30 s to load
+  const ask = (a) => hub.command(r.id, cmd, a, { timeoutMs });
   try { data = await ask(sent); }
   catch (e) {
     let msg = String(e && e.message || e);
@@ -171,7 +176,11 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now }, tool, args 
   if (cmd === 'click') return { text: `${head} clicked ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}. Now: ${where(t)}` };
   if (cmd === 'type') return { text: `${head} typed ${String(sent.text).length} characters${sent.submit ? ' and pressed Enter' : ''}. Now: ${where(t)}` };
   if (cmd === 'keys') return { text: `${head} pressed ${sent.keys}. Now: ${where(t)}` };
-  if (cmd === 'scroll') return { text: `${head} scrolled ${sent.direction}; now ${data.scrollY} pixels down a page of ${data.scrollHeight}.` };
+  if (cmd === 'scroll') {
+    const there = data.where || 'the page';
+    return { text: data.moved === false ? `${head} nothing scrolled there (${there}); try another element or point.` : `${head} scrolled ${sent.direction} inside ${there}; the page is ${data.scrollY} pixels down of ${data.scrollHeight}.` };
+  }
+  if (cmd === 'wait') return { text: data.ready ? `${head} ready after ${secs(data.waitedMs)} s. Now: ${where(t)}` : `${head} still not ready after ${secs(data.waitedMs)} s${sent.text ? ` (no "${clip(sent.text, 80)}" on the page yet)` : ''}.` };
   return { text: `${head} done.` };
 }
 
