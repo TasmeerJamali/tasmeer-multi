@@ -15,6 +15,7 @@ const mixed = require('./mixed');
 const { createBrowsers } = require('./browsers/service'); // loads `ws` only when it starts: a missing package never stops the app
 const { runBrowserSetup } = require('./browsers/policy');
 const { findProfiles } = require('./browsers/profiles');
+const { renameMeta, staleRenames } = require('./titles');
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
 const mixedOf = (k) => (isMixed(k) ? mixed.get(k.slice(6)) : null);
 
@@ -194,10 +195,16 @@ function newMixedChat(prompt) {
   refreshSessions();
   return mk;
 }
+function dropStaleRenames() { // a chat renamed in the Claude app after it was renamed here: the newer name wins
+  const stale = staleRenames(sessions, prefs.meta);
+  for (const k of stale) { const m = prefs.meta[k]; if (m) { m.title = null; m.appTitle = null; cleanMeta(k); } }
+  if (stale.length) { savePrefs(); pushOrg(); }
+}
 function refreshSessions() {
   let base = [];
   try { base = history.list(); } catch (e) { console.error('list failed', e); }
   sessions = withMixed([...base, ...agySessions]);
+  dropStaleRenames();
   if (keepListOrder()) pushOrg();
   pushSessions();
   if (!agyBusy && agy.installed()) {
@@ -464,7 +471,9 @@ function organise(op) {
     const s = sessions.find((x) => x.key === key);
     let synced = false;
     if (title && s) { try { synced = s.engine === 'antigravity' ? agy.rename(s.id, title) : history.rename(s.engine, s.id, s.file, title); } catch (e) { console.error('rename failed', e); } }
-    metaOf(key).title = synced ? null : (title || null); cleanMeta(key); // Gemini chats keep the name in this app only
+    // Gemini chats keep the name in this app only; chats the Claude app also names keep it here too (titles.js)
+    const m = renameMeta({ title, synced, appTitle: s ? s.appTitle : undefined });
+    metaOf(key).title = m.title; metaOf(key).appTitle = m.appTitle; cleanMeta(key);
     if (synced) refreshSessions();
   }
   else if (op.kind === 'move') { // drop target: 'pinned', a folder id, or 'project' (back to its folder group)

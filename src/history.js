@@ -286,11 +286,12 @@ function list() {
   const have = new Map(final.map((s, i) => [s.key, i]));
   for (const r of app) {
     const key = 'claude:' + r.cliSessionId;
-    if (have.has(key)) { if (r.title) final[have.get(key)] = { ...final[have.get(key)], title: r.title }; continue; }
+    // appTitle: the Claude app's own name, kept beside, so a rename made in Tasmeer Multi can win over it (titles.js)
+    if (have.has(key)) { const i = have.get(key); final[i] = { ...final[i], ...(r.title ? { title: r.title } : {}), appTitle: r.title || '' }; continue; }
     const f = archivedFile(r.cliSessionId); if (!f) continue;
     try {
       const st = fs.statSync(f); const info = infoFor('claude', f, st);
-      final.push({ ...(info || { key, engine: 'claude', id: r.cliSessionId, file: f, size: st.size }), key, title: r.title || (info && info.title) || 'Untitled', cwd: r.cwd || (info && info.cwd) || '', updated: Math.max(info ? info.updated : 0, r.lastActivityAt || 0) || st.mtimeMs, mtime: st.mtimeMs, archivedFile: true });
+      final.push({ ...(info || { key, engine: 'claude', id: r.cliSessionId, file: f, size: st.size }), key, title: r.title || (info && info.title) || 'Untitled', appTitle: r.title || '', cwd: r.cwd || (info && info.cwd) || '', updated: Math.max(info ? info.updated : 0, r.lastActivityAt || 0) || st.mtimeMs, mtime: st.mtimeMs, archivedFile: true });
     } catch { /* unreadable */ }
   }
   final.sort((a, b) => b.updated - a.updated);
