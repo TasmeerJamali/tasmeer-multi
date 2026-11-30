@@ -12,7 +12,7 @@ const { serveFixtures, launch } = require('./helpers/browser.cjs');
 const { writeCopy, extensionId, kidOf } = require('../src/browsers/setup.js');
 const { createHub } = require('../src/browsers/hub.js');
 const { runTool } = require('../src/browsers/tools.js');
-const { pixelAt } = require('./helpers/png.cjs');
+const { pixelAtImage, pixelsOfRow } = require('./helpers/image.cjs');
 
 const SKIP = !process.env.TM_E2E;
 const SRC = path.join(__dirname, '..', 'src', 'extension');
@@ -83,9 +83,6 @@ test('open, read, click, type, keys, scroll and close work on a real page', { sk
   // a screenshot, then a click by a point in it
   const shot = await tool('browser_screenshot');
   assert.ok(shot.image && fs.existsSync(shot.image), JSON.stringify(shot));
-  const png = fs.readFileSync(shot.image);
-  assert.deepEqual([...png.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
-  assert.ok(Math.max(png.readUInt32BE(16), png.readUInt32BE(20)) <= 1568);
   await page.evaluate(() => scrollTo(0, 0));
   const at = await page.evaluate(() => { const b = document.querySelector('#count').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
   const r5 = await tool('browser_click', { x: Math.round(at.x), y: Math.round(at.y) });
@@ -203,9 +200,91 @@ test('a screenshot never shows the pointer', { skip: SKIP }, async () => {
   const p = await pointerAt(page, '#count');
   const shot = await tool('browser_screenshot');
   const scale = Number(/\((\d+)x\d+\)/.exec(shot.text)[1]) / (await page.evaluate(() => innerWidth));
-  const [r, g, b] = pixelAt(fs.readFileSync(shot.image), (p.x + 3) * scale, (p.y + 8) * scale); // inside the arrow
+  const [r, g, b] = await pixelAtImage(ctx, shot.image, (p.x + 3) * scale, (p.y + 8) * scale); // inside the arrow
   assert.ok(!(Math.abs(r - 217) < 40 && Math.abs(g - 119) < 40 && Math.abs(b - 87) < 40), `the arrow's colour is in the picture: ${r},${g},${b}`);
   assert.notEqual((await pointerAt(page)).display, 'none', 'and it is back after the picture');
+  await tool('browser_close', { tab });
+});
+
+test('a screenshot is a JPEG no wider than 1568 px', { skip: SKIP }, async () => {
+  const { tab } = await openFixture('jpeg');
+  const shot = await tool('browser_screenshot');
+  assert.ok(shot.image && shot.image.endsWith('.jpg'), JSON.stringify(shot));
+  const bytes = fs.readFileSync(shot.image);
+  assert.deepEqual([...bytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  const [w, h] = (/\((\d+)x(\d+)\)/.exec(shot.text) || []).slice(1).map(Number);
+  assert.ok(w > 0 && Math.max(w, h) <= 1568, shot.text);
+  const real = await inWorker(async (b64) => { const bmp = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + b64)).blob()); return [bmp.width, bmp.height]; }, bytes.toString('base64'));
+  assert.deepEqual(real, [w, h], 'the size the answer states is the picture\'s own');
+  await tool('browser_close', { tab });
+});
+
+const boxOf = (page, sel) => page.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left, y: b.top, width: b.width, height: b.height }; }, sel);
+
+test('a zoomed screenshot shows the region bigger and leaves click points alone', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('zoom');
+  const full = await tool('browser_screenshot');
+  const fw = Number(/\((\d+)x\d+\)/.exec(full.text)[1]);
+  const k = fw / (await page.evaluate(() => innerWidth));
+  const b = await boxOf(page, '#count');
+  const box = { x: Math.floor(b.x * k), y: Math.floor(b.y * k), width: Math.ceil(b.width * k), height: Math.ceil(b.height * k) };
+  const z = await tool('browser_screenshot', { zoom: box });
+  assert.ok(z.image && z.image.endsWith('.jpg'), JSON.stringify(z));
+  const zw = Number(/\((\d+)x\d+\)/.exec(z.text)[1]);
+  assert.ok(zw > box.width, `the picture (${zw}) is wider than the box (${box.width})`);
+  assert.ok(zw <= box.width * 2 + 2, 'and at most 2x');
+  // the same spot of the button (a little inside its left edge) in both pictures
+  const f = zw / box.width;
+  const inFull = await pixelAtImage(ctx, full.image, b.x * k + 6, box.y + box.height / 2);
+  const inZoom = await pixelAtImage(ctx, z.image, (b.x * k + 6 - box.x) * f, (box.height / 2) * f);
+  for (let i = 0; i < 3; i += 1) assert.ok(Math.abs(inFull[i] - inZoom[i]) < 40, `button colour in the full picture ${inFull} and the zoomed one ${inZoom}`);
+  // a point from the earlier whole-screen picture still clicks the button
+  const r = await tool('browser_click', { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(await page.textContent('#count'), 'Clicked 1');
+  const e = await tool('browser_screenshot', { element: num((await tool('browser_read')).text, 'Clicked 1') });
+  assert.match(e.text, /^Zoomed screenshot/);
+  await tool('browser_close', { tab });
+});
+
+test('a click on a link waits for the new page', { skip: SKIP }, async () => {
+  const { tab } = await openFixture('link');
+  const r = await tool('browser_click', { element: num((await tool('browser_read')).text, 'Open the help page') });
+  assert.match(r.text, /Now: "Help"/, JSON.stringify(r));
+  await tool('browser_close', { tab });
+});
+
+test('a command on a page still loading waits for it', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('slow');
+  await page.evaluate((u) => { setTimeout(() => { location.href = u; }, 0); }, `${site.url}/slow?ms=1500`);
+  await sleep(300); // the browser has started the load; the page is not there yet
+  const r = await tool('browser_read');
+  assert.match(r.text, /Slow page/, JSON.stringify(r));
+  await tool('browser_close', { tab });
+});
+
+test('a point from a screenshot lands on its spot at 125% scaling', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('dpr');
+  const cdp = await ctx.newCDPSession(page);
+  try {
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 0, height: 0, deviceScaleFactor: 1.25, mobile: false });
+    assert.equal(await page.evaluate(() => devicePixelRatio), 1.25);
+    const shot = await tool('browser_screenshot');
+    const [w] = (/\((\d+)x(\d+)\)/.exec(shot.text) || []).slice(1).map(Number);
+    const css = await page.evaluate(() => innerWidth);
+    assert.ok(Math.abs(w - Math.min(1568, css * 1.25)) <= 2, `the picture is ${w} px for ${css} CSS px at 1.25`);
+    const k = w / css;
+    const b = await boxOf(page, '#count');
+    const r = await tool('browser_click', { x: Math.round((b.x + b.width / 2) * k), y: Math.round((b.y + b.height / 2) * k) });
+    assert.ok(r.text, JSON.stringify(r));
+    assert.equal(await page.textContent('#count'), 'Clicked 1');
+    // and the picture itself puts the button where the point says: along its middle row, the dark ink (the button's
+    // border and text) starts and ends at the button's own edges
+    const x0 = Math.floor((b.x - 2) * k); const row = await pixelsOfRow(ctx, shot.image, x0, (b.y + b.height / 2) * k, Math.ceil((b.width + 6) * k));
+    const ink = row.map((p, i) => (p[0] + p[1] + p[2] < 600 ? x0 + i : -1)).filter((i) => i >= 0);
+    assert.ok(ink.length, 'the button is in the picture');
+    assert.ok(Math.abs(ink[0] - b.x * k) <= 6 && Math.abs(ink[ink.length - 1] - (b.x + b.width) * k) <= 6, `ink from ${ink[0]} to ${ink[ink.length - 1]}, button at ${b.x * k} to ${(b.x + b.width) * k}`);
+  } finally { await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {}); await cdp.detach().catch(() => {}); }
   await tool('browser_close', { tab });
 });
 

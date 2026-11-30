@@ -13,6 +13,7 @@ function serveFixtures(dir = FIXTURES) {
     const srv = http.createServer((req, res) => {
       let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
       if (p === '/help') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end('<!doctype html><title>Help</title><h1>Help</h1><p>How to use the order desk.</p>'); return; }
+      if (p === '/slow') { const ms = Math.min(10000, Number(new URL(req.url, 'http://x').searchParams.get('ms')) || 1000); setTimeout(() => { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end('<!doctype html><title>Slow</title><h1>Slow page</h1><p>It took a while.</p>'); }, ms); return; } // answers after ms
       if (p === '/') p = '/browser-page.html';
       const f = path.join(dir, path.normalize(p).replace(/^[\\/]+/, ''));
       if (!f.startsWith(dir) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); res.end('not found'); return; }

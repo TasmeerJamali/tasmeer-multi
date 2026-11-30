@@ -23,8 +23,17 @@ const BROWSER_TOOLS = [{
   inputSchema: obj({ tab: TAB, browser: BROWSER }),
 }, {
   name: 'browser_screenshot',
-  description: 'A picture of what the tab shows now, saved as a PNG file.',
-  inputSchema: obj({ tab: TAB, browser: BROWSER }),
+  description: 'A picture of what the tab shows now, saved as a JPEG file. Give "zoom" (a box in pixels of the last screenshot) or "element" to see a part of the page bigger (up to 2x); click points stay in the whole-screen screenshot.',
+  inputSchema: obj({
+    zoom: obj({
+      x: { type: 'number', description: 'Pixels from the left of the last screenshot.' },
+      y: { type: 'number', description: 'Pixels from the top of the last screenshot.' },
+      width: { type: 'number', description: 'Width of the box, in pixels of the last screenshot.' },
+      height: { type: 'number', description: 'Height of the box, in pixels of the last screenshot.' },
+    }, ['x', 'y', 'width', 'height']),
+    element: { type: 'number', description: 'Or zoom on this element (a number from browser_read).' },
+    tab: TAB, browser: BROWSER,
+  }),
 }, {
   name: 'browser_click',
   description: 'Clicks like a person, by element number or by point.',

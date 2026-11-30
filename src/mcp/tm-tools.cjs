@@ -108,7 +108,7 @@ const text = (t, isError) => ({ content: [{ type: 'text', text: String(t) }], ..
 function answer(j) { // the app's words, plus the picture itself when it sent a screenshot (Claude runs only)
   const r = text(j.text);
   if (j.image && ENGINE !== 'codex') {
-    try { r.content.push({ type: 'image', data: fs.readFileSync(String(j.image)).toString('base64'), mimeType: 'image/png' }); } catch { /* the file is gone: the words still say where it was */ }
+    try { r.content.push({ type: 'image', data: fs.readFileSync(String(j.image)).toString('base64'), mimeType: /\.jpe?g$/i.test(String(j.image)) ? 'image/jpeg' : 'image/png' }); } catch { /* the file is gone: the words still say where it was */ }
   }
   return r;
 }

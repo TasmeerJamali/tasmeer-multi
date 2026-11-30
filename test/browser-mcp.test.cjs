@@ -82,6 +82,20 @@ test('a screenshot comes back as a picture for Claude and as a path for Codex', 
   } finally { b.close(); }
 });
 
+test('a .jpg picture is sent as image/jpeg', async () => {
+  const jpg = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'tm-shot-')), 'shot.jpg');
+  const bytes = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  fs.writeFileSync(jpg, bytes);
+  const b = await bridge({ text: 'saved at ' + jpg, image: jpg });
+  try {
+    const s = server({ TM_BROWSERS: '1', TM_BRIDGE_PORT: String(b.port), TM_BRIDGE_TOKEN: 'k1', TM_ENGINE: 'claude' });
+    try {
+      const r = (await s.ask('tools/call', { name: 'browser_screenshot', arguments: {} })).result;
+      assert.deepEqual(r.content[1], { type: 'image', data: bytes.toString('base64'), mimeType: 'image/jpeg' });
+    } finally { s.close(); }
+  } finally { b.close(); }
+});
+
 test('without the app the browser tools say they are off', async () => {
   const s = server({ TM_BROWSERS: '1' });
   try {

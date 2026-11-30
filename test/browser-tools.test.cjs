@@ -135,18 +135,19 @@ test('read shows the text and the numbered elements, never a password', async ()
   assert.ok(!out.includes('hunter2'));
 });
 
-test('a screenshot is saved as a PNG and old ones are cleared', async () => {
-  const c = ctx([personal], fakeHub({ shot: () => ({ tab: { ...TAB, id: 9 }, png: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]).toString('base64'), width: 1280, height: 720, scale: 1 }) }));
+test('a screenshot is saved as a .jpg and old ones of both kinds are cleaned', async () => {
+  const c = ctx([personal], fakeHub({ shot: () => ({ tab: { ...TAB, id: 9 }, jpeg: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 7]).toString('base64'), width: 1280, height: 720, scale: 1 }) }));
   const now = new Date(2026, 10, 30, 14, 5, 9).getTime();
   const old = path.join(c.shotsDir, 'shot-20261128-090000-3.png'); fs.writeFileSync(old, 'x');
+  const oldJpg = path.join(c.shotsDir, 'shot-20261128-090000-4.jpg'); fs.writeFileSync(oldJpg, 'x');
   const notes = path.join(c.shotsDir, 'notes.txt'); fs.writeFileSync(notes, 'x');
-  for (const f of [old, notes]) fs.utimesSync(f, new Date(now - 2 * 86400000), new Date(now - 2 * 86400000));
+  for (const f of [old, oldJpg, notes]) fs.utimesSync(f, new Date(now - 2 * 86400000), new Date(now - 2 * 86400000));
   const r = await runTool({ ...c, now: () => now }, 'browser_screenshot', {});
-  const file = path.join(c.shotsDir, 'shot-20261130-140509-9.png');
+  const file = path.join(c.shotsDir, 'shot-20261130-140509-9.jpg');
   assert.equal(r.image, file);
   assert.equal(r.text, `Screenshot of tab 9 "Orders" (1280x720), saved at ${file}. browser_click x and y are pixels in this picture.`);
-  assert.deepEqual([...fs.readFileSync(file).subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  assert.ok(!fs.existsSync(old), 'a 2-day-old screenshot is gone');
+  assert.deepEqual([...fs.readFileSync(file).subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.ok(!fs.existsSync(old) && !fs.existsSync(oldJpg), 'a 2-day-old screenshot, .png or .jpg, is gone');
   assert.ok(fs.existsSync(notes), 'only screenshots are cleared');
   assert.equal(cleanShots(path.join(c.shotsDir, 'missing'), now), 0);
 });
@@ -174,7 +175,7 @@ test('browser_list shows each connected browser with its tabs and the others in 
 
 test("the chat's engine rides along with acting commands only", async () => {
   const who = { name: 'Claude', color: '#d97757' };
-  const hub = fakeHub({ list: () => ({ tabs: [] }), wait: () => ({ tab: TAB, ready: true, waitedMs: 10 }), close: () => ({}), shot: () => ({ tab: TAB, png: '', width: 1, height: 1, scale: 1 }) });
+  const hub = fakeHub({ list: () => ({ tabs: [] }), wait: () => ({ tab: TAB, ready: true, waitedMs: 10 }), close: () => ({}), shot: () => ({ tab: TAB, jpeg: '', width: 1, height: 1, scale: 1 }) });
   const c = ctx([personal], hub, { who });
   for (const [tool, args] of [['browser_click', { element: 2 }], ['browser_type', { text: 'hi' }], ['browser_keys', { keys: 'Enter' }], ['browser_scroll', { direction: 'down' }],
     ['browser_read', {}], ['browser_open', { url: 'https://example.com' }], ['browser_screenshot', {}], ['browser_list', {}], ['browser_wait', {}], ['browser_close', { tab: 5 }]]) await runTool(c, tool, args);

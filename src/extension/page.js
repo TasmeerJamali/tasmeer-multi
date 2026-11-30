@@ -5,9 +5,12 @@
 //   is refused.
 // - Numbers belong to the read that made them. If the page changed since (another page, or the element was
 //   removed), a number is refused instead of clicking whatever now stands in its place.
-// Injected again before every command; it defines itself once per page.
+// Injected by the extension only when a page does not have it yet, or has an older one: it carries a version stamp
+// (the extension's version; a plain page without chrome.runtime, as in the tests, gets 'plain'), and redefines itself
+// when the stamp differs.
 (() => {
-  if (globalThis.__tmPage) return;
+  const V = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || 'plain';
+  if (globalThis.__tmPage && globalThis.__tmPage.v === V) return;
   const SELECTOR = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=tab], [role=menuitem], [contenteditable=""], [contenteditable=true], [onclick], [tabindex]:not([tabindex="-1"])';
   const ERR = {
     changed: 'The page changed since it was read; read it again (browser_read) for new numbers.',
@@ -94,6 +97,7 @@
   }
 
   globalThis.__tmPage = {
+    v: V,
     read({ maxText = 15000, maxElements = 300 } = {}) {
       const refs = new Map(); const elements = [];
       for (const el of document.querySelectorAll(SELECTOR)) {
@@ -117,6 +121,15 @@
       const b = r.el.getBoundingClientRect();
       if (b.width <= 0 || b.height <= 0) return { ok: false, error: ERR.changed }; // hidden since it was read
       return { ok: true, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), desc: `${kindOf(r.el)} "${nameOf(r.el)}"` };
+    },
+    // an element's box in CSS pixels, scrolled into view first (for a zoomed screenshot)
+    box(n) {
+      const r = resolve(n);
+      if (r.error) return { ok: false, error: r.error };
+      r.el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      const b = r.el.getBoundingClientRect();
+      if (b.width <= 0 || b.height <= 0) return { ok: false, error: ERR.changed };
+      return { ok: true, x: b.left, y: b.top, width: b.width, height: b.height };
     },
     prepareType(n, clear) {
       let el = deepActive();

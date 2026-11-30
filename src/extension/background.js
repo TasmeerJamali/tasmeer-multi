@@ -150,7 +150,8 @@ async function runCommand(cmd, args) {
   if (cmd === 'list') return list();
   if (cmd === 'open' && (args.tab === undefined || args.tab === null)) return withLimit(null, cmd, () => open(null, args));
   const tabId = await resolveTab(args.tab);
-  return enqueue(tabId, () => withLimit(tabId, cmd, () => fn(tabId, args), args));
+  const onPage = cmd !== 'open' && cmd !== 'close' && cmd !== 'wait';
+  return enqueue(tabId, () => withLimit(tabId, cmd, async () => { if (onPage) await ready(tabId); return fn(tabId, args); }, args));
 }
 async function resolveTab(tab) {
   if (tab === 'active' || tab === undefined || tab === null) {
@@ -188,11 +189,19 @@ function waitLoad(tabId, ms) {
     chrome.tabs.get(tabId).then((t) => { if (t.status === 'complete' && !t.pendingUrl) finish(true); }, () => finish(false));
   });
 }
-async function settle(tabId, before) { // after a click or Enter: wait for a page it started to load
-  await new Promise((r) => setTimeout(r, 300));
-  let t; try { t = await chrome.tabs.get(tabId); } catch { return; }
-  if (t.status === 'loading' || (t.url || '') !== before) await waitLoad(tabId, 15000);
+// After a click or a key: watch the tab for 120 ms; a page that started to load (or a new address) is waited for,
+// up to 15 s; otherwise it returns at once (it was 300 ms flat before).
+async function settleAfter(tabId, before) {
+  let started = false;
+  const onUpd = (id, info) => { if (id === tabId && (info.status === 'loading' || (info.url && info.url !== before))) started = true; };
+  chrome.tabs.onUpdated.addListener(onUpd);
+  try { await new Promise((r) => setTimeout(r, 120)); } finally { chrome.tabs.onUpdated.removeListener(onUpd); }
+  let t; try { t = await chrome.tabs.get(tabId); } catch { return { navigated: false }; }
+  if (started || t.status === 'loading' || (t.url || '') !== before) { await waitLoad(tabId, 15000); return { navigated: true }; }
+  return { navigated: false };
 }
+// A tab that is still loading: wait for it (up to 10 s) before a page command reads or acts on it.
+const ready = (tabId) => waitLoad(tabId, 10000);
 async function intoGroup(tabId, windowId) {
   try {
     const [g] = await chrome.tabGroups.query({ windowId, title: GROUP });
@@ -236,7 +245,7 @@ async function wait(tabId, { text, seconds }) {
   for (;;) {
     let t; try { t = await chrome.tabs.get(tabId); } catch { throw new Error(`Tab ${tabId} is not open any more.`); }
     let q = null;
-    if (t.status === 'complete') { try { q = await inPage(tabId, 'quiet', text || ''); } catch { q = null; } } // mid-navigation: try again
+    if (t.status === 'complete') { try { q = await inPage(tabId, 'quiet', [text || '']); } catch { q = null; } } // mid-navigation: try again
     if (q && q.quietMs >= 500 && Date.now() - t0 >= 500 && q.found) return { tab: await tabInfo(tabId), ready: true, waitedMs: Date.now() - t0 };
     if (Date.now() - t0 >= limit) return { tab: await tabInfo(tabId), ready: false, waitedMs: limit, found: !!(q && q.found), quiet: !!(q && q.quietMs >= 500) };
     await new Promise((r) => setTimeout(r, 250));
@@ -244,12 +253,27 @@ async function wait(tabId, { text, seconds }) {
 }
 
 // ---------- the page (page.js, in this extension's own isolated world) ----------
-async function inPage(tabId, method, ...args) {
-  try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['page.js'] });
-    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: (m, a) => globalThis.__tmPage[m](...a), args: [method, args] });
-    return res ? res.result : undefined;
-  } catch (e) {
+// One call into the page when its script is already there; the file goes in only when it is missing or older than
+// this extension (the version stamp), so a command is one executeScript, not two (Dec 2, 2026).
+async function callIn(tabId, frameId, file, global, method, args) {
+  const target = frameId ? { tabId, frameIds: [frameId] } : { tabId };
+  const run = () => chrome.scripting.executeScript({ target, func: async (g, m, a, v) => {
+    const o = globalThis[g];
+    if (!o || o.v !== v) return { missing: true };
+    return { r: await o[m](...a) };
+  }, args: [global, method, args, VERSION] });
+  let [res] = await run();
+  if (res && res.result && res.result.missing) {
+    await chrome.scripting.executeScript({ target, files: [file] });
+    [res] = await run();
+  }
+  if (!res || !res.result) return undefined;
+  if (res.result.missing) throw new Error(`The page script ${file} did not start in this page.`);
+  return res.result.r;
+}
+async function inPage(tabId, method, args = [], frameId = 0) {
+  try { return await callIn(tabId, frameId, 'page.js', '__tmPage', method, args); }
+  catch (e) {
     const t = await tabInfo(tabId);
     if (/cannot access|cannot be scripted|extensions gallery|chrome:\/\/|edge:\/\//i.test(String(e && e.message))) throw new Error(protectedSentence(t.url));
     throw e;
@@ -257,29 +281,23 @@ async function inPage(tabId, method, ...args) {
 }
 // ---------- the pointer (cursor.js): glides to each spot before the real input lands there ----------
 async function pointerCall(tabId, method, ...args) {
-  try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['cursor.js'] });
-    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: (m, a) => globalThis.__tmCursor[m](...a), args: [method, args] });
-    return r ? r.result : undefined;
-  } catch { return undefined; } // the pointer is a courtesy: the action itself still happens
+  try { return await callIn(tabId, 0, 'cursor.js', '__tmCursor', method, args); }
+  catch { return undefined; } // the pointer is a courtesy: the action itself still happens
 }
 // An element can move while the pointer glides (a banner sliding in, an image loading): find it again and follow
 // it, so the click lands on it and not where it was. A vanished element is an error, never a click on its old spot.
 async function follow(tabId, n, x, y, who) {
   for (let i = 0; i < 3; i += 1) {
-    const l = await inPage(tabId, 'locate', n, true);
+    const l = await inPage(tabId, 'locate', [n, true]);
     if (!l || !l.ok) throw new Error((l && l.error) || 'The page changed since it was read; read it again (browser_read) for new numbers.');
     if (Math.hypot(l.x - x, l.y - y) <= 3) return { x, y };
     x = l.x; y = l.y;
-    await pointTo(tabId, x, y, who);
+    await glide(tabId, x, y, who);
   }
   return { x, y };
 }
-async function pointTo(tabId, x, y, who) {
-  await pointerCall(tabId, 'show', who || null);
-  await pointerCall(tabId, 'moveTo', x, y);
-  await pointerCall(tabId, 'fadeSoon');
-}
+// show, move (140-380 ms by distance) and the fade timer in one call; resolves when the glide ends
+const glide = (tabId, x, y, who) => pointerCall(tabId, 'glide', who || null, x, y);
 
 // Is the focus in a password box, also inside a web component or a frame (the top page only sees the frame)?
 async function focusInPassword(tabId) {
@@ -300,7 +318,7 @@ async function focusInPassword(tabId) {
 }
 async function read(tabId) {
   await guard(tabId);
-  const r = await inPage(tabId, 'read', {});
+  const r = await inPage(tabId, 'read', [{}]);
   return { tab: await tabInfo(tabId), text: r.text, cut: r.cut, elements: r.elements };
 }
 
@@ -344,18 +362,18 @@ async function click(tabId, { n, x, y, who }) {
   if (await attach(tabId)) await new Promise((r) => setTimeout(r, 150));
   let px; let py; let target;
   if (n !== undefined && n !== null) {
-    const l = await inPage(tabId, 'locate', n);
+    const l = await inPage(tabId, 'locate', [n]);
     if (!l || !l.ok) throw new Error((l && l.error) || 'That element could not be found; read the page again.');
     px = l.x; py = l.y; target = l.desc;
   } else {
     const s = scales.get(tabId) || 1;
     px = Number(x) / s; py = Number(y) / s; target = `the point ${x}, ${y}`;
   }
-  await pointTo(tabId, px, py, who);
+  await glide(tabId, px, py, who);
   if (n !== undefined && n !== null) ({ x: px, y: py } = await follow(tabId, n, px, py, who)); // it may have moved while the pointer glided
   await pointerCall(tabId, 'press');
   await mouseClick(tabId, px, py);
-  await settle(tabId, before);
+  await settleAfter(tabId, before);
   touch(tabId);
   return { tab: await tabInfo(tabId), target };
 }
@@ -401,26 +419,26 @@ async function keys(tabId, { keys: list, who }) {
   if (!combos.length) throw new Error('Say which keys to press ("keys"), like "Enter" or "ctrl+a".');
   const parsed = combos.map((c) => ({ c, k: parseKey(c) }));
   await attach(tabId);
-  if (await pointerCall(tabId, 'where')) { await pointerCall(tabId, 'show', who || null); await pointerCall(tabId, 'fadeSoon'); }
+  await pointerCall(tabId, 'keep', who || null); // the pointer stays where it is (if it was shown), tag and fade timer renewed
   for (const { c, k } of parsed) {
     if (!SAFE_IN_PASSWORD.has(c.toLowerCase()) && await focusInPassword(tabId)) throw new Error(PASSWORD);
     await pressKey(tabId, k);
   }
-  await settle(tabId, before);
+  await settleAfter(tabId, before);
   touch(tabId);
   return { tab: await tabInfo(tabId) };
 }
 async function type(tabId, { n, text, clear, submit, who }) {
   const before = (await guard(tabId)).url;
-  const p = await inPage(tabId, 'prepareType', n === undefined ? null : n, !!clear);
+  const p = await inPage(tabId, 'prepareType', [n === undefined ? null : n, !!clear]);
   if (!p || !p.ok) throw new Error((p && p.error) || PASSWORD);
   if (await focusInPassword(tabId)) throw new Error(PASSWORD); // focus in a frame's password box: the top page cannot see it
   await attach(tabId);
   const spot = await inPage(tabId, 'focusPoint');
-  if (spot) await pointTo(tabId, spot.x, spot.y, who);
+  if (spot) await glide(tabId, spot.x, spot.y, who);
   await pointerCall(tabId, 'typing', true);
   try { await typeNow(tabId, { text, clear }); } finally { await pointerCall(tabId, 'typing', false); }
-  if (submit) { await pressKey(tabId, { ...NAMED.enter, modifiers: 0 }); await settle(tabId, before); }
+  if (submit) { await pressKey(tabId, { ...NAMED.enter, modifiers: 0 }); await settleAfter(tabId, before); }
   touch(tabId);
   return { tab: await tabInfo(tabId) };
 }
@@ -437,7 +455,7 @@ async function scroll(tabId, { direction, amount, n, x, y, who }) {
   // over what: the element, else the point in the last screenshot, else where the pointer is, else mid-page
   let px; let py;
   if (n !== undefined && n !== null) {
-    const l = await inPage(tabId, 'locate', n, true);
+    const l = await inPage(tabId, 'locate', [n, true]);
     if (!l || !l.ok) throw new Error((l && l.error) || 'That element could not be found; read the page again.');
     px = l.x; py = l.y;
   } else if (x !== undefined && x !== null && y !== undefined && y !== null) {
@@ -446,13 +464,22 @@ async function scroll(tabId, { direction, amount, n, x, y, who }) {
     const w = await pointerCall(tabId, 'where');
     if (w) { px = w.x; py = w.y; } else { px = Math.round(vp.clientWidth / 2); py = Math.round(vp.clientHeight / 2); }
   }
-  await pointTo(tabId, px, py, who);
+  await glide(tabId, px, py, who);
   if (n !== undefined && n !== null) ({ x: px, y: py } = await follow(tabId, n, px, py, who));
-  const before = await inPage(tabId, 'scrollState', px, py);
+  const before = await inPage(tabId, 'scrollState', [px, py]);
   const dy = Math.max(1, Math.round(Number(amount) || vp.clientHeight * 0.85));
   await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: px, y: py, deltaX: 0, deltaY: direction === 'up' ? -dy : dy });
-  await new Promise((r) => setTimeout(r, 450)); // a wheel scroll glides for a moment
-  const after = await inPage(tabId, 'scrollState', px, py);
+  // a wheel scroll glides for a moment: read the state every 60 ms until it has stopped (two equal reads after a
+  // change), or nothing moved for 300 ms, or 1.2 s have passed
+  const sig = (st) => JSON.stringify([st.winY, st.pane && st.pane.top, st.pane && st.pane.left]);
+  let after = before; let prev = sig(before); let changed = false; const t0 = Date.now();
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 60));
+    after = await inPage(tabId, 'scrollState', [px, py]);
+    const cur = sig(after);
+    if (cur !== prev) { changed = true; prev = cur; continue; }
+    if (changed || Date.now() - t0 >= 300 || Date.now() - t0 >= 1200) break;
+  }
   const paneMoved = !!(before.pane && after.pane && (before.pane.top !== after.pane.top || before.pane.left !== after.pane.left));
   const pageMoved = before.winY !== after.winY;
   touch(tabId);
@@ -462,42 +489,75 @@ async function scroll(tabId, { direction, amount, n, x, y, who }) {
 
 
 // ---------- screenshots ----------
-function pngSize(b64) {
-  const bin = atob(b64.slice(0, 44));
-  const u32 = (i) => ((bin.charCodeAt(i) << 24) | (bin.charCodeAt(i + 1) << 16) | (bin.charCodeAt(i + 2) << 8) | bin.charCodeAt(i + 3)) >>> 0;
-  return { w: u32(16), h: u32(20) };
+// Chrome does the shrinking: the clip's scale makes the picture's longer side the screen's own pixels, at most 1568
+// (a JPEG at quality 80; no decode and re-encode here). The page is measured in CSS pixels; the picture comes out
+// clip size x scale x the display's pixel ratio.
+const bigger = (a, b) => (a > b ? a : b);
+function jpegSize(b64) { // width and height from the picture's own header (its start frame), null when not found
+  try {
+    const bin = atob(b64.slice(0, 16000)); let i = 2;
+    while (i + 9 < bin.length) {
+      if (bin.charCodeAt(i) !== 0xff) return null;
+      const mk = bin.charCodeAt(i + 1);
+      if (mk >= 0xc0 && mk <= 0xcf && mk !== 0xc4 && mk !== 0xc8 && mk !== 0xcc) return { h: (bin.charCodeAt(i + 5) << 8) | bin.charCodeAt(i + 6), w: (bin.charCodeAt(i + 7) << 8) | bin.charCodeAt(i + 8) };
+      i += 2 + ((bin.charCodeAt(i + 2) << 8) | bin.charCodeAt(i + 3));
+    }
+  } catch { /* not a picture we can read: the formula's size stands */ }
+  return null;
 }
-async function toBase64(buf) {
-  const bytes = new Uint8Array(buf); let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-async function shrink(b64, w, h) {
-  const k = MAX_SIDE / Math.max(w, h);
-  const W = Math.max(1, Math.round(w * k)); const H = Math.max(1, Math.round(h * k));
-  const bmp = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
-  const c = new OffscreenCanvas(W, H);
-  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, W, H);
-  return { png: await toBase64(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()), w: W, h: H };
-}
-async function shot(tabId) {
+async function shot(tabId, { zoom, n } = {}) {
   await guard(tabId);
   await chrome.tabs.update(tabId, { active: true }); // a tab draws only when it is the one showing
   await attach(tabId);
-  await pointerCall(tabId, 'hide'); // pictures show the page, not the pointer
-  let r;
-  try {
-    const capture = cdp(tabId, 'Page.captureScreenshot', { format: 'png' });
-    r = await Promise.race([capture, new Promise((_r, j) => setTimeout(() => j(new Error('The browser did not draw this tab in time (is its window minimized?).')), 15000))]);
-  } finally { await pointerCall(tabId, 'unhide'); }
-  let png = r.data; let { w, h } = pngSize(png);
-  if (Math.max(w, h) > MAX_SIDE) { const s = await shrink(png, w, h); png = s.png; w = s.w; h = s.h; }
+  let el = null; // an element to zoom on: its box in CSS pixels (measured before the page is measured: it may scroll)
+  if (!zoom && n !== undefined && n !== null) {
+    el = await inPage(tabId, 'box', [n]);
+    if (!el || !el.ok) throw new Error((el && el.error) || 'That element could not be found; read the page again.');
+  }
   const m = await cdp(tabId, 'Page.getLayoutMetrics');
-  const cssWidth = (m.cssLayoutViewport || m.layoutViewport).clientWidth || w;
-  const scale = w / cssWidth;
-  scales.set(tabId, scale);
+  const css = m.cssLayoutViewport || m.layoutViewport; // CSS pixels
+  const cssW = css.clientWidth; const cssH = css.clientHeight;
+  const dpr = Number((await cdp(tabId, 'Runtime.evaluate', { expression: 'devicePixelRatio', returnByValue: true })).result.value) || 1; // layout metrics are in CSS pixels at any scaling
+  const offX = (m.cssVisualViewport && m.cssVisualViewport.pageX) || 0; const offY = (m.cssVisualViewport && m.cssVisualViewport.pageY) || 0;
+  const fullSide = Math.min(MAX_SIDE, bigger(cssW, cssH) * dpr); // longer side of a whole-screen picture
+  const k = scales.get(tabId) || fullSide / bigger(cssW, cssH); // click scale: picture pixels per CSS pixel
+  // the region to draw, in CSS pixels, and the zoom over the whole-screen picture (up to 2x)
+  let region = { x: 0, y: 0, width: cssW, height: cssH }; let zoomed = false; let factor = 1;
+  let box = null;
+  if (zoom) box = { x: Number(zoom.x) / k, y: Number(zoom.y) / k, width: Number(zoom.width) / k, height: Number(zoom.height) / k };
+  else if (el) { const pad = 8; box = { x: el.x - pad, y: el.y - pad, width: el.width + 2 * pad, height: el.height + 2 * pad }; }
+  if (box) {
+    const x0 = Math.max(0, box.x); const y0 = Math.max(0, box.y);
+    const x1 = Math.min(cssW, box.x + box.width); const y1 = Math.min(cssH, box.y + box.height);
+    if (!(x1 - x0 >= 1) || !(y1 - y0 >= 1)) throw new Error('That region is outside the screenshot (or empty): give x, y, width and height in pixels of the last screenshot.');
+    region = { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }; zoomed = true;
+    factor = Math.min(2, MAX_SIDE / (bigger(region.width, region.height) * k));
+  }
+  const regionLong = bigger(region.width, region.height);
+  const wantSide = zoomed ? Math.min(MAX_SIDE, regionLong * k * factor) : fullSide;
+  const scale = wantSide / (regionLong * dpr); // clip.scale: Chrome multiplies it by the pixel ratio as well
+  await pointerCall(tabId, 'hide'); // pictures show the page, not the pointer
+  let r; let w; let h;
+  try {
+    const draw = async (sc) => {
+      const clip = { x: offX + region.x, y: offY + region.y, width: region.width, height: region.height, scale: sc };
+      const capture = cdp(tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: 80, optimizeForSpeed: true, clip });
+      return Promise.race([capture, new Promise((_r, j) => setTimeout(() => j(new Error('The browser did not draw this tab in time (is its window minimized?).')), 15000))]);
+    };
+    r = await draw(scale);
+    // the picture's own size is what click points are measured in: read it, and if Chrome drew it at another size than
+    // the formula says (a display scaling this browser did not report to us), draw it once more with the scale corrected
+    let real = jpegSize(r.data);
+    if (real && Math.abs(Math.max(real.w, real.h) - wantSide) > 2) {
+      r = await draw(scale * wantSide / Math.max(real.w, real.h));
+      real = jpegSize(r.data);
+    }
+    w = real ? real.w : Math.max(1, Math.round(region.width * scale * dpr)); h = real ? real.h : Math.max(1, Math.round(region.height * scale * dpr));
+  } finally { await pointerCall(tabId, 'unhide'); }
+  const pixelsPerCss = w / region.width;
+  if (!zoomed) scales.set(tabId, w / cssW); // a zoomed picture leaves the click scale alone
   touch(tabId);
-  return { tab: await tabInfo(tabId), png, width: w, height: h, scale };
+  return { tab: await tabInfo(tabId), jpeg: r.data, width: w, height: h, scale: pixelsPerCss };
 }
 
 // ---------- events ----------

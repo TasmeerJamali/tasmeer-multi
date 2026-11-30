@@ -91,7 +91,7 @@ function cleanShots(dir, now, maxAgeMs = 86400000) {
   let names = []; try { names = fs.readdirSync(dir); } catch { return 0; }
   let n = 0;
   for (const f of names) {
-    if (!/^shot-.*\.png$/.test(f)) continue;
+    if (!/^shot-.*\.(png|jpg)$/.test(f)) continue;
     const p = path.join(dir, f);
     try { if (fs.statSync(p).mtimeMs < now - maxAgeMs) { fs.unlinkSync(p); n += 1; } } catch { /* in use or gone */ }
   }
@@ -101,8 +101,8 @@ const two = (n) => String(n).padStart(2, '0');
 function shotFile(dir, at, tabId) {
   const d = new Date(at);
   const base = `shot-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}-${tabId}`;
-  let f = path.join(dir, base + '.png'); let i = 2;
-  while (fs.existsSync(f)) f = path.join(dir, `${base}-${i++}.png`);
+  let f = path.join(dir, base + '.jpg'); let i = 2;
+  while (fs.existsSync(f)) f = path.join(dir, `${base}-${i++}.jpg`);
   return f;
 }
 
@@ -169,7 +169,8 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
     cleanShots(shotsDir, at);
     fs.mkdirSync(shotsDir, { recursive: true });
     const file = shotFile(shotsDir, at, t.id);
-    fs.writeFileSync(file, Buffer.from(String(data.png || ''), 'base64'));
+    fs.writeFileSync(file, Buffer.from(String(data.jpeg || ''), 'base64'));
+    if (sent.zoom || sent.n !== undefined) return { text: `Zoomed screenshot of tab ${t.id} "${clip(t.title, 120)}" (${data.width}x${data.height}), saved at ${file}. It shows a closer look; browser_click x and y still mean pixels in the last whole-screen screenshot.`, image: file };
     return { text: `Screenshot of tab ${t.id} "${clip(t.title, 120)}" (${data.width}x${data.height}), saved at ${file}. browser_click x and y are pixels in this picture.`, image: file };
   }
   const head = `${r.label}, tab ${t.id}:`;

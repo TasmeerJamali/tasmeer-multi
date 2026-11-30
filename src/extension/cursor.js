@@ -2,9 +2,11 @@
 // before the real click or wheel lands there, shows a ring on a click, a caret while typing, and a tag saying who
 // is acting (Claude or GPT). It is drawn by Tasmeer Multi's extension (the real mouse never moves), sits in the
 // page's top layer (above modal dialogs), lets every click through, hides for screenshots, and fades when the
-// chat goes quiet. Injected into the extension's isolated world before each command; it defines itself once.
+// chat goes quiet. Injected into the extension's isolated world only when a page has none yet or an older one: it
+// carries a version stamp (the extension's version) and redefines itself when the stamp differs.
 (() => {
-  if (globalThis.__tmCursor) return;
+  const V = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || 'plain';
+  if (globalThis.__tmCursor && globalThis.__tmCursor.v === V) return;
   const INK = '#0b0b0d';
   let host = null; let root = null; let pos = null; let fadeTimer = null;
   let who = { name: 'Tasmeer Multi', color: '#9aa0a6' };
@@ -15,6 +17,7 @@
 
   function build() {
     if (host && host.isConnected) return;
+    for (const old of document.querySelectorAll('tm-pointer')) old.remove(); // one left by an older version of this script
     host = document.createElement('tm-pointer');
     hard(host, { all: 'initial', display: 'block', position: 'fixed', inset: 'auto', left: '0px', top: '0px', width: '0px', height: '0px',
       margin: '0px', padding: '0px', border: '0px', background: 'transparent', overflow: 'visible', 'pointer-events': 'none',
@@ -51,22 +54,32 @@
   }
   function wake() { clearTimeout(fadeTimer); part('.p').style.opacity = '1'; }
 
+  async function moveTo(x, y) {
+    build(); toTop(); wake();
+    const p = part('.p'); const to = { x, y };
+    const from = pos || { x: x - 90, y: y + 60 };
+    const ms = Math.max(140, Math.min(380, 100 + 0.35 * Math.hypot(x - from.x, y - from.y))); // 140-380 ms by distance
+    p.style.transform = at(to);
+    pos = to;
+    const anim = p.animate([{ transform: at(from) }, { transform: at(to) }], { duration: ms, easing: 'cubic-bezier(.2,.7,.2,1)' });
+    await Promise.race([anim.finished.catch(() => {}), wait(ms + 150)]); // a hidden tab may never finish it
+  }
   globalThis.__tmCursor = {
+    v: V,
     show(w) {
       if (w && w.name) who = { name: String(w.name), color: String(w.color || who.color) };
       build(); paint(); toTop(); wake();
       if (pos) part('.p').style.transform = at(pos);
     },
-    async moveTo(x, y) {
-      build(); toTop(); wake();
-      const p = part('.p'); const to = { x, y };
-      const from = pos || { x: x - 90, y: y + 60 };
-      const ms = Math.max(220, Math.min(520, 140 + Math.hypot(x - from.x, y - from.y) * 0.5));
-      p.style.transform = at(to);
-      pos = to;
-      const anim = p.animate([{ transform: at(from) }, { transform: at(to) }], { duration: ms, easing: 'cubic-bezier(.2,.7,.2,1)' });
-      await Promise.race([anim.finished.catch(() => {}), wait(ms + 150)]); // a hidden tab may never finish it
+    moveTo,
+    // show, move and start the fade timer in one call; resolves when the glide ends
+    async glide(w, x, y) {
+      this.show(w);
+      await moveTo(x, y);
+      this.fadeSoon();
     },
+    // keys: the pointer stays where it is, if it was shown; its tag and fade timer are renewed (false: no pointer yet)
+    keep(w) { if (!pos) return false; this.show(w); this.fadeSoon(); return true; },
     press() {
       if (!root) return;
       part('.ring').animate([{ transform: 'scale(.4)', opacity: 0.75 }, { transform: 'scale(1.7)', opacity: 0 }], { duration: 420, easing: 'ease-out' });
