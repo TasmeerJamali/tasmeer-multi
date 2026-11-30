@@ -240,6 +240,20 @@ async function inPage(tabId, method, ...args) {
     throw e;
   }
 }
+// ---------- the pointer (cursor.js): glides to each spot before the real input lands there ----------
+async function pointerCall(tabId, method, ...args) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['cursor.js'] });
+    const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: (m, a) => globalThis.__tmCursor[m](...a), args: [method, args] });
+    return r ? r.result : undefined;
+  } catch { return undefined; } // the pointer is a courtesy: the action itself still happens
+}
+async function pointTo(tabId, x, y, who) {
+  await pointerCall(tabId, 'show', who || null);
+  await pointerCall(tabId, 'moveTo', x, y);
+  await pointerCall(tabId, 'fadeSoon');
+}
+
 // Is the focus in a password box, also inside a web component or a frame (the top page only sees the frame)?
 async function focusInPassword(tabId) {
   let res;
@@ -297,7 +311,7 @@ async function mouseClick(tabId, x, y) {
   await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
   await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
 }
-async function click(tabId, { n, x, y }) {
+async function click(tabId, { n, x, y, who }) {
   const before = (await guard(tabId)).url;
   // attach first, then find the point: the bar Chrome shows on attach can move the page under it
   if (await attach(tabId)) await new Promise((r) => setTimeout(r, 150));
@@ -310,6 +324,8 @@ async function click(tabId, { n, x, y }) {
     const s = scales.get(tabId) || 1;
     px = Number(x) / s; py = Number(y) / s; target = `the point ${x}, ${y}`;
   }
+  await pointTo(tabId, px, py, who);
+  await pointerCall(tabId, 'press');
   await mouseClick(tabId, px, py);
   await settle(tabId, before);
   touch(tabId);
@@ -351,12 +367,13 @@ async function pressKey(tabId, k) {
   await cdp(tabId, 'Input.dispatchKeyEvent', { type: k.text ? 'keyDown' : 'rawKeyDown', ...base, ...(k.text ? { text: k.text, unmodifiedText: k.text } : {}) });
   await cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
 }
-async function keys(tabId, { keys: list }) {
+async function keys(tabId, { keys: list, who }) {
   const before = (await guard(tabId)).url;
   const combos = String(list || '').trim().split(/\s+/).filter(Boolean);
   if (!combos.length) throw new Error('Say which keys to press ("keys"), like "Enter" or "ctrl+a".');
   const parsed = combos.map((c) => ({ c, k: parseKey(c) }));
   await attach(tabId);
+  if (await pointerCall(tabId, 'where')) { await pointerCall(tabId, 'show', who || null); await pointerCall(tabId, 'fadeSoon'); }
   for (const { c, k } of parsed) {
     if (!SAFE_IN_PASSWORD.has(c.toLowerCase()) && await focusInPassword(tabId)) throw new Error(PASSWORD);
     await pressKey(tabId, k);
@@ -365,18 +382,24 @@ async function keys(tabId, { keys: list }) {
   touch(tabId);
   return { tab: await tabInfo(tabId) };
 }
-async function type(tabId, { n, text, clear, submit }) {
+async function type(tabId, { n, text, clear, submit, who }) {
   const before = (await guard(tabId)).url;
   const p = await inPage(tabId, 'prepareType', n === undefined ? null : n, !!clear);
   if (!p || !p.ok) throw new Error((p && p.error) || PASSWORD);
   if (await focusInPassword(tabId)) throw new Error(PASSWORD); // focus in a frame's password box: the top page cannot see it
   await attach(tabId);
-  const words = String(text == null ? '' : text);
-  if (words) await cdp(tabId, 'Input.insertText', { text: words });
-  else if (clear) await pressKey(tabId, { ...NAMED.backspace, modifiers: 0 });
+  const spot = await inPage(tabId, 'focusPoint');
+  if (spot) await pointTo(tabId, spot.x, spot.y, who);
+  await pointerCall(tabId, 'typing', true);
+  try { await typeNow(tabId, { text, clear }); } finally { await pointerCall(tabId, 'typing', false); }
   if (submit) { await pressKey(tabId, { ...NAMED.enter, modifiers: 0 }); await settle(tabId, before); }
   touch(tabId);
   return { tab: await tabInfo(tabId) };
+}
+async function typeNow(tabId, { text, clear }) {
+  const words = String(text == null ? '' : text);
+  if (words) await cdp(tabId, 'Input.insertText', { text: words });
+  else if (clear) await pressKey(tabId, { ...NAMED.backspace, modifiers: 0 });
 }
 async function scroll(tabId, { direction, amount }) {
   await guard(tabId);
@@ -414,8 +437,12 @@ async function shot(tabId) {
   await guard(tabId);
   await chrome.tabs.update(tabId, { active: true }); // a tab draws only when it is the one showing
   await attach(tabId);
-  const capture = cdp(tabId, 'Page.captureScreenshot', { format: 'png' });
-  const r = await Promise.race([capture, new Promise((_r, j) => setTimeout(() => j(new Error('The browser did not draw this tab in time (is its window minimized?).')), 15000))]);
+  await pointerCall(tabId, 'hide'); // pictures show the page, not the pointer
+  let r;
+  try {
+    const capture = cdp(tabId, 'Page.captureScreenshot', { format: 'png' });
+    r = await Promise.race([capture, new Promise((_r, j) => setTimeout(() => j(new Error('The browser did not draw this tab in time (is its window minimized?).')), 15000))]);
+  } finally { await pointerCall(tabId, 'unhide'); }
   let png = r.data; let { w, h } = pngSize(png);
   if (Math.max(w, h) > MAX_SIDE) { const s = await shrink(png, w, h); png = s.png; w = s.w; h = s.h; }
   const m = await cdp(tabId, 'Page.getLayoutMetrics');

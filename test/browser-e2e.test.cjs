@@ -12,6 +12,7 @@ const { serveFixtures, launch } = require('./helpers/browser.cjs');
 const { writeCopy, extensionId, kidOf } = require('../src/browsers/setup.js');
 const { createHub } = require('../src/browsers/hub.js');
 const { runTool } = require('../src/browsers/tools.js');
+const { pixelAt } = require('./helpers/png.cjs');
 
 const SKIP = !process.env.TM_E2E;
 const SRC = path.join(__dirname, '..', 'src', 'extension');
@@ -25,7 +26,8 @@ let site; let hub; let ctx; let sw; let key; let helloMsg; let shotsDir;
 const run = {};
 function makeHub() { return createHub({ ports: [PORT], extensionId: extensionId(manifest.key), pairingFor: (kid) => (kid === kidOf(key) ? { id: ID, key } : null), labelFor: () => LABEL }); }
 const rows = () => [{ id: ID, label: LABEL, browser: 'Chromium', profile: 'Test', state: hub.isConnected(ID) ? 'connected' : 'closed', allowed: true, paired: true, update: false }];
-const tool = (name, args = {}) => runTool({ hub, rows: rows(), run, shotsDir }, name, args);
+const WHO = { name: 'Claude', color: '#d97757' }; // the chat acting, as the app passes it
+const tool = (name, args = {}) => runTool({ hub, rows: rows(), run, shotsDir, who: WHO }, name, args);
 const num = (text, name) => { const m = new RegExp(`\\[(\\d+)\\] [a-z ]+ "${name}"`).exec(text); assert.ok(m, `no element "${name}" in:\n${text}`); return Number(m[1]); };
 async function openFixture(tag) {
   const r = await tool('browser_open', { url: `${site.url}/browser-page.html?t=${tag}` });
@@ -148,6 +150,71 @@ test('the debugger lets go after the idle time', { skip: SKIP }, async () => {
   assert.equal(await attached(tab), true, 'attached while acting');
   await sleep(2500); // idleMs is 1500 in this copy
   assert.equal(await attached(tab), false, 'let go after the idle time');
+  await tool('browser_close', { tab });
+});
+
+// The pointer (Dec 1, 2026): what the chat does, you can watch. Read from the page's side (the pointer lives in
+// the page's own DOM, in an open shadow root).
+const pointerAt = (page, sel) => page.evaluate((s) => {
+  const h = document.querySelector('tm-pointer'); if (!h || !h.shadowRoot) return null;
+  const p = h.shadowRoot.querySelector('.p'); const m = new DOMMatrixReadOnly(getComputedStyle(p).transform);
+  const b = s ? document.querySelector(s).getBoundingClientRect() : null;
+  const cs = getComputedStyle(h);
+  return { label: h.shadowRoot.querySelector('.tag').textContent.trim(), x: m.m41 + 2, y: m.m42 + 2, cx: b && b.left + b.width / 2, cy: b && b.top + b.height / 2, display: cs.display, opacity: cs.opacity, top: h.matches(':popover-open') };
+}, sel || null);
+
+test('the pointer glides to the spot and the click lands there', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('pointer');
+  await tool('browser_click', { element: num((await tool('browser_read')).text, 'Clicked 0') });
+  const p = await pointerAt(page, '#count');
+  assert.ok(p, 'there is a pointer');
+  assert.equal(p.label, 'Claude');
+  assert.ok(Math.abs(p.x - p.cx) <= 2 && Math.abs(p.y - p.cy) <= 2, JSON.stringify(p));
+  assert.equal(await page.textContent('#count'), 'Clicked 1');
+  await tool('browser_close', { tab });
+});
+
+test('the pointer never blocks the page or shows up in reads', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('through');
+  const before = (await tool('browser_read')).text;
+  await tool('browser_click', { element: num(before, 'Clicked 0') });
+  const p = await pointerAt(page, '#count');
+  await page.mouse.click(p.cx, p.cy); // a real click on the very spot the pointer sits on
+  assert.equal(await page.textContent('#count'), 'Clicked 2');
+  const after = (await tool('browser_read')).text;
+  assert.ok(!after.includes('Claude'), 'the pointer is not in the page text');
+  assert.equal((after.match(/^\[\d+\]/gm) || []).length, (before.match(/^\[\d+\]/gm) || []).length, 'nor numbered');
+  await tool('browser_close', { tab });
+});
+
+test('the pointer shows above a modal dialog', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('dialog');
+  await tool('browser_click', { element: num((await tool('browser_read')).text, 'Open the dialog') });
+  await tool('browser_click', { element: num((await tool('browser_read')).text, 'OK in the dialog') });
+  assert.equal(await page.textContent('#dlg-ok'), 'OK pressed');
+  const p = await pointerAt(page, '#dlg-ok');
+  assert.equal(p.top, true, 'in the top layer, over the dialog');
+  await tool('browser_close', { tab });
+});
+
+test('a screenshot never shows the pointer', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('shot');
+  await tool('browser_click', { element: num((await tool('browser_read')).text, 'Clicked 0') });
+  const p = await pointerAt(page, '#count');
+  const shot = await tool('browser_screenshot');
+  const scale = Number(/\((\d+)x\d+\)/.exec(shot.text)[1]) / (await page.evaluate(() => innerWidth));
+  const [r, g, b] = pixelAt(fs.readFileSync(shot.image), (p.x + 3) * scale, (p.y + 8) * scale); // inside the arrow
+  assert.ok(!(Math.abs(r - 217) < 40 && Math.abs(g - 119) < 40 && Math.abs(b - 87) < 40), `the arrow's colour is in the picture: ${r},${g},${b}`);
+  assert.notEqual((await pointerAt(page)).display, 'none', 'and it is back after the picture');
+  await tool('browser_close', { tab });
+});
+
+test('page CSS cannot hide the pointer', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('css');
+  await tool('browser_click', { element: num((await tool('browser_read')).text, 'Clicked 0') });
+  const p = await pointerAt(page);
+  assert.notEqual(p.display, 'none');
+  assert.equal(p.opacity, '1');
   await tool('browser_close', { tab });
 });
 

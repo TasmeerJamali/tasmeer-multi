@@ -7,6 +7,8 @@
   body { font: 14px system-ui, sans-serif; margin: 24px; }
   form { display: grid; gap: 8px; max-width: 360px; margin-top: 16px; }
   #spacer { height: 3000px; }
+  /* a page that tries to hide anything it does not know: the pointer must still show */
+  tm-pointer { display: none !important; opacity: 0 !important; }
 </style>
 </head>
 <body>
@@ -28,6 +30,8 @@
 <!-- password boxes that do not look like one at first sight: shown as text, inside a web component, inside a frame -->
 <input id="shown" type="text" name="password" aria-label="Password, shown" value="hunter3">
 <pw-box id="pwbox"></pw-box>
+<button id="open-dlg" type="button" onclick="document.getElementById('dlg').showModal()">Open the dialog</button>
+<dialog id="dlg"><p>A modal dialog</p><button id="dlg-ok" type="button" onclick="this.textContent = 'OK pressed'">OK in the dialog</button></dialog>
 <iframe id="login" src="/browser-frame.html" title="Sign in" style="width: 320px; height: 90px; border: 1px solid #ccc"></iframe>
 <div id="spacer"></div>
 <p id="bottom">Bottom of the page</p>

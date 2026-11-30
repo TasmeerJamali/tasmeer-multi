@@ -124,5 +124,13 @@
       return { ok: true };
     },
     focusInfo() { return { password: isPassword(deepActive()) }; },
+    // where the focused box is, for the pointer (null when nothing visible has the focus)
+    focusPoint() {
+      let a = document.activeElement;
+      if (!a || a === document.body || a === document.documentElement) return null;
+      const b = a.getBoundingClientRect();
+      if (b.width <= 0 || b.height <= 0) return null;
+      return { x: Math.round(b.left + Math.min(b.width / 2, 24)), y: Math.round(b.top + b.height / 2) };
+    },
   };
 })();
