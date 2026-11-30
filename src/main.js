@@ -12,6 +12,9 @@ const history = require('./history');
 const voice = require('./voice');
 const agy = require('./agy');
 const mixed = require('./mixed');
+const { createBrowsers } = require('./browsers/service'); // loads `ws` only when it starts: a missing package never stops the app
+const { runBrowserSetup } = require('./browsers/policy');
+const { findProfiles } = require('./browsers/profiles');
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
 const mixedOf = (k) => (isMixed(k) ? mixed.get(k.slice(6)) : null);
 
@@ -83,11 +86,11 @@ function chatPrefs(key, eng) {
   if (isMixed(key)) { // any Claude or Codex account answers a mixed chat
     let a = getAcct(p.accountId);
     if (!a || !mixed.ENGINES.includes(a.engine)) a = getAcct(prefs.lastAccount.claude) || getAcct('main-claude');
-    return { accountId: a.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '' };
+    return { accountId: a.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '', browsers: p.browsers !== false };
   }
   let acct = getAcct(p.accountId);
   if (!acct || acct.engine !== eng) acct = getAcct(prefs.lastAccount[eng]) || getAcct(`main-${eng}`);
-  return { accountId: acct.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '' };
+  return { accountId: acct.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '', browsers: p.browsers !== false };
 }
 // Two logins reporting the exact same limits at the same moment are almost certainly one account.
 function pushAccounts() {
@@ -416,6 +419,7 @@ ipcMain.handle('set-prefs', (_e, key, patch) => {
   if (key === 'new') {
     if ('accountId' in patch && getAcct(patch.accountId)) { if (getAcct(prefs.draft.accountId)?.engine !== getAcct(patch.accountId).engine) { prefs.draft.model = ''; prefs.draft.effort = ''; } prefs.draft.accountId = patch.accountId; view = { key: 'new', engine: getAcct(patch.accountId).engine }; }
     for (const k of ['mode', 'model', 'cwd', 'effort']) if (k in patch) prefs.draft[k] = patch[k];
+    if ('browsers' in patch) prefs.draft.browsers = !!patch.browsers; // this chat's globe: the browser tools on or off
     savePrefs(); pushPrefsFor('new'); return true;
   }
   const s = sessions.find((x) => x.key === key); if (!s) return false;
@@ -427,6 +431,7 @@ ipcMain.handle('set-prefs', (_e, key, patch) => {
     cur.accountId = a.id; prefs.lastAccount[a.engine] = a.id;
   }
   if ('mode' in patch) cur.mode = patch.mode;
+  if ('browsers' in patch) cur.browsers = !!patch.browsers;
   if ('effort' in patch) cur.effort = String(patch.effort || '').replace(/[^a-z]/g, '').slice(0, 12);
   if ('model' in patch) cur.model = String(patch.model || '').replace(/[^\w.:\-[\]]/g, '').slice(0, 60);
   prefs.chat[key] = cur; savePrefs(); pushPrefsFor(key, s.engine);
@@ -691,7 +696,11 @@ function startRun(key, prompt, opts = {}) {
   // In a mixed chat the engine that answers is first told what the other engines did since it last spoke.
   let sendPrompt = prompt;
   if (mx) { const head = mixed.catchUp(mx, acct.engine, usDate); if (head) sendPrompt = head + '\n\n' + prompt; }
-  chat.chrome = prefs.chrome !== false; chat.effort = p.effort || '';
+  // Browsers (Nov 30, 2026): once one of the user's own browsers is plugged in, Claude runs drop Claude in Chrome
+  // and every Claude or GPT chat follows its own globe switch (src/browsers/policy.js).
+  const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: prefs.chrome !== false });
+  chat.chrome = bset.chrome; chat.browserTools = bset.tools; chat.effort = p.effort || '';
+  if (fresh) browserTabs.delete(key); // a new chat starts without another new chat's last tab
   const entry = { live, handle: null, key, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false };
   if (mx) { // the turn is logged now (so its replies know who wrote them) and completed when the run ends
     entry.mixed = { id: mx.id, engine: acct.engine, sid: chat.sessionId };
@@ -701,7 +710,12 @@ function startRun(key, prompt, opts = {}) {
   if (acct.engine === 'claude' && bridge.port) { // this run may use the chat tools: its own key to the app's bridge
     entry.token = crypto.randomBytes(18).toString('hex');
     entry.mcpFile = path.join(root(), 'runs', 'mcp-' + entry.token.slice(0, 12) + '.json');
-    chat.bridge = { port: bridge.port, token: entry.token, file: entry.mcpFile };
+    chat.bridge = { port: bridge.port, token: entry.token, file: entry.mcpFile, browsers: bset.tools };
+    runTokens.set(entry.token, entry);
+  } else if (acct.engine === 'codex' && bset.tools && bridge.port) { // a GPT run gets the browser tools only (its key opens nothing else)
+    entry.token = crypto.randomBytes(18).toString('hex');
+    entry.toolset = 'browsers';
+    chat.bridge = { port: bridge.port, token: entry.token };
     runTokens.set(entry.token, entry);
   }
   runs.set(key, entry); pushLive(key); pushSessions();
@@ -822,6 +836,30 @@ function finishRun(entry, ev) {
   afterRun(entry, ev);
 }
 
+// ---------- browsers (Nov 30, 2026) ----------
+// The user's own Chrome, Edge and Brave profiles, plugged in once with the app's extension (src/extension) and
+// listed in the Browsers panel. Chats reach them through the bridge below (browser_* tools); the service owns
+// the rest (src/browsers/service.js). Started after the window's bridge; it never stops the app.
+let browsers = null;
+const browserTabs = new Map(); // chat key -> { browserTabs: Map of browser -> the tab that chat used last }
+function startBrowsers() {
+  try {
+    browsers = createBrowsers({
+      userData: root(), srcExtDir: path.join(__dirname, 'extension'),
+      findProfiles: () => findProfiles({ localAppData: process.env.LOCALAPPDATA, programFiles: process.env.ProgramFiles, programFilesX86: process.env['ProgramFiles(x86)'] }),
+      clipboard: require('electron').clipboard,
+      // the browser itself, on that profile's extensions page (a browser window is meant to show; no console)
+      launch: (exe, args) => require('child_process').spawn(exe, args, { detached: true, stdio: 'ignore' }).unref(),
+      onChange: (s) => send('browsers', s),
+      log: usageLog,
+    });
+    browsers.start().catch((e) => usageLog('browsers: ' + e.message));
+  } catch (e) { browsers = null; usageLog('browsers failed: ' + (e && e.stack || e)); }
+}
+ipcMain.handle('browsers', () => (browsers ? browsers.state() : { rows: [], note: 'The browsers did not start; see errors.log.', codex: false }));
+ipcMain.handle('browser-connect', async (_e, id) => { if (!browsers) return { error: 'The browsers did not start.' }; try { return await browsers.connect(String(id)); } catch (e) { return { error: String(e && e.message || e) }; } });
+ipcMain.handle('browser-allow', (_e, id, on) => { if (browsers) browsers.allow(String(id), !!on); });
+
 // ---------- chats talking to each other ----------
 // What the Claude app gives its sessions (SendMessage, start_session, a report when a session it
 // started finishes), done here for every chat in this window (Nov 24, 2026). A Claude run reaches it through
@@ -854,6 +892,13 @@ function startBridge() {
   srv.listen(0, '127.0.0.1', () => { bridge.port = srv.address().port; });
 }
 async function bridgeTool(entry, tool, args) {
+  if (tool.startsWith('browser_')) { // the user's own browsers; the tab each chat used last is kept per chat
+    if (!browsers) return { error: 'The browsers are not ready yet; try again in a moment.' };
+    const ck = renamed.get(entry.key) || entry.key;
+    if (!browserTabs.has(ck)) browserTabs.set(ck, {});
+    return browsers.tool(browserTabs.get(ck), tool, args);
+  }
+  if (entry.toolset === 'browsers') return { error: 'Only the browser tools are open to this run.' };
   if (tool === 'list_chats') return { text: listChatsText(entry, args) };
   if (tool === 'read_chat') return { text: await readChatText(args) };
   if (tool === 'send_message') return sendMessageTool(entry, args);
@@ -1098,7 +1143,7 @@ function afterRun(entry, ev) {
 // ---------- the app updating itself ----------
 // When a fix lands in the app's own files, the window offers a restart that waits until no chat is
 // running, so nobody has to close the app from outside in the middle of a run (Nov 24, 2026).
-const SRC_DIRS = [__dirname, path.join(__dirname, 'ui'), path.join(__dirname, 'mcp')];
+const SRC_DIRS = [__dirname, path.join(__dirname, 'ui'), path.join(__dirname, 'mcp'), path.join(__dirname, 'browsers'), path.join(__dirname, 'extension')];
 function srcStamp() {
   let m = 0;
   for (const d of SRC_DIRS) { let names = []; try { names = fs.readdirSync(d); } catch { continue; } for (const f of names) if (/\.(js|cjs|css|html|txt)$/.test(f)) { try { m = Math.max(m, fs.statSync(path.join(d, f)).mtimeMs); } catch { /* gone */ } } }
@@ -1251,6 +1296,8 @@ app.whenReady().then(() => {
   for (const m of mixed.all()) for (const t of m.turns) if (t.pending) { t.pending = false; if (!t.error) t.error = 'cut off when the app closed'; } // a run the app never saw end
   for (const a of prefs.accounts) if (!a.main) { try { engine.prepare(root(), a); } catch (e) { console.error(e); } }
   startBridge();
+  startBrowsers();
   createWindow();
 });
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => { if (browsers) browsers.stop(); });

@@ -50,4 +50,9 @@ contextBridge.exposeInMainWorld('multi', {
   accountMenu: (id) => ipcRenderer.invoke('account-menu', id),
   renameAccount: (id, name) => ipcRenderer.invoke('rename-account', id, name),
   openExternal: (u) => ipcRenderer.invoke('open-external', u),
+  // the user's own browsers (Browsers panel)
+  onBrowsers: on('browsers'),
+  browsers: () => ipcRenderer.invoke('browsers'),
+  browserConnect: (id) => ipcRenderer.invoke('browser-connect', id),
+  browserAllow: (id, on) => ipcRenderer.invoke('browser-allow', id, on),
 });
