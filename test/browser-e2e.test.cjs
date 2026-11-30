@@ -253,6 +253,55 @@ test('nothing to scroll says so', { skip: SKIP }, async () => {
   await tool('browser_close', { tab });
 });
 
+test('a wait counts every kind of change, not only new elements', { skip: SKIP }, async () => {
+  const { tab } = await openFixture('ticks');
+  await tool('browser_click', { element: num((await tool('browser_read')).text, 'Tick for a while') }); // changes an attribute for 1.5 s
+  const r = await tool('browser_wait', { seconds: 6 });
+  const s = Number((/ready after ([\d.]+) s/.exec(r.text || '') || [])[1]);
+  assert.ok(s >= 1.4, `ready only once the changes stopped: ${r.text}`);
+  await tool('browser_close', { tab });
+});
+
+test('a wait that ends with the text there but the page still changing says so', { skip: SKIP }, async () => {
+  const { tab } = await openFixture('busy');
+  await tool('browser_click', { element: num((await tool('browser_read')).text, 'Tick forever') });
+  const r = await tool('browser_wait', { text: 'Order desk', seconds: 1 });
+  assert.deepEqual(r, { text: `${LABEL}, tab ${tab}: still not ready after 1 s ("Order desk" is on the page, but the page is still changing).` });
+  await tool('browser_close', { tab });
+});
+
+test('a target that moves while the pointer glides is still the one clicked', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('jumpy');
+  await tool('browser_click', { element: num((await tool('browser_read')).text, 'Jumpy') }); // the first pointer on this page: the button jumps 80 px mid-glide
+  assert.equal(await page.textContent('#jumpy'), 'Jumpy clicked');
+  await tool('browser_close', { tab });
+});
+
+test('a pane inside a web component scrolls, and says so', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('shadowpane');
+  const at = await page.evaluate(() => { document.getElementById('logbox').scrollIntoView({ block: 'center' }); const b = document.getElementById('logbox').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+  const r = await tool('browser_scroll', { x: at.x, y: at.y, direction: 'down' });
+  assert.match(r.text || '', /: scrolled down inside the "#inner" pane;/, JSON.stringify(r));
+  await tool('browser_close', { tab });
+});
+
+test('a page whose body scrolls is not "nothing scrolled"', { skip: SKIP }, async () => {
+  const r0 = await tool('browser_open', { url: `${site.url}/browser-body-scroll.html` });
+  assert.ok(r0.text, JSON.stringify(r0));
+  const tab = run.browserTabs.get(ID);
+  const r = await tool('browser_scroll', { direction: 'down' });
+  assert.match(r.text || '', /: scrolled down inside the page; the page is [1-9]\d* pixels down/, JSON.stringify(r));
+  await tool('browser_close', { tab });
+});
+
+test('scrolling over a frame says it cannot tell', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('overframe');
+  const at = await page.evaluate(() => { document.getElementById('login').scrollIntoView({ block: 'center' }); const b = document.getElementById('login').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
+  const r = await tool('browser_scroll', { x: at.x, y: at.y, direction: 'down' });
+  assert.equal(r.text, `${LABEL}, tab ${tab}: scrolled down over a frame; it cannot see inside to tell whether anything moved.`);
+  await tool('browser_close', { tab });
+});
+
 test('a password box inside a frame is refused for typing and keys', { skip: SKIP }, async () => {
   const { tab, page } = await openFixture('frame');
   const frame = page.frameLocator('#login');

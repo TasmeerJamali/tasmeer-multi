@@ -19,7 +19,9 @@
   // when the page last changed, for browser_wait ("quiet" = no changes for a while); the pointer does not count
   let lastChange = performance.now();
   try {
-    new MutationObserver((list) => { if (list.some((m) => !(m.target && m.target.nodeName === 'TM-POINTER') && !Array.from(m.addedNodes || []).every((n) => n.nodeName === 'TM-POINTER'))) lastChange = performance.now(); })
+    const isPtr = (n) => !!n && n.nodeName === 'TM-POINTER';
+    const pointerOnly = (m) => isPtr(m.target) || ((m.addedNodes.length || m.removedNodes.length) && [...m.addedNodes, ...m.removedNodes].every(isPtr));
+    new MutationObserver((list) => { if (list.some((m) => !pointerOnly(m))) lastChange = performance.now(); })
       .observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
   } catch { /* no document yet */ }
 
@@ -135,13 +137,17 @@
     // what a wheel at this point would scroll: the nearest pane that can scroll there, and the page
     scrollState(x, y) {
       let el = document.elementFromPoint(x, y); let pane = null;
-      while (el && el !== document.body && el !== document.documentElement) {
-        const cs = getComputedStyle(el);
-        if (/(auto|scroll|overlay)/.test(cs.overflowY + ' ' + cs.overflowX) && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) { pane = el; break; }
-        el = el.parentElement;
+      while (el && el.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; } // into web components
+      const frame = !!el && /^(IFRAME|FRAME)$/.test(el.tagName);
+      for (let n = el; n && n !== document.body && n !== document.documentElement;) {
+        const cs = getComputedStyle(n);
+        if (/(auto|scroll|overlay)/.test(cs.overflowY + ' ' + cs.overflowX) && (n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1)) { pane = n; break; }
+        n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
       }
+      const se = document.scrollingElement || document.documentElement;
+      const bodyY = document.body && document.body !== se ? Math.round(document.body.scrollTop) : 0; // pages whose body is the scroller
       const name = pane && clean(pane.getAttribute('aria-label') || pane.getAttribute('title') || (pane.id ? '#' + pane.id : pane.tagName.toLowerCase())).slice(0, 60);
-      return { winY: Math.round(scrollY), height: document.documentElement.scrollHeight, pane: pane ? { top: Math.round(pane.scrollTop), left: Math.round(pane.scrollLeft), desc: `the "${name}" pane` } : null };
+      return { winY: Math.round(scrollY) + bodyY, height: Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0), frame, pane: pane ? { top: Math.round(pane.scrollTop), left: Math.round(pane.scrollLeft), desc: `the "${name}" pane` } : null };
     },
     quiet(text) { return { quietMs: Math.round(performance.now() - lastChange), found: !text || (document.body ? document.body.innerText : '').includes(String(text)) }; },
     // where the focused box is, for the pointer (null when nothing visible has the focus)

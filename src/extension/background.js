@@ -237,8 +237,8 @@ async function wait(tabId, { text, seconds }) {
     let t; try { t = await chrome.tabs.get(tabId); } catch { throw new Error(`Tab ${tabId} is not open any more.`); }
     let q = null;
     if (t.status === 'complete') { try { q = await inPage(tabId, 'quiet', text || ''); } catch { q = null; } } // mid-navigation: try again
-    if (q && q.quietMs >= 500 && q.found) return { tab: await tabInfo(tabId), ready: true, waitedMs: Date.now() - t0 };
-    if (Date.now() - t0 >= limit) return { tab: await tabInfo(tabId), ready: false, waitedMs: limit };
+    if (q && q.quietMs >= 500 && Date.now() - t0 >= 500 && q.found) return { tab: await tabInfo(tabId), ready: true, waitedMs: Date.now() - t0 };
+    if (Date.now() - t0 >= limit) return { tab: await tabInfo(tabId), ready: false, waitedMs: limit, found: !!(q && q.found), quiet: !!(q && q.quietMs >= 500) };
     await new Promise((r) => setTimeout(r, 250));
   }
 }
@@ -262,6 +262,18 @@ async function pointerCall(tabId, method, ...args) {
     const [r] = await chrome.scripting.executeScript({ target: { tabId }, func: (m, a) => globalThis.__tmCursor[m](...a), args: [method, args] });
     return r ? r.result : undefined;
   } catch { return undefined; } // the pointer is a courtesy: the action itself still happens
+}
+// An element can move while the pointer glides (a banner sliding in, an image loading): find it again and follow
+// it, so the click lands on it and not where it was. A vanished element is an error, never a click on its old spot.
+async function follow(tabId, n, x, y, who) {
+  for (let i = 0; i < 3; i += 1) {
+    const l = await inPage(tabId, 'locate', n, true);
+    if (!l || !l.ok) throw new Error((l && l.error) || 'The page changed since it was read; read it again (browser_read) for new numbers.');
+    if (Math.hypot(l.x - x, l.y - y) <= 3) return { x, y };
+    x = l.x; y = l.y;
+    await pointTo(tabId, x, y, who);
+  }
+  return { x, y };
 }
 async function pointTo(tabId, x, y, who) {
   await pointerCall(tabId, 'show', who || null);
@@ -340,6 +352,7 @@ async function click(tabId, { n, x, y, who }) {
     px = Number(x) / s; py = Number(y) / s; target = `the point ${x}, ${y}`;
   }
   await pointTo(tabId, px, py, who);
+  if (n !== undefined && n !== null) ({ x: px, y: py } = await follow(tabId, n, px, py, who)); // it may have moved while the pointer glided
   await pointerCall(tabId, 'press');
   await mouseClick(tabId, px, py);
   await settle(tabId, before);
@@ -433,8 +446,9 @@ async function scroll(tabId, { direction, amount, n, x, y, who }) {
     const w = await pointerCall(tabId, 'where');
     if (w) { px = w.x; py = w.y; } else { px = Math.round(vp.clientWidth / 2); py = Math.round(vp.clientHeight / 2); }
   }
-  const before = await inPage(tabId, 'scrollState', px, py);
   await pointTo(tabId, px, py, who);
+  if (n !== undefined && n !== null) ({ x: px, y: py } = await follow(tabId, n, px, py, who));
+  const before = await inPage(tabId, 'scrollState', px, py);
   const dy = Math.max(1, Math.round(Number(amount) || vp.clientHeight * 0.85));
   await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: px, y: py, deltaX: 0, deltaY: direction === 'up' ? -dy : dy });
   await new Promise((r) => setTimeout(r, 450)); // a wheel scroll glides for a moment
@@ -442,6 +456,7 @@ async function scroll(tabId, { direction, amount, n, x, y, who }) {
   const paneMoved = !!(before.pane && after.pane && (before.pane.top !== after.pane.top || before.pane.left !== after.pane.left));
   const pageMoved = before.winY !== after.winY;
   touch(tabId);
+  if (!paneMoved && !pageMoved && before.frame) return { tab: await tabInfo(tabId), moved: null, where: 'a frame', scrollY: after.winY, scrollHeight: after.height }; // it cannot see inside a frame
   return { tab: await tabInfo(tabId), moved: paneMoved || pageMoved, where: paneMoved || (!pageMoved && before.pane) ? before.pane.desc : 'the page', scrollY: after.winY, scrollHeight: after.height };
 }
 

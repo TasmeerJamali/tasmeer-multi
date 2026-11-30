@@ -178,9 +178,15 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   if (cmd === 'keys') return { text: `${head} pressed ${sent.keys}. Now: ${where(t)}` };
   if (cmd === 'scroll') {
     const there = data.where || 'the page';
+    if (data.moved === null) return { text: `${head} scrolled ${sent.direction} over a frame; it cannot see inside to tell whether anything moved.` };
     return { text: data.moved === false ? `${head} nothing scrolled there (${there}); try another element or point.` : `${head} scrolled ${sent.direction} inside ${there}; the page is ${data.scrollY} pixels down of ${data.scrollHeight}.` };
   }
-  if (cmd === 'wait') return { text: data.ready ? `${head} ready after ${secs(data.waitedMs)} s. Now: ${where(t)}` : `${head} still not ready after ${secs(data.waitedMs)} s${sent.text ? ` (no "${clip(sent.text, 80)}" on the page yet)` : ''}.` };
+  if (cmd === 'wait') {
+    if (data.ready) return { text: `${head} ready after ${secs(data.waitedMs)} s. Now: ${where(t)}` };
+    const quoted = `"${clip(sent.text, 80)}"`;
+    const why = sent.text ? (data.found ? `${quoted} is on the page, but the page is still changing` : `no ${quoted} on the page yet`) : 'the page is still loading or changing';
+    return { text: `${head} still not ready after ${secs(data.waitedMs)} s (${why}).` };
+  }
   return { text: `${head} done.` };
 }
 

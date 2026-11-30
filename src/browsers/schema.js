@@ -64,7 +64,7 @@ const BROWSER_TOOLS = [{
   }, ['direction']),
 }, {
   name: 'browser_wait',
-  description: 'Waits until the page has loaded and gone quiet, or until some text shows on it, up to a number of seconds (default 10, at most 30). Use this instead of waiting in a shell.',
+  description: 'Waits until the page has loaded and stopped changing for half a second and, if you give text, until that text is on it, up to a number of seconds (default 10, at most 30). Give the text you expect when you know it. Use this instead of waiting in a shell.',
   inputSchema: obj({
     text: { type: 'string', description: 'Wait until this text is on the page.' },
     seconds: { type: 'number', description: 'Longest wait, in seconds (default 10, at most 30).' },

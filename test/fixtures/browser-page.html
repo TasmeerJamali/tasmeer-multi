@@ -7,6 +7,7 @@
   body { font: 14px system-ui, sans-serif; margin: 24px; }
   form { display: grid; gap: 8px; max-width: 360px; margin-top: 16px; }
   #spacer { height: 3000px; }
+  log-box { display: block; width: 300px; }
   /* a page that tries to hide anything it does not know: the pointer must still show */
   tm-pointer { display: none !important; opacity: 0 !important; }
 </style>
@@ -31,6 +32,9 @@
 <input id="shown" type="text" name="password" aria-label="Password, shown" value="hunter3">
 <pw-box id="pwbox"></pw-box>
 <div id="pane" tabindex="0" aria-label="Log" style="height: 120px; width: 320px; overflow: auto; border: 1px solid #ccc"><div>Log line 1</div><div>Log line 2</div><div>Log line 3</div><div>Log line 4</div><div>Log line 5</div><div>Log line 6</div><div>Log line 7</div><div>Log line 8</div><div>Log line 9</div><div>Log line 10</div><div>Log line 11</div><div>Log line 12</div><div>Log line 13</div><div>Log line 14</div><div>Log line 15</div><div>Log line 16</div><div>Log line 17</div><div>Log line 18</div><div>Log line 19</div><div>Log line 20</div><div>Log line 21</div><div>Log line 22</div><div>Log line 23</div><div>Log line 24</div><div>Log line 25</div><div>Log line 26</div><div>Log line 27</div><div>Log line 28</div><div>Log line 29</div><div>Log line 30</div><div>Log line 31</div><div>Log line 32</div><div>Log line 33</div><div>Log line 34</div><div>Log line 35</div><div>Log line 36</div><div>Log line 37</div><div>Log line 38</div><div>Log line 39</div><div>Log line 40</div></div>
+<button id="tick" type="button" onclick="let i = 0; const t = setInterval(() => { this.setAttribute('data-tick', ++i); if (i >= 10) clearInterval(t); }, 150)">Tick for a while</button>
+<button id="tick-forever" type="button" onclick="let i = 0; setInterval(() => this.setAttribute('data-tick', ++i), 150)">Tick forever</button>
+<log-box id="logbox"></log-box>
 <button id="later" type="button" onclick="setTimeout(() => { const p = document.createElement('p'); p.textContent = 'Result is ready'; document.body.appendChild(p); }, 1200)">Show the result later</button>
 <button id="open-dlg" type="button" onclick="document.getElementById('dlg').showModal()">Open the dialog</button>
 <dialog id="dlg"><p>A modal dialog</p><button id="dlg-ok" type="button" onclick="this.textContent = 'OK pressed'">OK in the dialog</button></dialog>
@@ -39,7 +43,15 @@
 <p id="bottom">Bottom of the page</p>
 <button id="far" type="button">Far button</button>
 <button id="freeze" type="button" onclick="while (true) {}">Freeze the page</button>
+<!-- a target that jumps 80 px while the pointer glides to it (the first time a pointer shows on this page) -->
+<div><button id="jumpy" type="button" onclick="this.textContent = 'Jumpy clicked'">Jumpy</button></div>
 <script>
+  customElements.define('log-box', class extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<div id="inner" style="height: 80px; width: 300px; overflow: auto; border: 1px solid #ccc"><div>Shadow line 1</div><div>Shadow line 2</div><div>Shadow line 3</div><div>Shadow line 4</div><div>Shadow line 5</div><div>Shadow line 6</div><div>Shadow line 7</div><div>Shadow line 8</div><div>Shadow line 9</div><div>Shadow line 10</div><div>Shadow line 11</div><div>Shadow line 12</div><div>Shadow line 13</div><div>Shadow line 14</div><div>Shadow line 15</div><div>Shadow line 16</div><div>Shadow line 17</div><div>Shadow line 18</div><div>Shadow line 19</div><div>Shadow line 20</div><div>Shadow line 21</div><div>Shadow line 22</div><div>Shadow line 23</div><div>Shadow line 24</div><div>Shadow line 25</div><div>Shadow line 26</div><div>Shadow line 27</div><div>Shadow line 28</div><div>Shadow line 29</div><div>Shadow line 30</div></div>'; }
+  });
+  new MutationObserver((list, obs) => {
+    if (list.some((m) => [...m.addedNodes].some((n) => n.nodeName === 'TM-POINTER'))) { obs.disconnect(); setTimeout(() => { document.getElementById('jumpy').style.marginTop = '80px'; }, 60); }
+  }).observe(document.documentElement, { childList: true });
   customElements.define('pw-box', class extends HTMLElement {
     constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<label>Card PIN <input id="spw" type="password" value="hunter4"></label>'; }
   });

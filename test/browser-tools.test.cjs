@@ -206,6 +206,18 @@ test('scroll aims at an element or a point and says when nothing moved', async (
   assert.equal(r2.text, 'Chrome \'Personal\', tab 5: nothing scrolled there (the page); try another element or point.');
 });
 
+test('a wait that runs out says why: text missing, text there but still changing, or still loading', async () => {
+  const say = async (data, args) => (await runTool(ctx([personal], fakeHub({ wait: () => ({ tab: TAB, ready: false, waitedMs: 1000, ...data }) })), 'browser_wait', args)).text;
+  assert.equal(await say({ found: false, quiet: true }, { text: 'Total', seconds: 1 }), 'Chrome \'Personal\', tab 5: still not ready after 1 s (no "Total" on the page yet).');
+  assert.equal(await say({ found: true, quiet: false }, { text: 'Total', seconds: 1 }), 'Chrome \'Personal\', tab 5: still not ready after 1 s ("Total" is on the page, but the page is still changing).');
+  assert.equal(await say({ found: true, quiet: false }, { seconds: 1 }), 'Chrome \'Personal\', tab 5: still not ready after 1 s (the page is still loading or changing).');
+});
+
+test('a scroll over a frame says it cannot tell', async () => {
+  const r = await runTool(ctx([personal], fakeHub({ scroll: () => ({ tab: TAB, moved: null, where: 'a frame', scrollY: 0, scrollHeight: 900 }) })), 'browser_scroll', { direction: 'down', x: 10, y: 10 });
+  assert.equal(r.text, 'Chrome \'Personal\', tab 5: scrolled down over a frame; it cannot see inside to tell whether anything moved.');
+});
+
 test('an older extension says to click Reload', async () => {
   const hub = fakeHub({ read: () => new Error('unknown command read') });
   const r = await runTool(ctx([{ ...personal, update: true }], hub), 'browser_read', {});
