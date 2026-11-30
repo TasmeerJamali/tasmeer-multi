@@ -106,10 +106,12 @@
       const cut = raw.length > maxText;
       return { title: document.title, url: location.href, text: cut ? raw.slice(0, maxText) : raw, cut, elements };
     },
-    locate(n) {
+    locate(n, gently) { // gently: move the page only if the element is not in view already (scroll targets)
       const r = resolve(n);
       if (r.error) return { ok: false, error: r.error };
-      r.el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const v = r.el.getBoundingClientRect(); const cx = v.left + v.width / 2; const cy = v.top + v.height / 2;
+      const inView = cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight;
+      if (!gently || !inView) r.el.scrollIntoView({ block: gently ? 'nearest' : 'center', inline: gently ? 'nearest' : 'center', behavior: 'instant' });
       const b = r.el.getBoundingClientRect();
       if (b.width <= 0 || b.height <= 0) return { ok: false, error: ERR.changed }; // hidden since it was read
       return { ok: true, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), desc: `${kindOf(r.el)} "${nameOf(r.el)}"` };
@@ -130,6 +132,17 @@
       return { ok: true };
     },
     focusInfo() { return { password: isPassword(deepActive()) }; },
+    // what a wheel at this point would scroll: the nearest pane that can scroll there, and the page
+    scrollState(x, y) {
+      let el = document.elementFromPoint(x, y); let pane = null;
+      while (el && el !== document.body && el !== document.documentElement) {
+        const cs = getComputedStyle(el);
+        if (/(auto|scroll|overlay)/.test(cs.overflowY + ' ' + cs.overflowX) && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)) { pane = el; break; }
+        el = el.parentElement;
+      }
+      const name = pane && clean(pane.getAttribute('aria-label') || pane.getAttribute('title') || (pane.id ? '#' + pane.id : pane.tagName.toLowerCase())).slice(0, 60);
+      return { winY: Math.round(scrollY), height: document.documentElement.scrollHeight, pane: pane ? { top: Math.round(pane.scrollTop), left: Math.round(pane.scrollLeft), desc: `the "${name}" pane` } : null };
+    },
     quiet(text) { return { quietMs: Math.round(performance.now() - lastChange), found: !text || (document.body ? document.body.innerText : '').includes(String(text)) }; },
     // where the focused box is, for the pointer (null when nothing visible has the focus)
     focusPoint() {

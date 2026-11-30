@@ -416,18 +416,35 @@ async function typeNow(tabId, { text, clear }) {
   if (words) await cdp(tabId, 'Input.insertText', { text: words });
   else if (clear) await pressKey(tabId, { ...NAMED.backspace, modifiers: 0 });
 }
-async function scroll(tabId, { direction, amount }) {
+async function scroll(tabId, { direction, amount, n, x, y, who }) {
   await guard(tabId);
   await attach(tabId);
   const m = await cdp(tabId, 'Page.getLayoutMetrics');
   const vp = m.cssLayoutViewport || m.layoutViewport;
+  // over what: the element, else the point in the last screenshot, else where the pointer is, else mid-page
+  let px; let py;
+  if (n !== undefined && n !== null) {
+    const l = await inPage(tabId, 'locate', n, true);
+    if (!l || !l.ok) throw new Error((l && l.error) || 'That element could not be found; read the page again.');
+    px = l.x; py = l.y;
+  } else if (x !== undefined && x !== null && y !== undefined && y !== null) {
+    const s = scales.get(tabId) || 1; px = Number(x) / s; py = Number(y) / s;
+  } else {
+    const w = await pointerCall(tabId, 'where');
+    if (w) { px = w.x; py = w.y; } else { px = Math.round(vp.clientWidth / 2); py = Math.round(vp.clientHeight / 2); }
+  }
+  const before = await inPage(tabId, 'scrollState', px, py);
+  await pointTo(tabId, px, py, who);
   const dy = Math.max(1, Math.round(Number(amount) || vp.clientHeight * 0.85));
-  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: Math.round(vp.clientWidth / 2), y: Math.round(vp.clientHeight / 2), deltaX: 0, deltaY: direction === 'up' ? -dy : dy });
+  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: px, y: py, deltaX: 0, deltaY: direction === 'up' ? -dy : dy });
   await new Promise((r) => setTimeout(r, 450)); // a wheel scroll glides for a moment
-  const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: () => ({ y: Math.round(scrollY), h: document.documentElement.scrollHeight }) });
+  const after = await inPage(tabId, 'scrollState', px, py);
+  const paneMoved = !!(before.pane && after.pane && (before.pane.top !== after.pane.top || before.pane.left !== after.pane.left));
+  const pageMoved = before.winY !== after.winY;
   touch(tabId);
-  return { tab: await tabInfo(tabId), scrollY: res.result.y, scrollHeight: res.result.h };
+  return { tab: await tabInfo(tabId), moved: paneMoved || pageMoved, where: paneMoved || (!pageMoved && before.pane) ? before.pane.desc : 'the page', scrollY: after.winY, scrollHeight: after.height };
 }
+
 
 // ---------- screenshots ----------
 function pngSize(b64) {

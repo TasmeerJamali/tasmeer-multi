@@ -235,6 +235,24 @@ test('a wait for text that never comes answers, it does not fail', { skip: SKIP 
   await tool('browser_close', { tab });
 });
 
+test('scrolling an element scrolls that pane, not the page', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('pane');
+  const n = num((await tool('browser_read')).text, 'Log');
+  const winBefore = await page.evaluate(() => scrollY);
+  const r = await tool('browser_scroll', { element: n, direction: 'down' });
+  assert.match(r.text || '', /: scrolled down inside the "Log" pane; the page is \d+ pixels down of \d+\./, JSON.stringify(r));
+  assert.ok(await page.evaluate(() => document.getElementById('pane').scrollTop) > 0, 'the pane scrolled');
+  assert.equal(await page.evaluate(() => scrollY), winBefore, 'the page did not');
+  await tool('browser_close', { tab });
+});
+
+test('nothing to scroll says so', { skip: SKIP }, async () => {
+  const { tab } = await openFixture('noscroll');
+  const r = await tool('browser_scroll', { direction: 'up' }); // at the very top already
+  assert.deepEqual(r, { text: `${LABEL}, tab ${tab}: nothing scrolled there (the page); try another element or point.` });
+  await tool('browser_close', { tab });
+});
+
 test('a password box inside a frame is refused for typing and keys', { skip: SKIP }, async () => {
   const { tab, page } = await openFixture('frame');
   const frame = page.frameLocator('#login');

@@ -80,7 +80,8 @@ Developer mode and Load unpacked in that browser: browsers never let an app inst
 and any Claude or GPT chat can use it: list its tabs, open a page, read it, take a screenshot, click, type,
 press keys, scroll, close a tab. Tabs a chat opens go in a "Tasmeer Multi" tab group. Each browser has a switch
 for whether chats may use it, each chat has its own on/off (the globe), the browser shows its debugging bar
-while a chat acts, and the extension's button has Disconnect.
+while a chat acts, and the extension's button has Disconnect. You can watch it work: a pointer tagged Claude or
+GPT glides to each spot before it clicks or types, and a chat waits for pages and scrolls the pane it points at.
 
 ![A chat using your own Chrome: it lists your browsers, opens the supplier's portal, finds the order and reads its status, with the Browsers panel in the sidebar](docs/browsers.png)
 

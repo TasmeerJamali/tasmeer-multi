@@ -473,6 +473,17 @@ In Chrome, the icon shows `AI` while a chat acts and `off` while not linked, Chr
 while a chat clicks or types (it lets go after 30 s idle), and the popup has Disconnect. Cancel on that bar
 switches the browser off here. Password fields are never typed into or read.
 
+**The pointer (Dec 1, 2026).** Tasmeer, after watching a chat work in his Chrome: "give it a mouse pointer or
+something ... like it can actually click". The extension draws its own pointer on the page (the real mouse never
+moves): an arrow in the acting engine's colour (Claude `#d97757`, GPT `#a8a4f8`) with a white edge, and a tag with
+its name. It glides to each spot (220 to 520 ms by distance, `cubic-bezier(.2,.7,.2,1)`), and only then does the real
+click, wheel or typing land there; a ring shows the click (420 ms), a caret blinks while it types. It lives in the
+page's top layer (a manual popover, re-raised on each move, so it shows over modal dialogs), every style is inline
+`!important` (page CSS cannot hide it), it takes no clicks, it is not in `browser_read`, it hides for screenshots,
+and it fades after 6 s without commands. Chats also wait with `browser_wait` (loaded, no page changes for 500 ms,
+or some text present; a time-out is an answer) instead of sleeping in a shell, and `browser_scroll` scrolls the
+pane under an element, a point or the pointer, and says when nothing moved.
+
 Checked by the window test `browsers-test` (16 checks), the gallery states `browsers` and `browser-setup`, the
 unit tests `test/browser-*.test.cjs`, and the end-to-end run in Playwright's own headless Chromium
 (`TM_E2E=1 node --test test/browser-page.test.cjs test/browser-e2e.test.cjs`, 17 checks).
