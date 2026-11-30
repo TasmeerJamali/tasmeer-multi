@@ -128,12 +128,13 @@ async function onMessage(sock, data) {
 }
 
 // ---------- tabs ----------
-const COMMANDS = { list, open, read, shot, click, type, keys, scroll, close };
+const COMMANDS = { list, open, read, shot, click, type, keys, scroll, close, wait };
 // Every command gets a time limit of its own (pairing.cmdMs, 25 s; open 40 s), below the app's, so a stuck page
 // (an endless loop, a dialog) gives a clear answer, and the tab's next commands are not stuck behind it.
 const cmdMs = () => (pairing && pairing.cmdMs) || 25000;
-function withLimit(tabId, cmd, work) {
-  const ms = cmd === 'open' ? Math.max(cmdMs(), 40000) : cmdMs();
+const waitSeconds = (args) => Math.min(30, Math.max(1, Number(args && args.seconds) || 10));
+function withLimit(tabId, cmd, work, args) {
+  const ms = cmd === 'open' ? Math.max(cmdMs(), 40000) : cmd === 'wait' ? waitSeconds(args) * 1000 + 3000 : cmdMs();
   let timer;
   const giveUp = new Promise((_resolve, reject) => {
     timer = setTimeout(() => {
@@ -149,7 +150,7 @@ async function runCommand(cmd, args) {
   if (cmd === 'list') return list();
   if (cmd === 'open' && (args.tab === undefined || args.tab === null)) return withLimit(null, cmd, () => open(null, args));
   const tabId = await resolveTab(args.tab);
-  return enqueue(tabId, () => withLimit(tabId, cmd, () => fn(tabId, args)));
+  return enqueue(tabId, () => withLimit(tabId, cmd, () => fn(tabId, args), args));
 }
 async function resolveTab(tab) {
   if (tab === 'active' || tab === undefined || tab === null) {
@@ -227,6 +228,20 @@ async function open(tabId, { url }) {
   return { tab: await tabInfo(id), loading: !loaded };
 }
 async function close(tabId) { await chrome.tabs.remove(tabId); return {}; }
+// Until the tab has loaded and the page had no changes for 500 ms, and the text (if any) is on it; a time-out is an
+// answer (ready: false), so a chat waits with this instead of sleeping in a shell.
+async function wait(tabId, { text, seconds }) {
+  await guard(tabId);
+  const limit = waitSeconds({ seconds }) * 1000; const t0 = Date.now();
+  for (;;) {
+    let t; try { t = await chrome.tabs.get(tabId); } catch { throw new Error(`Tab ${tabId} is not open any more.`); }
+    let q = null;
+    if (t.status === 'complete') { try { q = await inPage(tabId, 'quiet', text || ''); } catch { q = null; } } // mid-navigation: try again
+    if (q && q.quietMs >= 500 && q.found) return { tab: await tabInfo(tabId), ready: true, waitedMs: Date.now() - t0 };
+    if (Date.now() - t0 >= limit) return { tab: await tabInfo(tabId), ready: false, waitedMs: limit };
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
 
 // ---------- the page (page.js, in this extension's own isolated world) ----------
 async function inPage(tabId, method, ...args) {

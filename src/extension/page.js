@@ -16,6 +16,12 @@
     nothing: 'Nothing to type into here: name a text box with "element" (a number from browser_read), or click into one first.',
   };
   let state = null; // { doc, refs: Map of number -> WeakRef(element) }, from the last read
+  // when the page last changed, for browser_wait ("quiet" = no changes for a while); the pointer does not count
+  let lastChange = performance.now();
+  try {
+    new MutationObserver((list) => { if (list.some((m) => !(m.target && m.target.nodeName === 'TM-POINTER') && !Array.from(m.addedNodes || []).every((n) => n.nodeName === 'TM-POINTER'))) lastChange = performance.now(); })
+      .observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+  } catch { /* no document yet */ }
 
   const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   // A password box, also one shown as text by its eye button (its name or id still says so).
@@ -124,6 +130,7 @@
       return { ok: true };
     },
     focusInfo() { return { password: isPassword(deepActive()) }; },
+    quiet(text) { return { quietMs: Math.round(performance.now() - lastChange), found: !text || (document.body ? document.body.innerText : '').includes(String(text)) }; },
     // where the focused box is, for the pointer (null when nothing visible has the focus)
     focusPoint() {
       let a = document.activeElement;

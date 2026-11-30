@@ -218,6 +218,23 @@ test('page CSS cannot hide the pointer', { skip: SKIP }, async () => {
   await tool('browser_close', { tab });
 });
 
+test('a wait ends when the text shows', { skip: SKIP }, async () => {
+  const { tab } = await openFixture('wait');
+  await tool('browser_click', { element: num((await tool('browser_read')).text, 'Show the result later') });
+  const t0 = Date.now();
+  const r = await tool('browser_wait', { text: 'Result is ready' });
+  assert.match(r.text || '', /: ready after [\d.]+ s\. Now: /, JSON.stringify(r));
+  assert.ok(Date.now() - t0 < 4000, 'it ended when the text came, not at the limit');
+  await tool('browser_close', { tab });
+});
+
+test('a wait for text that never comes answers, it does not fail', { skip: SKIP }, async () => {
+  const { tab } = await openFixture('nowait');
+  const r = await tool('browser_wait', { text: 'never here', seconds: 1 });
+  assert.deepEqual(r, { text: `${LABEL}, tab ${tab}: still not ready after 1 s (no "never here" on the page yet).` });
+  await tool('browser_close', { tab });
+});
+
 test('a password box inside a frame is refused for typing and keys', { skip: SKIP }, async () => {
   const { tab, page } = await openFixture('frame');
   const frame = page.frameLocator('#login');
