@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orders</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 24px; }
+  form { display: grid; gap: 8px; max-width: 360px; margin-top: 16px; }
+  #spacer { height: 3000px; }
+</style>
+</head>
+<body>
+<!-- A made-up page for the browser tests: every kind of thing a chat may read, click or type into. -->
+<h1>Order desk</h1>
+<p>Welcome back. Pick an order to work on.</p>
+<a href="/help">Open the help page</a>
+<button id="count" type="button" onclick="this.dataset.n = (+this.dataset.n || 0) + 1; this.textContent = 'Clicked ' + this.dataset.n">Clicked 0</button>
+<form id="f" onsubmit="event.preventDefault(); location.hash = 'sent'">
+  <input id="search" type="text" placeholder="Search orders">
+  <label for="pw">Password</label>
+  <input id="pw" type="password" value="hunter2">
+  <button id="hidden" type="button" style="display: none">Hidden</button>
+  <label><input id="copy" type="checkbox"> Send me a copy</label>
+  <select id="size" aria-label="Size"><option>Small</option><option>Large</option></select>
+  <textarea id="note" aria-label="Note"></textarea>
+  <button id="save" type="submit">Save</button>
+</form>
+<div id="spacer"></div>
+<p id="bottom">Bottom of the page</p>
+<button id="far" type="button">Far button</button>
+</body>
+</html>
