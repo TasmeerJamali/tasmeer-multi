@@ -11,6 +11,10 @@
 //   inside a frame is turned into top-window pixels with the offset the frames post to each other (page.js).
 const CHANGED = 'The page changed since it was read; read it again (browser_read) for new numbers.';
 const missingNumber = (n) => `There is no element ${n} on this page; read it again (browser_read).`;
+const NO_PICK = 'not clickable by number; use a screenshot point';
+// Only a document or frame that is no longer there means "changed"; a page method that threw, or anything else, is
+// reported as it is.
+const vanished = (e) => /No (document|frame) with id|was removed|tab .*(closed|No tab)|No tab with id/i.test(String((e && e.message) || e));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_FRAMES = 10; const MAX_FRAME_TEXT = 3000; const MAX_ELEMENTS = 300; const MAX_FIND_ELEMENTS = 20; const MAX_FIND_LINES = 10; const MAX_CANDIDATES = 8;
 if (!globalThis.__tmNumbers) globalThis.__tmNumbers = new Map(); // tab id -> { topDoc, byKey, byGlobal }
@@ -100,7 +104,7 @@ async function inElement(tabId, n, method, extra = []) {
   const e = entryFor(tabId, n);
   let out;
   try { out = await callFull(tabId, { documentId: e.documentId }, 'page.js', '__tmPage', method, [e.local, ...extra]); }
-  catch (err) { if (/cannot access|cannot be scripted|extensions gallery|chrome:\/\/|edge:\/\//i.test(String(err && err.message))) return protect(tabId, err); throw new Error(CHANGED); }
+  catch (err) { if (vanished(err)) throw new Error(CHANGED); return protect(tabId, err); }
   return { entry: e, r: out.r };
 }
 
@@ -112,7 +116,7 @@ async function offsetOf(tabId, documentId) {
   await inPage(tabId, 'measureFrames', [nn, 0, 0]);
   for (let i = 0; i < 40; i += 1) {
     let o = null;
-    try { o = (await callFull(tabId, { documentId }, 'page.js', '__tmPage', 'offsetFor', [nn])).r; } catch { throw new Error(CHANGED); }
+    try { o = (await callFull(tabId, { documentId }, 'page.js', '__tmPage', 'offsetFor', [nn])).r; } catch (err) { if (vanished(err)) throw new Error(CHANGED); return protect(tabId, err); }
     if (o) return { ...o, nonce: nn };
     await sleep(30);
   }
@@ -138,6 +142,21 @@ async function frameAtPoint(tabId, x, y) {
   return best ? { frameId: best.frameId, documentId: best.documentId, x: best.result.x, y: best.result.y } : null;
 }
 
+// Which of these frames answer the offset message (a frame drawn hidden, or one the page script cannot reach, never
+// does): their things cannot be pointed at by number, because there is no way to say where they are.
+async function answering(tabId, want) {
+  if (!want.length) return new Set();
+  const nn = nonce();
+  await inPage(tabId, 'measureFrames', [nn, 0, 0]);
+  let got = new Set();
+  for (let i = 0; i < 8; i += 1) {
+    await sleep(30);
+    got = new Set((await inFrames(tabId, 'offsetFor', [nn])).filter((f) => f.result).map((f) => f.frameId));
+    if (want.every((id) => got.has(id))) break;
+  }
+  return got;
+}
+
 // ---------- reading ----------
 const siteOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, '') || '(inline)'; } catch { return '(inline)'; } };
 async function readTab(tabId) {
@@ -147,6 +166,7 @@ async function readTab(tabId) {
   const t = tableFor(tabId, top.documentId);
   const elements = top.result.elements.map((e) => ({ ...e, n: globalFor(t, 0, top.documentId, e.n) }));
   let more = top.result.more || 0; const frames = [];
+  const reach = await answering(tabId, all.filter((f) => f.frameId !== 0 && f.result.elements.length).map((f) => f.frameId));
   for (const f of all) {
     if (f.frameId === 0) continue;
     const r = f.result; const site = siteOf(r.url);
@@ -155,7 +175,8 @@ async function readTab(tabId) {
     let listed = 0;
     for (const e of r.elements) {
       if (elements.length >= MAX_ELEMENTS) { more += 1; continue; }
-      elements.push({ ...e, n: globalFor(t, f.frameId, f.documentId, e.n), frame: site }); listed += 1;
+      if (reach.has(f.frameId)) { elements.push({ ...e, n: globalFor(t, f.frameId, f.documentId, e.n), frame: site }); listed += 1; }
+      else elements.push({ ...e, n: null, frame: site, noNumber: true }); // no number for what cannot be located
     }
     more += r.more || 0;
     frames.push({ site, text: String(r.text || '').slice(0, MAX_FRAME_TEXT), clickable: listed });
@@ -171,9 +192,14 @@ async function findTab(tabId, text, kind) {
   const elements = []; const lines = [];
   const sites = new Map((all.length > 1 ? await inFrames(tabId, 'frameHello') : []).map((h) => [h.frameId, h.result.site || '(inline)']));
   const ordered = [top, ...all.filter((f) => f.frameId !== 0)];
+  const reach = await answering(tabId, ordered.filter((f) => f.frameId !== 0 && f.result.elements.length).map((f) => f.frameId));
   for (const f of ordered) {
     const site = f.frameId === 0 ? null : (sites.get(f.frameId) || '(inline)');
-    for (const e of f.result.elements) if (elements.length < MAX_FIND_ELEMENTS) elements.push({ ...e, n: globalFor(t, f.frameId, f.documentId, e.n), ...(site ? { frame: site } : {}) });
+    for (const e of f.result.elements) {
+      if (elements.length >= MAX_FIND_ELEMENTS) break;
+      if (f.frameId === 0 || reach.has(f.frameId)) elements.push({ ...e, n: globalFor(t, f.frameId, f.documentId, e.n), ...(site ? { frame: site } : {}) });
+      else elements.push({ ...e, n: null, frame: site, noNumber: true });
+    }
     for (const l of f.result.lines) if (lines.length < MAX_FIND_LINES) lines.push(site ? `(in the ${site} frame) ${l}` : l);
   }
   await saveNumbers();
@@ -188,8 +214,13 @@ async function numberByName(tabId, name) {
   const top = all.find((f) => f.frameId === 0);
   if (!top) throw new Error('That element could not be found; read the page again.');
   const t = tableFor(tabId, top.documentId);
-  const anyExact = all.some((f) => f.result.exact);
-  const pool = all.filter((f) => f.result.exact === anyExact && f.result.total > 0);
+  const hit = all.filter((f) => f.result.total > 0);
+  const reach = await answering(tabId, hit.filter((f) => f.frameId !== 0).map((f) => f.frameId));
+  const label0 = String(name).replace(/\s+/g, ' ').trim();
+  const usable = hit.filter((f) => f.frameId === 0 || reach.has(f.frameId));
+  if (hit.length && !usable.length) throw new Error(`"${label0}" is inside a frame that is ${NO_PICK} (browser_screenshot).`);
+  const anyExact = usable.some((f) => f.result.exact);
+  const pool = usable.filter((f) => f.result.exact === anyExact);
   const total = pool.reduce((s, f) => s + f.result.total, 0);
   const label = String(name).replace(/\s+/g, ' ').trim();
   if (!total) throw new Error(`Nothing called "${label}" on this page; find it with browser_find or read the page (browser_read).`);
@@ -221,7 +252,7 @@ async function locateGlobal(tabId, n, gently) {
       if (!parent) break;
       await inPage(tabId, 'scrollFrameIntoView', [cur.idx], parent.frameId);
       if (parent.frameId === 0) break;
-      cur = (await callFull(tabId, { documentId: parent.documentId }, 'page.js', '__tmPage', 'offsetFor', [off.nonce])).r;
+      cur = (await callFull(tabId, { documentId: parent.documentId }, 'page.js', '__tmPage', 'offsetFor', [off.nonce]).catch((err) => { if (vanished(err)) throw new Error(CHANGED); throw err; })).r;
     }
     off = await offsetOf(tabId, entry.documentId);
   }

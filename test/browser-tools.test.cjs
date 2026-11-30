@@ -311,3 +311,13 @@ test('a read lists each frame under its site, and its things say which frame the
   assert.match(out, /^\[2\] button "Pay" \(in the pay\.example\.com frame\)$/m);
   assert.match(out, /^\[1\] button "Go"$/m);
 });
+
+test('a thing in a frame that cannot be located has no number and says to use a screenshot point', () => {
+  const out = formatRead("Chrome 'Personal'", {
+    tab: TAB, text: 'Top', cut: false,
+    elements: [{ n: null, noNumber: true, kind: 'button', name: 'Hidden go', frame: 'ads.example.net' }],
+    frames: [{ site: 'ads.example.net', text: 'Ad text', clickable: 0 }],
+  });
+  assert.match(out, /^- button "Hidden go" \(in the ads\.example\.net frame; not clickable by number; use a screenshot point\)$/m);
+  assert.ok(!/\[null\]/.test(out));
+});

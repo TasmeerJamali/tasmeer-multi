@@ -115,3 +115,39 @@ test('a page method that throws surfaces as an error naming the method', { skip:
   assert.match(all, /The page could not do "noSuchMethod" \(frame \d+\): /);
   await tool('browser_close', { tab });
 });
+
+test('a frame that never answers the offset message is read, but its things carry no number', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-frames.html', 'hiddenframe');
+  const text = (await tool('browser_read')).text;
+  assert.match(text, /Inside the frame \(hidden\)/, 'its text is read');
+  const line = text.split('\n').find((l) => /^[-[].*Frame button \(hidden\)/.test(l));
+  assert.ok(line && line.startsWith('- button "Frame button (hidden)"'), `no number on: ${line}`);
+  assert.match(line, /not clickable by number; use a screenshot point/);
+  assert.match(text, /^\[\d+\] button "Frame button \(same\)"/m, 'the others keep their numbers');
+  const found = (await tool('browser_find', { text: 'Frame box (hidden)' })).text;
+  assert.match(found, /^- text box "Frame box \(hidden\)".*not clickable by number; use a screenshot point/m);
+  const byName = await tool('browser_click', { name: 'Frame button (hidden)' });
+  assert.match(byName.error || '', /not clickable by number; use a screenshot point/);
+  assert.equal(await frameOf(page, 'hidden').textContent('#btn'), 'Frame button (hidden)', 'nothing was clicked');
+  await tool('browser_close', { tab });
+});
+
+test('a real page error on a numbered element is reported as it is; a vanished document is "read it again"', { skip: SKIP }, async () => {
+  const { tab } = await e2e.openFixture('browser-frames.html', 'numbered');
+  const text = (await tool('browser_read')).text;
+  const n = num(text, 'Frame button (other)');
+  const out = await e2e.sw.evaluate(async ({ tabId, n }) => {
+    const res = {};
+    try { await inElement(tabId, n, 'noSuchMethod'); } catch (e) { res.real = e.message; }
+    const entry = globalThis.__tmNumbers.get(tabId).byGlobal.get(n);
+    const saved = entry.documentId; entry.documentId = 'ABCDEF0123456789ABCDEF0123456789';
+    try { await inElement(tabId, n, 'locate'); } catch (e) { res.gone = e.message; }
+    try { await offsetOf(tabId, entry.documentId); } catch (e) { res.offGone = e.message; }
+    entry.documentId = saved;
+    return res;
+  }, { tabId: tab, n });
+  assert.match(out.real, /^The page could not do "noSuchMethod": /);
+  assert.match(out.gone, /read it again/);
+  assert.match(out.offGone, /read it again/);
+  await tool('browser_close', { tab });
+});

@@ -6,7 +6,7 @@ const SECRET_KINDS = new Set(['password box', 'code box', 'card box']);
 
 // One element as one line: [3] button "Save" value "..." (checked) (disabled) (expanded) (selected) (options: ...) -> href
 function elementLine(e) {
-  let line = `[${e.n}] ${e.kind} "${clip(e.name, 80)}"`;
+  let line = `${e.noNumber ? '-' : `[${e.n}]`} ${e.kind} "${clip(e.name, 80)}"`;
   if (SECRET_KINDS.has(e.kind)) line += ' (never read)';
   else if (e.value !== undefined && e.value !== null && e.value !== '') line += ` value "${clip(e.value, 60)}"`;
   if (e.checked) line += ' (checked)';
@@ -16,7 +16,7 @@ function elementLine(e) {
   if (e.selected) line += ' (selected)';
   if (Array.isArray(e.options) && e.options.length) line += ` (options: ${e.options.map((o) => clip(o, 40)).join(', ')}${e.moreOptions ? `, and ${e.moreOptions} more` : ''})`;
   if (e.href) line += ` -> ${clip(e.href, 80)}`;
-  if (e.frame) line += ` (in the ${clip(e.frame, 60)} frame)`;
+  if (e.frame) line += e.noNumber ? ` (in the ${clip(e.frame, 60)} frame; not clickable by number; use a screenshot point)` : ` (in the ${clip(e.frame, 60)} frame)`;
   return line;
 }
 
