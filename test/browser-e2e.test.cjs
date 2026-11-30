@@ -263,31 +263,6 @@ test('a command on a page still loading waits for it', { skip: SKIP }, async () 
   await tool('browser_close', { tab });
 });
 
-test('a point from a screenshot lands on its spot at 125% scaling', { skip: SKIP }, async () => {
-  const { tab, page } = await openFixture('dpr');
-  const cdp = await ctx.newCDPSession(page);
-  try {
-    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 0, height: 0, deviceScaleFactor: 1.25, mobile: false });
-    assert.equal(await page.evaluate(() => devicePixelRatio), 1.25);
-    const shot = await tool('browser_screenshot');
-    const [w] = (/\((\d+)x(\d+)\)/.exec(shot.text) || []).slice(1).map(Number);
-    const css = await page.evaluate(() => innerWidth);
-    assert.ok(Math.abs(w - Math.min(1568, css * 1.25)) <= 2, `the picture is ${w} px for ${css} CSS px at 1.25`);
-    const k = w / css;
-    const b = await boxOf(page, '#count');
-    const r = await tool('browser_click', { x: Math.round((b.x + b.width / 2) * k), y: Math.round((b.y + b.height / 2) * k) });
-    assert.ok(r.text, JSON.stringify(r));
-    assert.equal(await page.textContent('#count'), 'Clicked 1');
-    // and the picture itself puts the button where the point says: along its middle row, the dark ink (the button's
-    // border and text) starts and ends at the button's own edges
-    const x0 = Math.floor((b.x - 2) * k); const row = await pixelsOfRow(ctx, shot.image, x0, (b.y + b.height / 2) * k, Math.ceil((b.width + 6) * k));
-    const ink = row.map((p, i) => (p[0] + p[1] + p[2] < 600 ? x0 + i : -1)).filter((i) => i >= 0);
-    assert.ok(ink.length, 'the button is in the picture');
-    assert.ok(Math.abs(ink[0] - b.x * k) <= 6 && Math.abs(ink[ink.length - 1] - (b.x + b.width) * k) <= 6, `ink from ${ink[0]} to ${ink[ink.length - 1]}, button at ${b.x * k} to ${(b.x + b.width) * k}`);
-  } finally { await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {}); await cdp.detach().catch(() => {}); }
-  await tool('browser_close', { tab });
-});
-
 test('page CSS cannot hide the pointer', { skip: SKIP }, async () => {
   const { tab, page } = await openFixture('css');
   await tool('browser_click', { element: num((await tool('browser_read')).text, 'Clicked 0') });

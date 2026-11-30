@@ -27,12 +27,13 @@ function serveFixtures(dir = FIXTURES) {
   });
 }
 
-async function launch({ extensionDir } = {}) {
+// args: extra browser flags. viewport: null leaves the window as the browser made it (no Playwright size or scale override).
+async function launch({ extensionDir, args: extra = [], viewport } = {}) {
   const { chromium } = require('playwright-core');
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-chromium-'));
-  const args = extensionDir ? [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`] : [];
+  const args = [...(extensionDir ? [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`] : []), ...extra];
   // channel 'chromium': the full Chromium in its new headless mode, which runs extensions (the old headless shell does not)
-  const context = await chromium.launchPersistentContext(userDataDir, { channel: 'chromium', headless: true, args });
+  const context = await chromium.launchPersistentContext(userDataDir, { channel: 'chromium', headless: true, args, ...(viewport === undefined ? {} : { viewport }) });
   const close = context.close.bind(context);
   context.close = async () => { await close(); try { fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* still locked: the temp folder is cleaned later */ } };
   return context;
