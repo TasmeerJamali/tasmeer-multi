@@ -166,6 +166,7 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   if (cmd === 'read') return { text: formatRead(r.label, data) };
   if (cmd === 'shot') {
     const at = now();
+    if (!data.jpeg) return { error: `${r.label}: the browser's Tasmeer Multi extension sent no picture; it may be older than the app. Open its extensions page and click Reload on Tasmeer Multi.` };
     cleanShots(shotsDir, at);
     fs.mkdirSync(shotsDir, { recursive: true });
     const file = shotFile(shotsDir, at, t.id);

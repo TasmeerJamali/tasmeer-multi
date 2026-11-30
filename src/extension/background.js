@@ -477,8 +477,9 @@ async function scroll(tabId, { direction, amount, n, x, y, who }) {
     await new Promise((r) => setTimeout(r, 60));
     after = await inPage(tabId, 'scrollState', [px, py]);
     const cur = sig(after);
+    if (Date.now() - t0 >= 1200) break; // never longer, even if the page keeps moving by itself
     if (cur !== prev) { changed = true; prev = cur; continue; }
-    if (changed || Date.now() - t0 >= 300 || Date.now() - t0 >= 1200) break;
+    if (changed || Date.now() - t0 >= 300) break;
   }
   const paneMoved = !!(before.pane && after.pane && (before.pane.top !== after.pane.top || before.pane.left !== after.pane.left));
   const pageMoved = before.winY !== after.winY;

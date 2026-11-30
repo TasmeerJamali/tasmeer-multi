@@ -135,6 +135,14 @@ test('read shows the text and the numbered elements, never a password', async ()
   assert.ok(!out.includes('hunter2'));
 });
 
+test('a screenshot answer without a picture fails clearly instead of saving an empty file', async () => {
+  const c = ctx([personal], fakeHub({ shot: () => ({ tab: { ...TAB, id: 9 }, png: 'x', width: 1, height: 1 }) }));
+  const r = await runTool(c, 'browser_screenshot', {});
+  assert.equal(r.error, `${personal.label}: the browser's Tasmeer Multi extension sent no picture; it may be older than the app. Open its extensions page and click Reload on Tasmeer Multi.`);
+  assert.ok(!r.image);
+  assert.deepEqual(fs.existsSync(c.shotsDir) ? fs.readdirSync(c.shotsDir).filter((f) => /^shot-.*\.jpg$/.test(f)) : [], []);
+});
+
 test('a screenshot is saved as a .jpg and old ones of both kinds are cleaned', async () => {
   const c = ctx([personal], fakeHub({ shot: () => ({ tab: { ...TAB, id: 9 }, jpeg: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 7]).toString('base64'), width: 1280, height: 720, scale: 1 }) }));
   const now = new Date(2026, 10, 30, 14, 5, 9).getTime();

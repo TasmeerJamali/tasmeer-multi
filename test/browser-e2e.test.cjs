@@ -263,6 +263,19 @@ test('a command on a page still loading waits for it', { skip: SKIP }, async () 
   await tool('browser_close', { tab });
 });
 
+test('a scroll on a page that keeps scrolling itself answers within about a second and a half', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('selfscroll');
+  await page.evaluate(() => { let d = 1; window.__selfScroll = setInterval(() => { scrollBy(0, 4 * d); if (scrollY > 2000) d = -1; if (scrollY < 100) d = 1; }, 50); });
+  const t0 = Date.now();
+  const r = await tool('browser_scroll', { direction: 'down', amount: 200 });
+  const ms = Date.now() - t0;
+  await page.evaluate(() => clearInterval(window.__selfScroll));
+  assert.ok(r.text, JSON.stringify(r));
+  assert.match(r.text, /scrolled down/);
+  assert.ok(ms < 2000, `the scroll took ${ms} ms`);
+  await tool('browser_close', { tab });
+});
+
 test('page CSS cannot hide the pointer', { skip: SKIP }, async () => {
   const { tab, page } = await openFixture('css');
   await tool('browser_click', { element: num((await tool('browser_read')).text, 'Clicked 0') });
