@@ -302,6 +302,17 @@ async function focusSensitive(tabId) {
   if (top.frame) { const inner = got.find((r) => !r.top && r.sensitive); if (inner) return inner.sensitive; }
   return null;
 }
+// Is the focus in a box that takes several lines (a text area, an editable region), in any frame? A new line typed
+// into a one-line box is left out: insertText of a lone new line there presses Enter and submits the form.
+async function focusMultiline(tabId) {
+  try {
+    const res = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: (v) => {
+      const o = globalThis.__tmPage;
+      return !!o && o.v === v && !!o.focusMultiline();
+    }, args: [VERSION] });
+    return res.some((r) => r && r.result === true);
+  } catch { return false; }
+}
 async function read(tabId) {
   await guard(tabId);
   return readTab(tabId);
@@ -394,16 +405,19 @@ async function dragCmd(tabId, { from, to, who }) {
 }
 
 const SAFE_IN_SECRET = new Set(['tab', 'shift+tab', 'escape', 'esc']);
-async function keys(tabId, { keys: list, who }) {
+async function keys(tabId, { keys: list, repeat, who }) {
   const before = (await guard(tabId)).url;
   const combos = String(list || '').trim().split(/\s+/).filter(Boolean);
   if (!combos.length) throw new Error('Say which keys to press ("keys"), like "Enter" or "ctrl+a".');
   const parsed = combos.map((c) => ({ c, k: parseKey(c) }));
   await attach(tabId);
   await pointerCall(tabId, 'keep', who || null); // the pointer stays where it is (if it was shown), tag and fade timer renewed
-  for (const { c, k } of parsed) {
-    if (!SAFE_IN_SECRET.has(c.toLowerCase())) { const s = await focusSensitive(tabId); if (s) throw new Error(SECRET[s]); }
-    await pressKey(tabId, k);
+  const times = Math.min(50, Math.max(1, Math.round(Number(repeat) || 1)));
+  for (let i = 0; i < times; i += 1) {
+    for (const { c, k } of parsed) {
+      if (!SAFE_IN_SECRET.has(c.toLowerCase())) { const s = await focusSensitive(tabId); if (s) throw new Error(SECRET[s]); }
+      await pressKey(tabId, k);
+    }
   }
   await settleAfter(tabId, before);
   touch(tabId);
@@ -420,7 +434,7 @@ async function type(tabId, { n, name, text, clear, submit, who }) {
   const spot = num === null ? await inPage(tabId, 'focusPoint') : await locateGlobal(tabId, num, true).catch(() => null); // a numbered box: where it is (also inside a frame)
   if (spot) await glide(tabId, spot.x, spot.y, who);
   await pointerCall(tabId, 'typing', true);
-  try { await typeNow(tabId, { text, clear }); } finally { await pointerCall(tabId, 'typing', false); }
+  try { if (String(text == null ? '' : text)) await typeText(tabId, text); else await typeNow(tabId, { text, clear }); } finally { await pointerCall(tabId, 'typing', false); }
   if (submit) { await pressKey(tabId, { ...NAMED.enter, modifiers: 0 }); await settleAfter(tabId, before); }
   touch(tabId);
   return { tab: await tabInfo(tabId) };

@@ -108,3 +108,39 @@ async function drag(tabId, from, to, who) {
     if (intercepting) { try { await cdp(tabId, 'Input.setInterceptDrags', { enabled: false }); } catch { /* the tab went away */ } }
   }
 }
+
+// Typing key by key, as a person does, so widgets that listen to keydown and keyup (tag boxes, autocompletes) see it.
+// Characters with no key (emoji, Urdu and other non-Latin letters, newline, tab) go in with Input.insertText in their
+// place, so a newline in a one-line box never presses Enter. The focus is checked before each of the first 8
+// characters (one-character code boxes pass the focus on within the first few), then every `checkEvery`; a secret box
+// stops the typing there. Text over 200 characters goes in with one insertText after the first check.
+const TYPE_KEYS_MAX = 200;
+const TYPE_FIRST_CHECKS = 8;
+function keyFor(ch) {
+  if (ch === ' ') return { ...NAMED.space, modifiers: 0 };
+  if (/^[a-z0-9]$/.test(ch)) return parseKey(ch);
+  if (/^[A-Z]$/.test(ch)) return parseKey('shift+' + ch);
+  if (ch.length === 1 && ch.charCodeAt(0) > 32 && ch.charCodeAt(0) < 127) return { key: ch, code: '', keyCode: ch.toUpperCase().charCodeAt(0), text: ch, modifiers: 0 };
+  return null;
+}
+async function typeText(tabId, text, { checkEvery = 20 } = {}) {
+  const chars = Array.from(String(text == null ? '' : text));
+  let typed = 0;
+  const check = async () => {
+    const s = await focusSensitive(tabId);
+    if (s) throw new Error(`${SECRET[s]} (typed ${typed} characters before it)`);
+  };
+  if (chars.length > TYPE_KEYS_MAX) {
+    await check();
+    await cdp(tabId, 'Input.insertText', { text: chars.join('') });
+    return { typed: chars.length };
+  }
+  for (let i = 0; i < chars.length; i += 1) {
+    if (i < TYPE_FIRST_CHECKS || i % checkEvery === 0) await check();
+    const k = keyFor(chars[i]);
+    if (k) await pressKey(tabId, k);
+    else if (/^[\r\n]$/.test(chars[i]) && !(await focusMultiline(tabId))) { /* a one-line box has no new line */ } else await cdp(tabId, 'Input.insertText', { text: chars[i] });
+    typed += 1;
+  }
+  return { typed };
+}

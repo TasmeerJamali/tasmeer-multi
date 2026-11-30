@@ -38,6 +38,43 @@
   <input id="vol" type="range" min="0" max="100" value="10" aria-label="Volume" style="width: 240px">
 </div>
 <div id="board" tabindex="0" aria-label="Board"><div class="wide">A wide board</div></div>
+<!-- Typing: a key log, one-character boxes that pass the focus on (the third is a password box), a Tags box, a listbox. -->
+<div class="row">
+  <input id="keyin" aria-label="Key log box" autocomplete="off"><span id="keylog"></span>
+</div>
+<div class="row">
+  <textarea id="note" aria-label="Note area" rows="3" cols="40"></textarea>
+  <form onsubmit="event.preventDefault(); document.getElementById('sent').textContent = 'sent'"><input id="orders" type="text" aria-label="Search orders" autocomplete="off"></form>
+  <span id="sent"></span>
+</div>
+<div class="row" id="digits">
+  <input id="d1" maxlength="1" size="2" aria-label="Digit 1" autocomplete="off">
+  <input id="d2" maxlength="1" size="2" aria-label="Digit 2" autocomplete="off">
+  <input id="d3" type="password" maxlength="1" size="2" aria-label="Digit 3" autocomplete="off">
+  <input id="d4" maxlength="1" size="2" aria-label="Digit 4" autocomplete="off">
+</div>
+<div class="row">
+  <input id="tagin" aria-label="Tags" autocomplete="off"><ul id="tags"></ul>
+</div>
+<div class="row">
+  <div id="lb" role="listbox" tabindex="0" aria-label="Pick one" style="border: 1px solid #999; width: 160px"><div role="option" aria-selected="true">Item 1</div><div role="option">Item 2</div><div role="option">Item 3</div><div role="option">Item 4</div><div role="option">Item 5</div></div>
+</div>
+<script>
+  document.getElementById('keyin').addEventListener('keydown', (e) => { const l = document.getElementById('keylog'); l.textContent = l.textContent ? l.textContent + ',' + e.key : e.key; });
+  for (const id of ['d1', 'd2', 'd3']) document.getElementById(id).addEventListener('input', (e) => { const next = e.target.nextElementSibling; if (next && e.target.value) next.focus(); });
+  document.getElementById('tagin').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const li = document.createElement('li'); li.textContent = e.target.value; document.getElementById('tags').appendChild(li); e.target.value = '';
+  });
+  document.getElementById('lb').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = [...document.querySelectorAll('#lb [role=option]')]; const i = items.findIndex((o) => o.getAttribute('aria-selected') === 'true');
+    const j = Math.max(0, Math.min(items.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)));
+    items.forEach((o, k) => o.setAttribute('aria-selected', k === j ? 'true' : 'false'));
+  });
+</script>
 <script>
   const hov = document.getElementById('hov'); const hm = document.getElementById('hovmenu');
   hov.addEventListener('mouseenter', () => { hm.hidden = false; });

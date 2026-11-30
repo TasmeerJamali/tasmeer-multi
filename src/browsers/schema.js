@@ -78,7 +78,7 @@ const BROWSER_TOOLS = [{
   }, ['from', 'to']),
 }, {
   name: 'browser_type',
-  description: 'Types into an element, or into the focused one; never into password fields.',
+  description: 'Types into an element, or into the focused one, key by key like a person; never into password, one-time code or card fields.',
   inputSchema: obj({
     text: { type: 'string', description: 'What to type.' },
     element: { type: 'number', description: 'The number of the box to type into, from browser_read or browser_find. Default: the focused one.' },
@@ -92,6 +92,7 @@ const BROWSER_TOOLS = [{
   description: 'Presses keys.',
   inputSchema: obj({
     keys: { type: 'string', description: 'Keys to press, one after another, separated by spaces, like "Enter", "ctrl+a" or "Tab Tab Enter".' },
+    repeat: { type: 'number', description: 'Press the whole sequence this many times, 1 to 50 (like "ArrowDown" 3 times). Default: 1.' },
     tab: TAB, browser: BROWSER,
   }, ['keys']),
 }, {

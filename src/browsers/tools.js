@@ -130,6 +130,11 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   if (cmd === 'find' && !String(sent.text || '').trim()) return { error: 'Say what to find ("text").' };
   if (cmd === 'type' && (sent.text === undefined || sent.text === null)) return { error: 'Say what to type ("text").' };
   if (cmd === 'keys' && !sent.keys) return { error: 'Say which keys to press ("keys"), like "Enter" or "ctrl+a".' };
+  if (cmd === 'keys' && sent.repeat !== undefined) {
+    const n = Number(sent.repeat);
+    if (!Number.isInteger(n) || n < 1 || n > 50) return { error: '"repeat" is a whole number from 1 to 50.' };
+    sent.repeat = n;
+  }
   if (cmd === 'scroll' && !['up', 'down', 'left', 'right'].includes(sent.direction)) return { error: 'Say which way to scroll ("direction": up, down, left or right).' };
   if (cmd === 'wait') sent.seconds = Math.min(30, Math.max(1, Math.round(Number(args.seconds) || 10)));
   if (ACTING.has(cmd) && who) sent.who = who;
@@ -181,7 +186,7 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   if (cmd === 'hover') return { text: `${head} moved the pointer over ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}; menus that open on hover are showing now (browser_read or browser_screenshot to see them). Now: ${where(t)}` };
   if (cmd === 'drag') return { text: `${head} dragged ${data.from || 'the start'} to ${data.to || 'the end'} (${data.html5 ? 'drag and drop' : 'mouse drag'}). Now: ${where(t)}` };
   if (cmd === 'type') return { text: `${head} typed ${String(sent.text).length} characters${sent.submit ? ' and pressed Enter' : ''}. Now: ${where(t)}` };
-  if (cmd === 'keys') return { text: `${head} pressed ${sent.keys}. Now: ${where(t)}` };
+  if (cmd === 'keys') return { text: `${head} pressed ${sent.keys}${sent.repeat > 1 ? ` ${sent.repeat} times` : ''}. Now: ${where(t)}` };
   if (cmd === 'scroll') {
     const there = data.where || 'the page';
     if (data.moved === null) return { text: `${head} scrolled ${sent.direction} over a frame; it cannot see inside to tell whether anything moved.` };

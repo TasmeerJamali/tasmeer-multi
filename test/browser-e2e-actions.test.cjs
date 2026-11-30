@@ -106,3 +106,69 @@ test('a drag that fails after the press still lets the button go', { skip: SKIP 
   assert.deepEqual(await page.evaluate(() => window.__ev), ['mousedown', 'mouseup', 'click'], 'the press was released');
   await tool('browser_close', { tab });
 });
+
+// Typing key by key (Dec 2, 2026).
+test('typing sends each key, so key listeners see it', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'typekeys');
+  const r = await tool('browser_type', { name: 'Key log box', text: 'hello' });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(await page.textContent('#keylog'), 'h,e,l,l,o');
+  assert.equal(await page.inputValue('#keyin'), 'hello');
+  await tool('browser_close', { tab });
+});
+
+test('long text goes in at once', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'typelong');
+  const text = 'abcdefghij'.repeat(50);
+  const r = await tool('browser_type', { name: 'Note area', text });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(await page.inputValue('#note'), text);
+  await tool('browser_close', { tab });
+});
+
+test('Urdu and emoji are typed as written', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'typeurdu');
+  const r = await tool('browser_type', { name: 'Note area', text: 'سلام 👍' });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(await page.inputValue('#note'), 'سلام 👍');
+  await tool('browser_close', { tab });
+});
+
+test('a new line typed into a one-line box does not submit the form', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'typenl');
+  const r = await tool('browser_type', { name: 'Search orders', text: 'a\nb' });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(await page.textContent('#sent'), '', 'Enter was not pressed');
+  await tool('browser_close', { tab });
+});
+
+test('typing stops where a box moves the focus into a password box', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'typesecret');
+  const r = await tool('browser_type', { name: 'Digit 1', text: '1234' });
+  assert.ok(r.error || /password field/.test(r.text || ''), JSON.stringify(r));
+  const msg = r.error || r.text;
+  assert.match(msg, /password field/);
+  assert.match(msg, /typed 2 characters/);
+  assert.equal(await page.inputValue('#d3'), '', 'nothing went into the password box');
+  assert.equal(await page.inputValue('#d4'), '');
+  await tool('browser_close', { tab });
+});
+
+test('keys repeat', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'keysrepeat');
+  await tool('browser_click', { name: 'Pick one' });
+  const r = await tool('browser_keys', { keys: 'ArrowDown', repeat: 3 });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(await page.textContent('#lb [aria-selected=true]'), 'Item 4');
+  const bad = await tool('browser_keys', { keys: 'ArrowDown', repeat: 51 });
+  assert.ok(bad.error, 'repeat above 50 is refused');
+  await tool('browser_close', { tab });
+});
+
+test('Enter typed in the Tags box adds a tag', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'typetag');
+  const r = await tool('browser_type', { name: 'Tags', text: 'land', submit: true });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(await page.textContent('#tags li'), 'land');
+  await tool('browser_close', { tab });
+});

@@ -361,6 +361,7 @@
       return { ok: true };
     },
     focusInfo() { return { sensitive: secretOf(deepActive()) }; },
+    focusMultiline() { const a = deepActive(); return !!a && (a.tagName === 'TEXTAREA' || a.isContentEditable); }, // a box that takes several lines
     focusedFrame() { const a = deepActive(); return !!a && /^(IFRAME|FRAME)$/.test(a.tagName); }, // the focus is on a frame: the frame's own page script says what is in it
     // what a wheel at this point would scroll: the nearest pane that can scroll there, and the page
     scrollState(x, y) {
