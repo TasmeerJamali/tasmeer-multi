@@ -40,5 +40,8 @@
     "directories": {
       "output": "dist"
     }
+  },
+  "dependencies": {
+    "ws": "8.23.0"
   }
 }
