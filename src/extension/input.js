@@ -74,16 +74,18 @@ async function drag(tabId, from, to, who) {
   const watch = { data: null };
   dragWatch.set(tabId, watch);
   const move = (x, y) => cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'left', buttons: 1 });
-  let intercepting = false;
+  let intercepting = false; let pressed = false; let last = { x: from.x, y: from.y };
   try {
     await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: from.x, y: from.y });
     await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: from.x, y: from.y, button: 'left', buttons: 1, clickCount: 1 });
+    pressed = true;
     await cdp(tabId, 'Input.setInterceptDrags', { enabled: true });
     intercepting = true;
     let pointer = null;
     for (let i = 1; i <= DRAG_STEPS && !watch.data; i += 1) {
       const x = from.x + ((to.x - from.x) * i) / DRAG_STEPS; const y = from.y + ((to.y - from.y) * i) / DRAG_STEPS;
       await move(x, y);
+      last = { x, y };
       pointer = pointerCall(tabId, 'moveTo', x, y); // the pointer follows (not waited for between steps)
       await new Promise((r) => setTimeout(r, 25)); // the intercepted drag arrives as an event, a moment after the move
     }
@@ -95,10 +97,14 @@ async function drag(tabId, from, to, who) {
       await cdp(tabId, 'Input.dispatchDragEvent', { type: 'dragOver', ...at });
       await cdp(tabId, 'Input.dispatchDragEvent', { type: 'drop', ...at });
     }
+    last = { x: to.x, y: to.y };
     await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: to.x, y: to.y, button: 'left', buttons: 0, clickCount: 1 });
+    pressed = false;
     return { html5 };
   } finally {
     dragWatch.delete(tabId);
+    // a failure after the press must not leave the button down in the page
+    if (pressed) { try { await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: last.x, y: last.y, button: 'left', buttons: 0, clickCount: 1 }); } catch { /* the tab went away */ } }
     if (intercepting) { try { await cdp(tabId, 'Input.setInterceptDrags', { enabled: false }); } catch { /* the tab went away */ } }
   }
 }

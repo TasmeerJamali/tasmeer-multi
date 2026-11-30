@@ -167,9 +167,14 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   }
   const head = `${r.label}, tab ${t.id}:`;
   if (cmd === 'click') {
-    const times = { 2: 'double', 3: 'triple' }[sent.count]; const kind = { right: 'right', middle: 'middle' }[sent.button];
+    const asked = (sent.button && sent.button !== 'left') || Number(sent.count) > 1 || !!sent.modifiers;
+    const done = data.done && typeof data.done === 'object' ? data.done : null;
+    // an older extension makes a plain left click whatever was asked: it is believed only for what it echoes
+    if (asked && !done) return { error: `${r.label}: the browser's Tasmeer Multi extension did not say what kind of click it made; it may be older than the app. Open its extensions page and click Reload on Tasmeer Multi.` };
+    const times = { 2: 'double', 3: 'triple' }[done ? done.count : 1]; const kind = { right: 'right', middle: 'middle' }[done ? done.button : 'left'];
     const verb = times && kind ? `${kind}-${times}-clicked` : times ? `${times}-clicked` : kind ? `${kind}-clicked` : 'clicked';
-    const keys = sent.modifiers ? ` with ${String(sent.modifiers).trim()} held` : '';
+    const held = done ? [[1, 'alt'], [2, 'ctrl'], [4, 'meta'], [8, 'shift']].filter(([bit]) => Number(done.modifiers) & bit).map(([, n]) => n).join('+') : '';
+    const keys = held ? ` with ${held} held` : '';
     const note = data.menu === 'none' ? " The page showed no menu of its own here (the browser's own menu is not visible to a chat)." : '';
     return { text: `${head} ${verb} ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}${keys}.${note} Now: ${where(t)}` };
   }

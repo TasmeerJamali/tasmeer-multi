@@ -367,7 +367,7 @@ async function click(tabId, { n, name, x, y, button, count, modifiers, who }) {
   }
   await settleAfter(tabId, before);
   touch(tabId);
-  return { tab: await tabInfo(tabId), target: at.desc, ...(menu ? { menu } : {}) };
+  return { tab: await tabInfo(tabId), target: at.desc, done: { button: kind, count: times, modifiers: mask }, ...(menu ? { menu } : {}) }; // done: what was really performed (an older extension does not say)
 }
 async function hover(tabId, { n, name, x, y, who }) {
   await guard(tabId);
@@ -385,6 +385,7 @@ async function dragCmd(tabId, { from, to, who }) {
   if (await attach(tabId)) await new Promise((r) => setTimeout(r, 150));
   const a = await pointAt(tabId, from, 'drag', who);
   const b = await locateTarget(tabId, to, { gently: true }); // found after the start: scrolling to the start may have moved it
+  if (!b) throw new Error(noTarget('drag to'));
   await pointerCall(tabId, 'press');
   const { html5 } = await drag(tabId, a, b, who);
   await settleAfter(tabId, before);

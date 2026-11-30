@@ -333,11 +333,28 @@ test('click, hover and drag arguments are checked', async () => {
   assert.deepEqual(await run('browser_drag', { from: { name: 'A' } }), drag);
   assert.deepEqual(await run('browser_drag', { from: { name: 'A' }, to: { x: 5 } }), drag);
   // good arguments go through: the element number becomes "n", the kinds are passed as they are
-  const hub = fakeHub({ click: () => ({ tab: TAB, target: 'button "Save"', menu: 'none' }), drag: () => ({ tab: TAB, from: 'card "A"', to: 'the point 5, 6', html5: true }) });
+  const hub = fakeHub({ click: () => ({ tab: TAB, target: 'button "Save"', menu: 'none', done: { button: 'right', count: 2, modifiers: 10 } }), drag: () => ({ tab: TAB, from: 'card "A"', to: 'the point 5, 6', html5: true }) });
   const r = await runTool(ctx([personal], hub), 'browser_click', { name: 'Save', button: 'right', count: 2, modifiers: 'ctrl+shift' });
   assert.deepEqual(hub.calls[0].args, { tab: 'active', name: 'Save', button: 'right', count: 2, modifiers: 'ctrl+shift' });
   assert.match(r.text, /no menu of its own here/);
+  assert.match(r.text, /right-double-clicked button "Save" with ctrl\+shift held/);
   const d = await runTool(ctx([personal], hub), 'browser_drag', { from: { element: 3 }, to: { x: 5, y: 6 } });
   assert.deepEqual(hub.calls[1].args, { tab: 'active', from: { n: 3 }, to: { x: 5, y: 6 } });
   assert.match(d.text, /drag and drop/);
+});
+
+test('a click is worded from what the extension says it did, and an old extension is not believed', async () => {
+  const echo = (done) => fakeHub({ click: () => ({ tab: TAB, target: 'button "Save"', ...(done ? { done } : {}) }) });
+  const said = await runTool(ctx([personal], echo({ button: 'left', count: 2, modifiers: 0 })), 'browser_click', { name: 'Save', count: 3 });
+  assert.match(said.text, /^Chrome 'Personal', tab 5: double-clicked button "Save"\./, 'the echo wins over what was asked');
+  const mid = await runTool(ctx([personal], echo({ button: 'middle', count: 1, modifiers: 0 })), 'browser_click', { name: 'Save', button: 'middle' });
+  assert.match(mid.text, /middle-clicked button "Save"\./);
+  const old = "Chrome 'Personal': the browser's Tasmeer Multi extension did not say what kind of click it made; it may be older than the app. Open its extensions page and click Reload on Tasmeer Multi.";
+  for (const args of [{ name: 'Save', button: 'right' }, { name: 'Save', count: 2 }, { name: 'Save', modifiers: 'ctrl' }]) {
+    assert.deepEqual(await runTool(ctx([personal], echo(null)), 'browser_click', args), { error: old }, JSON.stringify(args));
+  }
+  const plain = await runTool(ctx([personal], echo(null)), 'browser_click', { name: 'Save' });
+  assert.equal(plain.text, "Chrome 'Personal', tab 5: clicked button \"Save\". Now: \"Orders\" https://example.com/orders");
+  const left = await runTool(ctx([personal], echo(null)), 'browser_click', { name: 'Save', button: 'left', count: 1 });
+  assert.match(left.text, /: clicked button "Save"\./, 'explicit defaults need no echo');
 });

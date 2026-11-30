@@ -82,3 +82,27 @@ test('scrolling right moves a wide board sideways', { skip: SKIP }, async () => 
   assert.ok(await page.evaluate(() => document.querySelector('#board').scrollLeft) > 0);
   await tool('browser_close', { tab });
 });
+
+const watchMouse = (page) => page.evaluate(() => { window.__ev = []; for (const t of ['mousedown', 'mouseup', 'click']) addEventListener(t, (e) => window.__ev.push(e.type), true); });
+
+test('a drag whose end names nothing leaves no button pressed', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'dragnone');
+  await watchMouse(page);
+  const r = await tool('browser_drag', { from: { name: 'Card A' }, to: { name: 'Nonesuch' } });
+  assert.match(r.error || '', /Nothing called "Nonesuch" on this page/);
+  assert.deepEqual(await page.evaluate(() => window.__ev), [], 'the page saw no mouse button at all');
+  const c = await tool('browser_click', { name: 'No menu here' });
+  assert.ok(c.text, JSON.stringify(c));
+  assert.deepEqual(await page.evaluate(() => window.__ev), ['mousedown', 'mouseup', 'click'], 'a later click is a normal click');
+  await tool('browser_close', { tab });
+});
+
+test('a drag that fails after the press still lets the button go', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'dragfail');
+  await tool('browser_hover', { name: 'Hover me' }); // the debugger is attached now
+  await watchMouse(page);
+  const err = await e2e.sw.evaluate(async (tabId) => { try { await drag(tabId, { x: 60, y: 120 }, { x: 'bad', y: 'bad' }); return null; } catch (e) { return String(e && e.message || e); } }, tab);
+  assert.ok(err, 'the broken move was refused');
+  assert.deepEqual(await page.evaluate(() => window.__ev), ['mousedown', 'mouseup', 'click'], 'the press was released');
+  await tool('browser_close', { tab });
+});
