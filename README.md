@@ -82,8 +82,9 @@ press keys, scroll, close a tab. Tabs a chat opens go in a "Tasmeer Multi" tab g
 for whether chats may use it, each chat has its own on/off (the globe), the browser shows its debugging bar
 while a chat acts, and the extension's button has Disconnect.
 
-The extension talks only to the app on your PC (127.0.0.1), with a key only that profile holds, and the app
-accepts nothing else. It never types into or reads a password field.
+The extension talks only to the app on your PC (127.0.0.1). Each profile gets its own key, which never leaves
+the PC's files: the extension and the app each prove they hold it before anything happens, so neither a web
+page nor another program can drive your browser through them. It never types into or reads a password field.
 
 ### The rest
 

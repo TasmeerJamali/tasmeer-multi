@@ -460,6 +460,12 @@ Chrome and Brave, left side in Edge; Load unpacked; paste the folder), the path 
 the dialog closes 1.2 s later. A browser cannot be made to install an extension silently, so this is the one
 step left to you, once per profile.
 
+**The link.** The extension finds the app on 127.0.0.1 (47835, then 47836-47839). The key never travels: the
+address names it by an id, then each side signs the other's random challenge with it, naming the port in use,
+and the extension acts on nothing until the app has proven itself (added after the final review: the first
+version sent the key to whoever answered first on the port). Each command has its own time limit (25 s, open
+40 s), so a stuck page answers and the tab's next command is not stuck behind it.
+
 **In a chat.** Once a profile is plugged in and switched on, the globe in the message box is this chat's switch
 for the browser tools, in Claude and GPT chats alike, and Claude runs start with `--no-chrome`. The browser
 steps read as what they did (Open page, Read page, Click, Type, Press keys, Scroll, Screenshot, Close tab).
