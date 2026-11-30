@@ -28,15 +28,47 @@ function badge() {
   if (text) chrome.action.setBadgeBackgroundColor({ color: busy > 0 ? '#1a1a1e' : '#84848f' });
   chrome.action.setTitle({ title: busy > 0 ? 'Tasmeer Multi: working' : connected ? 'Tasmeer Multi: connected' : 'Tasmeer Multi: not connected' });
 }
-function tryPort(port, key) {
+// The key never leaves this browser: the address names it by its id, and each side signs the other's random
+// challenge with it, naming the port in use (so a program on another port cannot relay the proofs). Nothing
+// the other side sends is acted on until it has proven it holds the key (after review, Nov 30, 2026).
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+async function sign(key, text) {
+  const enc = new TextEncoder();
+  const k = await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', k, enc.encode(text)));
+}
+function tryPort(port, kid) {
   return new Promise((resolve) => {
     let done = false; let s;
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
-    try { s = new WebSocket(`ws://127.0.0.1:${port}/link?key=${encodeURIComponent(key)}`); } catch { finish(null); return; }
+    try { s = new WebSocket(`ws://127.0.0.1:${port}/link?kid=${encodeURIComponent(kid)}`); } catch { finish(null); return; }
     s.onopen = () => finish(s);
     s.onerror = () => finish(null);
     s.onclose = () => finish(null);
     setTimeout(() => { if (!done) { try { s.close(); } catch { /* never opened */ } finish(null); } }, 4000);
+  });
+}
+function handshake(s, port, key) {
+  return new Promise((resolve) => {
+    let done = false; let mine = null;
+    const finish = (ok) => {
+      if (done) return; done = true; clearTimeout(timer);
+      s.onmessage = null; s.onclose = null; s.onerror = null;
+      if (!ok) { try { s.close(); } catch { /* gone */ } }
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), 5000);
+    s.onclose = () => finish(false);
+    s.onerror = () => finish(false);
+    s.onmessage = async (ev) => {
+      let m; try { m = JSON.parse(ev.data); } catch { return; }
+      if (m && m.t === 'challenge' && !mine && /^[0-9a-f]{32}$/.test(String(m.nonce || ''))) {
+        mine = hex(crypto.getRandomValues(new Uint8Array(16)));
+        try { s.send(JSON.stringify({ t: 'hello', version: VERSION, proof: await sign(key, `ext:${m.nonce}:${port}`), nonce: mine })); } catch { finish(false); }
+      } else if (m && m.t === 'welcome' && mine) {
+        finish(String(m.proof || '') === await sign(key, `app:${mine}:${port}`));
+      } // anything else before the app proved itself (a command, say) is ignored
+    };
   });
 }
 function scheduleRetry() {
@@ -53,9 +85,10 @@ async function connect() {
   try {
     if (await isPaused()) { badge(); return; }
     pairing = await loadPairing();
+    if (!pairing.kid || !pairing.key) return; // an older copy: the app rewrites it at its next start
     for (const port of pairing.ports || []) {
-      const s = await tryPort(port, pairing.key);
-      if (s) { adopt(s); linked = true; return; }
+      const s = await tryPort(port, pairing.kid);
+      if (s && await handshake(s, port, pairing.key)) { adopt(s); linked = true; return; }
     }
   } catch { /* no pairing.json: this copy was never plugged in */ } finally {
     connecting = false;
@@ -71,8 +104,7 @@ function adopt(s) {
     if (ws !== s) return; // replaced, or closed on purpose (Disconnect)
     ws = null; connected = false; clearInterval(pingTimer); badge(); scheduleRetry();
   };
-  send({ t: 'hello', version: VERSION });
-  clearInterval(pingTimer);
+  clearInterval(pingTimer); // (hello went out in the handshake)
   pingTimer = setInterval(() => send({ t: 'ping' }), 20000); // also keeps this worker awake while linked
   badge();
 }

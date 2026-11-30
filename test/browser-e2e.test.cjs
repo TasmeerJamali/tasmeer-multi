@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { serveFixtures, launch } = require('./helpers/browser.cjs');
-const { writeCopy, extensionId } = require('../src/browsers/setup.js');
+const { writeCopy, extensionId, kidOf } = require('../src/browsers/setup.js');
 const { createHub } = require('../src/browsers/hub.js');
 const { runTool } = require('../src/browsers/tools.js');
 
@@ -23,7 +23,7 @@ async function until(fn, ms, what) { const end = Date.now() + ms; for (;;) { con
 
 let site; let hub; let ctx; let sw; let key; let helloMsg; let shotsDir;
 const run = {};
-function makeHub() { return createHub({ ports: [PORT], extensionId: extensionId(manifest.key), profileForKey: (k) => (k === key ? ID : null), labelFor: () => LABEL }); }
+function makeHub() { return createHub({ ports: [PORT], extensionId: extensionId(manifest.key), pairingFor: (kid) => (kid === kidOf(key) ? { id: ID, key } : null), labelFor: () => LABEL }); }
 const rows = () => [{ id: ID, label: LABEL, browser: 'Chromium', profile: 'Test', state: hub.isConnected(ID) ? 'connected' : 'closed', allowed: true, paired: true, update: false }];
 const tool = (name, args = {}) => runTool({ hub, rows: rows(), run, shotsDir }, name, args);
 const num = (text, name) => { const m = new RegExp(`\\[(\\d+)\\] [a-z ]+ "${name}"`).exec(text); assert.ok(m, `no element "${name}" in:\n${text}`); return Number(m[1]); };
@@ -167,6 +167,41 @@ test('the popup shows the link, and Disconnect pauses it until Connect', { skip:
   await within(hello, 5000, 'hello after Connect');
   await until(async () => (await popup.textContent('#status')) === `Connected to Tasmeer Multi as ${LABEL}`, 3000, 'connected again');
   await popup.close();
+});
+
+test('a program that answers on the port first never gets the key and cannot drive the browser', { skip: SKIP }, async () => {
+  // Another program (another Windows account, or one that won a race) listens on the first port the extension
+  // tries. It plays the app's part but cannot prove it holds the key: it must learn nothing and run nothing.
+  const { WebSocketServer } = require('ws');
+  const ROGUE = 47913; const REAL = 47914;
+  const seen = { urls: [], frames: [], answered: false };
+  const rogue = new WebSocketServer({ host: '127.0.0.1', port: ROGUE });
+  rogue.on('connection', (ws, req) => {
+    seen.urls.push(req.url);
+    ws.send(JSON.stringify({ t: 'challenge', nonce: 'ab'.repeat(16) }));
+    ws.on('message', (d) => {
+      const text = String(d); seen.frames.push(text);
+      let m = {}; try { m = JSON.parse(text); } catch { /* not JSON */ }
+      if (m.t === 'hello') { ws.send(JSON.stringify({ t: 'welcome', proof: 'f'.repeat(64) })); ws.send(JSON.stringify({ t: 'cmd', id: 1, cmd: 'list', args: {} })); }
+      if (m.t === 'res') seen.answered = true;
+    });
+  });
+  const key2 = crypto.randomBytes(32).toString('hex');
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-e2e-ext2-'));
+  writeCopy({ srcDir: SRC, destDir: copy, pairing: { key: key2, label: LABEL, ports: [ROGUE, REAL], idleMs: 1500 } });
+  const pairing2 = JSON.parse(fs.readFileSync(path.join(copy, 'pairing.json'), 'utf8'));
+  const real = createHub({ ports: [REAL], extensionId: extensionId(manifest.key), pairingFor: (kid) => (kid === pairing2.kid ? { id: 'test:Second', key: key2 } : null), labelFor: () => LABEL });
+  await real.start();
+  const hello = new Promise((r) => real.once('hello', r));
+  const ctx2 = await launch({ extensionDir: copy });
+  try {
+    await within(hello, 20000, 'the extension to reach the real app after the impostor');
+    assert.ok(seen.urls.length >= 1, 'the impostor was tried first');
+    for (const u of seen.urls) assert.ok(!u.includes(key2), 'the key is never in the address');
+    for (const f of seen.frames) assert.ok(!f.includes(key2), 'the key is never sent');
+    await sleep(300);
+    assert.equal(seen.answered, false, 'the impostor got no answer to its command');
+  } finally { await ctx2.close(); await real.stop(); await new Promise((r) => rogue.close(r)); }
 });
 
 test('the icon says off when the app is gone, and reconnects when it is back', { skip: SKIP }, async () => {

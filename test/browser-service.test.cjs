@@ -66,7 +66,7 @@ test('connect makes the copy, copies its path and opens that profile on its exte
   const dir = setup.copyDirFor(userData, PROFILES[0]);
   assert.deepEqual(r, { path: dir, browser: 'Chrome', profile: 'Personal', extensionsUrl: 'chrome://extensions/', opened: true });
   const pairing = JSON.parse(fs.readFileSync(path.join(dir, 'pairing.json'), 'utf8'));
-  assert.equal(h.made[0].opts.profileForKey(pairing.key), 'chrome:Default', 'the hub knows the new key');
+  assert.deepEqual(h.made[0].opts.pairingFor(pairing.kid), { id: 'chrome:Default', key: pairing.key }, 'the hub knows the new key by its id');
   assert.equal(pairing.label, "Chrome 'Personal'");
   assert.ok(fs.existsSync(path.join(dir, 'background.js')));
   assert.deepEqual(clip, [dir]);

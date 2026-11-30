@@ -13,6 +13,9 @@ const { labelOf } = require('./profiles');
 const PORTS = [47835, 47836, 47837, 47838, 47839];
 const IDLE_MS = 30000; // the debugger lets go of a tab after this long without commands there
 
+// A profile's key is never sent anywhere; the link names it by this id (hub.js).
+const kidOf = (key) => crypto.createHash('sha256').update(String(key)).digest('hex').slice(0, 16);
+
 // Chrome's own rule: sha256 of the key's bytes, the first 32 hex digits, each digit 0-f written as a-p.
 function extensionId(manifestKeyB64) {
   const hex = crypto.createHash('sha256').update(Buffer.from(String(manifestKeyB64 || ''), 'base64')).digest('hex').slice(0, 32);
@@ -54,7 +57,7 @@ function copyTree(src, dest) {
 function writeCopy({ srcDir, destDir, pairing }) {
   const { key, label, ports = PORTS, idleMs = IDLE_MS } = pairing;
   copyTree(srcDir, destDir);
-  fs.writeFileSync(path.join(destDir, 'pairing.json'), JSON.stringify({ key, ports, label, idleMs }, null, 1));
+  fs.writeFileSync(path.join(destDir, 'pairing.json'), JSON.stringify({ key, kid: kidOf(key), ports, label, idleMs }, null, 1));
   return destDir;
 }
 // At every start: each plugged-in profile's copy gets the app's current extension files (a browser picks them
@@ -75,4 +78,4 @@ function openPageArgs(p) {
   return { exe: p.exe, args: ['--profile-directory=' + p.folder, p.extensionsUrl] };
 }
 
-module.exports = { PORTS, IDLE_MS, extensionId, loadStore, saveStore, ensureKey, copyDirFor, writeCopy, refreshCopies, openPageArgs };
+module.exports = { PORTS, IDLE_MS, kidOf, extensionId, loadStore, saveStore, ensureKey, copyDirFor, writeCopy, refreshCopies, openPageArgs };

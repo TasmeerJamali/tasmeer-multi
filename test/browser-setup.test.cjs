@@ -49,7 +49,8 @@ test('a profile gets its own copy with its own key and the app ports', () => {
   const pair = dirs.map((d) => readJson(path.join(d, 'pairing.json')));
   assert.match(pair[0].key, /^[0-9a-f]{64}$/);
   assert.notEqual(pair[0].key, pair[1].key);
-  assert.deepEqual(pair[0], { key: store.profiles['chrome:Default'].key, ports: [47835, 47836, 47837, 47838, 47839], label: "Chrome 'Personal'", idleMs: 30000 });
+  assert.deepEqual(pair[0], { key: store.profiles['chrome:Default'].key, kid: setup.kidOf(store.profiles['chrome:Default'].key), ports: [47835, 47836, 47837, 47838, 47839], label: "Chrome 'Personal'", idleMs: 30000 });
+  assert.match(pair[0].kid, /^[0-9a-f]{16}$/, 'the link names the key by an id; the key itself never travels');
   assert.equal(fs.readFileSync(path.join(dirs[1], 'background.js'), 'utf8'), '// v1');
   assert.equal(fs.readFileSync(path.join(dirs[1], 'icons', '16.png'), 'utf8'), 'png');
   assert.deepEqual(store.profiles['chrome:Profile 1'], { key: pair[1].key, allowed: true, seenAt: null, version: null, pausedAt: null });
@@ -58,7 +59,7 @@ test('a profile gets its own copy with its own key and the app ports', () => {
   // tests pass their own ports and idle time
   const t = tmp('tm-copy-');
   setup.writeCopy({ srcDir: src, destDir: t, pairing: { key: 'k', label: 'L', ports: [47911], idleMs: 1500 } });
-  assert.deepEqual(readJson(path.join(t, 'pairing.json')), { key: 'k', ports: [47911], label: 'L', idleMs: 1500 });
+  assert.deepEqual(readJson(path.join(t, 'pairing.json')), { key: 'k', kid: setup.kidOf('k'), ports: [47911], label: 'L', idleMs: 1500 });
 });
 
 test('copy folder names have no spaces', () => {

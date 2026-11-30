@@ -34,7 +34,8 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
   const rescan = () => { try { profiles = findProfiles() || []; } catch (e) { log('browsers: could not list profiles: ' + e.message); profiles = []; } };
   const save = () => { try { setup.saveStore(storeFile, store); } catch (e) { log('browsers: could not save: ' + e.message); } };
   const labelFor = (id) => { const p = profiles.find((x) => x.id === id); return p ? labelOf(p) : id; };
-  const keyOwner = (key) => { for (const [id, e] of Object.entries(store.profiles)) if (e && e.key === key) return id; return null; };
+  // the hub asks by the key's id (the key itself never travels): which profile, and its key to check the proofs
+  const pairingFor = (kid) => { for (const [id, e] of Object.entries(store.profiles)) if (e && e.key && setup.kidOf(e.key) === kid) return { id, key: e.key }; return null; };
 
   function rowOf(p) {
     const e = store.profiles[p.id];
@@ -52,7 +53,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     try { cleanShots(shotsDir, now()); } catch { /* nothing to clean */ }
     let WebSocketServer;
     try { WebSocketServer = loadWs().WebSocketServer; } catch (e) { note = NO_WS; log('browsers: ' + e.message); changed(); return; }
-    const h = makeHub({ ports: setup.PORTS, extensionId: extId, profileForKey: keyOwner, labelFor, log, WebSocketServer });
+    const h = makeHub({ ports: setup.PORTS, extensionId: extId, pairingFor, labelFor, log, WebSocketServer });
     h.on('hello', ({ id, version }) => { const e = store.profiles[id]; if (e) { e.seenAt = now(); e.version = version; e.pausedAt = null; save(); } changed(); });
     h.on('gone', () => changed());
     h.on('bye', ({ id, reason }) => { const e = store.profiles[id]; if (e && reason === 'paused') { e.pausedAt = now(); save(); } changed(); });
