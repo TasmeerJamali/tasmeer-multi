@@ -13,7 +13,18 @@ const CHANGED = 'The page changed since it was read; read it again (browser_read
 const missingNumber = (n) => `There is no element ${n} on this page; read it again (browser_read).`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_FRAMES = 10; const MAX_FRAME_TEXT = 3000; const MAX_ELEMENTS = 300; const MAX_FIND_ELEMENTS = 20; const MAX_FIND_LINES = 10; const MAX_CANDIDATES = 8;
-if (!globalThis.__tmNumbers) globalThis.__tmNumbers = new Map(); // tab id -> { topDoc, next, byKey, byGlobal }
+if (!globalThis.__tmNumbers) globalThis.__tmNumbers = new Map(); // tab id -> { topDoc, byKey, byGlobal }
+// The next free number, one counter for every tab, kept in chrome.storage.session too: a restarted worker has an empty
+// table, and must never give out a number it gave out before (an old number would then name another element).
+if (!globalThis.__tmCounter) globalThis.__tmCounter = { next: 1 };
+async function restoreNumbers() { // at worker start (runCommand waits for it), and in tests as the restart path
+  try {
+    const s = await chrome.storage.session.get('tmNext');
+    if (Number(s.tmNext) > globalThis.__tmCounter.next) globalThis.__tmCounter.next = Number(s.tmNext);
+  } catch { /* no session storage: numbers still never repeat while this worker lives */ }
+}
+const saveNumbers = () => chrome.storage.session.set({ tmNext: globalThis.__tmCounter.next }).catch(() => {});
+const numbersReady = restoreNumbers();
 const nonce = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 // ---------- calls into pages ----------
@@ -24,7 +35,7 @@ async function callFull(tabId, where, file, global, method, args) {
   const run = () => chrome.scripting.executeScript({ target, func: async (g, m, a, v) => {
     const o = globalThis[g];
     if (!o || o.v !== v) return { missing: true };
-    return { r: await o[m](...a) };
+    try { return { r: await o[m](...a) }; } catch (e) { return { __tmError: String((e && e.message) || e) }; }
   }, args: [global, method, args, VERSION] });
   let [res] = await run();
   if (res && res.result && res.result.missing) {
@@ -33,6 +44,7 @@ async function callFull(tabId, where, file, global, method, args) {
   }
   if (!res || !res.result) return { r: undefined, documentId: res && res.documentId };
   if (res.result.missing) throw new Error(`The page script ${file} did not start in this page.`);
+  if (res.result.__tmError) throw new Error(`The page could not do "${method}": ${res.result.__tmError}`);
   return { r: res.result.r, documentId: res.documentId };
 }
 async function callIn(tabId, frameId, file, global, method, args) { return (await callFull(tabId, { frameId }, file, global, method, args)).r; }
@@ -49,13 +61,15 @@ async function inFrames(tabId, method, args = []) {
   const ask = () => chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: async (m, a, v) => {
     const o = globalThis.__tmPage;
     if (!o || o.v !== v) return { missing: true };
-    return { r: await o[m](...a) };
+    try { return { r: await o[m](...a) }; } catch (e) { return { __tmError: String((e && e.message) || e) }; }
   }, args: [method, args, VERSION] });
   let res;
   try {
     res = await ask();
     if (res.some((r) => r && r.result && r.result.missing)) { await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['page.js'] }); res = await ask(); }
   } catch (e) { return protect(tabId, e); }
+  const bad = res.find((r) => r && r.result && r.result.__tmError);
+  if (bad) throw new Error(`The page could not do "${method}" (frame ${bad.frameId}): ${bad.result.__tmError}`);
   return res.filter((r) => r && r.result && !r.result.missing).map((r) => ({ frameId: r.frameId, documentId: r.documentId, result: r.result.r })).sort((a, b) => a.frameId - b.frameId); // the order the frames were made in
 }
 
@@ -63,7 +77,7 @@ async function inFrames(tabId, method, args = []) {
 function tableFor(tabId, topDocumentId) { // a new top document starts a new table (its numbers do not carry over)
   let t = globalThis.__tmNumbers.get(tabId);
   if (!t || (topDocumentId && t.topDoc !== topDocumentId)) {
-    t = { topDoc: topDocumentId || null, next: t ? t.next : 1, byKey: new Map(), byGlobal: new Map() }; // numbers are not given out twice
+    t = { topDoc: topDocumentId || null, byKey: new Map(), byGlobal: new Map() };
     globalThis.__tmNumbers.set(tabId, t);
   }
   return t;
@@ -71,7 +85,7 @@ function tableFor(tabId, topDocumentId) { // a new top document starts a new tab
 function globalFor(t, frameId, documentId, local) {
   const key = `${documentId}:${local}`;
   let n = t.byKey.get(key);
-  if (!n) { n = t.next; t.next += 1; t.byKey.set(key, n); t.byGlobal.set(n, { frameId, documentId, local }); }
+  if (!n) { n = globalThis.__tmCounter.next; globalThis.__tmCounter.next += 1; t.byKey.set(key, n); t.byGlobal.set(n, { frameId, documentId, local }); }
   return n;
 }
 function entryFor(tabId, n) {
@@ -146,6 +160,7 @@ async function readTab(tabId) {
     more += r.more || 0;
     frames.push({ site, text: String(r.text || '').slice(0, MAX_FRAME_TEXT), clickable: listed });
   }
+  await saveNumbers();
   return { tab: await tabInfo(tabId), text: top.result.text, cut: top.result.cut, elements, components: top.result.components || [], frames, more };
 }
 async function findTab(tabId, text, kind) {
@@ -161,6 +176,7 @@ async function findTab(tabId, text, kind) {
     for (const e of f.result.elements) if (elements.length < MAX_FIND_ELEMENTS) elements.push({ ...e, n: globalFor(t, f.frameId, f.documentId, e.n), ...(site ? { frame: site } : {}) });
     for (const l of f.result.lines) if (lines.length < MAX_FIND_LINES) lines.push(site ? `(in the ${site} frame) ${l}` : l);
   }
+  await saveNumbers();
   return { tab: await tabInfo(tabId), elements, lines };
 }
 
@@ -179,6 +195,7 @@ async function numberByName(tabId, name) {
   if (!total) throw new Error(`Nothing called "${label}" on this page; find it with browser_find or read the page (browser_read).`);
   const items = [];
   for (const f of pool) for (const it of f.result.items) items.push({ n: globalFor(t, f.frameId, f.documentId, it.n), kind: it.kind, name: it.name });
+  await saveNumbers();
   if (total === 1) return items[0].n;
   const list = items.slice(0, MAX_CANDIDATES).map((it) => `[${it.n}] ${it.kind} "${it.name}"`).join(', ');
   throw new Error(`Several things match "${label}": ${list}. Say which with "element".`);

@@ -84,3 +84,34 @@ test('numbers are refused after the extension forgets them', { skip: SKIP }, asy
   assert.ok((await tool('browser_click', { element: num(again, 'Frame button (other)') })).text);
   await tool('browser_close', { tab });
 });
+
+test('after a worker restart every new number is above every old one, and an old number is refused', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-frames.html', 'restart');
+  const first = (await tool('browser_read')).text;
+  const olds = [...first.matchAll(/^\[(\d+)\] /gm)].map((m) => Number(m[1]));
+  const oldN = num(first, 'Frame button (other)');
+  // the worker's start-up path: an empty table and counter in memory, then the restore from session storage
+  await e2e.sw.evaluate(async () => { globalThis.__tmNumbers.clear(); globalThis.__tmCounter.next = 1; await restoreNumbers(); });
+  const second = (await tool('browser_read')).text;
+  const news = [...second.matchAll(/^\[(\d+)\] /gm)].map((m) => Number(m[1]));
+  assert.ok(olds.length && news.length);
+  assert.ok(Math.min(...news) > Math.max(...olds), `new ${news} above old ${olds}`);
+  const r = await tool('browser_click', { element: oldN });
+  assert.match(r.error || '', /read it again/);
+  assert.equal(await frameOf(page, 'other').textContent('#btn'), 'Frame button (other)', 'nothing was clicked');
+  assert.ok((await tool('browser_click', { element: num(second, 'Frame button (other)') })).text, 'a new number works');
+  await tool('browser_close', { tab });
+});
+
+test('a page method that throws surfaces as an error naming the method', { skip: SKIP }, async () => {
+  const { tab } = await e2e.openFixture('browser-frames.html', 'throws');
+  const msg = await e2e.sw.evaluate(async (tabId) => {
+    try { await inPage(tabId, 'noSuchMethod', []); return 'no error'; } catch (e) { return e.message; }
+  }, tab);
+  assert.match(msg, /The page could not do "noSuchMethod": /);
+  const all = await e2e.sw.evaluate(async (tabId) => {
+    try { await inFrames(tabId, 'noSuchMethod', []); return 'no error'; } catch (e) { return e.message; }
+  }, tab);
+  assert.match(all, /The page could not do "noSuchMethod" \(frame \d+\): /);
+  await tool('browser_close', { tab });
+});

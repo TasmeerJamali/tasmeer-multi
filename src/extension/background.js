@@ -152,6 +152,7 @@ function withLimit(tabId, cmd, work, args) {
 async function runCommand(cmd, args) {
   const fn = COMMANDS[cmd];
   if (!fn) throw new Error(`unknown command ${cmd}`);
+  await numbersReady; // the next free number is loaded before any command reads or numbers anything
   if (cmd === 'list') return list();
   if (cmd === 'open' && (args.tab === undefined || args.tab === null)) return withLimit(null, cmd, () => open(null, args));
   const tabId = await resolveTab(args.tab);
