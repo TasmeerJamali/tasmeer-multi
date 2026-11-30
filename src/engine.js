@@ -8,6 +8,7 @@ const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { BROWSER_TOOL_NAMES } = require('./browsers/schema');
 
 const HOME = os.homedir();
 const MAIN = { claude: path.join(HOME, '.claude'), codex: path.join(HOME, '.codex') };
@@ -123,6 +124,7 @@ const RUN_NOTE = path.join(__dirname, 'mcp', 'run-note.txt'); // tells Claude wh
 function mcpConfigFile(bridge) {
   const env = { ELECTRON_RUN_AS_NODE: '1' };
   if (bridge && bridge.port && bridge.token) { env.TM_BRIDGE_PORT = String(bridge.port); env.TM_BRIDGE_TOKEN = String(bridge.token); }
+  if (bridge && bridge.browsers) { env.TM_BROWSERS = '1'; env.TM_ENGINE = 'claude'; } // this run may use the plugged-in browsers
   const f = bridge && bridge.file ? bridge.file : path.join(__dirname, 'mcp', 'tm-mcp.json');
   const want = JSON.stringify({ mcpServers: { tasmeer_multi: { type: 'stdio', command: process.execPath, args: [MCP_SCRIPT], env } } }, null, 2);
   let have = ''; try { have = fs.readFileSync(f, 'utf8'); } catch { /* first run */ }
@@ -130,6 +132,64 @@ function mcpConfigFile(bridge) {
   return f;
 }
 const quoted = (p) => `"${String(p).replace(/"/g, '')}"`; // the run goes through cmd.exe: paths with spaces need quotes
+
+// ---------- the browser tools in a run (Nov 30, 2026) ----------
+// Claude: pre-allowed, so no approval card stops a browser step in any chat mode (Tasmeer: "full access in
+// every mode"). --allowedTools takes one comma-separated list.
+const BROWSER_ALLOW = BROWSER_TOOL_NAMES.map((n) => 'mcp__tasmeer_multi__' + n).join(',');
+function claudeBrowserArgs(on) { return on ? ['--allowedTools', `"${BROWSER_ALLOW}"`] : []; }
+// GPT: Codex is handed the app's MCP server on its command line, with only the browser tools and this run's
+// key to the app's bridge. Each value is TOML, where literal strings ('...') keep Windows backslashes as they
+// are; each -c value sits in one double-quoted argument for cmd.exe. A path holding ' " or % would break
+// one or the other, so such a run goes without browser tools rather than with a broken command line.
+function codexMcpArgs(bridge, { command = process.execPath, script = MCP_SCRIPT } = {}) {
+  if (!bridge || !bridge.port || !bridge.token) return [];
+  if ([command, script].some((p) => /['"%]/.test(String(p)))) return [];
+  const port = String(bridge.port); const token = String(bridge.token);
+  if (!/^\d+$/.test(port) || !/^[A-Za-z0-9]+$/.test(token)) return [];
+  const env = `{ELECTRON_RUN_AS_NODE='1',TM_BRIDGE_PORT='${port}',TM_BRIDGE_TOKEN='${token}',TM_TOOLSET='browsers',TM_BROWSERS='1',TM_ENGINE='codex'}`;
+  return [
+    '-c', `"mcp_servers.tasmeer_multi.command='${command}'"`,
+    '-c', `"mcp_servers.tasmeer_multi.args=['${script}']"`,
+    '-c', `"mcp_servers.tasmeer_multi.env=${env}"`,
+    '-c', '"mcp_servers.tasmeer_multi.tool_timeout_sec=90"', // a page may take a while to load
+    // codex exec never asks, so without this every call was refused ("MCP tool call requires approval, but
+    // approval policy is never", real run Nov 30, 2026, Codex 0.155). Tasmeer: full access in every mode.
+    '-c', `"mcp_servers.tasmeer_multi.default_tools_approval_mode='approve'"`,
+  ];
+}
+// The arguments of one Codex turn.
+function codexArgs(root, acct, chat) {
+  const args = ['exec'];
+  if (chat.sessionId) args.push('resume', chat.sessionId);
+  args.push('--json', '--skip-git-repo-check', ...MODES.codex[chat.mode || 'edit']);
+  // A model this login can really use: the one picked, else config.toml's if the plan still lists it, else
+  // the plan's top listed model. Without this every Codex turn failed on Nov 25, 2026: config.toml said
+  // gpt-6.1-sol, which a ChatGPT login is refused ("not in accessible catalog").
+  const cm = chat.model || codexDefaultModel(root, acct);
+  if (cm) args.push('-m', cm);
+  if (chat.ephemeral && !chat.sessionId) args.push('--ephemeral'); // a helper's one-off task: no chat saved
+  if (chat.effort) args.push('-c', `model_reasoning_effort="${String(chat.effort).replace(/[^a-z]/g, '')}"`);
+  if (chat.browserTools && chat.bridge) args.push(...codexMcpArgs(chat.bridge));
+  args.push('-'); // prompt from stdin
+  return args;
+}
+// One line of `codex exec --json` about an item, as the window's event (or null: nothing to show).
+function codexItemEvent(m) {
+  if (!m || (m.type !== 'item.completed' && m.type !== 'item.started')) return null;
+  const it = m.item || {}; const done = m.type === 'item.completed';
+  if (done && it.type === 'agent_message') return { kind: 'text', text: it.text };
+  if (done && it.type === 'reasoning' && it.text) return { kind: 'thinking', text: String(it.text).slice(-1200) };
+  if (!done && it.type === 'command_execution') return { kind: 'tool', name: 'Shell', detail: String(it.command || '').slice(0, 200), id: it.id || '' };
+  if (done && it.type === 'command_execution') return { kind: 'tool-done', id: it.id || '' };
+  if (done && it.type === 'file_change') return { kind: 'tool', name: 'Edit', detail: (it.changes || []).map((c) => c.path).join(', ').slice(0, 200), id: it.id || '', done: true };
+  if (!done && it.type === 'web_search') return { kind: 'tool', name: 'Web search', detail: it.query || '', id: it.id || '' };
+  if (done && it.type === 'web_search') return { kind: 'tool-done', id: it.id || '' };
+  // an MCP tool, the browser tools among them: named the way Claude's are (mcp__server__tool)
+  if (!done && it.type === 'mcp_tool_call') return { kind: 'tool', name: `mcp__${it.server || 'mcp'}__${it.tool || 'tool'}`, detail: toolDetail(it.arguments && typeof it.arguments === 'object' ? it.arguments : {}), id: it.id || '' };
+  if (done && it.type === 'mcp_tool_call') return { kind: 'tool-done', id: it.id || '' };
+  return null;
+}
 let thinkingDisplayOk = true; // an older Claude Code that does not know --thinking-display: dropped after its first refusal
 
 // Starts one turn. Calls on(event) with: {kind:'session', id} | {kind:'text', text, partial} |
@@ -185,6 +245,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     // it asks for summaries (tested Nov 24, 2026, Claude Code 2.1.331: 0 characters without, 229 with).
     if (thinkingDisplayOk) args.push('--thinking-display', 'summarized');
     args.push('--mcp-config', quoted(mcpConfigFile(chat.bridge)), '--append-system-prompt-file', quoted(RUN_NOTE));
+    args.push(...claudeBrowserArgs(!!(chat.browserTools && chat.bridge)));
     // A chat in a worktree may write next to it (sibling worktrees, the repo): the Claude app lets it, so
     // allow the repo here too (a run's screenshots were refused as "outside allowed roots").
     const wt = String(cwd).match(/^(.*?)[\\/]\.(claude|codex|orca)[\\/]worktrees[\\/]/i);
@@ -195,17 +256,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     env.MCP_TOOL_TIMEOUT = '3600000'; // a helper agent (run_agent) may work for many minutes inside one tool call
   } else {
     exe = 'codex';
-    args = ['exec'];
-    if (chat.sessionId) args.push('resume', chat.sessionId);
-    args.push('--json', '--skip-git-repo-check', ...MODES.codex[chat.mode || 'edit']);
-    // A model this login can really use: the one picked, else config.toml's if the plan still lists it, else
-    // the plan's top listed model. Without this every Codex turn failed on Nov 25, 2026: config.toml said
-    // gpt-6.1-sol, which a ChatGPT login is refused ("not in accessible catalog").
-    const cm = chat.model || codexDefaultModel(root, acct);
-    if (cm) args.push('-m', cm);
-    if (chat.ephemeral && !chat.sessionId) args.push('--ephemeral'); // a helper's one-off task: no chat saved
-    if (chat.effort) args.push('-c', `model_reasoning_effort="${String(chat.effort).replace(/[^a-z]/g, '')}"`);
-    args.push('-'); // prompt from stdin
+    args = codexArgs(root, acct, chat);
   }
   const child = spawn(exe, args, { cwd, env, shell: true, windowsHide: true });
   const twoWay = acct.engine === 'claude';
@@ -272,16 +323,8 @@ function runOnce(root, { acct, chat, prompt }, on) {
   };
   const handleCodex = (m) => {
     if (m.type === 'thread.started') on({ kind: 'session', id: m.thread_id });
-    else if (m.type === 'item.completed' || m.type === 'item.started') {
-      const it = m.item || {};
-      if (m.type === 'item.completed' && it.type === 'agent_message') on({ kind: 'text', text: it.text });
-      else if (m.type === 'item.completed' && it.type === 'reasoning' && it.text) on({ kind: 'thinking', text: String(it.text).slice(-1200) });
-      else if (m.type === 'item.started' && it.type === 'command_execution') on({ kind: 'tool', name: 'Shell', detail: String(it.command || '').slice(0, 200), id: it.id || '' });
-      else if (m.type === 'item.completed' && it.type === 'command_execution') on({ kind: 'tool-done', id: it.id || '' });
-      else if (m.type === 'item.completed' && it.type === 'file_change') on({ kind: 'tool', name: 'Edit', detail: (it.changes || []).map((c) => c.path).join(', ').slice(0, 200), id: it.id || '', done: true });
-      else if (m.type === 'item.started' && it.type === 'web_search') on({ kind: 'tool', name: 'Web search', detail: it.query || '', id: it.id || '' });
-      else if (m.type === 'item.completed' && it.type === 'web_search') on({ kind: 'tool-done', id: it.id || '' });
-    } else if (m.type === 'turn.failed') finish({ error: cleanErr(m.error?.message) });
+    else if (m.type === 'item.completed' || m.type === 'item.started') { const ev = codexItemEvent(m); if (ev) on(ev); }
+    else if (m.type === 'turn.failed') finish({ error: cleanErr(m.error?.message) });
     else if (m.type === 'error') errText = cleanErr(m.message);
     else if (m.type === 'turn.completed') finish({});
   };
@@ -640,4 +683,4 @@ function codexUsage(file) {
   } catch { return null; }
 }
 
-module.exports = { parseUsageText, probeUsage, codexUsage, codexLimits, codexLimitsFrom, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal };
+module.exports = { codexArgs, codexMcpArgs, codexItemEvent, claudeBrowserArgs, mcpConfigFile, envFor, parseUsageText, probeUsage, codexUsage, codexLimits, codexLimitsFrom, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal };
