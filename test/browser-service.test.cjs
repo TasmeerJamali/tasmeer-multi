@@ -11,6 +11,7 @@ const { createBrowsers } = require('../src/browsers/service.js');
 const setup = require('../src/browsers/setup.js');
 
 const SRC = path.join(__dirname, '..', 'src', 'extension');
+const V = JSON.parse(fs.readFileSync(path.join(SRC, 'manifest.json'), 'utf8')).version; // the extension this app brings
 const prof = (id, name, exe = 'C:\\b\\' + id.split(':')[0] + '.exe') => { const [browserKey, folder] = id.split(':'); return { id, browserKey, browser: { chrome: 'Chrome', edge: 'Edge' }[browserKey], folder, name, exe, extensionsUrl: browserKey + '://extensions/' }; };
 const PROFILES = [prof('chrome:Default', 'Personal'), prof('chrome:Profile 1', 'work.example.com'), prof('edge:Default', 'Profile 1', null)];
 
@@ -24,7 +25,7 @@ function hubs({ startError, answer } = {}) {
     h.isConnected = (id) => h.live.has(id);
     h.versionOf = (id) => h.live.get(id) || null;
     h.command = async (id, cmd, args) => (answer ? answer(id, cmd, args) : { tab: { id: 1, title: 'Orders', url: 'https://example.com/' } });
-    h.hello = (id, version = '1.0.0') => { h.live.set(id, version); h.emit('hello', { id, version }); };
+    h.hello = (id, version = V) => { h.live.set(id, version); h.emit('hello', { id, version }); };
     h.gone = (id) => { h.live.delete(id); h.emit('gone', { id }); };
     made.push(h); return h;
   };
@@ -105,9 +106,9 @@ test('an older extension shows the update flag', async () => {
   await s.connect('chrome:Default');
   h.made[0].hello('chrome:Default', '0.9.0');
   assert.equal(rowOf(s, 'chrome:Default').update, true);
-  h.made[0].hello('chrome:Default', '1.0.0');
+  h.made[0].hello('chrome:Default', V);
   assert.equal(rowOf(s, 'chrome:Default').update, false);
-  h.made[0].hello('chrome:Default', '1.0.10');
+  h.made[0].hello('chrome:Default', `${Number(V.split('.')[0]) + 1}.0.0`);
   assert.equal(rowOf(s, 'chrome:Default').update, false, 'a newer one is not older');
 });
 

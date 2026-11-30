@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tasmeer Multi",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Lets your Tasmeer Multi chats see and use this browser. Talks only to the Tasmeer Multi app on this PC.",
   "minimum_chrome_version": "120",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkrxA3LBqFXw7GN72dwkV70ZZB0nnIfYryyd12X7HpdAW+EEDs3Lm5naq84iNe9bqprx+e+DoVZgxROfUZzrtAp3BVbQvtAE2iNoOFH0eMmKYRKykAfcGYE0MR7R+0vIuXawXbfNh0bA424FKkknW8xOahf8PTHvcHspOLuZHy1CFQ57li/JGHKnQhVv7f8KgiT4fOkJz4IhVtK6T5158XQVDbDqMuL/E3zwTPhSSmkSnqzGbyflIETej+0PhvHqWHD6752rOv/l9oQSqo5aZprm64qmEHLEwDxlzqY5IJz4A6/Suf5FeWtXPDQLd6dgXPm3xwS7wpW7Jd73qGIj3xwIDAQAB",

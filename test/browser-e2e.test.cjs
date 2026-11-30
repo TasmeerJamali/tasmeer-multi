@@ -57,8 +57,8 @@ test('Chrome gives the extension the id the app expects', { skip: SKIP }, () => 
 });
 
 test('the extension connects and says hello with its version', { skip: SKIP }, () => {
-  assert.deepEqual(helloMsg, { id: ID, version: '1.0.0' });
-  assert.equal(hub.versionOf(ID), '1.0.0');
+  assert.deepEqual(helloMsg, { id: ID, version: manifest.version });
+  assert.equal(hub.versionOf(ID), manifest.version);
 });
 
 test('open, read, click, type, keys, scroll and close work on a real page', { skip: SKIP }, async () => {
