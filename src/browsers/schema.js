@@ -1,0 +1,69 @@
+// The browser tools a chat gets (Nov 30, 2026): the user's own Chrome, Edge or Brave profiles, plugged into
+// Tasmeer Multi with the app's extension. Listed by the app's MCP server (src/mcp/tm-tools.cjs) and answered
+// by the app (src/browsers/tools.js). In a run their names are mcp__tasmeer_multi__<name>.
+const BROWSER = { type: 'string', description: "Which browser, when more than one is connected: a name from browser_list, like Chrome 'Personal'." };
+const TAB = { type: 'number', description: 'Tab id from browser_list or browser_open. Default: the tab this chat used last in that browser, else its active tab.' };
+const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}) });
+
+const BROWSER_TOOLS = [{
+  name: 'browser_list',
+  description: "The user's own browsers plugged into Tasmeer Multi on this PC and the tabs open in each; use these tools for any browser work.",
+  inputSchema: obj({ browser: BROWSER }),
+}, {
+  name: 'browser_open',
+  description: 'Opens a page in a new tab (in the "Tasmeer Multi" tab group), or in the given tab, and waits for it to load.',
+  inputSchema: obj({
+    url: { type: 'string', description: 'The address to open, like https://example.com.' },
+    tab: { type: 'number', description: 'Open it in this tab (an id from browser_list) instead of a new one.' },
+    browser: BROWSER,
+  }, ['url']),
+}, {
+  name: 'browser_read',
+  description: 'The page\'s text and a numbered list of the things on it you can click or type into.',
+  inputSchema: obj({ tab: TAB, browser: BROWSER }),
+}, {
+  name: 'browser_screenshot',
+  description: 'A picture of what the tab shows now, saved as a PNG file.',
+  inputSchema: obj({ tab: TAB, browser: BROWSER }),
+}, {
+  name: 'browser_click',
+  description: 'Clicks like a person, by element number or by point.',
+  inputSchema: obj({
+    element: { type: 'number', description: 'The number of the thing to click, from browser_read.' },
+    x: { type: 'number', description: 'Or a point: pixels from the left of the last screenshot.' },
+    y: { type: 'number', description: 'Pixels from the top of the last screenshot.' },
+    tab: TAB, browser: BROWSER,
+  }),
+}, {
+  name: 'browser_type',
+  description: 'Types into an element, or into the focused one; never into password fields.',
+  inputSchema: obj({
+    text: { type: 'string', description: 'What to type.' },
+    element: { type: 'number', description: 'The number of the box to type into, from browser_read. Default: the focused one.' },
+    clear: { type: 'boolean', description: 'true: replace what the box holds. Default: add to it.' },
+    submit: { type: 'boolean', description: 'true: press Enter after typing.' },
+    tab: TAB, browser: BROWSER,
+  }, ['text']),
+}, {
+  name: 'browser_keys',
+  description: 'Presses keys.',
+  inputSchema: obj({
+    keys: { type: 'string', description: 'Keys to press, one after another, separated by spaces, like "Enter", "ctrl+a" or "Tab Tab Enter".' },
+    tab: TAB, browser: BROWSER,
+  }, ['keys']),
+}, {
+  name: 'browser_scroll',
+  description: 'Scrolls like a mouse wheel over the middle of the page.',
+  inputSchema: obj({
+    direction: { type: 'string', enum: ['up', 'down'], description: 'up or down.' },
+    amount: { type: 'number', description: 'How far, in pixels. Default: about one screen.' },
+    tab: TAB, browser: BROWSER,
+  }, ['direction']),
+}, {
+  name: 'browser_close',
+  description: 'Closes a tab.',
+  inputSchema: obj({ tab: { type: 'number', description: 'The tab to close (an id from browser_list or browser_open).' }, browser: BROWSER }, ['tab']),
+}];
+const BROWSER_TOOL_NAMES = BROWSER_TOOLS.map((t) => t.name);
+
+module.exports = { BROWSER_TOOLS, BROWSER_TOOL_NAMES };

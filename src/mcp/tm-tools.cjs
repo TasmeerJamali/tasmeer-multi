@@ -5,14 +5,21 @@
 // - send_user_file: the window reads its calls from the chat file and shows each file as a card.
 // - list_chats, read_chat, send_message, start_chat: answered by the app itself, through its local
 //   bridge (main.js). The run's own key (TM_BRIDGE_TOKEN) works only while that run is going.
-// Started by Claude Code itself (see engine.js, --mcp-config); runs under Electron as plain Node.
+// - browser_*: the user's own browsers plugged into the app (Nov 30, 2026), listed only for runs that may use
+//   them (TM_BROWSERS=1). A Codex run gets this server with only these tools (TM_TOOLSET=browsers).
+// Started by Claude Code itself (see engine.js, --mcp-config) or by Codex (-c mcp_servers...); runs under
+// Electron as plain Node.
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const { BROWSER_TOOLS } = require(path.join(__dirname, '..', 'browsers', 'schema.js'));
 
 const PORT = Number(process.env.TM_BRIDGE_PORT || 0);
 const TOKEN = String(process.env.TM_BRIDGE_TOKEN || '');
 const BRIDGE = PORT > 0 && TOKEN.length > 0;
+const ONLY_BROWSERS = process.env.TM_TOOLSET === 'browsers';
+const BROWSERS_ON = ONLY_BROWSERS || process.env.TM_BROWSERS === '1';
+const ENGINE = String(process.env.TM_ENGINE || 'claude'); // Codex gets a screenshot's path only, Claude the picture too
 
 const TOOLS = [{
   name: 'send_user_file',
@@ -93,16 +100,25 @@ CHAT_TOOLS.push({
     },
   },
 });
-if (BRIDGE) TOOLS.push(...CHAT_TOOLS);
+const LISTED = ONLY_BROWSERS ? [] : [...TOOLS, ...(BRIDGE ? CHAT_TOOLS : [])];
+if (BROWSERS_ON) LISTED.push(...BROWSER_TOOLS);
+const isBrowserTool = (name) => BROWSER_TOOLS.some((t) => t.name === name);
 
 const text = (t, isError) => ({ content: [{ type: 'text', text: String(t) }], ...(isError ? { isError: true } : {}) });
+function answer(j) { // the app's words, plus the picture itself when it sent a screenshot (Claude runs only)
+  const r = text(j.text);
+  if (j.image && ENGINE !== 'codex') {
+    try { r.content.push({ type: 'image', data: fs.readFileSync(String(j.image)).toString('base64'), mimeType: 'image/png' }); } catch { /* the file is gone: the words still say where it was */ }
+  }
+  return r;
+}
 function askApp(tool, args) { // one call to the app's local bridge (a helper agent may work for up to an hour)
   return new Promise((resolve) => {
     const body = JSON.stringify({ token: TOKEN, tool, args: args || {} });
     const req = http.request({ host: '127.0.0.1', port: PORT, path: '/tool', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }, timeout: tool === 'run_agent' ? 3600000 : 60000 }, (res) => {
       let out = ''; res.setEncoding('utf8');
       res.on('data', (d) => { out += d; });
-      res.on('end', () => { let j = null; try { j = JSON.parse(out); } catch { /* not JSON */ } resolve(j && j.text ? text(j.text) : text((j && j.error) || `Tasmeer Multi did not answer (HTTP ${res.statusCode}).`, true)); });
+      res.on('end', () => { let j = null; try { j = JSON.parse(out); } catch { /* not JSON */ } resolve(j && j.text ? answer(j) : text((j && j.error) || `Tasmeer Multi did not answer (HTTP ${res.statusCode}).`, true)); });
     });
     req.on('timeout', () => req.destroy(new Error('timed out')));
     req.on('error', (e) => resolve(text(`Could not reach Tasmeer Multi: ${e.message}. Is the app still open?`, true)));
@@ -111,6 +127,11 @@ function askApp(tool, args) { // one call to the app's local bridge (a helper ag
 }
 
 async function call(name, args) {
+  if (isBrowserTool(name) && BROWSERS_ON) {
+    if (!BRIDGE) return text('This run was not started by Tasmeer Multi, so the browser tools are off here.', true);
+    return askApp(name, args);
+  }
+  if (ONLY_BROWSERS) return text(`Unknown tool: ${name}`, true); // a GPT run gets the browser tools only
   if (name === 'send_user_file') {
     const files = (Array.isArray(args && args.files) ? args.files : []).map(String);
     if (!files.length) return text('Pass at least one file path in "files".', true);
@@ -133,7 +154,7 @@ function handle(m) {
   if (id === undefined || id === null) return; // a notification: nothing to answer
   try {
     if (method === 'initialize') send({ id, result: { protocolVersion: (params && params.protocolVersion) || '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'tasmeer-multi', version: '1.1.0' } } });
-    else if (method === 'tools/list') send({ id, result: { tools: TOOLS } });
+    else if (method === 'tools/list') send({ id, result: { tools: LISTED } });
     else if (method === 'tools/call') call(params && params.name, params && params.arguments).then((result) => send({ id, result }), (e) => send({ id, error: { code: -32603, message: String(e && e.message || e) } }));
     else if (method === 'ping') send({ id, result: {} });
     else send({ id, error: { code: -32601, message: `Method not found: ${method}` } });
