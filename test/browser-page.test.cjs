@@ -181,6 +181,33 @@ test('one-time code and card boxes are listed but never read', { skip: SKIP }, a
   await page.close();
 });
 
+test('code and card boxes are found by id, name, aria-label and placeholder too, camelCase included', { skip: SKIP }, async () => {
+  const page = await model();
+  const r = await read(page);
+  for (const title of ['by id otpCode', 'by id otpInput', 'by id mfaToken', 'by id smsOtp']) assert.equal(byName(r, title).kind, 'code box', title);
+  assert.equal(byName(r, 'One-time code').kind, 'code box', 'placeholder only');
+  for (const title of ['by id cardCVV', 'by name cvv']) assert.equal(byName(r, title).kind, 'card box', title);
+  assert.equal(byName(r, 'Card number again').kind, 'card box', 'aria-label only');
+  const all = JSON.stringify(r);
+  for (const v of ['901001', '901002', '901003', '901004', '901005', '901006', '901007', '5105105105105100']) assert.ok(!all.includes(v), v + ' is never read');
+  assert.deepEqual({ kind: byName(r, 'Zip code').kind, value: byName(r, 'Zip code').value }, { kind: 'text box', value: '90210' });
+  await page.fill('#parcel', '12345');
+  assert.deepEqual({ kind: byName(await read(page), 'Parcel number').kind, value: '12345' }, { kind: 'text box', value: '12345' });
+  await page.close();
+});
+
+test('a card expiry dropdown is listed but its choice is never read', { skip: SKIP }, async () => {
+  const page = await model();
+  const r = await read(page);
+  const e = byName(r, 'Expiry month');
+  assert.equal(e.kind, 'card box');
+  assert.ok(!('value' in e) && !('options' in e));
+  const all = JSON.stringify(r);
+  assert.ok(!all.includes('March') && !all.includes('January'), 'neither the chosen month nor the options are read');
+  assert.equal(byName(r, 'Size').kind, 'select', 'other dropdowns are unchanged');
+  await page.close();
+});
+
 test('focus in a code or card box is reported and typing there is refused', { skip: SKIP }, async () => {
   const page = await model();
   const r = await read(page);

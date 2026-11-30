@@ -106,10 +106,13 @@
   function secretOf(el) {
     if (!el) return null;
     if (isPassword(el)) return 'password';
+    const auto = String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
+    // a card expiry dropdown (cc-exp-month, cc-exp-year) is a card box too: its choice is never read
+    if (el.tagName === 'SELECT') return auto.some((a) => a.startsWith('cc-exp')) ? 'card' : null;
     const text = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !NOT_TEXT.has(String(el.type).toLowerCase()));
     if (!text) return null;
-    const auto = String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
-    const said = `${el.getAttribute('name') || ''} ${el.id || ''} ${labelsOf(el)}`;
+    // camelCase ids and names ("otpCode", "cardCVV", "OTPCode") are split into words first
+    const said = `${el.getAttribute('name') || ''} ${el.id || ''} ${labelsOf(el)}`.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
     if (auto.includes('one-time-code') || CODE_WORDS.test(said)) return 'code';
     if (auto.some((a) => a === 'cc-number' || a === 'cc-csc' || a.startsWith('cc-exp')) || CARD_WORDS.test(said)) return 'card';
     return null;
@@ -117,7 +120,7 @@
 
   function kindOf(el) {
     const tag = el.tagName; const role = String(el.getAttribute('role') || '').toLowerCase(); const type = String(el.type || '').toLowerCase();
-    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
       const s = secretOf(el);
       if (s) return { password: 'password box', code: 'code box', card: 'card box' }[s];
     }
@@ -200,19 +203,24 @@
     return out;
   }
   const hostName = (h) => h.tagName.toLowerCase() + (h.id ? '#' + h.id : '');
-  const pageLines = () => (document.body ? document.body.innerText : '').split('\n').map(clean).filter(Boolean);
+  // The page's text shows a dropdown's choices as lines of their own: a card expiry dropdown's must not reach a chat.
+  const secretChoices = new Set();
+  const noteSecretChoices = (el) => { if (el.tagName === 'SELECT' && secretOf(el)) for (const o of el.options || []) secretChoices.add(clean(o.text)); };
+  const withoutSecretChoices = (text) => (secretChoices.size ? text.split('\n').filter((l) => !secretChoices.has(clean(l))).join('\n') : text);
+  const pageLines = () => withoutSecretChoices(document.body ? document.body.innerText : '').split('\n').map(clean).filter(Boolean);
 
   globalThis.__tmPage = {
     v: V,
     read({ maxText = 15000, maxElements = 300 } = {}) {
       prune();
+      secretChoices.clear();
       const elements = []; const components = []; let more = 0; let budget = maxText;
-      scan((el) => { if (elements.length < maxElements) elements.push(describe(el, numberOf(el))); else more += 1; }, (host, root) => {
+      scan((el) => { noteSecretChoices(el); if (elements.length < maxElements) elements.push(describe(el, numberOf(el))); else more += 1; }, (host, root) => {
         if (components.length >= MAX_COMPONENTS || budget <= 0 || !shown(host)) return;
         const text = rootLines(root).join(' ').slice(0, MAX_COMPONENT_TEXT);
         if (text) { components.push({ host: hostName(host), text }); budget -= text.length; }
       });
-      const raw = (document.body ? document.body.innerText : '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      const raw = withoutSecretChoices(document.body ? document.body.innerText : '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
       const cut = raw.length > maxText;
       return { title: document.title, url: location.href, text: cut ? raw.slice(0, maxText) : raw, cut, elements, components, more };
     },
@@ -234,7 +242,9 @@
       const all = (s) => { const t = s.toLowerCase(); return ws.every((w) => t.includes(w)); };
       const want = kind ? squash(kind) : null;
       const elements = [];
+      secretChoices.clear();
       scan((el) => {
+        noteSecretChoices(el);
         if (elements.length >= MAX_FIND_ELEMENTS) return;
         if (want && squash(kindOf(el)) !== want) return;
         const d = describe(el, 0);

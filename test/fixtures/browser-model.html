@@ -14,6 +14,17 @@
 <label for="parcel">Parcel number</label> <input id="parcel" type="text">
 <label for="otp">Verification code</label> <input id="otp" type="text" autocomplete="one-time-code" value="123456">
 <label for="card">Card number</label> <input id="card" type="text" autocomplete="cc-number" value="4242424242424242">
+<!-- boxes a page names only by id, name, aria-label or placeholder (no label, no autocomplete), and two that must stay ordinary -->
+<input id="otpCode" title="by id otpCode" value="901001">
+<input id="otpInput" title="by id otpInput" value="901002">
+<input id="mfaToken" title="by id mfaToken" value="901003">
+<input id="smsOtp" title="by id smsOtp" value="901004">
+<input id="cardCVV" title="by id cardCVV" value="901005">
+<input name="cvv" title="by name cvv" value="901006">
+<input aria-label="Card number again" value="5105105105105100">
+<input placeholder="One-time code" value="901007">
+<input aria-label="Zip code" value="90210">
+<select aria-label="Expiry month" autocomplete="cc-exp-month"><option>January</option><option selected>March</option></select>
 <select id="size" aria-label="Size"><option>Small</option><option>Large</option></select>
 <button id="menu" type="button" aria-haspopup="menu" aria-expanded="false" onclick="this.setAttribute('aria-expanded', 'true')">Menu</button>
 <button id="save" type="button" onclick="this.textContent = 'Saved'">Save</button>

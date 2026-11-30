@@ -71,6 +71,14 @@ test('typing into a one-time code box or a card box is refused', { skip: SKIP },
   await tool('browser_close', { tab });
 });
 
+test('typing into a box named only by its id is refused', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-model.html', 'byid');
+  const CODE = 'That is a one-time code box: Tasmeer Multi never types or reads one-time codes; ask the user to type it.';
+  assert.equal((await tool('browser_type', { name: 'by id otpCode', text: 'x' })).error, CODE);
+  assert.equal(await page.inputValue('#otpCode'), '901001', 'nothing was typed');
+  await tool('browser_close', { tab });
+});
+
 test('reads never show the pointer or its tag', { skip: SKIP }, async () => {
   const { tab } = await e2e.openFixture('browser-model.html', 'pointer');
   await tool('browser_click', { name: 'Clicked 0' });
