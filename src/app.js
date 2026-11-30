@@ -12,7 +12,8 @@ $('#mode').dataset.heading = 'What it may do';
 let accounts = [];
 let sessions = []; let filter = 'all'; let query = ''; let collapsed = {};
 let cur = null;          // { key, engine, cwd, title, items, more }
-let prefs = null;        // { key, accountId, mode, model, effort }
+let prefs = null;        // { key, accountId, mode, model, effort, browsers }
+let browserState = { rows: [], note: '', codex: true }; // the Browsers panel: { rows, note, codex } from the app
 const lives = {};        // key -> live overlay from a run started here
 const ranHere = {};      // key -> last time this app was running it
 const held = {};         // key -> { text, at }: streamed words kept on screen until their saved copy arrives
@@ -218,6 +219,7 @@ function renderSide() {
   const nf = el('button', 'more-in newf'); nf.type = 'button'; nf.append(iconEl('plus', 14), document.createTextNode('New folder')); nf.onclick = () => askFolder(); box.append(dropTarget(nf, (k) => askFolder(k)));
   box.scrollTop = keep;
   renderAccounts();
+  renderBrowsers();
 }
 // Accounts can be tucked away: the heading stays, with one small square per account in its colour.
 function renderAccounts() {
@@ -319,9 +321,13 @@ function groupItems(items) {
 }
 // Tool names as people read them: the app's own chat tools by what they do, other MCP tools by name
 // and server ("navigate (Chrome)"), Claude Code's own tools as they are (Bash, Read, Edit).
-const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent' };
+const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent',
+  browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab' };
 function niceTool(name) {
-  const n = String(name || 'step'); const parts = n.split('__');
+  const n = String(name || 'step');
+  const dotted = /^tasmeer_multi\.(\w+)$/.exec(n); // how some Codex versions name an MCP tool
+  if (dotted) return TM_TOOL[dotted[1]] || dotted[1].replace(/_/g, ' ');
+  const parts = n.split('__');
   if (parts[0] !== 'mcp' || parts.length < 3) return n;
   const server = parts[1]; const tool = parts.slice(2).join('__');
   if (server === 'tasmeer_multi') return TM_TOOL[tool] || tool.replace(/_/g, ' ');
@@ -1188,16 +1194,120 @@ function toggleSide() { org.sideHidden = !org.sideHidden; applySide(true); M.org
 $('#side-toggle').addEventListener('click', toggleSide);
 $('#side-close').addEventListener('click', toggleSide);
 document.addEventListener('keydown', (e) => { if (e.ctrlKey && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); toggleSide(); } });
-// ---------- Claude in Chrome switch ----------
+// ---------- the globe: browser tools for this chat, else Claude in Chrome ----------
+// Once one of your own browsers is plugged in and switched on (the Browsers panel), the globe is this chat's
+// switch for the browser tools, in Claude and GPT chats alike, and Claude in Chrome stays off (Nov 30, 2026).
+// Before that it is the old switch for Claude in Chrome, for every Claude chat.
+const browsersInUse = () => (browserState.rows || []).some((r) => r.paired && r.allowed);
+const chatBrowsersOn = () => !prefs || prefs.browsers !== false;
 function applyChrome() {
-  const b = $('#chrome'); const on = org.chrome !== false;
+  const b = $('#chrome');
+  const eng = acctById($('#acct').value)?.engine;
+  const modeBox = $('#mode').closest('label'); if (modeBox) modeBox.hidden = eng === 'antigravity'; // Antigravity uses its own permission settings
+  if (browsersInUse()) {
+    const on = chatBrowsersOn();
+    b.classList.toggle('on', on);
+    b.hidden = !(eng === 'claude' || (eng === 'codex' && browserState.codex));
+    const live = browserState.rows.filter((r) => r.state === 'connected' && r.allowed).map((r) => r.label);
+    b.title = on ? `Browser tools are ON for this chat: it can use ${live.length ? live.join(', ') : 'your plugged-in browsers'}. Click to turn them off for this chat.` : 'Browser tools are OFF for this chat. Click to turn them on.';
+    b.setAttribute('aria-label', 'Browser tools for this chat');
+    return;
+  }
+  const on = org.chrome !== false;
   b.classList.toggle('on', on);
   b.title = on ? 'Claude in Chrome is ON: Claude can use your Chrome through the extension. Click to turn off.' : 'Claude in Chrome is OFF. Click to turn on.';
-  const eng = acctById($('#acct').value)?.engine;
   b.hidden = eng !== 'claude'; // only Claude Code links to the Claude in Chrome extension
-  const modeBox = $('#mode').closest('label'); if (modeBox) modeBox.hidden = eng === 'antigravity'; // Antigravity uses its own permission settings
+  b.setAttribute('aria-label', 'Claude in Chrome');
 }
-$('#chrome').addEventListener('click', () => { org.chrome = !(org.chrome !== false); applyChrome(); M.organise({ kind: 'chrome', on: org.chrome }); });
+$('#chrome').addEventListener('click', () => {
+  if (browsersInUse()) { const on = chatBrowsersOn(); if (prefs) prefs.browsers = !on; applyChrome(); M.setPrefs(key(), { browsers: !on }); return; }
+  org.chrome = !(org.chrome !== false); applyChrome(); M.organise({ kind: 'chrome', on: org.chrome });
+});
+
+// ---------- Browsers: the profiles chats may use (Nov 30, 2026) ----------
+// One row per Chrome, Edge or Brave profile on this PC. Connect plugs a profile in once (the app's own
+// extension, loaded unpacked); after that the row's switch says whether chats may use it.
+const BROWSER_WORDS = { new: 'not set up', connected: 'connected', closed: 'closed', paused: 'disconnected in the browser' };
+function renderBrowsers() {
+  const rows = browserState.rows || [];
+  const panel = $('#browsers-panel'); panel.hidden = !rows.length && !browserState.note;
+  const tucked = !!collapsed.__browsers;
+  $('#brow-toggle').classList.toggle('shut', tucked);
+  const paired = rows.filter((r) => r.paired).length;
+  $('#brow-count').textContent = paired ? String(paired) : '';
+  const dots = $('#brow-dots'); dots.textContent = ''; dots.hidden = !tucked;
+  if (tucked) for (const r of rows) { const d = el('i', r.state === 'connected' ? 'on' : ''); d.title = `${r.label}: ${BROWSER_WORDS[r.state] || r.state}`; dots.append(d); }
+  const noteText = browserState.note || (!browserState.codex && rows.some((r) => r.paired) ? 'GPT chats cannot use browsers yet: Codex refused the tools.' : '');
+  const note = $('#brow-note'); note.textContent = noteText; note.hidden = !noteText || tucked;
+  const box = $('#browsers'); box.hidden = tucked; box.textContent = '';
+  if (!tucked) for (const r of rows) box.append(browserRow(r));
+}
+function browserRow(r) {
+  const row = el('div', 'brow'); row.dataset.id = r.id;
+  const mark = el('span', 'bmark', (r.browser || '?').slice(0, 1)); mark.setAttribute('aria-hidden', 'true');
+  const n = el('span', 'bn');
+  const st = el('span', 'bstate' + (r.update ? ' warn' : ''), r.update ? 'update: click Reload on the extensions page' : `${r.browser}, ${BROWSER_WORDS[r.state] || r.state}`);
+  if (r.update) st.title = `${r.label} runs an older Tasmeer Multi extension. Open its extensions page and click Reload on Tasmeer Multi.`;
+  n.append(el('span', 'bname', r.profile), st);
+  row.append(mark, n);
+  if (r.state === 'new') {
+    const b = el('button', 'ghost-btn bconnect', 'Connect'); b.type = 'button';
+    b.title = `Plug ${r.label} into Tasmeer Multi: it opens that profile's extensions page and walks you through three steps, once.`;
+    b.onclick = () => connectBrowser(r);
+    row.append(b);
+    row.title = r.label;
+  } else {
+    const sw = el('button', 'switch'); sw.type = 'button'; sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-checked', String(!!r.allowed)); sw.setAttribute('aria-label', `Chats may use ${r.label}`);
+    sw.title = r.allowed ? `Chats may use ${r.label}. Click to stop them.` : `Chats may not use ${r.label}. Click to let them.`;
+    sw.onclick = () => { r.allowed = !r.allowed; sw.setAttribute('aria-checked', String(r.allowed)); M.browserAllow(r.id, r.allowed); applyChrome(); };
+    row.append(sw);
+    row.title = `${r.label}\nDouble-click to see the setup steps again.`;
+    row.ondblclick = (e) => { if (!e.target.closest('.switch')) connectBrowser(r); };
+  }
+  return row;
+}
+let setupFor = null; let setupTimer = null;
+async function connectBrowser(r) {
+  let res; try { res = await M.browserConnect(r.id); } catch (e) { res = { error: String(e && e.message || e) }; }
+  clearTimeout(setupTimer);
+  setupFor = r.id;
+  $('#bs-title').textContent = `Plug in ${r.label}`;
+  if (!res || res.error) {
+    $('#bs-lead').textContent = (res && res.error) || 'That did not work. Try again.';
+    $('#bs-body').hidden = true;
+  } else {
+    $('#bs-lead').textContent = res.opened ? `${res.browser} is opening its extensions page in that profile. Do this once:` : `Open ${r.label} and go to ${res.extensionsUrl}. Then:`;
+    $('#bs-step1').textContent = res.browser === 'Edge' ? 'Turn on Developer mode (left side, under Extensions).' : 'Turn on Developer mode (top right).';
+    $('#bs-path').textContent = res.path;
+    const st = $('#bs-status'); st.textContent = 'Waiting for the extension to connect...'; st.classList.remove('done');
+    $('#bs-body').hidden = false;
+  }
+  $('#bsetup').hidden = false;
+  setTimeout(() => $('#bs-close').focus(), 30);
+}
+function closeSetup() { $('#bsetup').hidden = true; setupFor = null; clearTimeout(setupTimer); }
+function setupCheck() { // the extension said hello: say so, then get out of the way
+  if (!setupFor || $('#bsetup').hidden) return;
+  const r = (browserState.rows || []).find((x) => x.id === setupFor);
+  const st = $('#bs-status');
+  if (!r || r.state !== 'connected' || st.classList.contains('done') || $('#bs-body').hidden) return;
+  st.textContent = 'Connected.'; st.classList.add('done');
+  setupTimer = setTimeout(closeSetup, 1200);
+}
+$('#bs-close').addEventListener('click', closeSetup);
+$('#bsetup').addEventListener('mousedown', (e) => { if (e.target === $('#bsetup')) closeSetup(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#bsetup').hidden) { e.preventDefault(); e.stopPropagation(); closeSetup(); } }, true);
+$('#bs-copy').addEventListener('click', async () => {
+  const b = $('#bs-copy'); const text = $('#bs-path').textContent;
+  try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+  catch { const range = document.createRange(); range.selectNodeContents($('#bs-path')); const s = getSelection(); s.removeAllRanges(); s.addRange(range); b.textContent = 'Selected: press Ctrl+C'; }
+  setTimeout(() => { b.textContent = 'Copy'; }, 1500);
+});
+$('#brow-toggle').addEventListener('click', () => { collapsed.__browsers = !collapsed.__browsers; M.setCollapsed(collapsed); renderBrowsers(); });
+function takeBrowsers(s) { if (!s || !Array.isArray(s.rows)) return; browserState = s; renderBrowsers(); applyChrome(); setupCheck(); }
+if (M.onBrowsers) M.onBrowsers(takeBrowsers);
+if (M.browsers) M.browsers().then(takeBrowsers, () => {});
 
 // Delete key on a chat in the list (or the open chat when the list has focus) deletes it, after the confirm box.
 document.addEventListener('keydown', (e) => {

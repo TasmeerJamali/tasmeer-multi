@@ -48,6 +48,17 @@
         { group: 'Claude and GPT models', label: '5-hour', used: 0, resetsAt: now + 5 * HOUR }, { group: 'Claude and GPT models', label: 'Weekly', used: 4, resetsAt: now + 6.9 * DAY }] } },
   ];
 
+  // ---------- browsers (the Browsers panel, Nov 30, 2026) ----------
+  // Three profiles everywhere (a usual PC); the browser states get six, one in every state, with a long name.
+  const B = (id, profile, st, extra = {}) => { const browser = { chrome: 'Chrome', edge: 'Edge', brave: 'Brave' }[id.split(':')[0]]; return { id, browser, profile, label: `${browser} '${profile}'`, state: st, allowed: true, paired: st !== 'new', update: false, ...extra }; };
+  const browserState = { note: '', codex: true, rows: /^browser/.test(state) ? [
+    B('chrome:Default', 'Personal', 'connected'), B('chrome:Profile 1', 'work.example.com', 'new'), B('edge:Default', 'Profile 1', 'closed', { allowed: false }),
+    B('edge:Profile 2', 'Profile 2', 'new'), B('brave:Default', 'A profile with a very long name for testing the row width', 'connected', { update: true }),
+    B('chrome:Profile 3', 'Side project', 'paused'),
+  ] : [B('chrome:Default', 'Personal', 'connected'), B('chrome:Profile 1', 'work.example.com', 'new'), B('edge:Default', 'Profile 1', 'closed')] };
+  const browsersNow = () => JSON.parse(JSON.stringify(browserState));
+  const calls = (fn, args) => (window.__calls ||= []).push({ fn, args });
+
   // ---------- chats ----------
   const HOME = 'C:\\Users\\you';
   const WT = HOME + '\\code\\shop-api\\.claude\\worktrees\\calm-otter-1f2e3d';
@@ -392,7 +403,7 @@
     voiceType: () => {}, speakLast: () => {}, stopSpeaking: () => {}, exportChat: () => {},
     init: () => { emit('accounts', { accounts }); emit('org', JSON.parse(JSON.stringify(org))); emit('sessions', sessions); emit('collapsed', collapsed); return Promise.resolve(true); },
     open, more: () => { emit('prepend', { key: view.key, items: older, more: false }); return Promise.resolve(); },
-    setPrefs, setCollapsed: (c) => { collapsed = c; return Promise.resolve(); },
+    setPrefs: (k, patch) => { calls('setPrefs', [k, patch]); return setPrefs(k, patch); }, setCollapsed: (c) => { collapsed = c; return Promise.resolve(); },
     pickFolder: () => {}, reveal: () => {}, send: (k, t) => Promise.race([send(k, t), wait(20)]).then((x) => x || 'sent'),
     saveAttachment: (name) => Promise.resolve(HOME + '\\AppData\\Roaming\\Tasmeer Multi\\attachments\\' + Date.now() + '-3f9c2a-' + name),
     pathOf: () => '', stop: () => {}, addAccount: () => {}, accountMenu: () => {}, renameAccount: () => {}, openExternal: () => {},
@@ -403,6 +414,16 @@
       return Promise.resolve(true);
     },
     openFile: () => Promise.resolve(''), revealFile: () => Promise.resolve(),
+    onBrowsers: on('browsers'),
+    browsers: () => Promise.resolve(browsersNow()),
+    browserConnect: (id) => {
+      calls('browserConnect', [id]);
+      const r = browserState.rows.find((x) => x.id === id);
+      if (state !== 'browser-setup') setTimeout(() => { r.state = 'connected'; r.paired = true; emit('browsers', browsersNow()); }, 1500); // the person loaded it
+      const [bk, folder] = id.split(':');
+      return Promise.resolve({ path: [HOME, 'AppData', 'Roaming', 'Tasmeer Multi', 'browser-extension', bk + '-' + folder.replace(/[^A-Za-z0-9]+/g, '-')].join(String.fromCharCode(92)), browser: r.browser, profile: r.profile, extensionsUrl: bk + '://extensions/', opened: true });
+    },
+    browserAllow: (id, on) => { calls('browserAllow', [id, on]); const r = browserState.rows.find((x) => x.id === id); if (r) r.allowed = !!on; emit('browsers', browsersNow()); return Promise.resolve(); },
   };
 
   // ---------- each state's last step: what a person would have done to get there ----------
@@ -439,6 +460,59 @@
       await wait(300); await typeInto('why does this row still say 3m', 5);
     },
     accounts: () => { const a = $('#accounts'); a.scrollTop = a.scrollHeight; }, // the Codex accounts: three usage windows, a same-login warning
+    // the Browsers panel: one profile in every state, a long name, an older extension
+    browsers: async () => { await wait(200); },
+    // plugging a profile in: the three steps, the copied folder, waiting for the extension
+    'browser-setup': async () => { await wait(200); document.querySelector('#browsers .brow[data-id="chrome:Profile 1"] .bconnect').click(); await wait(300); },
+    // the panel, the setup dialog and the globe per chat, checked step by step: results in window.__browsersResult
+    'browsers-test': async () => {
+      const r = {}; const errs = []; const onErr = (e) => errs.push(String((e && (e.reason || e.message)) || e));
+      window.addEventListener('error', onErr); window.addEventListener('unhandledrejection', onErr);
+      const until = async (fn, ms) => { const end = performance.now() + ms; while (!fn() && performance.now() < end) await wait(50); return fn(); };
+      const row = (id) => document.querySelector(`#browsers .brow[data-id="${id}"]`);
+      const words = (id) => row(id).querySelector('.bstate').textContent;
+      await wait(300);
+      r.rows6 = document.querySelectorAll('#browsers .brow').length === 6;
+      r.stateWords = words('chrome:Default') === 'Chrome, connected' && words('chrome:Profile 1') === 'Chrome, not set up' && words('edge:Default') === 'Edge, closed' && words('chrome:Profile 3') === 'Chrome, disconnected in the browser';
+      const upd = row('brave:Default').querySelector('.bstate');
+      r.updateWarn = upd.textContent === 'update: click Reload on the extensions page' && upd.classList.contains('warn');
+      row('chrome:Default').querySelector('.switch').click(); await wait(100);
+      const allow = (window.__calls || []).find((c) => c.fn === 'browserAllow');
+      r.switchCallsAllow = !!allow && JSON.stringify(allow.args) === JSON.stringify(['chrome:Default', false]) && row('chrome:Default').querySelector('.switch').getAttribute('aria-checked') === 'false';
+      row('chrome:Default').querySelector('.switch').click(); await wait(100); // back on, for the globe below
+      row('chrome:Profile 1').querySelector('.bconnect').click(); await wait(200);
+      r.connectOpensDialog = !$('#bsetup').hidden && $('#bs-title').textContent === "Plug in Chrome 'work.example.com'";
+      r.pathShown = $('#bs-path').textContent === ['C:', 'Users', 'you', 'AppData', 'Roaming', 'Tasmeer Multi', 'browser-extension', 'chrome-Profile-1'].join(String.fromCharCode(92));
+      r.threeSteps = document.querySelectorAll('#bsetup .bs-steps li').length === 3;
+      r.chromeStepTopRight = $('#bs-step1').textContent === 'Turn on Developer mode (top right).';
+      const t0 = performance.now();
+      const connected = await until(() => $('#bs-status').textContent === 'Connected.', 2000);
+      const closed = await until(() => $('#bsetup').hidden, 3500 - (performance.now() - t0));
+      r.connectedThenCloses = connected && $('#bs-status').classList.contains('done') && closed;
+      row('edge:Profile 2').querySelector('.bconnect').click(); await wait(200);
+      r.edgeStepLeftSide = $('#bs-step1').textContent === 'Turn on Developer mode (left side, under Extensions).';
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(100);
+      r.escCloses = $('#bsetup').hidden;
+      await until(() => browserState.rows.find((x) => x.id === 'edge:Profile 2').state === 'connected', 2500); // that Connect lands first
+      $('.chat[data-key="codex:mail"]').click(); await wait(400); // a GPT chat
+      const g = $('#chrome');
+      r.globeForCodex = !g.hidden && g.classList.contains('on') && g.title.startsWith("Browser tools are ON for this chat: it can use Chrome 'Personal'");
+      g.click(); await wait(150);
+      const sp = (window.__calls || []).filter((c) => c.fn === 'setPrefs').pop();
+      r.globeClickSetsPref = !!sp && sp.args[0] === 'codex:mail' && JSON.stringify(sp.args[1]) === JSON.stringify({ browsers: false }) && !g.classList.contains('on') && g.title === 'Browser tools are OFF for this chat. Click to turn them on.';
+      const saved = JSON.stringify(browserState.rows);
+      browserState.rows.forEach((x) => { x.state = 'new'; x.paired = false; }); emit('browsers', browsersNow()); await wait(150); // nothing plugged in yet
+      const codexHidden = g.hidden;
+      $('.chat[data-key="claude:long"]').click(); await wait(400);
+      r.noneInUseRestoresChrome = codexHidden && !g.hidden && g.title.startsWith('Claude in Chrome is');
+      browserState.rows = JSON.parse(saved); emit('browsers', browsersNow()); await wait(150);
+      $('#brow-toggle').click(); await wait(150);
+      r.tuckedSquares6 = document.querySelectorAll('#brow-dots i').length === 6 && $('#browsers').hidden;
+      $('#brow-toggle').click(); await wait(100);
+      r.noErrors = errs.length === 0;
+      if (errs.length) r.errors = errs;
+      window.__browsersResult = r; console.log('BROWSERS ' + JSON.stringify(r));
+    },
     // "just sent" bubbles: gone once the file has the message or anything newer; long runs show their step
     'pending-test': async () => {
       const r = {}; const key = 'claude:long'; const shown = () => !!document.querySelector('#log .msg.user.pending');

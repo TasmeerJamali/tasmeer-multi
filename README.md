@@ -73,6 +73,18 @@ app gives its sessions.
 
 ![A chat handing work to another chat, starting a new one, and getting the reply back](docs/chats-talk.png)
 
+### Your own browsers, in any chat
+
+The Browsers panel lists every Chrome, Edge and Brave profile on your PC. Plug one in once (Connect, then
+Developer mode and Load unpacked in that browser: browsers never let an app install an extension by itself)
+and any Claude or GPT chat can use it: list its tabs, open a page, read it, take a screenshot, click, type,
+press keys, scroll, close a tab. Tabs a chat opens go in a "Tasmeer Multi" tab group. Each browser has a switch
+for whether chats may use it, each chat has its own on/off (the globe), the browser shows its debugging bar
+while a chat acts, and the extension's button has Disconnect.
+
+The extension talks only to the app on your PC (127.0.0.1), with a key only that profile holds, and the app
+accepts nothing else. It never types into or reads a password field.
+
 ### The rest
 
 Files a run shows you as cards, model and effort pickers per chat, slash commands and skills,
@@ -127,8 +139,8 @@ there (your browser handles the password, the app never sees it).
 ## Privacy
 
 Everything stays on your PC. The app reads your local history files and talks only to the CLIs it
-starts and to Antigravity's local service. It sends nothing anywhere itself; the CLIs talk to their
-vendors as they always do.
+starts, to Antigravity's local service, and to its own browser extension in the browsers you plug in (on
+127.0.0.1). It sends nothing anywhere itself; the CLIs talk to their vendors as they always do.
 
 ## Before you rely on it
 
