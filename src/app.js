@@ -1198,7 +1198,8 @@ document.addEventListener('keydown', (e) => { if (e.ctrlKey && (e.key === 'b' ||
 // Once one of your own browsers is plugged in and switched on (the Browsers panel), the globe is this chat's
 // switch for the browser tools, in Claude and GPT chats alike, and Claude in Chrome stays off (Nov 30, 2026).
 // Before that it is the old switch for Claude in Chrome, for every Claude chat.
-const browsersInUse = () => (browserState.rows || []).some((r) => r.paired && r.allowed);
+// (when the browsers could not start, browserState.note says why, and chats keep Claude in Chrome)
+const browsersInUse = () => !browserState.note && (browserState.rows || []).some((r) => r.paired && r.allowed);
 const chatBrowsersOn = () => !prefs || prefs.browsers !== false;
 function applyChrome() {
   const b = $('#chrome');

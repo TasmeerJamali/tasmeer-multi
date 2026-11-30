@@ -99,7 +99,9 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
   }
 
   async function stop() { const h = hub; hub = null; if (h) { try { await h.stop(); } catch { /* closing anyway */ } } }
-  const inUse = () => state().rows.some((r) => r.paired && r.allowed);
+  // In use: a plugged-in browser is switched on AND the browsers are running. When they could not start (no `ws`,
+  // no free port), chats keep Claude in Chrome rather than losing both (review, Nov 30, 2026).
+  const inUse = () => !note && state().rows.some((r) => r.paired && r.allowed);
 
   return { start, state, inUse, connect, allow, tool, stop };
 }

@@ -145,6 +145,24 @@ test('all ports in use: the panel note and the tools say so', async () => {
   assert.deepEqual(await s.tool({}, 'browser_read', {}), { error: sentence });
 });
 
+test('when the browsers cannot start, Claude in Chrome is not taken away', async () => {
+  // a profile plugged in before, then the app starts without `ws` or without a free port
+  const pairedBefore = () => {
+    const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-svc-'));
+    setup.saveStore(path.join(userData, 'browsers.json'), { profiles: { 'chrome:Default': { key: 'a'.repeat(64), allowed: true, seenAt: 5, version: '1.0.0', pausedAt: null } } });
+    return userData;
+  };
+  const noWs = service({ userData: pairedBefore(), loadWs: () => { throw new Error("Cannot find module 'ws'"); } });
+  await noWs.s.start();
+  assert.equal(noWs.s.inUse(), false, 'no ws: chats keep Claude in Chrome');
+  const noPort = service({ userData: pairedBefore(), hub: { startError: 'Browsers are off: ports 47835-47839 are all in use on this PC.' } });
+  await noPort.s.start();
+  assert.equal(noPort.s.inUse(), false, 'no port: chats keep Claude in Chrome');
+  const fine = service({ userData: pairedBefore() });
+  await fine.s.start();
+  assert.equal(fine.s.inUse(), true, 'working: a plugged-in browser is in use even while closed');
+});
+
 test('inUse only counts paired browsers that are switched on', async () => {
   const { s, h } = service();
   await s.start();

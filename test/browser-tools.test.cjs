@@ -87,7 +87,7 @@ test('the run keeps using the tab it opened', async () => {
   const c = ctx([personal], hub);
   const opened = await runTool(c, 'browser_open', { url: 'https://example.com' });
   assert.equal(opened.text, "Chrome 'Personal': opened tab 41: \"Example\" https://example.com/");
-  assert.deepEqual(hub.calls[0], { id: 'chrome:Default', cmd: 'open', args: { url: 'https://example.com' }, timeoutMs: 45000 }); // a new tab: no tab sent
+  assert.deepEqual(hub.calls[0], { id: 'chrome:Default', cmd: 'open', args: { url: 'https://example.com' }, timeoutMs: 50000 }); // a new tab: no tab sent
   assert.equal(c.run.browserTabs.get('chrome:Default'), 41);
   await runTool(c, 'browser_read', {});
   assert.deepEqual(hub.calls[1].args, { tab: 41 });
@@ -96,6 +96,19 @@ test('the run keeps using the tab it opened', async () => {
   assert.equal(c.run.browserTabs.get('chrome:Default'), 7);
   await runTool(c, 'browser_click', { element: 3 });
   assert.deepEqual(hub.calls[3].args, { tab: 7, n: 3 });
+});
+
+test('a tab the user closed falls back to the active tab', async () => {
+  const hub = fakeHub({ read: (_id, a) => (a.tab === 41 ? new Error('Tab 41 is not open any more.') : { tab: { ...TAB, id: 77 }, text: 'x', cut: false, elements: [] }) });
+  const c = ctx([personal], hub);
+  c.run.browserTabs = new Map([['chrome:Default', 41]]); // the tab this chat used last, closed since
+  const r = await runTool(c, 'browser_read', {});
+  assert.ok(r.text && r.text.startsWith("Chrome 'Personal', tab 77:"), JSON.stringify(r));
+  assert.deepEqual(hub.calls.map((x) => x.args.tab), [41, 'active']);
+  assert.equal(c.run.browserTabs.get('chrome:Default'), 77);
+  // a tab the chat named itself is not swapped for another one
+  const named = await runTool(c, 'browser_read', { tab: 41 });
+  assert.deepEqual(named, { error: 'Tab 41 is not open any more.' });
 });
 
 test('read shows the text and the numbered elements, never a password', async () => {

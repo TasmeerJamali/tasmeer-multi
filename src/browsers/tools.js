@@ -141,10 +141,17 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now }, tool, args 
   if (cmd === 'scroll' && !['up', 'down'].includes(sent.direction)) return { error: 'Say which way to scroll ("direction": up or down).' };
 
   let data;
-  try { data = await hub.command(r.id, cmd, sent, { timeoutMs: cmd === 'open' ? 45000 : 30000 }); } // a page gets up to 30 s to load
+  const fromMemory = cmd !== 'open' && cmd !== 'close' && (args.tab === undefined || args.tab === null) && run.browserTabs.has(r.id);
+  const ask = (a) => hub.command(r.id, cmd, a, { timeoutMs: cmd === 'open' ? 50000 : 30000 }); // a page gets up to 30 s to load
+  try { data = await ask(sent); }
   catch (e) {
-    const msg = String(e && e.message || e);
-    return { error: r.update ? `${msg} (${r.label} has an older Tasmeer Multi extension; the user must click Reload on its extensions page.)` : msg };
+    let msg = String(e && e.message || e);
+    // the tab this chat used last was closed since: as promised, use the active tab instead (once)
+    if (fromMemory && msg === `Tab ${sent.tab} is not open any more.`) {
+      run.browserTabs.delete(r.id);
+      try { data = await ask({ ...sent, tab: 'active' }); msg = null; } catch (e2) { msg = String(e2 && e2.message || e2); }
+    }
+    if (msg !== null) return { error: r.update ? `${msg} (${r.label} has an older Tasmeer Multi extension; the user must click Reload on its extensions page.)` : msg };
   }
   data = data || {};
   const t = data.tab || {};

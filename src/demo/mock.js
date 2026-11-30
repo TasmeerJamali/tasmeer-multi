@@ -506,6 +506,9 @@
       $('.chat[data-key="claude:long"]').click(); await wait(400);
       r.noneInUseRestoresChrome = codexHidden && !g.hidden && g.title.startsWith('Claude in Chrome is');
       browserState.rows = JSON.parse(saved); emit('browsers', browsersNow()); await wait(150);
+      browserState.note = 'Browsers need npm install in the app folder.'; emit('browsers', browsersNow()); await wait(150); // the browsers could not start
+      r.noteKeepsChrome = !g.hidden && g.title.startsWith('Claude in Chrome is') && $('#brow-note').textContent === 'Browsers need npm install in the app folder.' && !$('#brow-note').hidden;
+      browserState.note = ''; emit('browsers', browsersNow()); await wait(150);
       $('#brow-toggle').click(); await wait(150);
       r.tuckedSquares6 = document.querySelectorAll('#brow-dots i').length === 6 && $('#browsers').hidden;
       $('#brow-toggle').click(); await wait(100);
