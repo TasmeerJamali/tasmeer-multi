@@ -1,0 +1,171 @@
+// What a chat's browser tool call does in the app (Nov 30, 2026): pick the browser it means, pick the tab,
+// send the command through the hub, and answer in words the chat can act on. Errors are sentences meant for
+// the chat to read (and, through it, the user): which browser, what is wrong, what the user can do about it.
+const fs = require('fs');
+const path = require('path');
+
+const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close' };
+const NONE = 'No browser is plugged into Tasmeer Multi yet. The user can plug one in from the Browsers panel.';
+const STATE_WORDS = { closed: 'closed', paused: 'disconnected in the browser', new: 'not plugged in' };
+
+const usable = (r) => r.state === 'connected' && r.allowed;
+const profileOf = (r) => r.profile || ((/'(.*)'$/.exec(r.label) || [])[1]) || '';
+const browserOf = (r) => r.browser || String(r.label).split(' ')[0];
+const norm = (s) => String(s || '').trim().replace(/^['"]|['"]$/g, '').trim().toLowerCase();
+const listOf = (rows) => rows.map((r) => r.label).join(', ');
+
+// Why this browser cannot be used right now (null when it can).
+function whyNot(r) {
+  if (r.state === 'new') return `${r.label} is not plugged in yet; the user can connect it from the Browsers panel.`;
+  if (!r.allowed) return `${r.label} is switched off for chats; the user can switch it on in the Browsers panel.`;
+  if (r.state === 'paused') return `${r.label} was disconnected from its Tasmeer Multi button in the browser; the user can click it and choose Connect.`;
+  if (r.state !== 'connected') return `${r.label} is closed; open it first.`;
+  return null;
+}
+
+function pickBrowser(rows, name) {
+  rows = rows || [];
+  if (name !== undefined && name !== null && String(name).trim()) {
+    const n = norm(name);
+    let hits = rows.filter((r) => [r.label, profileOf(r), r.id].some((x) => norm(x) === n));
+    if (!hits.length) hits = rows.filter((r) => norm(browserOf(r)) === n);
+    if (!hits.length) return { error: `No browser called "${String(name).trim()}". The browsers are: ${listOf(rows) || 'none yet'}.` };
+    if (hits.length > 1) return { error: `"${String(name).trim()}" fits more than one browser: ${listOf(hits)}. Say which one with "browser".` };
+    const why = whyNot(hits[0]);
+    return why ? { error: why } : { row: hits[0] };
+  }
+  const paired = rows.filter((r) => r.paired || r.state === 'connected');
+  if (!paired.length) return { error: NONE };
+  const ok = rows.filter(usable);
+  if (ok.length === 1) return { row: ok[0] };
+  if (ok.length > 1) return { error: `Several browsers are connected: ${listOf(ok)}. Say which one with "browser".` };
+  const on = paired.filter((r) => r.allowed);
+  if (!on.length) return { error: paired.length === 1 ? whyNot(paired[0]) : `${listOf(paired)} are switched off for chats; the user can switch them on in the Browsers panel.` };
+  if (on.length === 1) return { error: whyNot(on[0]) };
+  if (on.every((r) => r.state === 'closed')) return { error: `None of the browsers are open (${listOf(on)}); open one first.` };
+  return { error: on.map(whyNot).join(' ') };
+}
+
+// ---------- answers in words ----------
+const clip = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const where = (t) => `"${clip(t && t.title, 120)}" ${clip(t && t.url, 300)}`;
+function formatRead(label, data) {
+  const t = data.tab || {};
+  const out = [`${label}, tab ${t.id}: ${where(t)}`, '', String(data.text || '').trim() || '(no text on this page)'];
+  if (data.cut) out.push('(page text cut at 15,000 characters)');
+  out.push('');
+  const els = Array.isArray(data.elements) ? data.elements : [];
+  if (!els.length) out.push('Nothing on this page to click or type into.');
+  else {
+    out.push('Things to click or type into (numbers for browser_click and browser_type):');
+    for (const e of els) {
+      let line = `[${e.n}] ${e.kind} "${clip(e.name, 80)}"`;
+      if (e.kind === 'password box') line += ' (never read)'; // whatever the data holds: a password never reaches a chat
+      else if (e.value !== undefined && e.value !== null && e.value !== '') line += ` value "${clip(e.value, 60)}"`;
+      if (e.checked) line += ' (checked)';
+      if (e.disabled) line += ' (disabled)';
+      if (e.href) line += ` -> ${clip(e.href, 80)}`;
+      out.push(line);
+    }
+  }
+  return out.join('\n');
+}
+function formatList(entries) { // entries: [{ row, tabs } | { row, error } | { row, state }]
+  const out = [];
+  for (const e of entries) {
+    if (e.tabs) {
+      out.push(`${e.row.label}:`);
+      if (!e.tabs.length) out.push('  no tabs open');
+      for (const t of e.tabs.slice(0, 50)) out.push(`  tab ${t.id}: ${where(t)}${t.active ? ' (active)' : ''}${t.grouped ? ' (in the Tasmeer Multi group)' : ''}`);
+      if (e.tabs.length > 50) out.push(`  and ${e.tabs.length - 50} more tabs`);
+    } else if (e.error) out.push(`${e.row.label}: ${e.error}`);
+    else out.push(`${e.row.label}: ${e.state}`);
+  }
+  return out.join('\n');
+}
+
+// ---------- screenshots ----------
+function cleanShots(dir, now, maxAgeMs = 86400000) {
+  let names = []; try { names = fs.readdirSync(dir); } catch { return 0; }
+  let n = 0;
+  for (const f of names) {
+    if (!/^shot-.*\.png$/.test(f)) continue;
+    const p = path.join(dir, f);
+    try { if (fs.statSync(p).mtimeMs < now - maxAgeMs) { fs.unlinkSync(p); n += 1; } } catch { /* in use or gone */ }
+  }
+  return n;
+}
+const two = (n) => String(n).padStart(2, '0');
+function shotFile(dir, at, tabId) {
+  const d = new Date(at);
+  const base = `shot-${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}-${tabId}`;
+  let f = path.join(dir, base + '.png'); let i = 2;
+  while (fs.existsSync(f)) f = path.join(dir, `${base}-${i++}.png`);
+  return f;
+}
+
+// ---------- one tool call ----------
+async function runTool({ hub, rows, run, shotsDir, now = Date.now }, tool, args = {}) {
+  const cmd = COMMAND[tool];
+  if (!cmd) return { error: `Unknown browser tool: ${tool}` };
+  args = args || {};
+  rows = rows || [];
+  run = run || {};
+  if (!(run.browserTabs instanceof Map)) run.browserTabs = new Map();
+
+  if (cmd === 'list') {
+    let pick = null;
+    if (args.browser) { pick = pickBrowser(rows, args.browser); if (pick.error) return { error: pick.error }; }
+    else if (!rows.some((r) => r.paired || r.state === 'connected')) return { error: NONE };
+    const ask = pick ? [pick.row] : rows.filter(usable);
+    const entries = [];
+    for (const r of ask) {
+      try { const d = await hub.command(r.id, 'list', {}); entries.push({ row: r, tabs: (d && d.tabs) || [] }); } catch (e) { entries.push({ row: r, error: e.message }); }
+    }
+    if (!pick) for (const r of rows) if (!usable(r)) entries.push({ row: r, state: !r.allowed && r.state !== 'new' ? 'switched off' : STATE_WORDS[r.state] || r.state });
+    return { text: formatList(entries) };
+  }
+
+  const pick = pickBrowser(rows, args.browser);
+  if (pick.error) return { error: pick.error };
+  const r = pick.row;
+  const sent = {};
+  for (const [k, v] of Object.entries(args)) if (k !== 'browser' && k !== 'element' && k !== 'tab' && v !== undefined) sent[k] = v;
+  if (args.element !== undefined && args.element !== null) sent.n = args.element;
+  if (cmd === 'open') { if (!args.url) return { error: 'Say which page to open ("url").' }; if (args.tab !== undefined) sent.tab = args.tab; } // a new tab unless one is named
+  else if (cmd === 'close') { if (args.tab === undefined || args.tab === null) return { error: 'Say which tab to close ("tab": an id from browser_list).' }; sent.tab = args.tab; }
+  else sent.tab = args.tab !== undefined && args.tab !== null ? args.tab : (run.browserTabs.has(r.id) ? run.browserTabs.get(r.id) : 'active');
+  if (cmd === 'click' && sent.n === undefined && (sent.x === undefined || sent.y === undefined)) return { error: 'Say what to click: "element" (a number from browser_read), or "x" and "y" (pixels in the last screenshot).' };
+  if (cmd === 'type' && (sent.text === undefined || sent.text === null)) return { error: 'Say what to type ("text").' };
+  if (cmd === 'keys' && !sent.keys) return { error: 'Say which keys to press ("keys"), like "Enter" or "ctrl+a".' };
+  if (cmd === 'scroll' && !['up', 'down'].includes(sent.direction)) return { error: 'Say which way to scroll ("direction": up or down).' };
+
+  let data;
+  try { data = await hub.command(r.id, cmd, sent, { timeoutMs: cmd === 'open' ? 45000 : 30000 }); } // a page gets up to 30 s to load
+  catch (e) {
+    const msg = String(e && e.message || e);
+    return { error: r.update ? `${msg} (${r.label} has an older Tasmeer Multi extension; the user must click Reload on its extensions page.)` : msg };
+  }
+  data = data || {};
+  const t = data.tab || {};
+  if (cmd === 'close') { if (run.browserTabs.get(r.id) === sent.tab) run.browserTabs.delete(r.id); return { text: `${r.label}: closed tab ${sent.tab}.` }; }
+  if (t.id !== undefined && t.id !== null) run.browserTabs.set(r.id, t.id);
+  if (cmd === 'open') return { text: `${r.label}: opened tab ${t.id}: ${where(t)}${data.loading ? ' (still loading)' : ''}` };
+  if (cmd === 'read') return { text: formatRead(r.label, data) };
+  if (cmd === 'shot') {
+    const at = now();
+    cleanShots(shotsDir, at);
+    fs.mkdirSync(shotsDir, { recursive: true });
+    const file = shotFile(shotsDir, at, t.id);
+    fs.writeFileSync(file, Buffer.from(String(data.png || ''), 'base64'));
+    return { text: `Screenshot of tab ${t.id} "${clip(t.title, 120)}" (${data.width}x${data.height}), saved at ${file}. browser_click x and y are pixels in this picture.`, image: file };
+  }
+  const head = `${r.label}, tab ${t.id}:`;
+  if (cmd === 'click') return { text: `${head} clicked ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}. Now: ${where(t)}` };
+  if (cmd === 'type') return { text: `${head} typed ${String(sent.text).length} characters${sent.submit ? ' and pressed Enter' : ''}. Now: ${where(t)}` };
+  if (cmd === 'keys') return { text: `${head} pressed ${sent.keys}. Now: ${where(t)}` };
+  if (cmd === 'scroll') return { text: `${head} scrolled ${sent.direction}; now ${data.scrollY} pixels down a page of ${data.scrollHeight}.` };
+  return { text: `${head} done.` };
+}
+
+module.exports = { pickBrowser, runTool, formatRead, cleanShots, COMMAND };
