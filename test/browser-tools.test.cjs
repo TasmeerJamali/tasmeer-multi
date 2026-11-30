@@ -234,3 +234,68 @@ test('an older extension says to click Reload', async () => {
   const r2 = await runTool(ctx([personal], fakeHub({ read: () => new Error('Tab 5 is not open any more.') })), 'browser_read', {});
   assert.deepEqual(r2, { error: 'Tab 5 is not open any more.' });
 });
+
+test('a read lists web component text, options, states and secret boxes', () => {
+  const data = {
+    tab: TAB, text: 'Order desk', cut: false,
+    elements: [
+      { n: 1, kind: 'select', name: 'Size', value: 'Small', options: ['Small', 'Large'], moreOptions: 3 },
+      { n: 2, kind: 'button', name: 'Menu', expanded: false },
+      { n: 3, kind: 'button', name: 'Filters', expanded: true },
+      { n: 4, kind: 'tab', name: 'Details', selected: true },
+      { n: 5, kind: 'code box', name: 'Verification code', value: '123456' }, // whatever the data holds, it is never shown
+      { n: 6, kind: 'card box', name: 'Card number', value: '4242424242424242' },
+      { n: 7, kind: 'password box', name: 'Password', value: 'hunter2' },
+    ],
+    components: [{ host: 'open-box', text: 'Open component text' }],
+    more: 12,
+  };
+  const out = formatRead("Chrome 'Personal'", data);
+  assert.match(out, /^Text inside web components:\n- open-box: Open component text$/m);
+  assert.match(out, /^\[1\] select "Size" value "Small" \(options: Small, Large, and 3 more\)$/m);
+  assert.match(out, /^\[2\] button "Menu" \(collapsed\)$/m);
+  assert.match(out, /^\[3\] button "Filters" \(expanded\)$/m);
+  assert.match(out, /^\[4\] tab "Details" \(selected\)$/m);
+  assert.match(out, /^\[5\] code box "Verification code" \(never read\)$/m);
+  assert.match(out, /^\[6\] card box "Card number" \(never read\)$/m);
+  assert.match(out, /^\[7\] password box "Password" \(never read\)$/m);
+  assert.ok(!/123456|4242424242424242|hunter2/.test(out));
+  assert.match(out, /12 more things on this page are not listed/);
+  // a plain read keeps the lines it always had
+  const plain = formatRead("Chrome 'Personal'", { tab: TAB, text: 'Hi', cut: false, elements: [{ n: 1, kind: 'button', name: 'Go' }] });
+  assert.ok(!/web components|more things/.test(plain));
+  assert.match(plain, /^\[1\] button "Go"$/m);
+});
+
+test('find answers list elements then lines', async () => {
+  const hub = fakeHub({ find: () => ({ tab: TAB, elements: [{ n: 3, kind: 'text box', name: 'Search orders' }, { n: 9, kind: 'link', name: 'All orders', href: 'https://example.com/orders' }], lines: ['Order desk', 'Your order shipped'] }) });
+  const r = await runTool(ctx([personal], hub), 'browser_find', { text: 'order', kind: 'link' });
+  assert.deepEqual(hub.calls[0], { id: 'chrome:Default', cmd: 'find', args: { tab: 'active', text: 'order', kind: 'link' }, timeoutMs: 30000 });
+  const lines = r.text.split('\n');
+  assert.equal(lines[0], 'Chrome \'Personal\', tab 5: "Orders" https://example.com/orders');
+  const iEl = lines.indexOf('[3] text box "Search orders"');
+  const iLine = lines.indexOf('Order desk');
+  assert.ok(iEl > 0 && iLine > iEl, r.text);
+  assert.ok(lines.includes('[9] link "All orders" -> https://example.com/orders'));
+  assert.ok(lines.includes('Your order shipped'));
+  const none = await runTool(ctx([personal], fakeHub({ find: () => ({ tab: TAB, elements: [], lines: [] }) })), 'browser_find', { text: 'zzz' });
+  assert.equal(none.text, 'Chrome \'Personal\', tab 5: Nothing on this page matches "zzz".');
+  assert.deepEqual(await runTool(ctx([personal], fakeHub()), 'browser_find', {}), { error: 'Say what to find ("text").' });
+});
+
+test('click, type and scroll can name what they mean', async () => {
+  const hub = fakeHub();
+  await runTool(ctx([personal], hub), 'browser_click', { name: 'Save' });
+  assert.deepEqual(hub.calls[0].args, { tab: 'active', name: 'Save' });
+  assert.deepEqual(await runTool(ctx([personal], fakeHub()), 'browser_click', {}), { error: 'Say what to click: "element" (a number from browser_read), "name" (what it says), or "x" and "y" (pixels in the last screenshot).' });
+  await runTool(ctx([personal], hub), 'browser_type', { name: 'Search orders', text: 'abc' });
+  assert.deepEqual(hub.calls[1].args, { tab: 'active', name: 'Search orders', text: 'abc' });
+  await runTool(ctx([personal], hub), 'browser_scroll', { name: 'Log', direction: 'down' });
+  assert.deepEqual(hub.calls[2].args, { tab: 'active', name: 'Log', direction: 'down' });
+});
+
+test('an old extension asked to find gets the Reload hint', async () => {
+  const hub = fakeHub({ find: () => new Error('unknown command find') });
+  const r = await runTool(ctx([{ ...personal, update: true }], hub), 'browser_find', { text: 'order' });
+  assert.deepEqual(r, { error: "unknown command find (Chrome 'Personal' has an older Tasmeer Multi extension; the user must click Reload on its extensions page.)" });
+});

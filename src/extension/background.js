@@ -9,7 +9,11 @@ const VERSION = chrome.runtime.getManifest().version;
 const BACKOFF = [1000, 2000, 5000, 10000];
 const GROUP = 'Tasmeer Multi';
 const RESTRICTED = ['chrome://', 'edge://', 'brave://', 'chrome-extension://', 'view-source:', 'devtools://', 'chrome-search://', 'https://chromewebstore.google.com', 'https://chrome.google.com/webstore', 'https://microsoftedge.microsoft.com/addons'];
-const PASSWORD = 'That is a password field: Tasmeer Multi never types into or reads password fields.';
+const SECRET = { // the boxes a chat never types into or reads (page.js refuses them too, with the same sentences)
+  password: 'That is a password field: Tasmeer Multi never types into or reads password fields.',
+  code: 'That is a one-time code box: Tasmeer Multi never types or reads one-time codes; ask the user to type it.',
+  card: 'That is a card box: Tasmeer Multi never types or reads card numbers or codes; ask the user to type it.',
+};
 const MAX_SIDE = 1568; // the longer side of a screenshot, in pixels
 
 let ws = null; let connected = false; let connecting = false; let pairing = null;
@@ -128,7 +132,7 @@ async function onMessage(sock, data) {
 }
 
 // ---------- tabs ----------
-const COMMANDS = { list, open, read, shot, click, type, keys, scroll, close, wait };
+const COMMANDS = { list, open, read, find, shot, click, type, keys, scroll, close, wait };
 // Every command gets a time limit of its own (pairing.cmdMs, 25 s; open 40 s), below the app's, so a stuck page
 // (an endless loop, a dialog) gives a clear answer, and the tab's next commands are not stuck behind it.
 const cmdMs = () => (pairing && pairing.cmdMs) || 25000;
@@ -284,6 +288,27 @@ async function pointerCall(tabId, method, ...args) {
   try { return await callIn(tabId, 0, 'cursor.js', '__tmCursor', method, args); }
   catch { return undefined; } // the pointer is a courtesy: the action itself still happens
 }
+// The spot a chat means, in CSS pixels of the top window: an element by number, an element by name, or a point from
+// the last screenshot. gently: move the page only when the element is out of view (scroll targets). The answer
+// carries the element's number (n) when there is one, so the pointer can follow it if it moves.
+async function numberFor(tabId, { n, name }) {
+  if (n !== undefined && n !== null) return n;
+  if (name === undefined || name === null || !String(name).trim()) return null;
+  const b = await inPage(tabId, 'byName', [String(name)]);
+  if (!b || !b.ok) throw new Error((b && b.error) || 'That element could not be found; read the page again.');
+  return b.n;
+}
+async function locateTarget(tabId, { n, name, x, y }, { gently = false } = {}) {
+  const num = await numberFor(tabId, { n, name });
+  if (num !== null) {
+    const l = await inPage(tabId, 'locate', gently ? [num, true] : [num]);
+    if (!l || !l.ok) throw new Error((l && l.error) || 'That element could not be found; read the page again.');
+    return { x: l.x, y: l.y, desc: l.desc, frameId: 0, n: num };
+  }
+  if (x === undefined || x === null || y === undefined || y === null) return null; // no target: the caller decides
+  const s = scales.get(tabId) || 1;
+  return { x: Number(x) / s, y: Number(y) / s, desc: `the point ${x}, ${y}`, frameId: 0 };
+}
 // An element can move while the pointer glides (a banner sliding in, an image loading): find it again and follow
 // it, so the click lands on it and not where it was. A vanished element is an error, never a click on its old spot.
 async function follow(tabId, n, x, y, who) {
@@ -299,27 +324,36 @@ async function follow(tabId, n, x, y, who) {
 // show, move (140-380 ms by distance) and the fade timer in one call; resolves when the glide ends
 const glide = (tabId, x, y, who) => pointerCall(tabId, 'glide', who || null, x, y);
 
-// Is the focus in a password box, also inside a web component or a frame (the top page only sees the frame)?
-async function focusInPassword(tabId) {
+// Is the focus in a password, one-time code or card box? Also inside a web component or a frame (the top page only
+// sees the frame itself). Answers 'password' | 'code' | 'card' | null. Every frame's page script decides what its own
+// focused box is, so the rules live in one place (page.js).
+async function focusSensitive(tabId) {
+  const ask = () => chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: (v) => {
+    const o = globalThis.__tmPage;
+    if (!o || o.v !== v) return { missing: true };
+    return { top: window === window.top, frame: o.focusedFrame(), sensitive: o.focusInfo().sensitive };
+  }, args: [VERSION] });
   let res;
   try {
-    res = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => {
-      let a = document.activeElement;
-      while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
-      const pw = !!a && a.tagName === 'INPUT' && (String(a.type).toLowerCase() === 'password'
-        || /\b(current-password|new-password)\b/i.test(a.getAttribute('autocomplete') || '')
-        || /password|passwd|\bpwd\b/i.test((a.getAttribute('name') || '') + ' ' + (a.id || '')));
-      return { top: window === window.top, frame: !!a && /^(IFRAME|FRAME)$/.test(a.tagName), pw };
-    } });
-  } catch { return false; } // the top page was checked by page.js already
-  const top = res.find((r) => r && r.result && r.result.top);
-  if (top && top.result.pw) return true;
-  return !!(top && top.result.frame && res.some((r) => r && r.result && !r.result.top && r.result.pw));
+    res = await ask();
+    if (res.some((r) => r && r.result && r.result.missing)) { await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['page.js'] }); res = await ask(); }
+  } catch { return null; }
+  const got = res.map((r) => r && r.result).filter((r) => r && !r.missing);
+  const top = got.find((r) => r.top);
+  if (!top) return null;
+  if (top.sensitive) return top.sensitive;
+  if (top.frame) { const inner = got.find((r) => !r.top && r.sensitive); if (inner) return inner.sensitive; }
+  return null;
 }
 async function read(tabId) {
   await guard(tabId);
   const r = await inPage(tabId, 'read', [{}]);
-  return { tab: await tabInfo(tabId), text: r.text, cut: r.cut, elements: r.elements };
+  return { tab: await tabInfo(tabId), text: r.text, cut: r.cut, elements: r.elements, components: r.components || [], more: r.more || 0 };
+}
+async function find(tabId, { text, kind }) {
+  await guard(tabId);
+  const r = await inPage(tabId, 'find', [String(text || ''), kind || null]);
+  return { tab: await tabInfo(tabId), elements: r.elements, lines: r.lines };
 }
 
 // ---------- acting: the debugger (Chrome shows its bar while attached) ----------
@@ -356,21 +390,15 @@ async function mouseClick(tabId, x, y) {
   await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
   await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
 }
-async function click(tabId, { n, x, y, who }) {
+async function click(tabId, { n, name, x, y, who }) {
   const before = (await guard(tabId)).url;
   // attach first, then find the point: the bar Chrome shows on attach can move the page under it
   if (await attach(tabId)) await new Promise((r) => setTimeout(r, 150));
-  let px; let py; let target;
-  if (n !== undefined && n !== null) {
-    const l = await inPage(tabId, 'locate', [n]);
-    if (!l || !l.ok) throw new Error((l && l.error) || 'That element could not be found; read the page again.');
-    px = l.x; py = l.y; target = l.desc;
-  } else {
-    const s = scales.get(tabId) || 1;
-    px = Number(x) / s; py = Number(y) / s; target = `the point ${x}, ${y}`;
-  }
+  const at = await locateTarget(tabId, { n, name, x, y });
+  if (!at) throw new Error('Say what to click: "element" (a number from browser_read), "name" (what it says), or "x" and "y" (pixels in the last screenshot).');
+  let px = at.x; let py = at.y; const target = at.desc;
   await glide(tabId, px, py, who);
-  if (n !== undefined && n !== null) ({ x: px, y: py } = await follow(tabId, n, px, py, who)); // it may have moved while the pointer glided
+  if (at.n !== undefined) ({ x: px, y: py } = await follow(tabId, at.n, px, py, who)); // it may have moved while the pointer glided
   await pointerCall(tabId, 'press');
   await mouseClick(tabId, px, py);
   await settleAfter(tabId, before);
@@ -407,7 +435,7 @@ function parseKey(combo) {
   if (modifiers & (1 | 2 | 4)) k = { ...k, text: undefined }; // ctrl+a selects, it does not type an "a"
   return { ...k, modifiers };
 }
-const SAFE_IN_PASSWORD = new Set(['tab', 'shift+tab', 'escape', 'esc']);
+const SAFE_IN_SECRET = new Set(['tab', 'shift+tab', 'escape', 'esc']);
 async function pressKey(tabId, k) {
   const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode, modifiers: k.modifiers || 0 };
   await cdp(tabId, 'Input.dispatchKeyEvent', { type: k.text ? 'keyDown' : 'rawKeyDown', ...base, ...(k.text ? { text: k.text, unmodifiedText: k.text } : {}) });
@@ -421,18 +449,20 @@ async function keys(tabId, { keys: list, who }) {
   await attach(tabId);
   await pointerCall(tabId, 'keep', who || null); // the pointer stays where it is (if it was shown), tag and fade timer renewed
   for (const { c, k } of parsed) {
-    if (!SAFE_IN_PASSWORD.has(c.toLowerCase()) && await focusInPassword(tabId)) throw new Error(PASSWORD);
+    if (!SAFE_IN_SECRET.has(c.toLowerCase())) { const s = await focusSensitive(tabId); if (s) throw new Error(SECRET[s]); }
     await pressKey(tabId, k);
   }
   await settleAfter(tabId, before);
   touch(tabId);
   return { tab: await tabInfo(tabId) };
 }
-async function type(tabId, { n, text, clear, submit, who }) {
+async function type(tabId, { n, name, text, clear, submit, who }) {
   const before = (await guard(tabId)).url;
-  const p = await inPage(tabId, 'prepareType', [n === undefined ? null : n, !!clear]);
-  if (!p || !p.ok) throw new Error((p && p.error) || PASSWORD);
-  if (await focusInPassword(tabId)) throw new Error(PASSWORD); // focus in a frame's password box: the top page cannot see it
+  const num = await numberFor(tabId, { n, name });
+  const p = await inPage(tabId, 'prepareType', [num === null ? null : num, !!clear]);
+  if (!p || !p.ok) throw new Error((p && p.error) || SECRET.password);
+  const s = await focusSensitive(tabId); // focus in a frame's secret box: the top page cannot see it
+  if (s) throw new Error(SECRET[s]);
   await attach(tabId);
   const spot = await inPage(tabId, 'focusPoint');
   if (spot) await glide(tabId, spot.x, spot.y, who);
@@ -447,25 +477,20 @@ async function typeNow(tabId, { text, clear }) {
   if (words) await cdp(tabId, 'Input.insertText', { text: words });
   else if (clear) await pressKey(tabId, { ...NAMED.backspace, modifiers: 0 });
 }
-async function scroll(tabId, { direction, amount, n, x, y, who }) {
+async function scroll(tabId, { direction, amount, n, name, x, y, who }) {
   await guard(tabId);
   await attach(tabId);
   const m = await cdp(tabId, 'Page.getLayoutMetrics');
   const vp = m.cssLayoutViewport || m.layoutViewport;
   // over what: the element, else the point in the last screenshot, else where the pointer is, else mid-page
   let px; let py;
-  if (n !== undefined && n !== null) {
-    const l = await inPage(tabId, 'locate', [n, true]);
-    if (!l || !l.ok) throw new Error((l && l.error) || 'That element could not be found; read the page again.');
-    px = l.x; py = l.y;
-  } else if (x !== undefined && x !== null && y !== undefined && y !== null) {
-    const s = scales.get(tabId) || 1; px = Number(x) / s; py = Number(y) / s;
-  } else {
+  const at = await locateTarget(tabId, { n, name, x, y }, { gently: true });
+  if (at) { px = at.x; py = at.y; } else {
     const w = await pointerCall(tabId, 'where');
     if (w) { px = w.x; py = w.y; } else { px = Math.round(vp.clientWidth / 2); py = Math.round(vp.clientHeight / 2); }
   }
   await glide(tabId, px, py, who);
-  if (n !== undefined && n !== null) ({ x: px, y: py } = await follow(tabId, n, px, py, who));
+  if (at && at.n !== undefined) ({ x: px, y: py } = await follow(tabId, at.n, px, py, who));
   const before = await inPage(tabId, 'scrollState', [px, py]);
   const dy = Math.max(1, Math.round(Number(amount) || vp.clientHeight * 0.85));
   await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: px, y: py, deltaX: 0, deltaY: direction === 'up' ? -dy : dy });

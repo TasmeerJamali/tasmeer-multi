@@ -3,8 +3,9 @@
 // the chat to read (and, through it, the user): which browser, what is wrong, what the user can do about it.
 const fs = require('fs');
 const path = require('path');
+const { formatRead, formatFind, clip, where } = require('./answers.js');
 
-const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait' };
+const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find' };
 const ACTING = new Set(['click', 'type', 'keys', 'scroll']); // these move the pointer, tagged with who is acting
 const secs = (ms) => String(Math.round((Number(ms) || 0) / 100) / 10);
 const NONE = 'No browser is plugged into Tasmeer Multi yet. The user can plug one in from the Browsers panel.';
@@ -48,30 +49,7 @@ function pickBrowser(rows, name) {
   return { error: on.map(whyNot).join(' ') };
 }
 
-// ---------- answers in words ----------
-const clip = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
-const where = (t) => `"${clip(t && t.title, 120)}" ${clip(t && t.url, 300)}`;
-function formatRead(label, data) {
-  const t = data.tab || {};
-  const out = [`${label}, tab ${t.id}: ${where(t)}`, '', String(data.text || '').trim() || '(no text on this page)'];
-  if (data.cut) out.push('(page text cut at 15,000 characters)');
-  out.push('');
-  const els = Array.isArray(data.elements) ? data.elements : [];
-  if (!els.length) out.push('Nothing on this page to click or type into.');
-  else {
-    out.push('Things to click or type into (numbers for browser_click and browser_type):');
-    for (const e of els) {
-      let line = `[${e.n}] ${e.kind} "${clip(e.name, 80)}"`;
-      if (e.kind === 'password box') line += ' (never read)'; // whatever the data holds: a password never reaches a chat
-      else if (e.value !== undefined && e.value !== null && e.value !== '') line += ` value "${clip(e.value, 60)}"`;
-      if (e.checked) line += ' (checked)';
-      if (e.disabled) line += ' (disabled)';
-      if (e.href) line += ` -> ${clip(e.href, 80)}`;
-      out.push(line);
-    }
-  }
-  return out.join('\n');
-}
+// ---------- answers in words (a read and a find are in answers.js) ----------
 function formatList(entries) { // entries: [{ row, tabs } | { row, error } | { row, state }]
   const out = [];
   for (const e of entries) {
@@ -137,7 +115,8 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   if (cmd === 'open') { if (!args.url) return { error: 'Say which page to open ("url").' }; if (args.tab !== undefined) sent.tab = args.tab; } // a new tab unless one is named
   else if (cmd === 'close') { if (args.tab === undefined || args.tab === null) return { error: 'Say which tab to close ("tab": an id from browser_list).' }; sent.tab = args.tab; }
   else sent.tab = args.tab !== undefined && args.tab !== null ? args.tab : (run.browserTabs.has(r.id) ? run.browserTabs.get(r.id) : 'active');
-  if (cmd === 'click' && sent.n === undefined && (sent.x === undefined || sent.y === undefined)) return { error: 'Say what to click: "element" (a number from browser_read), or "x" and "y" (pixels in the last screenshot).' };
+  if (cmd === 'click' && sent.n === undefined && !String(sent.name || '').trim() && (sent.x === undefined || sent.y === undefined)) return { error: 'Say what to click: "element" (a number from browser_read), "name" (what it says), or "x" and "y" (pixels in the last screenshot).' };
+  if (cmd === 'find' && !String(sent.text || '').trim()) return { error: 'Say what to find ("text").' };
   if (cmd === 'type' && (sent.text === undefined || sent.text === null)) return { error: 'Say what to type ("text").' };
   if (cmd === 'keys' && !sent.keys) return { error: 'Say which keys to press ("keys"), like "Enter" or "ctrl+a".' };
   if (cmd === 'scroll' && !['up', 'down'].includes(sent.direction)) return { error: 'Say which way to scroll ("direction": up or down).' };
@@ -164,6 +143,7 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   if (t.id !== undefined && t.id !== null) run.browserTabs.set(r.id, t.id);
   if (cmd === 'open') return { text: `${r.label}: opened tab ${t.id}: ${where(t)}${data.loading ? ' (still loading)' : ''}` };
   if (cmd === 'read') return { text: formatRead(r.label, data) };
+  if (cmd === 'find') return { text: formatFind(r.label, { ...data, query: sent.text }) };
   if (cmd === 'shot') {
     const at = now();
     if (!data.jpeg) return { error: `${r.label}: the browser's Tasmeer Multi extension sent no picture; it may be older than the app. Open its extensions page and click Reload on Tasmeer Multi.` };
@@ -192,4 +172,4 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   return { text: `${head} done.` };
 }
 
-module.exports = { pickBrowser, runTool, formatRead, cleanShots, COMMAND };
+module.exports = { pickBrowser, runTool, formatRead, formatFind, cleanShots, COMMAND };

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Big app</title></head>
+<body>
+<!-- 5,000 buttons inside web components, one nested in another (the shape of GHL or Gmail): a read must stay quick. -->
+<h1>Big app</h1>
+<script>
+  for (let i = 0; i < 50; i += 1) {
+    const outer = document.createElement('div');
+    const root = outer.attachShadow({ mode: 'open' });
+    for (let j = 0; j < 50; j += 1) { const b = document.createElement('button'); b.textContent = `Item ${i}-${j}`; root.append(b); }
+    const inner = document.createElement('div');
+    const innerRoot = inner.attachShadow({ mode: 'open' });
+    const note = document.createElement('p'); note.textContent = `Inner panel ${i}`; innerRoot.append(note);
+    for (let j = 0; j < 50; j += 1) { const b = document.createElement('button'); b.textContent = `Deep ${i}-${j}`; innerRoot.append(b); }
+    root.append(inner);
+    document.body.append(outer);
+  }
+</script>
+</body>
+</html>

@@ -3,6 +3,7 @@
 // by the app (src/browsers/tools.js). In a run their names are mcp__tasmeer_multi__<name>.
 const BROWSER = { type: 'string', description: "Which browser, when more than one is connected: a name from browser_list, like Chrome 'Personal'." };
 const TAB = { type: 'number', description: 'Tab id from browser_list or browser_open. Default: the tab this chat used last in that browser, else its active tab.' };
+const NAME = { type: 'string', description: 'Or the name of the thing, as browser_read shows it ("Save"): exact (case and spaces ignored), else the one that contains it. If several fit, the answer lists them with numbers.' };
 const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}) });
 
 const BROWSER_TOOLS = [{
@@ -38,7 +39,8 @@ const BROWSER_TOOLS = [{
   name: 'browser_click',
   description: 'Clicks like a person, by element number or by point.',
   inputSchema: obj({
-    element: { type: 'number', description: 'The number of the thing to click, from browser_read.' },
+    element: { type: 'number', description: 'The number of the thing to click, from browser_read or browser_find.' },
+    name: NAME,
     x: { type: 'number', description: 'Or a point: pixels from the left of the last screenshot.' },
     y: { type: 'number', description: 'Pixels from the top of the last screenshot.' },
     tab: TAB, browser: BROWSER,
@@ -48,7 +50,8 @@ const BROWSER_TOOLS = [{
   description: 'Types into an element, or into the focused one; never into password fields.',
   inputSchema: obj({
     text: { type: 'string', description: 'What to type.' },
-    element: { type: 'number', description: 'The number of the box to type into, from browser_read. Default: the focused one.' },
+    element: { type: 'number', description: 'The number of the box to type into, from browser_read or browser_find. Default: the focused one.' },
+    name: NAME,
     clear: { type: 'boolean', description: 'true: replace what the box holds. Default: add to it.' },
     submit: { type: 'boolean', description: 'true: press Enter after typing.' },
     tab: TAB, browser: BROWSER,
@@ -66,7 +69,8 @@ const BROWSER_TOOLS = [{
   inputSchema: obj({
     direction: { type: 'string', enum: ['up', 'down'], description: 'up or down.' },
     amount: { type: 'number', description: 'How far, in pixels. Default: about one screen.' },
-    element: { type: 'number', description: 'Scroll over this element (a number from browser_read).' },
+    element: { type: 'number', description: 'Scroll over this element (a number from browser_read or browser_find).' },
+    name: NAME,
     x: { type: 'number', description: 'Or over a point: pixels from the left of the last screenshot.' },
     y: { type: 'number', description: 'Pixels from the top of the last screenshot.' },
     tab: TAB, browser: BROWSER,
@@ -79,6 +83,14 @@ const BROWSER_TOOLS = [{
     seconds: { type: 'number', description: 'Longest wait, in seconds (default 10, at most 30).' },
     tab: TAB, browser: BROWSER,
   }),
+}, {
+  name: 'browser_find',
+  description: 'Looks for words on the page, also inside web components: the things to click or type into that match (up to 20, with numbers for browser_click and browser_type) and the text lines that match (up to 10). Use it on big pages, where browser_read lists only the first 300 things.',
+  inputSchema: obj({
+    text: { type: 'string', description: 'The words to look for (all of them must match, in any case).' },
+    kind: { type: 'string', description: 'Only this kind of thing: button, link, text box, text area, select, checkbox, radio, tab, menu item, summary, clickable, editable.' },
+    tab: TAB, browser: BROWSER,
+  }, ['text']),
 }, {
   name: 'browser_close',
   description: 'Closes a tab.',

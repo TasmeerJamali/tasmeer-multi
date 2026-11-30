@@ -101,10 +101,11 @@ function toolItem(c, ts) {
   if (bt && BROWSER_STEP[bt[1]]) return { role: 'tool', name: BROWSER_STEP[bt[1]], detail: browserDetail(bt[1], inp), ts, id: c.id || '' };
   return { role: 'tool', name: c.name, detail: toolDetail(inp), ts, id: c.id || '' };
 }
-const BROWSER_STEP = { browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page' };
+const BROWSER_STEP = { browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page', browser_find: 'Find on page' };
 function browserDetail(tool, inp) {
   if (tool === 'browser_open') return String(inp.url || '').slice(0, 200);
-  if (tool === 'browser_click') return inp.element !== undefined && inp.element !== null ? `element ${inp.element}` : inp.x !== undefined ? `${inp.x}, ${inp.y}` : '';
+  if (tool === 'browser_click') return inp.element !== undefined && inp.element !== null ? `element ${inp.element}` : inp.name ? String(inp.name).slice(0, 60) : inp.x !== undefined ? `${inp.x}, ${inp.y}` : '';
+  if (tool === 'browser_find') return String(inp.text || '').slice(0, 60);
   if (tool === 'browser_type') return String(inp.text || '').slice(0, 60);
   if (tool === 'browser_keys') return String(inp.keys || '');
   if (tool === 'browser_scroll') return String(inp.direction || '');

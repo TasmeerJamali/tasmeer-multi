@@ -2,9 +2,13 @@
 // isolated world, so the page's scripts can neither see nor change it. It turns the page into what a chat can
 // work with: its text, and a numbered list of what can be clicked or typed into ("click 3").
 // - A password's value never leaves the page: a password box is listed by its name only, and typing into one
-//   is refused.
-// - Numbers belong to the read that made them. If the page changed since (another page, or the element was
-//   removed), a number is refused instead of clicking whatever now stands in its place.
+//   is refused. The same holds for one-time code boxes and card boxes (Dec 2, 2026), found by what the page
+//   calls them (autocomplete, name, id, label), never by a long number alone.
+// - Numbers belong to their element for as long as the page lives (a read does not renumber). If the page
+//   changed since (another page, or the element was removed), a number is refused instead of clicking whatever
+//   now stands in its place.
+// - Web components are walked too, closed ones as well (chrome.dom opens them for an extension), so a page
+//   built from them (GHL, Gmail) reads and clicks like any other. The walk is one pass, with a cap on what it lists.
 // Injected by the extension only when a page does not have it yet, or has an older one: it carries a version stamp
 // (the extension's version; a plain page without chrome.runtime, as in the tests, gets 'plain'), and redefines itself
 // when the stamp differs.
@@ -12,14 +16,23 @@
   const V = (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.getManifest && chrome.runtime.getManifest().version) || 'plain';
   if (globalThis.__tmPage && globalThis.__tmPage.v === V) return;
   const SELECTOR = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=checkbox], [role=radio], [role=tab], [role=menuitem], [contenteditable=""], [contenteditable=true], [onclick], [tabindex]:not([tabindex="-1"])';
+  const SKIP = new Set(['TM-POINTER', 'SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']); // never walked: the pointer is ours, the rest holds no controls
+  const NO_TEXT = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'TM-POINTER', 'TEXTAREA', 'SELECT']); // boxes show what they hold elsewhere (value, options)
+  const MAX_COMPONENT_TEXT = 2000; const MAX_COMPONENTS = 40; const MAX_OPTIONS = 20;
+  const MAX_FIND_ELEMENTS = 20; const MAX_FIND_LINES = 10; const MAX_CANDIDATES = 8;
+  const SECRET = {
+    password: 'That is a password field: Tasmeer Multi never types into or reads password fields.',
+    code: 'That is a one-time code box: Tasmeer Multi never types or reads one-time codes; ask the user to type it.',
+    card: 'That is a card box: Tasmeer Multi never types or reads card numbers or codes; ask the user to type it.',
+  };
   const ERR = {
     changed: 'The page changed since it was read; read it again (browser_read) for new numbers.',
     missing: (n) => `There is no element ${n} on this page; read it again (browser_read).`,
-    password: 'That is a password field: Tasmeer Multi never types into or reads password fields.',
     nothing: 'Nothing to type into here: name a text box with "element" (a number from browser_read), or click into one first.',
+    several: (name, list) => `Several things match "${name}": ${list}. Say which with "element".`,
+    nobody: (name) => `Nothing called "${name}" on this page; find it with browser_find or read the page (browser_read).`,
   };
-  let state = null; // { doc, refs: Map of number -> WeakRef(element) }, from the last read
-  // when the page last changed, for browser_wait ("quiet" = no changes for a while); the pointer does not count
+  // When the page last changed, for browser_wait ("quiet" = no changes for a while); the pointer does not count.
   let lastChange = performance.now();
   try {
     const isPtr = (n) => !!n && n.nodeName === 'TM-POINTER';
@@ -28,13 +41,39 @@
       .observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
   } catch { /* no document yet */ }
 
+  // ---------- numbers: an element keeps its number while the page lives ----------
+  let nums = { doc: null, byEl: null, byN: null, next: 1 };
+  function table() {
+    if (nums.doc !== document) nums = { doc: document, byEl: new WeakMap(), byN: new Map(), next: 1 };
+    return nums;
+  }
+  function numberOf(el) {
+    const t = table();
+    let n = t.byEl.get(el);
+    if (!n) { n = t.next; t.next += 1; t.byEl.set(el, n); t.byN.set(n, new WeakRef(el)); }
+    return n;
+  }
+  function prune() { // numbers of elements that are gone need no entry (a number is never given out twice)
+    const t = table();
+    for (const [n, ref] of t.byN) { const el = ref.deref(); if (!el || !el.isConnected) t.byN.delete(n); }
+  }
+  // The element a number stands for, or why it cannot be used.
+  function resolve(n) {
+    const t = table();
+    if (!t.byN.size) return { error: ERR.changed }; // nothing was numbered in this page yet (a new page, or an old number)
+    const ref = t.byN.get(Number(n));
+    if (!ref) return { error: ERR.missing(n) };
+    const el = ref.deref();
+    if (!el || !el.isConnected || el.ownerDocument !== document) return { error: ERR.changed };
+    return { el };
+  }
+
   const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-  // A password box, also one shown as text by its eye button (its name or id still says so).
-  const isPassword = (el) => !!el && el.tagName === 'INPUT' && (String(el.type).toLowerCase() === 'password'
-    || /\b(current-password|new-password)\b/i.test(el.getAttribute('autocomplete') || '')
-    || /password|passwd|\bpwd\b/i.test((el.getAttribute('name') || '') + ' ' + (el.id || '')));
+  const squash = (s) => clean(s).toLowerCase().replace(/ /g, ''); // for names: case and spaces ignored
+  // A shadow root, open or closed (an extension may open both).
+  const rootOf = (el) => (el && (el.shadowRoot || (globalThis.chrome && chrome.dom && chrome.dom.openOrClosedShadowRoot ? chrome.dom.openOrClosedShadowRoot(el) : null))) || null;
   // The focused element, also inside web components (their shadow roots).
-  const deepActive = () => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; };
+  const deepActive = () => { let a = document.activeElement; for (let r = rootOf(a); a && r && r.activeElement; r = rootOf(a)) a = r.activeElement; return a; };
   const NOT_TEXT = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image', 'range', 'color', 'hidden']);
   const takesTyping = (a) => !!a && (/^(IFRAME|FRAME|TEXTAREA)$/.test(a.tagName) || a.isContentEditable || (a.tagName === 'INPUT' && !NOT_TEXT.has(String(a.type).toLowerCase())));
   function visible(el) {
@@ -44,10 +83,45 @@
     const cs = getComputedStyle(el);
     return cs.display !== 'none' && cs.visibility !== 'hidden';
   }
+  const shown = (el) => (el.checkVisibility ? el.checkVisibility({ visibilityProperty: true }) : true); // a host may have no box of its own (display: contents)
+
+  // ---------- boxes that are never read or typed into ----------
+  // A password box, also one shown as text by its eye button (its name or id still says so).
+  const isPassword = (el) => !!el && el.tagName === 'INPUT' && (String(el.type).toLowerCase() === 'password'
+    || /\b(current-password|new-password)\b/i.test(el.getAttribute('autocomplete') || '')
+    || /password|passwd|\bpwd\b/i.test((el.getAttribute('name') || '') + ' ' + (el.id || '')));
+  const byId = (el, id) => { const root = el.getRootNode && el.getRootNode(); return root && root.getElementById ? root.getElementById(id) : document.getElementById(id); };
+  // What the page calls a box: its labels, aria-label, aria-labelledby and placeholder.
+  function labelsOf(el) {
+    const parts = [];
+    if (el.labels) for (const l of el.labels) parts.push(l.innerText || l.textContent);
+    parts.push(el.getAttribute('aria-label'), el.getAttribute('placeholder'));
+    const by = el.getAttribute('aria-labelledby');
+    if (by) for (const id of by.split(/\s+/)) { const x = byId(el, id); if (x) parts.push(x.innerText || x.textContent); }
+    return clean(parts.filter(Boolean).join(' '));
+  }
+  const CODE_WORDS = /(^|[^a-z])(otp|totp|2fa|mfa)([^a-z]|$)|one[-_ ]?time|verification[-_ ]?code|pass[-_ ]?code/i;
+  const CARD_WORDS = /card[-_ ]?(number|num|no)(?![a-z])|cc[-_ ]?(number|num|csc|cvc|cvv|exp)|(^|[^a-z])(cvv2?|cvc2?|csc)([^a-z]|$)|expiry|expiration|exp[-_ ]?(date|month|year)/i;
+  // 'password' | 'code' | 'card' | null, for the box this element is.
+  function secretOf(el) {
+    if (!el) return null;
+    if (isPassword(el)) return 'password';
+    const text = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !NOT_TEXT.has(String(el.type).toLowerCase()));
+    if (!text) return null;
+    const auto = String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\s+/);
+    const said = `${el.getAttribute('name') || ''} ${el.id || ''} ${labelsOf(el)}`;
+    if (auto.includes('one-time-code') || CODE_WORDS.test(said)) return 'code';
+    if (auto.some((a) => a === 'cc-number' || a === 'cc-csc' || a.startsWith('cc-exp')) || CARD_WORDS.test(said)) return 'card';
+    return null;
+  }
+
   function kindOf(el) {
     const tag = el.tagName; const role = String(el.getAttribute('role') || '').toLowerCase(); const type = String(el.type || '').toLowerCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      const s = secretOf(el);
+      if (s) return { password: 'password box', code: 'code box', card: 'card box' }[s];
+    }
     if (tag === 'INPUT') {
-      if (isPassword(el)) return 'password box';
       if (type === 'checkbox') return 'checkbox';
       if (type === 'radio') return 'radio';
       if (['button', 'submit', 'reset', 'image', 'file'].includes(type)) return 'button';
@@ -68,7 +142,7 @@
     const aria = el.getAttribute('aria-label');
     if (clean(aria)) return cut(aria);
     const by = el.getAttribute('aria-labelledby');
-    if (by) { const t = by.split(/\s+/).map((id) => { const x = document.getElementById(id); return x ? x.innerText : ''; }).join(' '); if (clean(t)) return cut(t); }
+    if (by) { const t = by.split(/\s+/).map((id) => { const x = byId(el, id); return x ? x.innerText : ''; }).join(' '); if (clean(t)) return cut(t); }
     if (el.labels && el.labels.length) { const t = [...el.labels].map((l) => l.innerText).join(' '); if (clean(t)) return cut(t); }
     for (const a of ['placeholder', 'title', 'alt']) { const v = el.getAttribute(a); if (clean(v)) return cut(v); }
     if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes(String(el.type).toLowerCase()) && clean(el.value)) return cut(el.value);
@@ -80,37 +154,99 @@
     const kind = kindOf(el);
     const e = { n, kind, name: nameOf(el) };
     if (kind === 'link' && el.href) e.href = String(el.href);
-    if ((kind === 'text box' || kind === 'text area') && el.value) e.value = String(el.value).slice(0, 200);
-    if (kind === 'select' && el.selectedOptions && el.selectedOptions[0]) e.value = clean(el.selectedOptions[0].text).slice(0, 200);
+    if ((kind === 'text box' || kind === 'text area') && el.value) e.value = String(el.value).slice(0, 200); // the secret kinds have kinds of their own and never a value
+    if (kind === 'select') {
+      if (el.selectedOptions && el.selectedOptions[0]) e.value = clean(el.selectedOptions[0].text).slice(0, 200);
+      const all = [...(el.options || [])].map((o) => clean(o.text).slice(0, 60));
+      e.options = all.slice(0, MAX_OPTIONS);
+      if (all.length > MAX_OPTIONS) e.moreOptions = all.length - MAX_OPTIONS;
+    }
     if ((kind === 'checkbox' || kind === 'radio') && (el.checked || el.getAttribute('aria-checked') === 'true')) e.checked = true;
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') e.disabled = true;
+    const ex = el.getAttribute('aria-expanded');
+    if (ex === 'true' || ex === 'false') e.expanded = ex === 'true';
+    else if (el.tagName === 'SUMMARY' && el.parentElement && el.parentElement.tagName === 'DETAILS') e.expanded = el.parentElement.open;
+    if (el.getAttribute('aria-selected') === 'true') e.selected = true;
     return e;
   }
-  // The element a number stands for, or why it cannot be used.
-  function resolve(n) {
-    if (!state || state.doc !== document) return { error: ERR.changed };
-    const ref = state.refs.get(Number(n));
-    if (!ref) return { error: ERR.missing(n) };
-    const el = ref.deref();
-    if (!el || !el.isConnected || el.ownerDocument !== document) return { error: ERR.changed };
-    return { el };
+
+  // ---------- the walk: one depth-first pass over the page and every web component in it ----------
+  // onEl(el) for each visible thing that can be clicked or typed into; onHost(host, root) for each web component.
+  // A shadow root's content comes before its host's own children, as it shows on the page.
+  function scan(onEl, onHost) {
+    const stack = [document.body || document.documentElement];
+    while (stack.length) {
+      const el = stack.pop();
+      if (!el || SKIP.has(el.tagName)) continue;
+      if (el.matches(SELECTOR) && visible(el)) onEl(el);
+      const kids = el.children;
+      for (let i = kids.length - 1; i >= 0; i -= 1) stack.push(kids[i]);
+      const root = rootOf(el);
+      if (root) {
+        if (onHost) onHost(el, root);
+        const inner = root.children;
+        for (let i = inner.length - 1; i >= 0; i -= 1) stack.push(inner[i]);
+      }
+    }
   }
+  // The text of one shadow root, node by node (not of the roots nested in it, which are components of their own).
+  function rootLines(root) {
+    const out = []; const stack = [...root.childNodes].reverse();
+    while (stack.length) {
+      const n = stack.pop();
+      if (n.nodeType === 3) { const t = clean(n.nodeValue); if (t) out.push(t); }
+      else if (n.nodeType === 1 && !NO_TEXT.has(n.tagName) && !n.hidden) { const k = n.childNodes; for (let i = k.length - 1; i >= 0; i -= 1) stack.push(k[i]); }
+    }
+    return out;
+  }
+  const hostName = (h) => h.tagName.toLowerCase() + (h.id ? '#' + h.id : '');
+  const pageLines = () => (document.body ? document.body.innerText : '').split('\n').map(clean).filter(Boolean);
 
   globalThis.__tmPage = {
     v: V,
     read({ maxText = 15000, maxElements = 300 } = {}) {
-      const refs = new Map(); const elements = [];
-      for (const el of document.querySelectorAll(SELECTOR)) {
-        if (elements.length >= maxElements) break;
-        if (!visible(el)) continue;
-        const n = elements.length + 1;
-        refs.set(n, new WeakRef(el));
-        elements.push(describe(el, n));
-      }
-      state = { doc: document, refs };
+      prune();
+      const elements = []; const components = []; let more = 0; let budget = maxText;
+      scan((el) => { if (elements.length < maxElements) elements.push(describe(el, numberOf(el))); else more += 1; }, (host, root) => {
+        if (components.length >= MAX_COMPONENTS || budget <= 0 || !shown(host)) return;
+        const text = rootLines(root).join(' ').slice(0, MAX_COMPONENT_TEXT);
+        if (text) { components.push({ host: hostName(host), text }); budget -= text.length; }
+      });
       const raw = (document.body ? document.body.innerText : '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
       const cut = raw.length > maxText;
-      return { title: document.title, url: location.href, text: cut ? raw.slice(0, maxText) : raw, cut, elements };
+      return { title: document.title, url: location.href, text: cut ? raw.slice(0, maxText) : raw, cut, elements, components, more };
+    },
+    // The element called this: the exact name (case and spaces ignored), else the one that contains it.
+    byName(name) {
+      const want = squash(name);
+      const exact = []; const part = [];
+      if (want) scan((el) => { const nm = squash(nameOf(el)); if (!nm) return; if (nm === want) exact.push(el); else if (nm.includes(want)) part.push(el); });
+      const pool = exact.length ? exact : part;
+      if (pool.length === 1) return { ok: true, n: numberOf(pool[0]) };
+      if (!pool.length) return { ok: false, error: ERR.nobody(clean(name)) };
+      const list = pool.slice(0, MAX_CANDIDATES).map((el) => `[${numberOf(el)}] ${kindOf(el)} "${nameOf(el)}"`).join(', ');
+      return { ok: false, error: ERR.several(clean(name), list) };
+    },
+    // Things on the page that match all the words (in a name, a value, a link address or a label), and text lines that do.
+    find(words, kind) {
+      const ws = clean(words).toLowerCase().split(' ').filter(Boolean);
+      if (!ws.length) return { elements: [], lines: [] };
+      const all = (s) => { const t = s.toLowerCase(); return ws.every((w) => t.includes(w)); };
+      const want = kind ? squash(kind) : null;
+      const elements = [];
+      scan((el) => {
+        if (elements.length >= MAX_FIND_ELEMENTS) return;
+        if (want && squash(kindOf(el)) !== want) return;
+        const d = describe(el, 0);
+        const hay = [d.name, secretOf(el) ? '' : d.value, d.href, labelsOf(el)].filter(Boolean).join(' ');
+        if (all(hay)) elements.push({ ...d, n: numberOf(el) });
+      });
+      const lines = [];
+      for (const l of pageLines()) { if (lines.length >= MAX_FIND_LINES) break; if (all(l)) lines.push(l.slice(0, 200)); }
+      if (lines.length < MAX_FIND_LINES) {
+        scan(() => {}, (host, root) => { if (shown(host)) for (const l of rootLines(root)) if (lines.length < MAX_FIND_LINES && all(l)) lines.push(l.slice(0, 200)); });
+      }
+      return { elements, lines };
     },
     locate(n, gently) { // gently: move the page only if the element is not in view already (scroll targets)
       const r = resolve(n);
@@ -135,18 +271,21 @@
       let el = deepActive();
       const named = n !== null && n !== undefined;
       if (named) { const r = resolve(n); if (r.error) return { ok: false, error: r.error }; el = r.el; }
-      if (isPassword(el)) return { ok: false, error: ERR.password };
+      const s = secretOf(el);
+      if (s) return { ok: false, error: SECRET[s] };
       if (named) { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); el.focus(); }
       const a = deepActive();
-      if (isPassword(a)) return { ok: false, error: ERR.password };
+      const sa = secretOf(a);
+      if (sa) return { ok: false, error: SECRET[sa] };
       if (!takesTyping(a)) return { ok: false, error: ERR.nothing }; // never report typing that went nowhere
       if (clear && a) {
         if (/^(INPUT|TEXTAREA)$/.test(a.tagName) && typeof a.select === 'function') a.select();
-        else if (a.isContentEditable) { const range = document.createRange(); range.selectNodeContents(a); const s = getSelection(); s.removeAllRanges(); s.addRange(range); }
+        else if (a.isContentEditable) { const range = document.createRange(); range.selectNodeContents(a); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range); }
       }
       return { ok: true };
     },
-    focusInfo() { return { password: isPassword(deepActive()) }; },
+    focusInfo() { return { sensitive: secretOf(deepActive()) }; },
+    focusedFrame() { const a = deepActive(); return !!a && /^(IFRAME|FRAME)$/.test(a.tagName); }, // the focus is on a frame: the frame's own page script says what is in it
     // what a wheel at this point would scroll: the nearest pane that can scroll there, and the page
     scrollState(x, y) {
       let el = document.elementFromPoint(x, y); let pane = null;
@@ -165,7 +304,7 @@
     quiet(text) { return { quietMs: Math.round(performance.now() - lastChange), found: !text || (document.body ? document.body.innerText : '').includes(String(text)) }; },
     // where the focused box is, for the pointer (null when nothing visible has the focus)
     focusPoint() {
-      let a = document.activeElement;
+      const a = deepActive();
       if (!a || a === document.body || a === document.documentElement) return null;
       const b = a.getBoundingClientRect();
       if (b.width <= 0 || b.height <= 0) return null;
