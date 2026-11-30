@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tasmeer Multi</title>
+<style>
+  :root { color-scheme: light dark; --bg: #ffffff; --fg: #1a1a1e; --fg-3: #6b6b75; --line: #dcdcd8; --hover: #f1f1ef; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #15151a; --fg: #ececf1; --fg-3: #84848f; --line: #2c2c33; --hover: #1f1f24; } }
+  body { margin: 0; width: 280px; background: var(--bg); color: var(--fg); font: 13px "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; }
+  main { padding: 14px 16px; display: grid; gap: 10px; }
+  #status { font-weight: 600; overflow-wrap: anywhere; }
+  button { justify-self: start; font: inherit; padding: 5px 12px; border-radius: 7px; border: 1px solid var(--line); background: transparent; color: var(--fg); cursor: pointer; }
+  button:hover { background: var(--hover); }
+  button:disabled { opacity: .6; cursor: default; }
+  p { margin: 0; font-size: 11px; line-height: 1.45; color: var(--fg-3); }
+</style>
+</head>
+<body>
+<main>
+  <div id="status">Tasmeer Multi</div>
+  <button id="toggle" type="button" hidden></button>
+  <p>While connected, your chats in Tasmeer Multi can read and act in this browser. It shows a bar while one acts.</p>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

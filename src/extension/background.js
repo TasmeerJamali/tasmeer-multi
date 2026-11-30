@@ -1,0 +1,385 @@
+// Tasmeer Multi's browser extension (Nov 30, 2026): lets the person's chats in the Tasmeer Multi app see and use
+// this browser profile. It talks to nothing but the app on this PC: a WebSocket to 127.0.0.1 on the ports in
+// pairing.json, with this profile's key (the app made both when the profile was plugged in).
+// - Visible: the icon says "AI" while a chat is acting, "off" while not connected, and Chrome shows its own
+//   "started debugging this browser" bar while a chat clicks, types or takes a picture (chrome.debugger).
+// - Stoppable: the popup's Disconnect, the app's switch per browser, and Cancel on Chrome's bar.
+// - Commands on one tab run one after another; the debugger lets go of a tab after it has been idle.
+const VERSION = chrome.runtime.getManifest().version;
+const BACKOFF = [1000, 2000, 5000, 10000];
+const GROUP = 'Tasmeer Multi';
+const RESTRICTED = ['chrome://', 'edge://', 'brave://', 'chrome-extension://', 'view-source:', 'devtools://', 'chrome-search://', 'https://chromewebstore.google.com', 'https://chrome.google.com/webstore', 'https://microsoftedge.microsoft.com/addons'];
+const PASSWORD = 'That is a password field: Tasmeer Multi never types into or reads password fields.';
+const MAX_SIDE = 1568; // the longer side of a screenshot, in pixels
+
+let ws = null; let connected = false; let connecting = false; let pairing = null;
+let tries = 0; let retryTimer = null; let pingTimer = null; let busy = 0;
+const queues = new Map();   // tab id -> the promise of its last command
+const attached = new Map(); // tab id -> the timer that lets the debugger go
+const scales = new Map();   // tab id -> picture pixels per CSS pixel, from its last screenshot
+
+// ---------- the link ----------
+async function loadPairing() { const r = await fetch(chrome.runtime.getURL('pairing.json'), { cache: 'no-store' }); return r.json(); }
+async function isPaused() { const s = await chrome.storage.local.get('paused'); return !!s.paused; }
+const send = (m) => { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); } catch { /* closing */ } };
+function badge() {
+  const text = busy > 0 ? 'AI' : connected ? '' : 'off';
+  chrome.action.setBadgeText({ text });
+  if (text) chrome.action.setBadgeBackgroundColor({ color: busy > 0 ? '#1a1a1e' : '#84848f' });
+  chrome.action.setTitle({ title: busy > 0 ? 'Tasmeer Multi: working' : connected ? 'Tasmeer Multi: connected' : 'Tasmeer Multi: not connected' });
+}
+function tryPort(port, key) {
+  return new Promise((resolve) => {
+    let done = false; let s;
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    try { s = new WebSocket(`ws://127.0.0.1:${port}/link?key=${encodeURIComponent(key)}`); } catch { finish(null); return; }
+    s.onopen = () => finish(s);
+    s.onerror = () => finish(null);
+    s.onclose = () => finish(null);
+    setTimeout(() => { if (!done) { try { s.close(); } catch { /* never opened */ } finish(null); } }, 4000);
+  });
+}
+function scheduleRetry() {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(connect, BACKOFF[Math.min(tries, BACKOFF.length - 1)]);
+  tries += 1;
+}
+// One link at a time: start-up, onInstalled and the alarm can all call this at once, so the "connecting" mark
+// is set before anything waits (two links made the app drop the first mid-command, Nov 30, 2026).
+async function connect() {
+  if (connected || connecting) return;
+  connecting = true;
+  let linked = false;
+  try {
+    if (await isPaused()) { badge(); return; }
+    pairing = await loadPairing();
+    for (const port of pairing.ports || []) {
+      const s = await tryPort(port, pairing.key);
+      if (s) { adopt(s); linked = true; return; }
+    }
+  } catch { /* no pairing.json: this copy was never plugged in */ } finally {
+    connecting = false;
+    if (!linked && !(await isPaused().catch(() => false))) { badge(); scheduleRetry(); }
+  }
+}
+function adopt(s) {
+  if (ws && ws !== s) { const old = ws; ws = null; try { old.close(); } catch { /* gone */ } }
+  ws = s; connected = true; tries = 0; clearTimeout(retryTimer);
+  s.onmessage = (ev) => { onMessage(s, ev.data); };
+  s.onerror = () => {};
+  s.onclose = () => {
+    if (ws !== s) return; // replaced, or closed on purpose (Disconnect)
+    ws = null; connected = false; clearInterval(pingTimer); badge(); scheduleRetry();
+  };
+  send({ t: 'hello', version: VERSION });
+  clearInterval(pingTimer);
+  pingTimer = setInterval(() => send({ t: 'ping' }), 20000); // also keeps this worker awake while linked
+  badge();
+}
+async function pause() {
+  await chrome.storage.local.set({ paused: true });
+  clearTimeout(retryTimer);
+  const s = ws;
+  if (s) { send({ t: 'bye', reason: 'paused' }); ws = null; connected = false; clearInterval(pingTimer); try { s.close(); } catch { /* gone */ } }
+  badge();
+}
+async function resume() { await chrome.storage.local.remove('paused'); tries = 0; await connect(); }
+
+async function onMessage(sock, data) {
+  let m; try { m = JSON.parse(data); } catch { return; }
+  if (!m || m.t !== 'cmd') return; // a pong, or something else
+  const reply = (r) => { try { if (sock.readyState === 1) sock.send(JSON.stringify(r)); } catch { /* closing */ } }; // the answer goes back where the command came from
+  busy += 1; badge();
+  try { reply({ t: 'res', id: m.id, ok: true, data: await runCommand(m.cmd, m.args || {}) }); }
+  catch (e) { reply({ t: 'res', id: m.id, ok: false, error: String((e && e.message) || e) }); }
+  finally { busy -= 1; badge(); }
+}
+
+// ---------- tabs ----------
+const COMMANDS = { list, open, read, shot, click, type, keys, scroll, close };
+async function runCommand(cmd, args) {
+  const fn = COMMANDS[cmd];
+  if (!fn) throw new Error(`unknown command ${cmd}`);
+  if (cmd === 'list') return list();
+  if (cmd === 'open' && (args.tab === undefined || args.tab === null)) return open(null, args);
+  const tabId = await resolveTab(args.tab);
+  return enqueue(tabId, () => fn(tabId, args));
+}
+async function resolveTab(tab) {
+  if (tab === 'active' || tab === undefined || tab === null) {
+    const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    if (!t) throw new Error('There is no open tab in this browser; open a page first (browser_open).');
+    return t.id;
+  }
+  const id = Number(tab);
+  try { await chrome.tabs.get(id); } catch { throw new Error(`Tab ${tab} is not open any more.`); }
+  return id;
+}
+function enqueue(tabId, fn) {
+  const prev = queues.get(tabId) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  queues.set(tabId, next.then(() => {}, () => {}));
+  return next;
+}
+async function tabInfo(tabId) {
+  try { const t = await chrome.tabs.get(tabId); return { id: t.id, title: t.title || '', url: t.url || t.pendingUrl || '' }; }
+  catch { throw new Error(`Tab ${tabId} is not open any more.`); }
+}
+const protectedSentence = (url) => `The browser does not let extensions read or act on this page (${url}).`;
+async function guard(tabId) {
+  const t = await tabInfo(tabId);
+  if (RESTRICTED.some((p) => t.url.startsWith(p))) throw new Error(protectedSentence(t.url));
+  return t;
+}
+function waitLoad(tabId, ms) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; chrome.tabs.onUpdated.removeListener(onUpd); clearTimeout(timer); resolve(v); };
+    const onUpd = (id, info) => { if (id === tabId && info.status === 'complete') finish(true); };
+    chrome.tabs.onUpdated.addListener(onUpd);
+    const timer = setTimeout(() => finish(false), ms);
+    chrome.tabs.get(tabId).then((t) => { if (t.status === 'complete' && !t.pendingUrl) finish(true); }, () => finish(false));
+  });
+}
+async function settle(tabId, before) { // after a click or Enter: wait for a page it started to load
+  await new Promise((r) => setTimeout(r, 300));
+  let t; try { t = await chrome.tabs.get(tabId); } catch { return; }
+  if (t.status === 'loading' || (t.url || '') !== before) await waitLoad(tabId, 15000);
+}
+async function intoGroup(tabId, windowId) {
+  try {
+    const [g] = await chrome.tabGroups.query({ windowId, title: GROUP });
+    if (g) { await chrome.tabs.group({ groupId: g.id, tabIds: [tabId] }); return; }
+    const groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId } });
+    await chrome.tabGroups.update(groupId, { title: GROUP, color: 'grey', collapsed: false });
+  } catch { /* a group is a nicety: the tab still opened */ }
+}
+function normalizeUrl(u) {
+  u = String(u || '').trim();
+  if (!u) throw new Error('Say which page to open ("url").');
+  if (/^javascript:/i.test(u)) throw new Error('A javascript: address cannot be opened.');
+  return /^[a-z][a-z0-9+.-]*:/i.test(u) ? u : 'https://' + u;
+}
+
+async function list() {
+  const wins = await chrome.windows.getAll({ populate: true, windowTypes: ['normal'] });
+  const ours = new Set((await chrome.tabGroups.query({ title: GROUP })).map((g) => g.id));
+  const tabs = [];
+  for (const w of wins) for (const t of w.tabs || []) tabs.push({ id: t.id, title: t.title || '', url: t.url || t.pendingUrl || '', active: !!t.active, windowId: w.id, grouped: ours.has(t.groupId) });
+  return { tabs };
+}
+async function open(tabId, { url }) {
+  url = normalizeUrl(url);
+  let id = tabId;
+  if (id === null) {
+    let win = null;
+    try { win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }); } catch { /* no window */ }
+    if (win) { const t = await chrome.tabs.create({ windowId: win.id, url, active: true }); id = t.id; await intoGroup(id, win.id); }
+    else { const w = await chrome.windows.create({ url, focused: true }); id = w.tabs[0].id; await intoGroup(id, w.id); }
+  } else await chrome.tabs.update(id, { url, active: true });
+  const loaded = await waitLoad(id, 30000);
+  return { tab: await tabInfo(id), loading: !loaded };
+}
+async function close(tabId) { await chrome.tabs.remove(tabId); return {}; }
+
+// ---------- the page (page.js, in this extension's own isolated world) ----------
+async function inPage(tabId, method, ...args) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ['page.js'] });
+    const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: (m, a) => globalThis.__tmPage[m](...a), args: [method, args] });
+    return res ? res.result : undefined;
+  } catch (e) {
+    const t = await tabInfo(tabId);
+    if (/cannot access|cannot be scripted|extensions gallery|chrome:\/\/|edge:\/\//i.test(String(e && e.message))) throw new Error(protectedSentence(t.url));
+    throw e;
+  }
+}
+async function read(tabId) {
+  await guard(tabId);
+  const r = await inPage(tabId, 'read', {});
+  return { tab: await tabInfo(tabId), text: r.text, cut: r.cut, elements: r.elements };
+}
+
+// ---------- acting: the debugger (Chrome shows its bar while attached) ----------
+async function attach(tabId) {
+  if (!attached.has(tabId)) {
+    try { await chrome.debugger.attach({ tabId }, '1.3'); }
+    catch (e) {
+      const msg = String(e && e.message);
+      if (/another debugger/i.test(msg)) throw new Error('Another debugger (DevTools) is open on this tab; close it there and try again.');
+      if (!/already attached/i.test(msg)) throw e;
+    }
+    attached.set(tabId, null);
+  }
+  touch(tabId);
+}
+function touch(tabId) {
+  clearTimeout(attached.get(tabId));
+  attached.set(tabId, setTimeout(() => { detach(tabId); }, (pairing && pairing.idleMs) || 30000));
+}
+async function detach(tabId) {
+  clearTimeout(attached.get(tabId)); attached.delete(tabId);
+  try { await chrome.debugger.detach({ tabId }); } catch { /* already gone */ }
+}
+const cdp = (tabId, method, params = {}) => chrome.debugger.sendCommand({ tabId }, method, params);
+async function mouseClick(tabId, x, y) {
+  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+}
+async function click(tabId, { n, x, y }) {
+  const before = (await guard(tabId)).url;
+  let px; let py; let target;
+  if (n !== undefined && n !== null) {
+    const l = await inPage(tabId, 'locate', n);
+    if (!l || !l.ok) throw new Error((l && l.error) || 'That element could not be found; read the page again.');
+    px = l.x; py = l.y; target = l.desc;
+  } else {
+    const s = scales.get(tabId) || 1;
+    px = Number(x) / s; py = Number(y) / s; target = `the point ${x}, ${y}`;
+  }
+  await attach(tabId);
+  await mouseClick(tabId, px, py);
+  await settle(tabId, before);
+  touch(tabId);
+  return { tab: await tabInfo(tabId), target };
+}
+
+// Keys as the person would press them: "Enter", "ctrl+a", "shift+Tab", "Tab Tab Enter".
+const NAMED = {
+  enter: { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' }, tab: { key: 'Tab', code: 'Tab', keyCode: 9 },
+  escape: { key: 'Escape', code: 'Escape', keyCode: 27 }, esc: { key: 'Escape', code: 'Escape', keyCode: 27 },
+  backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 }, delete: { key: 'Delete', code: 'Delete', keyCode: 46 },
+  arrowup: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 }, up: { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 },
+  arrowdown: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 }, down: { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40 },
+  arrowleft: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 }, left: { key: 'ArrowLeft', code: 'ArrowLeft', keyCode: 37 },
+  arrowright: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 }, right: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
+  home: { key: 'Home', code: 'Home', keyCode: 36 }, end: { key: 'End', code: 'End', keyCode: 35 },
+  pageup: { key: 'PageUp', code: 'PageUp', keyCode: 33 }, pagedown: { key: 'PageDown', code: 'PageDown', keyCode: 34 },
+  space: { key: ' ', code: 'Space', keyCode: 32, text: ' ' },
+};
+const MODS = { alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, win: 4, shift: 8 };
+function parseKey(combo) {
+  const parts = combo.split('+').filter(Boolean);
+  let modifiers = 0; let main = null;
+  for (const p of parts) { const lo = p.toLowerCase(); if (MODS[lo] && parts.length > 1 && p !== parts[parts.length - 1]) modifiers |= MODS[lo]; else main = p; }
+  if (!main) throw new Error(`"${combo}" is not a key.`);
+  let k = NAMED[main.toLowerCase()];
+  if (!k && /^f([1-9]|1[0-2])$/i.test(main)) { const f = Number(main.slice(1)); k = { key: 'F' + f, code: 'F' + f, keyCode: 111 + f }; }
+  if (!k && main.length === 1) {
+    const ch = modifiers & 8 ? main.toUpperCase() : main;
+    k = { key: ch, code: /[a-z]/i.test(main) ? 'Key' + main.toUpperCase() : /\d/.test(main) ? 'Digit' + main : '', keyCode: main.toUpperCase().charCodeAt(0), text: ch };
+  }
+  if (!k) throw new Error(`"${combo}" is not a key Tasmeer Multi knows (try Enter, Tab, Escape, Backspace, an arrow, or one character).`);
+  if (modifiers & (1 | 2 | 4)) k = { ...k, text: undefined }; // ctrl+a selects, it does not type an "a"
+  return { ...k, modifiers };
+}
+const SAFE_IN_PASSWORD = new Set(['tab', 'shift+tab', 'escape', 'esc']);
+async function pressKey(tabId, k) {
+  const base = { key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, nativeVirtualKeyCode: k.keyCode, modifiers: k.modifiers || 0 };
+  await cdp(tabId, 'Input.dispatchKeyEvent', { type: k.text ? 'keyDown' : 'rawKeyDown', ...base, ...(k.text ? { text: k.text, unmodifiedText: k.text } : {}) });
+  await cdp(tabId, 'Input.dispatchKeyEvent', { type: 'keyUp', ...base });
+}
+async function keys(tabId, { keys: list }) {
+  const before = (await guard(tabId)).url;
+  const combos = String(list || '').trim().split(/\s+/).filter(Boolean);
+  if (!combos.length) throw new Error('Say which keys to press ("keys"), like "Enter" or "ctrl+a".');
+  const parsed = combos.map((c) => ({ c, k: parseKey(c) }));
+  await attach(tabId);
+  for (const { c, k } of parsed) {
+    if (!SAFE_IN_PASSWORD.has(c.toLowerCase())) {
+      const f = await inPage(tabId, 'focusInfo');
+      if (f && f.password) throw new Error(PASSWORD);
+    }
+    await pressKey(tabId, k);
+  }
+  await settle(tabId, before);
+  touch(tabId);
+  return { tab: await tabInfo(tabId) };
+}
+async function type(tabId, { n, text, clear, submit }) {
+  const before = (await guard(tabId)).url;
+  const p = await inPage(tabId, 'prepareType', n === undefined ? null : n, !!clear);
+  if (!p || !p.ok) throw new Error((p && p.error) || PASSWORD);
+  await attach(tabId);
+  const words = String(text == null ? '' : text);
+  if (words) await cdp(tabId, 'Input.insertText', { text: words });
+  else if (clear) await pressKey(tabId, { ...NAMED.backspace, modifiers: 0 });
+  if (submit) { await pressKey(tabId, { ...NAMED.enter, modifiers: 0 }); await settle(tabId, before); }
+  touch(tabId);
+  return { tab: await tabInfo(tabId) };
+}
+async function scroll(tabId, { direction, amount }) {
+  await guard(tabId);
+  await attach(tabId);
+  const m = await cdp(tabId, 'Page.getLayoutMetrics');
+  const vp = m.cssLayoutViewport || m.layoutViewport;
+  const dy = Math.max(1, Math.round(Number(amount) || vp.clientHeight * 0.85));
+  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: Math.round(vp.clientWidth / 2), y: Math.round(vp.clientHeight / 2), deltaX: 0, deltaY: direction === 'up' ? -dy : dy });
+  await new Promise((r) => setTimeout(r, 450)); // a wheel scroll glides for a moment
+  const [res] = await chrome.scripting.executeScript({ target: { tabId }, func: () => ({ y: Math.round(scrollY), h: document.documentElement.scrollHeight }) });
+  touch(tabId);
+  return { tab: await tabInfo(tabId), scrollY: res.result.y, scrollHeight: res.result.h };
+}
+
+// ---------- screenshots ----------
+function pngSize(b64) {
+  const bin = atob(b64.slice(0, 44));
+  const u32 = (i) => ((bin.charCodeAt(i) << 24) | (bin.charCodeAt(i + 1) << 16) | (bin.charCodeAt(i + 2) << 8) | bin.charCodeAt(i + 3)) >>> 0;
+  return { w: u32(16), h: u32(20) };
+}
+async function toBase64(buf) {
+  const bytes = new Uint8Array(buf); let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+async function shrink(b64, w, h) {
+  const k = MAX_SIDE / Math.max(w, h);
+  const W = Math.max(1, Math.round(w * k)); const H = Math.max(1, Math.round(h * k));
+  const bmp = await createImageBitmap(await (await fetch('data:image/png;base64,' + b64)).blob());
+  const c = new OffscreenCanvas(W, H);
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, W, H);
+  return { png: await toBase64(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer()), w: W, h: H };
+}
+async function shot(tabId) {
+  await guard(tabId);
+  await chrome.tabs.update(tabId, { active: true }); // a tab draws only when it is the one showing
+  await attach(tabId);
+  const capture = cdp(tabId, 'Page.captureScreenshot', { format: 'png' });
+  const r = await Promise.race([capture, new Promise((_r, j) => setTimeout(() => j(new Error('The browser did not draw this tab in time (is its window minimized?).')), 15000))]);
+  let png = r.data; let { w, h } = pngSize(png);
+  if (Math.max(w, h) > MAX_SIDE) { const s = await shrink(png, w, h); png = s.png; w = s.w; h = s.h; }
+  const m = await cdp(tabId, 'Page.getLayoutMetrics');
+  const cssWidth = (m.cssLayoutViewport || m.layoutViewport).clientWidth || w;
+  const scale = w / cssWidth;
+  scales.set(tabId, scale);
+  touch(tabId);
+  return { tab: await tabInfo(tabId), png, width: w, height: h, scale };
+}
+
+// ---------- events ----------
+chrome.debugger.onDetach.addListener((src, reason) => {
+  if (src.tabId === undefined) return;
+  clearTimeout(attached.get(src.tabId)); attached.delete(src.tabId);
+  if (reason === 'canceled_by_user') send({ t: 'canceled', tabId: src.tabId }); // the person clicked Cancel on the bar
+});
+chrome.tabs.onRemoved.addListener((tabId) => { clearTimeout(attached.get(tabId)); attached.delete(tabId); queues.delete(tabId); scales.delete(tabId); });
+chrome.runtime.onStartup.addListener(() => { connect(); });
+chrome.runtime.onInstalled.addListener(() => { connect(); });
+chrome.alarms.create('tm-link', { periodInMinutes: 0.5 }); // wakes this worker to reconnect when the app comes back
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'tm-link') connect(); });
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => { // from the popup
+  (async () => {
+    if (msg && msg.type === 'status') {
+      let label = pairing && pairing.label;
+      if (!label) { try { label = (await loadPairing()).label; } catch { /* never plugged in */ } }
+      return { connected, paused: await isPaused(), label: label || 'this browser' };
+    }
+    if (msg && msg.type === 'pause') { await pause(); return { ok: true }; }
+    if (msg && msg.type === 'resume') { await resume(); return { ok: true }; }
+    return null;
+  })().then(reply, () => reply(null));
+  return true;
+});
+badge();
+connect();
