@@ -13,11 +13,19 @@
     changed: 'The page changed since it was read; read it again (browser_read) for new numbers.',
     missing: (n) => `There is no element ${n} on this page; read it again (browser_read).`,
     password: 'That is a password field: Tasmeer Multi never types into or reads password fields.',
+    nothing: 'Nothing to type into here: name a text box with "element" (a number from browser_read), or click into one first.',
   };
   let state = null; // { doc, refs: Map of number -> WeakRef(element) }, from the last read
 
   const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
-  const isPassword = (el) => !!el && el.tagName === 'INPUT' && (String(el.type).toLowerCase() === 'password' || /\b(current-password|new-password)\b/i.test(el.getAttribute('autocomplete') || ''));
+  // A password box, also one shown as text by its eye button (its name or id still says so).
+  const isPassword = (el) => !!el && el.tagName === 'INPUT' && (String(el.type).toLowerCase() === 'password'
+    || /\b(current-password|new-password)\b/i.test(el.getAttribute('autocomplete') || '')
+    || /password|passwd|\bpwd\b/i.test((el.getAttribute('name') || '') + ' ' + (el.id || '')));
+  // The focused element, also inside web components (their shadow roots).
+  const deepActive = () => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; };
+  const NOT_TEXT = new Set(['button', 'submit', 'reset', 'checkbox', 'radio', 'file', 'image', 'range', 'color', 'hidden']);
+  const takesTyping = (a) => !!a && (/^(IFRAME|FRAME|TEXTAREA)$/.test(a.tagName) || a.isContentEditable || (a.tagName === 'INPUT' && !NOT_TEXT.has(String(a.type).toLowerCase())));
   function visible(el) {
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return false;
@@ -101,19 +109,20 @@
       return { ok: true, x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2), desc: `${kindOf(r.el)} "${nameOf(r.el)}"` };
     },
     prepareType(n, clear) {
-      let el = document.activeElement;
+      let el = deepActive();
       const named = n !== null && n !== undefined;
       if (named) { const r = resolve(n); if (r.error) return { ok: false, error: r.error }; el = r.el; }
       if (isPassword(el)) return { ok: false, error: ERR.password };
       if (named) { el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); el.focus(); }
-      const a = document.activeElement;
+      const a = deepActive();
       if (isPassword(a)) return { ok: false, error: ERR.password };
+      if (!takesTyping(a)) return { ok: false, error: ERR.nothing }; // never report typing that went nowhere
       if (clear && a) {
         if (/^(INPUT|TEXTAREA)$/.test(a.tagName) && typeof a.select === 'function') a.select();
         else if (a.isContentEditable) { const range = document.createRange(); range.selectNodeContents(a); const s = getSelection(); s.removeAllRanges(); s.addRange(range); }
       }
       return { ok: true };
     },
-    focusInfo() { return { password: isPassword(document.activeElement) }; },
+    focusInfo() { return { password: isPassword(deepActive()) }; },
   };
 })();

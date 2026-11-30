@@ -129,13 +129,27 @@ async function onMessage(sock, data) {
 
 // ---------- tabs ----------
 const COMMANDS = { list, open, read, shot, click, type, keys, scroll, close };
+// Every command gets a time limit of its own (pairing.cmdMs, 25 s; open 40 s), below the app's, so a stuck page
+// (an endless loop, a dialog) gives a clear answer, and the tab's next commands are not stuck behind it.
+const cmdMs = () => (pairing && pairing.cmdMs) || 25000;
+function withLimit(tabId, cmd, work) {
+  const ms = cmd === 'open' ? Math.max(cmdMs(), 40000) : cmdMs();
+  let timer;
+  const giveUp = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => {
+      if (tabId !== null) detach(tabId); // also stops its pending debugger commands
+      reject(new Error(`The page did not answer within ${ms / 1000} s (it may be busy, or showing a dialog); try again, or close the tab.`));
+    }, ms);
+  });
+  return Promise.race([work(), giveUp]).finally(() => clearTimeout(timer));
+}
 async function runCommand(cmd, args) {
   const fn = COMMANDS[cmd];
   if (!fn) throw new Error(`unknown command ${cmd}`);
   if (cmd === 'list') return list();
-  if (cmd === 'open' && (args.tab === undefined || args.tab === null)) return open(null, args);
+  if (cmd === 'open' && (args.tab === undefined || args.tab === null)) return withLimit(null, cmd, () => open(null, args));
   const tabId = await resolveTab(args.tab);
-  return enqueue(tabId, () => fn(tabId, args));
+  return enqueue(tabId, () => withLimit(tabId, cmd, () => fn(tabId, args)));
 }
 async function resolveTab(tab) {
   if (tab === 'active' || tab === undefined || tab === null) {
@@ -226,6 +240,23 @@ async function inPage(tabId, method, ...args) {
     throw e;
   }
 }
+// Is the focus in a password box, also inside a web component or a frame (the top page only sees the frame)?
+async function focusInPassword(tabId) {
+  let res;
+  try {
+    res = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => {
+      let a = document.activeElement;
+      while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+      const pw = !!a && a.tagName === 'INPUT' && (String(a.type).toLowerCase() === 'password'
+        || /\b(current-password|new-password)\b/i.test(a.getAttribute('autocomplete') || '')
+        || /password|passwd|\bpwd\b/i.test((a.getAttribute('name') || '') + ' ' + (a.id || '')));
+      return { top: window === window.top, frame: !!a && /^(IFRAME|FRAME)$/.test(a.tagName), pw };
+    } });
+  } catch { return false; } // the top page was checked by page.js already
+  const top = res.find((r) => r && r.result && r.result.top);
+  if (top && top.result.pw) return true;
+  return !!(top && top.result.frame && res.some((r) => r && r.result && !r.result.top && r.result.pw));
+}
 async function read(tabId) {
   await guard(tabId);
   const r = await inPage(tabId, 'read', {});
@@ -233,17 +264,24 @@ async function read(tabId) {
 }
 
 // ---------- acting: the debugger (Chrome shows its bar while attached) ----------
+// Returns true when it attached just now (Chrome's bar may have just appeared and moved the page).
 async function attach(tabId) {
+  let fresh = false;
   if (!attached.has(tabId)) {
+    const DEVTOOLS = 'Another debugger (DevTools) is open on this tab; close it there and try again.';
     try { await chrome.debugger.attach({ tabId }, '1.3'); }
     catch (e) {
-      const msg = String(e && e.message);
-      if (/another debugger/i.test(msg)) throw new Error('Another debugger (DevTools) is open on this tab; close it there and try again.');
-      if (!/already attached/i.test(msg)) throw e;
+      if (!/already attached|another debugger/i.test(String(e && e.message))) throw e;
+      // Chrome says the same for our own session from before this worker started (after review, Nov 30,
+      // 2026): let go of it and attach again. Another program's session (DevTools) cannot be let go of.
+      try { await chrome.debugger.detach({ tabId }); } catch { throw new Error(DEVTOOLS); }
+      try { await chrome.debugger.attach({ tabId }, '1.3'); } catch { throw new Error(DEVTOOLS); }
     }
     attached.set(tabId, null);
+    fresh = true;
   }
   touch(tabId);
+  return fresh;
 }
 function touch(tabId) {
   clearTimeout(attached.get(tabId));
@@ -261,6 +299,8 @@ async function mouseClick(tabId, x, y) {
 }
 async function click(tabId, { n, x, y }) {
   const before = (await guard(tabId)).url;
+  // attach first, then find the point: the bar Chrome shows on attach can move the page under it
+  if (await attach(tabId)) await new Promise((r) => setTimeout(r, 150));
   let px; let py; let target;
   if (n !== undefined && n !== null) {
     const l = await inPage(tabId, 'locate', n);
@@ -270,7 +310,6 @@ async function click(tabId, { n, x, y }) {
     const s = scales.get(tabId) || 1;
     px = Number(x) / s; py = Number(y) / s; target = `the point ${x}, ${y}`;
   }
-  await attach(tabId);
   await mouseClick(tabId, px, py);
   await settle(tabId, before);
   touch(tabId);
@@ -319,10 +358,7 @@ async function keys(tabId, { keys: list }) {
   const parsed = combos.map((c) => ({ c, k: parseKey(c) }));
   await attach(tabId);
   for (const { c, k } of parsed) {
-    if (!SAFE_IN_PASSWORD.has(c.toLowerCase())) {
-      const f = await inPage(tabId, 'focusInfo');
-      if (f && f.password) throw new Error(PASSWORD);
-    }
+    if (!SAFE_IN_PASSWORD.has(c.toLowerCase()) && await focusInPassword(tabId)) throw new Error(PASSWORD);
     await pressKey(tabId, k);
   }
   await settle(tabId, before);
@@ -333,6 +369,7 @@ async function type(tabId, { n, text, clear, submit }) {
   const before = (await guard(tabId)).url;
   const p = await inPage(tabId, 'prepareType', n === undefined ? null : n, !!clear);
   if (!p || !p.ok) throw new Error((p && p.error) || PASSWORD);
+  if (await focusInPassword(tabId)) throw new Error(PASSWORD); // focus in a frame's password box: the top page cannot see it
   await attach(tabId);
   const words = String(text == null ? '' : text);
   if (words) await cdp(tabId, 'Input.insertText', { text: words });

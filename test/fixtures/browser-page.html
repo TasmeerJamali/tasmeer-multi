@@ -25,8 +25,18 @@
   <textarea id="note" aria-label="Note"></textarea>
   <button id="save" type="submit">Save</button>
 </form>
+<!-- password boxes that do not look like one at first sight: shown as text, inside a web component, inside a frame -->
+<input id="shown" type="text" name="password" aria-label="Password, shown" value="hunter3">
+<pw-box id="pwbox"></pw-box>
+<iframe id="login" src="/browser-frame.html" title="Sign in" style="width: 320px; height: 90px; border: 1px solid #ccc"></iframe>
 <div id="spacer"></div>
 <p id="bottom">Bottom of the page</p>
 <button id="far" type="button">Far button</button>
+<button id="freeze" type="button" onclick="while (true) {}">Freeze the page</button>
+<script>
+  customElements.define('pw-box', class extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<label>Card PIN <input id="spw" type="password" value="hunter4"></label>'; }
+  });
+</script>
 </body>
 </html>

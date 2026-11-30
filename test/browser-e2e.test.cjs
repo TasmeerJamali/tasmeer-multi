@@ -41,7 +41,7 @@ test.before(async () => {
   shotsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-e2e-shots-'));
   key = crypto.randomBytes(32).toString('hex');
   const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-e2e-ext-'));
-  writeCopy({ srcDir: SRC, destDir: copy, pairing: { key, label: LABEL, ports: [PORT], idleMs: 1500 } });
+  writeCopy({ srcDir: SRC, destDir: copy, pairing: { key, label: LABEL, ports: [PORT], idleMs: 1500, cmdMs: 3000 } });
   hub = makeHub(); await hub.start();
   const hello = new Promise((r) => hub.once('hello', r));
   ctx = await launch({ extensionDir: copy });
@@ -149,6 +149,42 @@ test('the debugger lets go after the idle time', { skip: SKIP }, async () => {
   await sleep(2500); // idleMs is 1500 in this copy
   assert.equal(await attached(tab), false, 'let go after the idle time');
   await tool('browser_close', { tab });
+});
+
+test('a password box inside a frame is refused for typing and keys', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('frame');
+  const frame = page.frameLocator('#login');
+  await frame.locator('#fpw').focus(); // the top page only sees the frame as focused
+  assert.match((await tool('browser_type', { text: 'x' })).error || '', /password field/);
+  assert.match((await tool('browser_keys', { keys: 'a' })).error || '', /password field/);
+  await frame.locator('#fname').focus(); // a text box in the same frame still takes typing
+  const typed = await tool('browser_type', { text: 'Ann' });
+  assert.ok(typed.text, JSON.stringify(typed));
+  assert.equal(await frame.locator('#fname').inputValue(), 'Ann');
+  assert.equal(await frame.locator('#fpw').inputValue(), 'hunter5', 'the password is untouched');
+  await tool('browser_close', { tab });
+});
+
+test('a debugger session left from before does not block the tab', { skip: SKIP }, async () => {
+  const { tab } = await openFixture('linger');
+  await inWorker((t) => chrome.debugger.attach({ tabId: t }, '1.3'), tab); // e.g. after the extension's worker restarted
+  const n = num((await tool('browser_read')).text, 'Clicked 0');
+  const r = await tool('browser_click', { element: n });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.match((await tool('browser_read')).text, /"Clicked 1"/);
+  await tool('browser_close', { tab });
+});
+
+test('a stuck page gives up within its time and the tab stays usable', { skip: SKIP }, async () => {
+  const { tab } = await openFixture('freeze');
+  const n = num((await tool('browser_read')).text, 'Freeze the page');
+  await tool('browser_click', { element: n }); // starts an endless loop in the page
+  const t0 = Date.now();
+  const r = await tool('browser_read');
+  assert.match(r.error || '', /did not answer within 3 s/);
+  assert.ok(Date.now() - t0 < 15000, 'gave up in its own time, not the app\'s 30 s');
+  const closed = await tool('browser_close', { tab }); // the tab's queue moved on
+  assert.equal(closed.text, `${LABEL}: closed tab ${tab}.`);
 });
 
 test('the popup shows the link, and Disconnect pauses it until Connect', { skip: SKIP }, async () => {

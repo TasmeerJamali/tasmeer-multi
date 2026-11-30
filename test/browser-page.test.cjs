@@ -88,6 +88,28 @@ test('a number from before the page changed is refused', { skip: SKIP }, async (
   await page.close();
 });
 
+const REFUSED = { ok: false, error: 'That is a password field: Tasmeer Multi never types into or reads password fields.' };
+test('a password box in a web component, or shown as text, is still a password box', { skip: SKIP }, async () => {
+  const page = await fresh();
+  const r = await read(page);
+  assert.equal(byName(r, 'Password, shown').kind, 'password box');
+  assert.ok(!JSON.stringify(r).includes('hunter3'), 'a shown password is not read either');
+  await page.locator('pw-box input').focus();
+  assert.deepEqual(await page.evaluate(() => globalThis.__tmPage.focusInfo()), { password: true });
+  assert.deepEqual(await page.evaluate(() => globalThis.__tmPage.prepareType(null, false)), REFUSED);
+  await page.close();
+});
+
+test('typing needs something to type into', { skip: SKIP }, async () => {
+  const page = await fresh();
+  const r = await read(page);
+  const none = { ok: false, error: 'Nothing to type into here: name a text box with "element" (a number from browser_read), or click into one first.' };
+  assert.deepEqual(await page.evaluate((n) => globalThis.__tmPage.prepareType(n, false), byName(r, 'Clicked 0').n), none);
+  await page.evaluate(() => { if (document.activeElement) document.activeElement.blur(); });
+  assert.deepEqual(await page.evaluate(() => globalThis.__tmPage.prepareType(null, false)), none);
+  await page.close();
+});
+
 test('typing is refused in a password field', { skip: SKIP }, async () => {
   const page = await fresh();
   const r = await read(page);
