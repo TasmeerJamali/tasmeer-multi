@@ -176,13 +176,14 @@ async function runCommand(cmd, args) {
     started.set(tabId, Date.now());
     if (args.who) whoOf.set(tabId, args.who);
     if (onPage) { failIfDialog(tabId); await ready(tabId); }
-    if ((onPage || cmd === 'wait') && whoOf.has(tabId)) await pointerCall(tabId, 'working', whoOf.get(tabId)); // the pill and the glow
+    let pill = false;
+    if ((onPage || cmd === 'wait') && whoOf.has(tabId)) { await pointerCall(tabId, 'working', whoOf.get(tabId)); pill = true; } // the pill and the glow
     // the app asked the user about the site this tab was on; if the tab is on another one by now, do nothing (it asks again)
     if (args.expectSite !== undefined && args.expectSite !== null && cmd !== 'open' && cmd !== 'close' && cmd !== 'where') {
       const site = hostSite((await tabInfo(tabId)).url);
       if (site !== args.expectSite) throw new Error(`The page moved to ${site || 'a page that never asks'}; try again.`);
     }
-    try { return await fn(tabId, args); } finally { if ((onPage || cmd === 'wait') && whoOf.has(tabId)) await pointerCall(tabId, 'idle'); } // they stay 6 s more
+    try { return await fn(tabId, args); } finally { if (pill) await pointerCall(tabId, 'idle'); } // they stay 6 s more
   }, args));
 }
 async function resolveTab(tab) {
@@ -344,7 +345,7 @@ async function wait(tabId, { text, gone, seconds, quietMs }) {
 async function pointerCall(tabId, method, ...args) {
   if (method !== 'off' && method !== 'unhide' && method !== 'inputBusy' && halted.has(tabId)) return undefined; // stopped work draws nothing more
   try { return await callIn(tabId, 0, 'cursor.js', '__tmCursor', method, args); }
-  catch { return undefined; } // the pointer is a courtesy: the action itself still happens
+  catch (e) { if (method === 'working' && e && e.message === NOT_ANSWERING) throw e; return undefined; } // the pointer is a courtesy: the action itself still happens (but a page that does not answer says so at once, not after a second 3 s wait)
 }
 // An element can move while the pointer glides (a banner sliding in, an image loading): find it again and follow
 // it, so the click lands on it and not where it was. A vanished element is an error, never a click on its old spot.
