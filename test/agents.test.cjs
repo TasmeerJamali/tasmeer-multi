@@ -129,3 +129,13 @@ test('a real chat file: Agent calls without the flag, their results and notices 
   assert.ok(items.filter((i) => i.role === 'model').every((i) => i.agentResult), 'result items carry nothing the message list would draw');
   fs.rmSync(path.dirname(f), { recursive: true, force: true });
 });
+
+test('an agent\'s own log time comes from <chat folder>/<session id>/subagents/agent-<id>.jsonl, null when there is none', () => {
+  const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+  const { agentLogTimes } = require('../src/history.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agentlog-')); const file = path.join(dir, 'sess1.jsonl'); fs.writeFileSync(file, '');
+  fs.mkdirSync(path.join(dir, 'sess1', 'subagents'), { recursive: true }); fs.writeFileSync(path.join(dir, 'sess1', 'subagents', 'agent-aa11.jsonl'), '{}\n');
+  const r = agentLogTimes(file, ['aa11', 'zz99', '../evil']);
+  assert.ok(Math.abs(Date.now() - r.aa11) < 10000); assert.equal(r.zz99, null); assert.equal('../evil' in r, false, 'only plain ids are looked up');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

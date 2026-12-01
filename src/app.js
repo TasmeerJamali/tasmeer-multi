@@ -683,7 +683,7 @@ function activityNodes(live) {
   a.append(liveMark(live.engine || (cur && cur.engine)));
   const run = (live.running || []).filter(Boolean); const ph = live.phase || 'starting';
   const hs = (live.helpers || []).filter(Boolean); const hsLive = hs.filter((h) => !h.done); // run_agent's helpers: one line each, below
-  const bg = window.Agents && cur ? Agents.trackAgents(cur.items).running.length : 0; // helper agents started in the background
+  const bg = cur ? agentView(cur.key).running.length : 0; // helper agents working in the background
   if (ph === 'tool' && run.length) {
     const st = run[0]; const say = toolSay(st);
     if (hsLive.length) a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${hsLive.length} agent${hsLive.length === 1 ? '' : 's'}`));
@@ -719,6 +719,7 @@ function activityNodes(live) {
   // a change of words fades in; the same words on the next redraw stay put
   const sayKey = [...a.querySelectorAll('.act-verb, .act-name, .act-detail')].map((c) => c.textContent).join('|'); const ck = cur && cur.key;
   if (actSaid[ck] !== sayKey) { actSaid[ck] = sayKey; for (const c of a.querySelectorAll('.act-verb, .act-name, .act-detail')) c.classList.add('swap'); }
+  for (const k of Object.keys(actSaid)) if (k !== ck && !(lives[k] && !lives[k].done)) delete actSaid[k]; // only chats still working keep their last words
   return out;
 }
 const actSaid = {}; // chat key -> the words last shown on its activity line
@@ -743,28 +744,54 @@ function liveMark(engine) {
 }
 // The agents strip (Dec 1, 2026): "3 agents working", one line each. Drawn after the live box, so it is there
 // during the run and after it (background agents outlive the turn). A finished line fades out in its last 6 s.
+// What the main process saw of each agent (is the chat's process alive, when each agent's own log last grew), per chat.
+// Asked every 5 s while the open chat has an agent with no notice yet, and only while the window is visible.
+const agentLive = {}; let agentPolling = false;
+const EMPTY_VIEW = { running: [], quiet: [], finished: [] };
+function agentView(k) { // the chat's agents now; the scan is cached per items array, so this is cheap in a chat with none
+  if (!window.Agents || !cur || cur.key !== k) return EMPTY_VIEW;
+  const recs = Agents.scan(cur.items); if (!recs.length) return EMPTY_VIEW;
+  const lv = agentLive[k]; return Agents.classify(recs, Date.now(), { liveness: lv && Date.now() - lv.at < 30000 ? lv : null });
+}
+const agentsSig = (k) => { const r = agentView(k); return [...r.running, ...r.quiet, ...r.finished].map((a) => a.id + ':' + a.state).join(','); };
+const agentOpen = (k) => { const r = agentView(k); return [...r.running, ...r.quiet].filter((a) => a.agentId); }; // no notice yet: its log is worth asking about
+async function pollAgents() {
+  if (agentPolling || document.hidden || !cur || !M.agentLiveness) return;
+  const k = cur.key; const open = agentOpen(k); if (!open.length) return;
+  agentPolling = true;
+  try { const r = await M.agentLiveness(k, open.map((a) => a.agentId)); if (r) { const first = !agentLive[k]; agentLive[k] = { procAlive: !!r.procAlive, files: r.files || {}, at: Date.now() }; if (cur && cur.key === k && (first || agentSig !== agentsSig(k) || agentView(k).quiet.length)) renderLive(); } } // a quiet line says since when, so it is redrawn with each answer
+  catch { /* the next poll tries again */ } finally { agentPolling = false; }
+}
+setInterval(pollAgents, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAgents(); });
 let agentSig = '';
-const agentsSig = (k) => { if (!window.Agents || !cur || cur.key !== k) return ''; const r = Agents.trackAgents(cur.items, Date.now()); return [...r.running, ...r.finished].map((a) => a.id + ':' + a.state).join(','); };
 function agentsNodes(k) {
   agentSig = agentsSig(k); if (!agentSig) return [];
-  const now = Date.now(); const { running, finished } = Agents.trackAgents(cur.items, now);
+  if (!agentLive[k]) setTimeout(pollAgents, 0); // first sight of this chat's agents: ask at once
+  const now = Date.now(); const { running, quiet, finished } = agentView(k);
   const box = el('div', 'agents live-part'); box.setAttribute('role', 'status');
   const head = el('div', 'ag-head');
-  const txt = running.length ? `${running.length} agent${running.length === 1 ? '' : 's'} working` : `${finished.length} agent${finished.length === 1 ? '' : 's'} finished`;
-  head.append(running.length ? liveMark(cur.engine) : iconEl('check', 13), el('span', 'ag-count', txt));
+  const plural = (n) => `${n} agent${n === 1 ? '' : 's'}`;
+  const txt = running.length ? `${plural(running.length)} working` : finished.length ? `${plural(finished.length)} finished` : `${plural(quiet.length)} quiet`;
+  head.append(running.length ? liveMark(cur.engine) : finished.length ? iconEl('check', 13) : el('span', 'ag-qdot'), el('span', 'ag-count', txt));
+  if (running.length && quiet.length) head.append(el('span', 'ag-sub', `${quiet.length} quiet`));
+  if (!running.length && finished.length && quiet.length) head.append(el('span', 'ag-sub', `${quiet.length} quiet`));
   const n = (st) => finished.filter((x) => x.state === st).length;
   if (running.length && n('done')) head.append(el('span', 'ag-sub', `${n('done')} finished`));
   if (n('failed')) head.append(el('span', 'ag-sub bad', `${n('failed')} failed`));
   if (n('stopped')) head.append(el('span', 'ag-sub bad', `${n('stopped')} stopped`));
   box.append(head);
-  for (const a of [...running, ...finished]) {
+  for (const a of [...running, ...quiet, ...finished]) {
     const row = el('div', 'ag-line ' + a.state);
     const ic = el('span', 'ag-ic');
-    if (a.state === 'running') ic.append(inPhase(el('i', 'ag-spin'), 900)); else if (a.state === 'done') ic.append(iconEl('check', 12)); else ic.append(el('b', null, a.state === 'failed' ? '!' : '-'));
+    if (a.state === 'running') ic.append(inPhase(el('i', 'ag-spin'), 900)); else if (a.state === 'quiet') ic.append(el('i', 'ag-still')); else if (a.state === 'done') ic.append(iconEl('check', 12)); else ic.append(el('b', null, a.state === 'failed' ? '!' : '-'));
     const d = el('span', 'ag-desc', a.desc); d.title = a.desc;
     row.append(ic, d);
     if (a.state === 'failed' || a.state === 'stopped') row.append(el('span', 'ag-state', a.state));
-    const t = el('span', 'ag-time', runClock((a.endedAt || now) - (a.startedAt || now))); if (a.startedAt) { t.dataset.since = String(a.startedAt); if (a.endedAt) t.dataset.until = String(a.endedAt); } row.append(t);
+    const t = el('span', 'ag-time');
+    if (a.state === 'quiet') { t.dataset.pre = 'no word for '; t.dataset.since = String(a.quietSince || now); t.title = 'Its log has not grown for a while and nothing says it is still going'; }
+    else if (a.startedAt) { t.dataset.since = String(a.startedAt); if (a.endedAt) t.dataset.until = String(a.endedAt); }
+    t.textContent = (t.dataset.pre || '') + runClock(a.state === 'quiet' ? now - (a.quietSince || now) : (a.endedAt || now) - (a.startedAt || now)); row.append(t);
     if (a.endedAt) row.style.animation = `ag-out 6000ms linear ${Agents.KEEP_MS - 6000 - (now - a.endedAt)}ms both`;
     if (!a.endedAt) enterOnce(row, 'ag:' + k + ':' + a.id, 'enter', 260);
     box.append(row);
@@ -912,9 +939,10 @@ function redraw(what) {
 }
 // The run's clock and each step's clock tick every second without redrawing anything else.
 setInterval(() => {
+  if (document.hidden) return; // nobody is looking: no clocks to move
   const now = Date.now();
-  document.querySelectorAll('#log .act-time[data-since], #log .ag-time[data-since]').forEach((m) => { const s = Number(m.dataset.since); const e = Number(m.dataset.until || 0); m.textContent = runClock((e || now) - s); });
-  if (cur && agentSig !== agentsSig(cur.key)) renderLive(); // an agent finished, or its minute is up
+  document.querySelectorAll('#log .act-time[data-since], #log .ag-time[data-since]').forEach((m) => { const s = Number(m.dataset.since); const e = Number(m.dataset.until || 0); m.textContent = (m.dataset.pre || '') + runClock((e || now) - s); });
+  if (cur && (agentSig || (window.Agents && Agents.scan(cur.items).length)) && agentSig !== agentsSig(cur.key)) renderLive(); // an agent finished or went quiet, or its minute is up
 }, 1000);
 // Keep the newest message in view when the message box grows (attachments, a long draft, a notice).
 let logStuck = true;

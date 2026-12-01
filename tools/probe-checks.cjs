@@ -2,6 +2,7 @@
 // FAIL per line and exits 1 if anything failed. Each returns [label, ok, detail] rows.
 //   agents       the 'agents' state: a run going with three agents working and one that failed
 //   agents-after the 'agents-after' state: the turn is over, two agents still working, one done
+//   agents-quiet the 'agents-quiet' state: one working, one nobody has heard from for 25 minutes (quiet), one done
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const run = (win, fn, ...args) => win.webContents.executeJavaScript(`(${fn.toString()})(...${JSON.stringify(args)})`);
 
@@ -74,6 +75,21 @@ module.exports = {
     ok('lines fit inside the strip', s.lines.every((l) => l.lb.x >= s.sb.x && l.lb.r <= s.sb.r + 0.5 && l.kids.every((k) => !k.clipped)), '');
     const w = await win.webContents.executeJavaScript(`(${working.toString()})()`);
     ok('no "is working" line', !w);
+    return rows;
+  },
+  async 'agents-quiet'(win) {
+    const rows = []; const ok = (l, c, d) => rows.push([l, !!c, d === undefined ? '' : String(d)]);
+    await sleep(600); // the first liveness answer
+    const s = await win.webContents.executeJavaScript(`(${strip.toString()})()`);
+    ok('the strip is on the page', s);
+    if (!s) return rows;
+    ok('it says "1 agent working" and "1 quiet"', /^1 agent working 1 quiet/.test(s.head), s.head);
+    ok('3 lines: running, quiet, done', s.lines.map((l) => l.cls.replace('ag-line ', '').split(' ')[0]).join(',') === 'running,quiet,done', s.lines.map((l) => l.cls).join(' / '));
+    ok('only the running one spins', s.spin === 1, s.spin);
+    const q = s.lines.find((l) => /quiet/.test(l.cls));
+    ok('the quiet one says "no word for 25m"', q && /no word for 2[56]m/.test(q.text), q && q.text);
+    ok('the quiet one is muted and has no spinner', q && q.kids.some((k) => /ag-ic/.test(k.cls)), '');
+    ok('lines fit inside the strip', s.lines.every((l) => l.lb.x >= s.sb.x && l.lb.r <= s.sb.r + 0.5 && l.kids.every((k) => !k.clipped && k.b.r <= l.lb.r + 0.5)), '');
     return rows;
   },
 };

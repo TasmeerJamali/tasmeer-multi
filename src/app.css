@@ -456,6 +456,9 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .ag-ic { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
 .ag-spin { display: block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--fg-3) 35%, transparent); border-top-color: var(--eng-claude); animation: spin 900ms linear infinite; }
 .ag-line.done .ag-ic { color: var(--done); }
+.ag-still { display: block; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--fg-3); opacity: .7; }
+.ag-qdot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--fg-3); flex: none; margin: 0 2px; }
+.ag-line.quiet .ag-desc, .ag-line.quiet .ag-time { color: var(--fg-3); }
 .ag-line.failed .ag-ic, .ag-line.stopped .ag-ic { color: var(--warn); font-size: 12px; }
 .ag-line.failed .ag-ic { color: var(--err); }
 .ag-desc { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); }

@@ -453,4 +453,14 @@ function lastTalk(engine, file, mtime) {
   return at;
 }
 
-module.exports = { lastTalk, rename, readAll, claudeModelsSeen, list, readBefore, readAfter, findFile, loadCache, saveCache, toolItem };
+// When each helper agent's own log last grew (ms), or null when it has none: Claude Code writes it to
+// <folder of the chat file>/<session id>/subagents/agent-<agentId>.jsonl for as long as the agent works.
+function agentLogTimes(file, ids) {
+  const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents'); const out = {};
+  for (const id of ids || []) {
+    if (!/^[\w-]{1,64}$/.test(String(id))) continue;
+    try { out[id] = fs.statSync(path.join(dir, 'agent-' + id + '.jsonl')).mtimeMs; } catch { out[id] = null; }
+  }
+  return out;
+}
+module.exports = { agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, readBefore, readAfter, findFile, loadCache, saveCache, toolItem };
