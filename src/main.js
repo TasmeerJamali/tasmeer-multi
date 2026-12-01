@@ -12,6 +12,9 @@ const history = require('./history');
 const voice = require('./voice');
 const agy = require('./agy');
 const mixed = require('./mixed');
+const { decideStart, changedKeys, queueNote } = require('./reuse');
+const { createProcs } = require('./procs');
+const P = createProcs(); // each live Claude process: its chat key, settings, background work (src/procs.js)
 const { createBrowsers } = require('./browsers/service'); // loads `ws` only when it starts: a missing package never stops the app
 const { runBrowserSetup } = require('./browsers/policy');
 const { findProfiles } = require('./browsers/profiles');
@@ -113,11 +116,11 @@ function pushSessions() {
     const active = runs.has(s.key) || (s.engine === 'mixed' ? false : s.engine === 'antigravity' ? !!s.agyRunning : (recent && Date.now() - history.lastTalk(s.engine, s.file, s.mtime || s.updated) < 40000));
     if (active) nowActive.add(s.key);
     const asking = !!(runs.get(s.key) && runs.get(s.key).live && runs.get(s.key).live.ask); // waiting for your answer
-    return { key: s.key, engine: s.engine, title: s.title, cwd: s.cwd, updated: s.updated, running: runs.has(s.key), active, asking, done: !!prefs.unread[s.key], archivedFile: !!s.archivedFile, ...(s.engines ? { engines: s.engines } : {}) };
+    return { key: s.key, engine: s.engine, title: s.title, cwd: s.cwd, updated: s.updated, running: runs.has(s.key), active, asking, done: !!prefs.unread[s.key], archivedFile: !!s.archivedFile, agents: P.agentsOf(s.key), ...(s.engines ? { engines: s.engines } : {}) };
   });
   wasActive = nowActive;
   if (changed) savePrefs();
-  const sig = JSON.stringify(out.map((s) => [s.key, s.title, s.running, s.active, s.asking, s.done, s.updated]));
+  const sig = JSON.stringify(out.map((s) => [s.key, s.title, s.running, s.active, s.asking, s.done, s.updated, s.agents]));
   if (sig !== lastPushed) { lastPushed = sig; send('sessions', out); }
   const n = out.filter((s) => s.done).length; const q = out.filter((s) => s.asking).length;
   if (win && !win.isDestroyed()) win.setTitle(q ? `Tasmeer Multi (${q} waiting for you)` : n ? `Tasmeer Multi (${n} done)` : 'Tasmeer Multi');
@@ -223,7 +226,7 @@ function pushLiveSoon(entry) {
 // Messages waiting for a chat to be free (yours, typed while it worked, or another chat's): shown under
 // the chat as "Queued" and sent, in order, the moment it is free.
 function queueOf(key) { return (prefs.queue && prefs.queue[key]) || []; }
-function pushQueue(key) { send('queue', { key, items: queueOf(key).map((i) => ({ id: i.id, text: i.prompt, by: i.by, from: i.from || null, at: i.at })) }); }
+function pushQueue(key) { send('queue', { key, items: queueOf(key).map((i) => ({ id: i.id, text: i.prompt, by: i.by, from: i.from || null, at: i.at, note: i.note || '' })) }); }
 
 // ---------- open / follow a chat ----------
 function openChat(key) {
@@ -414,6 +417,15 @@ ipcMain.handle('open', (_e, key) => {
   if (firstOpen && key === 'new' && prefs.reopen) { const k = prefs.reopen; delete prefs.reopen; savePrefs(); if (sessions.find((s) => s.key === k)) key = k; }
   firstOpen = false;
   openChat(key); markRead(key);
+});
+// Is a chat's background agent still working? Asked by the window every few seconds while the open chat has an agent
+// with no notice yet: is the process this app started for the chat alive, and when did each agent's own log last grow.
+ipcMain.handle('agent-liveness', (_e, key, ids) => {
+  const s = sessions.find((x) => x.key === key); if (!s) return { procAlive: false, files: {} };
+  const part = s.engine === 'mixed' ? (s.parts || []).find((x) => x.engine === 'claude') : s; // a mixed chat keeps its Claude half in a file of its own
+  if (!part || part.engine !== 'claude' || !part.file) return { procAlive: false, files: {} };
+  const h = procs.get(part.key || key);
+  return { procAlive: !!(h && h.alive && h.alive()), files: history.agentLogTimes(part.file, Array.isArray(ids) ? ids.slice(0, 200) : []) };
 });
 ipcMain.handle('mark-all-read', () => { prefs.unread = {}; savePrefs(); pushSessions(); });
 ipcMain.handle('more', () => {
@@ -622,6 +634,15 @@ ipcMain.handle('save-attachment', (_e, name, bytes) => {
   return p;
 });
 const procs = new Map(); // chat key -> the last process started for it (may outlive its reply)
+// What goes with a live Claude process while it outlives its turns (Dec 2, 2026): its chat key, the latest run
+// that holds its bridge key, the settings it started with, and what its background helpers are doing.
+// Stop a live process (the user pressed Stop, or the app is closing): its bridge key stops working at once.
+function stopProc(rec) { if (rec.entry) rec.entry.keepToken = false; try { rec.handle.stop(); } catch { /* gone */ } }
+function stopAllProcs() { for (const rec of P.all()) stopProc(rec); }
+// The app is going away: the polite stop's 4 s kill timer would die with it, so end every live process tree now.
+function killProcsNow() {
+  for (const rec of P.all()) { const pid = rec.handle && rec.handle.pid; if (!pid) continue; try { require('child_process').execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 }); } catch { /* already gone */ } }
+}
 // You typed a message: it goes now, or, while the chat is still working, it waits its turn (the Claude
 // app's queue) and goes the moment the chat is free.
 function promptOf(text, files) { // your words, plus the paths of anything you attached
@@ -639,8 +660,8 @@ ipcMain.handle('send', (_e, key, text, files) => {
     const q = enqueue(key, { prompt, by: 'you', hop: 0 });
     return q.error ? 'refused' : 'queued';
   }
-  startRun(key, prompt);
-  return 'sent';
+  const st = startRun(key, prompt);
+  return st.error ? 'refused' : st.queued ? 'queued' : 'sent';
 });
 // "Send now": the message goes into the reply that is running, instead of waiting for it to finish.
 // Claude reads it after the step it is on (the Claude app does the same). Codex and Gemini cannot take a
@@ -660,7 +681,7 @@ function sayNow(key, entry, prompt) {
 ipcMain.handle('send-now', (_e, key, text, files) => {
   const prompt = promptOf(text, files); if (!prompt) return;
   const r = runs.get(key);
-  if (!r) { if (queueOf(key).length) { const q = enqueue(key, { prompt, by: 'you', hop: 0 }); return q.error ? 'refused' : 'queued'; } startRun(key, prompt); return 'sent'; }
+  if (!r) { if (queueOf(key).length) { const q = enqueue(key, { prompt, by: 'you', hop: 0 }); return q.error ? 'refused' : 'queued'; } startRun(key, prompt, { force: true }); return 'sent'; }
   return sayNow(key, r, prompt);
 });
 ipcMain.handle('queue-send-now', (_e, key, id) => { // a waiting message goes now
@@ -668,7 +689,7 @@ ipcMain.handle('queue-send-now', (_e, key, id) => { // a waiting message goes no
   const [it] = q.splice(i, 1); if (!q.length && prefs.queue) delete prefs.queue[key];
   savePrefs(); pushQueue(key);
   const r = runs.get(key);
-  if (!r) { const st = startRun(key, it.prompt, it); return st.error ? 'refused' : 'sent'; }
+  if (!r) { const st = startRun(key, it.prompt, { ...it, force: true }); return st.error ? 'refused' : 'sent'; }
   return sayNow(key, r, it.prompt);
 });
 ipcMain.handle('unqueue', (_e, key, id) => { // take back a message that is still waiting
@@ -676,7 +697,7 @@ ipcMain.handle('unqueue', (_e, key, id) => { // take back a message that is stil
   const [it] = q.splice(i, 1); if (!q.length && prefs.queue) delete prefs.queue[key];
   savePrefs(); pushQueue(key); return it.by === 'you' ? it.prompt : '';
 });
-ipcMain.handle('stop', (_e, key) => runs.get(key)?.handle?.stop());
+ipcMain.handle('stop', (_e, key) => { runs.get(key)?.handle?.stop(); for (const rec of P.forKey(renamed.get(key) || key)) stopProc(rec); }); // the reply that runs, and helpers working between turns
 
 // ---------- runs ----------
 // One run = one message answered in one chat: one you typed, one from the queue, or one another chat
@@ -709,6 +730,21 @@ function startRun(key, prompt, opts = {}) {
   // and every Claude or GPT chat follows its own globe switch (src/browsers/policy.js).
   const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: prefs.chrome !== false });
   chat.chrome = bset.chrome; chat.browserTools = bset.tools; chat.effort = p.effort || '';
+  // A live Claude process of this chat (it outlives its turn while helpers work): the message goes into it when
+  // it was started with these same settings; with other settings it waits for the process to end (the helpers
+  // keep going); "send now" forces a restart (src/reuse.js).
+  const prevKey = mx && chat.sessionId && acct.engine === 'claude' ? acct.engine + ':' + chat.sessionId : key;
+  const prev = procs.get(prevKey); const pinfo = prev ? P.of(prev) : null;
+  const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: p.effort || '', chrome: chat.chrome, browserTools: chat.browserTools, cwd: chat.cwd };
+  let decision = decideStart({ canTake: !!(pinfo && prev.canTake && prev.canTake()), held: pinfo && pinfo.settings, want: settings, force: !!opts.force });
+  if (decision === 'queue') {
+    P.block(key);
+    if (opts.id) return { error: 'busy' }; // a message already waiting: it stays where it is
+    const note = queueNote(changedKeys(pinfo.settings, settings));
+    const q = enqueue(key, { prompt, by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note });
+    return q.error ? { error: q.error } : { queued: true };
+  }
+  P.unblock(key);
   if (fresh) browserTabs.delete(key); // a new chat starts without another new chat's last tab
   const entry = { live, handle: null, key, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false };
   if (mx) { // the turn is logged now (so its replies know who wrote them) and completed when the run ends
@@ -716,25 +752,41 @@ function startRun(key, prompt, opts = {}) {
     entry.turn = { at: live.startedAt, engine: acct.engine, accountId: acct.id, account: label(acct), model: p.model || (acct.engine === 'codex' ? engine.codexDefaultModel(root(), acct) : ''), sid: chat.sessionId, user: prompt.slice(0, 6000), reply: '', steps: [], stepCount: 0, pending: true };
     mixed.addTurn(mx, entry.turn);
   }
-  if (acct.engine === 'claude' && bridge.port) { // this run may use the chat tools: its own key to the app's bridge
-    entry.token = crypto.randomBytes(18).toString('hex');
-    entry.mcpFile = path.join(root(), 'runs', 'mcp-' + entry.token.slice(0, 12) + '.json');
-    chat.bridge = { port: bridge.port, token: entry.token, file: entry.mcpFile, browsers: bset.tools };
-    runTokens.set(entry.token, entry);
-  } else if (acct.engine === 'codex' && bset.tools && bridge.port) { // a GPT run gets the browser tools only (its key opens nothing else)
-    entry.token = crypto.randomBytes(18).toString('hex');
-    entry.toolset = 'browsers';
-    chat.bridge = { port: bridge.port, token: entry.token };
-    runTokens.set(entry.token, entry);
-  }
+  const giveToken = () => {
+    if (acct.engine === 'claude' && bridge.port) { // this run may use the chat tools: its own key to the app's bridge
+      entry.token = crypto.randomBytes(18).toString('hex');
+      entry.mcpFile = path.join(root(), 'runs', 'mcp-' + entry.token.slice(0, 12) + '.json');
+      chat.bridge = { port: bridge.port, token: entry.token, file: entry.mcpFile, browsers: bset.tools };
+      runTokens.set(entry.token, entry);
+    } else if (acct.engine === 'codex' && bset.tools && bridge.port) { // a GPT run gets the browser tools only (its key opens nothing else)
+      entry.token = crypto.randomBytes(18).toString('hex');
+      entry.toolset = 'browsers';
+      chat.bridge = { port: bridge.port, token: entry.token };
+      runTokens.set(entry.token, entry);
+    }
+  };
+  if (decision === 'reuse') { // same process, same key to the app's bridge and the same MCP file: its helpers may still call the tools
+    entry.token = pinfo.token; entry.mcpFile = pinfo.mcpFile; entry.helpers = pinfo.entry.helpers; entry.proc = pinfo;
+    if (entry.token) runTokens.set(entry.token, entry);
+  } else giveToken();
   runs.set(key, entry); pushLive(key); pushSessions();
-  const prev = procs.get(key);
+  if (decision === 'reuse') {
+    const was = pinfo.entry; entry.handle = prev; pinfo.entry = entry;
+    if (P.tryNext(prev, sendPrompt, (ev) => onRunEvent(entry, ev))) return { entry };
+    // The process closed just now and cannot take it: the message still goes, in a new process of its own.
+    pinfo.entry = was; entry.proc = null; entry.handle = null; entry.helpers = undefined;
+    runTokens.delete(entry.token); entry.token = null; entry.mcpFile = null;
+    decision = 'new'; giveToken();
+  }
   if (prev && prev.alive && prev.alive()) { try { prev.stop(); } catch { /* gone */ } }
   try { entry.handle = engine.run(root(), { acct, chat, prompt: sendPrompt }, (ev) => onRunEvent(entry, ev)); }
   catch (e) { finishRun(entry, { error: 'Could not start: ' + (e && e.message || e) }); return { error: String(e && e.message || e) }; }
+  if (acct.engine === 'claude') entry.proc = P.add({ key, entry, handle: entry.handle, token: entry.token, mcpFile: entry.mcpFile, settings });
   return { entry };
 }
 function onRunEvent(entry, ev) {
+  if (ev.kind === 'wake') { wakeRun(entry); return; }
+  if (ev.kind === 'bg' || ev.kind === 'task' || ev.kind === 'exit') { procEvent(entry, ev); return; }
   if (entry.done && ev.kind !== 'session') return;
   const live = entry.live; const acct = entry.acct;
   if (ev.kind === 'session') {
@@ -798,6 +850,9 @@ function adoptNewChat(entry, id) {
     if (runs.get(temp) === entry) runs.delete(temp);
     entry.key = found.key;
     if (!entry.done) runs.set(found.key, entry);
+    P.adopt(temp, found.key); send('agent-live', { key: temp, tasks: [] }); // the window forgets what it kept under the temporary key
+    const woke = entry.proc && entry.proc.entry; // a turn the process started by itself before the chat had its name
+    if (woke && woke !== entry && woke.key === temp) { woke.key = found.key; if (runs.get(temp) === woke) runs.delete(temp); if (!woke.done) runs.set(found.key, woke); }
     send('live', { key: temp, live: null });
     if (view?.key === temp) openChat(found.key);
     if (!entry.done) pushLive(found.key);
@@ -805,6 +860,55 @@ function adoptNewChat(entry, id) {
     for (const w of entry.waiters.splice(0)) w(found.key);
   }, 500);
 }
+function releaseRun(entry) {
+  if (entry.token) { runTokens.delete(entry.token); try { fs.unlinkSync(entry.mcpFile); } catch { /* gone */ } }
+  for (const h of entry.helpers || []) { try { h.stop(); } catch { /* gone */ } } // its helpers stop with it
+}
+// A turn Claude starts by itself (a helper finished and reported): a run of its own for the chat, on the same
+// process, so its reply, notification, unread mark and queue drain all work as for any run.
+function wakeRun(old) {
+  const info = old.proc; const h = old.handle;
+  const key = renamed.get(old.key) || old.key;
+  if (!info || !h || !h.rebind || info.handle !== h || runs.has(key)) return;
+  const o = old.live;
+  const live = { user: '', text: '', thinking: '', phase: 'thinking', prep: '', account: o.account, engine: o.engine, error: null, suggest: null, startedAt: Date.now(), step: null, running: [], sub: null, steps: 0, subSteps: 0, said: [], from: null };
+  const entry = { live, handle: h, key, acct: old.acct, p: old.p, cwd: old.cwd, from: null, reportBack: false, hop: 0, message: '', reply: '', waiters: [], done: false, proc: info, helpers: old.helpers, token: old.token, mcpFile: old.mcpFile };
+  if (old.mixed) {
+    const mx = mixed.get(old.mixed.id);
+    if (mx) {
+      entry.mixed = { ...old.mixed };
+      entry.turn = { at: live.startedAt, engine: old.acct.engine, accountId: old.acct.id, account: o.account, model: old.turn ? old.turn.model : '', sid: old.mixed.sid, user: '(helpers finished)', reply: '', steps: [], stepCount: 0, pending: true };
+      mixed.addTurn(mx, entry.turn);
+    }
+  }
+  if (entry.token) runTokens.set(entry.token, entry);
+  info.entry = entry;
+  h.rebind((ev) => onRunEvent(entry, ev));
+  runs.set(entry.key, entry); pushLive(entry.key); pushSessions();
+}
+// What the process says about its background work, and its end.
+function procEvent(entry, ev) {
+  const info = entry.proc; if (!info) return;
+  if (ev.kind === 'bg') {
+    P.setBg(info, ev.tasks);
+    pushSessions(); pushAgentLive(info);
+    if (!info.bg.length) restartIfIdle(); // the last helper ended: an update waiting for quiet can go now
+  } else if (ev.kind === 'task') {
+    P.setTask(info, ev); pushAgentLiveSoon(info);
+  } else if (ev.kind === 'exit') {
+    P.exit(info); pushAgentLive(info);
+    if (info.entry) releaseRun(info.entry);
+    if (info.token) { runTokens.delete(info.token); try { fs.unlinkSync(info.mcpFile); } catch { /* gone */ } }
+    pushSessions(); restartIfIdle();
+    setTimeout(pumpQueue, 300);
+  }
+}
+function restartIfIdle() { if (restartWhenIdle && !runs.size && !P.busy()) setTimeout(() => { if (!runs.size && !P.busy()) restartApp(); }, 3000); } // the update you asked for
+// What each background helper is doing, for the window's agents strip (at most once a second per chat).
+const agentLiveTimers = new Map();
+function agentLiveOf(info) { return P.liveOf(info.key).map((t) => ({ id: t.id, toolUseId: t.toolUseId || '', type: t.type || '', description: t.description || '', lastTool: t.lastTool || '', toolUses: t.toolUses || 0, tokens: t.tokens || 0, ms: t.ms || 0, status: t.status || '' })); }
+function pushAgentLive(info) { clearTimeout(agentLiveTimers.get(info)); agentLiveTimers.delete(info); send('agent-live', { key: info.key, tasks: agentLiveOf(info) }); }
+function pushAgentLiveSoon(info) { if (agentLiveTimers.has(info)) return; agentLiveTimers.set(info, setTimeout(() => pushAgentLive(info), 1000)); }
 function finishRun(entry, ev) {
   if (entry.done) return;
   entry.done = true;
@@ -815,10 +919,12 @@ function finishRun(entry, ev) {
   const live = entry.live; const acct = entry.acct; const key = entry.key;
   live.ask = null;
   if (runs.get(key) === entry) runs.delete(key);
-  if (entry.token) { runTokens.delete(entry.token); try { fs.unlinkSync(entry.mcpFile); } catch { /* gone */ } }
-  for (const h of entry.helpers || []) { try { h.stop(); } catch { /* gone */ } } // its helpers stop with it
+  // The process stays alive between turns while it may still have helpers (or takes a follow-up): its bridge key,
+  // MCP file and helpers stay until it exits (procEvent). Otherwise they end with the run, as before.
+  if (entry.proc && entry.handle && entry.handle.canTake && entry.handle.canTake()) entry.keepToken = true;
+  else releaseRun(entry);
   lastRunEnd.set(key, Date.now());
-  if (restartWhenIdle && !runs.size) setTimeout(() => { if (!runs.size) restartApp(); }, 3000); // the update you asked for
+  restartIfIdle();
   if (acct.engine === 'codex') refreshCodex(true); // after a GPT reply: the limits as Codex now has them
   if (acct.engine === 'antigravity') setTimeout(() => refreshGemini(true), 1500); // what that reply cost
   if (ev.error && ev.error !== 'Stopped.') {
@@ -892,7 +998,7 @@ function startBridge() {
     req.on('end', async () => {
       let m; try { m = JSON.parse(body); } catch { reply(400, { error: 'bad request' }); return; }
       const entry = runTokens.get(String(m.token || ''));
-      if (!entry || entry.done) { reply(403, { error: 'This run is no longer running in Tasmeer Multi.' }); return; }
+      if (!entry || (entry.done && !entry.keepToken)) { reply(403, { error: 'This run is no longer running in Tasmeer Multi.' }); return; }
       try { reply(200, await bridgeTool(entry, String(m.tool || ''), m.args || {})); }
       catch (e) { reply(200, { error: String(e && e.message || e) }); }
     });
@@ -995,6 +1101,7 @@ function sendMessageTool(entry, args) {
   if (!runs.has(s.key) && !queueOf(s.key).length && !busyElsewhere(s)) {
     const st = startRun(s.key, item.prompt, item);
     if (st.error) return { error: `Could not start it in "${t}": ${st.error}` };
+    if (st.queued) return { text: `Queued. "${t}" (${s.key}) still has background helpers working with other settings; it gets your message when they are done.${reportBack ? ' Its final reply comes back to this chat when it finishes.' : ''}` };
     return { text: `Sent. "${t}" (${s.key}) is working on it now in Tasmeer Multi.${reportBack ? ' Its final reply comes back to this chat as a new message after it finishes (after this turn ends).' : ''}` };
   }
   const q = enqueue(s.key, item); if (q.error) return { error: q.error };
@@ -1107,7 +1214,7 @@ function enqueue(key, item) {
   if (!prefs.queue) prefs.queue = {};
   const q = prefs.queue[key] || (prefs.queue[key] = []);
   if (q.length >= 20) return { error: 'That chat already has 20 messages waiting.' };
-  const it = { id: newId(), at: Date.now(), by: item.by || 'chat', prompt: item.prompt, from: item.from || null, hop: item.hop || 0, reportBack: !!item.reportBack, message: item.message || '' };
+  const it = { id: newId(), at: Date.now(), by: item.by || 'chat', prompt: item.prompt, from: item.from || null, hop: item.hop || 0, reportBack: !!item.reportBack, message: item.message || '', note: item.note || '' };
   q.push(it); savePrefs(); pushQueue(key); pushSessions(); setTimeout(pumpQueue, 50);
   return { queued: q.length, item: it };
 }
@@ -1120,6 +1227,7 @@ function pumpQueue() {
     if (real && real !== key) { prefs.queue[real] = [...queueOf(real), ...q]; delete prefs.queue[key]; savePrefs(); continue; }
     if (key.startsWith('new')) { if (Date.now() - q[0].at > 10 * 60000) { delete prefs.queue[key]; savePrefs(); } continue; } // waits for its chat to get its key
     if (runs.has(key)) continue;
+    if (P.isBlocked(key)) continue; // its live process still has helpers and was started with other settings: goes when it exits
     const s = sessions.find((x) => x.key === key);
     if (!s) { // its chat vanished (deleted): tell whoever sent it, then drop it
       if (Date.now() - q[0].at > 5 * 60000) { const it = q.shift(); savePrefs(); undelivered(it, key, 'the chat is gone'); pushQueue(key); }
@@ -1167,8 +1275,9 @@ function restartApp() {
   app.relaunch(); app.exit(0);
 }
 ipcMain.handle('restart', (_e, whenIdle) => {
-  if (runs.size && whenIdle !== false) { restartWhenIdle = true; send('update', { ready: true, waiting: true }); return 'waiting'; }
+  if ((runs.size || P.busy()) && whenIdle !== false) { restartWhenIdle = true; send('update', { ready: true, waiting: true }); return 'waiting'; }
   for (const r of runs.values()) r.handle?.stop();
+  stopAllProcs(); killProcsNow();
   restartApp(); return 'now';
 });
 // Your answer to what a run asked. The reply sent to Claude Code is built here from the stored request,
@@ -1285,7 +1394,7 @@ function createWindow() {
   const remember = () => { if (!win.isMaximized() && !win.isMinimized()) { prefs.bounds = win.getBounds(); savePrefs(); } };
   win.on('resize', remember); win.on('move', remember);
   win.on('focus', () => { win.flashFrame(false); if (view) markRead(view.key); if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); }); // back at the window: fresh numbers
-  win.on('close', () => { voice.stopSpeaking(); for (const r of runs.values()) r.handle?.stop(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); });
+  win.on('close', () => { voice.stopSpeaking(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); });
 
   if (process.env.CLAUDE_MULTI_SHOT) { // test hook: run page steps, then screenshot and quit
     const [out, wait] = process.env.CLAUDE_MULTI_SHOT.split('|');
@@ -1310,4 +1419,4 @@ app.whenReady().then(() => {
   createWindow();
 });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { if (browsers) browsers.stop(); });
+app.on('will-quit', () => { stopAllProcs(); killProcsNow(); if (browsers) browsers.stop(); });
