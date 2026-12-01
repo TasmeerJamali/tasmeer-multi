@@ -1,0 +1,119 @@
+// The Stop pill and the glow in a real browser (Dec 2, 2026): while a chat works in a tab the page shows
+// "<Claude|GPT> is working here" with a Stop button at the bottom centre and a thin glow in the chat's colour. Both
+// hide for screenshots and never show up in reads; Stop counts only for a real click, and never while the
+// extension sends its own input. Runs only with TM_E2E=1.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const os = require('node:os');
+const path = require('node:path');
+const { startE2E } = require('./helpers/e2e.cjs');
+const { pixelsOfRow } = require('./helpers/image.cjs');
+
+const SKIP = !process.env.TM_E2E;
+const REASON = 'The user pressed Stop on the page.';
+let e2e; const stops = [];
+test.before(async () => { if (SKIP) return; e2e = await startE2E({ port: 47917 }); e2e.hub.on('stop', (s) => stops.push(s)); });
+test.after(async () => { if (SKIP) return; await e2e.stop(); });
+test.beforeEach(() => { stops.length = 0; });
+const tool = (name, args) => e2e.tool(name, args);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const orange = ([r, , b]) => r - b > 40; // tinted with the Claude colour (#d97757) on a white page, even blended by the glow
+// the pill, as the page sees it (it lives in the pointer's open shadow root)
+const pill = (page) => page.evaluate(() => {
+  const h = document.querySelector('tm-pointer'); const r = h && h.shadowRoot;
+  if (!r) return null;
+  const p = r.querySelector('.pill'); const g = r.querySelector('.glow'); const b = p.getBoundingClientRect();
+  return { text: p.textContent, shown: !p.hidden, glow: !g.hidden, x: b.left, y: b.top, w: b.width, h: b.height, none: getComputedStyle(p).pointerEvents };
+});
+const stopButton = (page) => page.evaluate(() => { const b = document.querySelector('tm-pointer').shadowRoot.querySelector('.stop').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+const until = async (fn, ms, what) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('timed out waiting for ' + what); await sleep(100); } };
+
+test('a chat at work shows the pill with its name', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-stop.html', 'pill');
+  await tool('browser_read');
+  const p = await pill(page);
+  assert.ok(p && p.shown && p.glow, JSON.stringify(p));
+  assert.match(p.text, /Claude is working here/);
+  assert.match(p.text, /Stop/);
+  const vw = page.viewportSize();
+  assert.ok(Math.abs(p.x + p.w / 2 - vw.width / 2) <= 2, 'bottom centre: ' + JSON.stringify(p));
+  assert.ok(p.y + p.h <= vw.height && p.y > vw.height - 80, 'at the bottom: ' + JSON.stringify(p));
+  await tool('browser_close', { tab });
+});
+
+test('the pill and the glow never show in screenshots or reads', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-stop.html', 'shots');
+  const read = (await tool('browser_read')).text;
+  assert.doesNotMatch(read, /working here/);
+  assert.doesNotMatch(read, /button "Stop"/);
+  const vw = page.viewportSize();
+  // positive control: the browser's own picture of the page does show the pill and the glow
+  const own = path.join(os.tmpdir(), 'tm-stop-own.png');
+  await page.screenshot({ path: own });
+  const rowY = Math.round((await pill(page)).y + 12);
+  assert.ok((await pixelsOfRow(e2e.ctx, own, 0, rowY, vw.width)).some(orange), 'the pill is in the page\'s own picture');
+  assert.ok(orange((await pixelsOfRow(e2e.ctx, own, 0, 360, 1))[0]), 'and so is the glow at the edge');
+  const shot = await tool('browser_screenshot');
+  assert.ok(shot.image, JSON.stringify(shot));
+  const w = Number(/\((\d+)x(\d+)\)/.exec(shot.text)[1]); const k = w / vw.width;
+  const row = await pixelsOfRow(e2e.ctx, shot.image, 0, Math.round(rowY * k), w);
+  assert.ok(!row.some(orange), 'no pill in the screenshot');
+  assert.ok(!orange((await pixelsOfRow(e2e.ctx, shot.image, 0, Math.round(360 * k), 1))[0]), 'no glow in the screenshot');
+  assert.equal((await pill(page)).shown, true, 'and they are back after it');
+  await tool('browser_close', { tab });
+});
+
+test('the pill and the glow go 6 s after the last command', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-stop.html', 'idle');
+  await tool('browser_read');
+  await sleep(5000);
+  assert.equal((await pill(page)).shown, true, 'still there after 5 s');
+  await until(async () => !(await pill(page)).shown, 3000, 'the pill to go');
+  assert.equal((await pill(page)).glow, false);
+  await tool('browser_close', { tab });
+});
+
+test('pressing Stop on the page stops the chat\'s commands there', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-stop.html', 'stop');
+  await tool('browser_read');
+  const running = tool('browser_wait', { text: 'a text that never appears', seconds: 20 });
+  const queued = tool('browser_read');
+  await sleep(1200);
+  const b = await stopButton(page);
+  await page.mouse.click(b.x, b.y);
+  const [r1, r2] = await Promise.all([running, queued]);
+  assert.equal(r1.error, REASON);
+  assert.equal(r2.error, REASON);
+  await until(() => stops.length, 3000, 'the stop event');
+  assert.deepEqual(stops, [{ id: 'test:Default', tabId: tab }]);
+  await until(async () => !(await pill(page)).shown, 3000, 'the pill to go');
+  const after = await tool('browser_read'); // the browser stays switched on
+  assert.ok(after.text, JSON.stringify(after));
+  await tool('browser_close', { tab });
+});
+
+test('a chat\'s own click under the pill does not press Stop', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-stop.html', 'under');
+  await tool('browser_read');
+  const p = await pill(page);
+  const b = await page.evaluate(() => { const r = document.getElementById('under').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  assert.ok(b.x >= p.x && b.x <= p.x + p.w && b.y >= p.y && b.y <= p.y + p.h, 'the button really is under the pill');
+  const r = await tool('browser_click', { name: 'Under the pill' });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(await page.textContent('#out'), 'clicked under');
+  await sleep(500);
+  assert.deepEqual(stops, [], 'no Stop');
+  assert.notEqual((await pill(page)).none, 'none', 'and the pill takes the mouse again afterwards');
+  await tool('browser_close', { tab });
+});
+
+test('a script on the page cannot press Stop', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-stop.html', 'script');
+  await tool('browser_read');
+  await page.evaluate(() => document.querySelector('tm-pointer').shadowRoot.querySelector('.stop').click());
+  await page.evaluate(() => document.querySelector('tm-pointer').shadowRoot.querySelector('.stop').dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })));
+  await sleep(800);
+  assert.deepEqual(stops, []);
+  assert.equal((await pill(page)).shown, true, 'the pill is still there');
+  await tool('browser_close', { tab });
+});

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stop</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; height: 2000px; }
+  #under { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); width: 120px; height: 36px; }
+</style>
+</head>
+<body>
+<!-- A made-up page for the Stop pill tests: a button at the bottom centre, right where the pill sits. -->
+<p>Some text to read.</p>
+<button id="under" type="button" onclick="document.getElementById('out').textContent = 'clicked under'">Under the pill</button>
+<div id="out"></div>
+</body>
+</html>

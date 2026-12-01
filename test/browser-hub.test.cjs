@@ -152,6 +152,15 @@ test('answers pings with pong', async () => {
   } finally { await h.stop(); }
 });
 
+test('a stop message from the extension becomes a stop event', async () => {
+  const h = makeHub(); const port = await h.start();
+  try {
+    const ws = await browser(port, A);
+    const stop = once(h, 'stop'); ws.send(JSON.stringify({ t: 'stop', tabId: 9 }));
+    assert.deepEqual(await stop, { id: 'chrome:Default', tabId: 9 });
+  } finally { await h.stop(); }
+});
+
 test('bye and canceled are reported', async () => {
   const h = makeHub(); const port = await h.start();
   try {

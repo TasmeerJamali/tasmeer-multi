@@ -20,7 +20,7 @@ function older(a, b) {
   return false;
 }
 
-function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, onChange = () => {}, log = () => {}, loadWs = () => require('ws'), makeHub = createHub, now = Date.now }) {
+function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, onChange = () => {}, onStop = () => {}, log = () => {}, loadWs = () => require('ws'), makeHub = createHub, now = Date.now }) {
   const storeFile = path.join(userData, 'browsers.json');
   const shotsDir = path.join(userData, 'browser-shots');
   const manifest = JSON.parse(fs.readFileSync(path.join(srcExtDir, 'manifest.json'), 'utf8'));
@@ -29,6 +29,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
   let profiles = [];
   let hub = null;
   let note = '';
+  const lastChat = new Map(); // `${browser id}:${tab id}` -> the chat that last used that tab (Stop on the page stops its run)
   const stopped = new Set(); // browsers the user stopped with Cancel on the bar: the next tool error says so
 
   const rescan = () => { try { profiles = findProfiles() || []; } catch (e) { log('browsers: could not list profiles: ' + e.message); profiles = []; } };
@@ -57,6 +58,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     h.on('hello', ({ id, version }) => { const e = store.profiles[id]; if (e) { e.seenAt = now(); e.version = version; e.pausedAt = null; save(); } changed(); });
     h.on('gone', () => changed());
     h.on('bye', ({ id, reason }) => { const e = store.profiles[id]; if (e && reason === 'paused') { e.pausedAt = now(); save(); } changed(); });
+    h.on('stop', ({ id, tabId }) => { const ck = lastChat.get(`${id}:${tabId}`); if (ck) { try { onStop(ck); } catch (e) { log('browsers: ' + e.message); } } });
     h.on('canceled', ({ id }) => { const e = store.profiles[id]; if (e) { e.allowed = false; save(); } stopped.add(id); changed(); });
     try { await h.start(); hub = h; note = ''; } catch (e) { note = String(e && e.message || e); log('browsers: ' + note); }
     changed();
@@ -107,10 +109,14 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     save(); changed();
   }
 
-  // who: { name, color } of the chat acting (its pointer's tag); ask: how the app asks the user in that chat's window
-  async function tool(run, name, args, who, { ask } = {}) {
+  // who: { name, color } of the chat acting (its pointer's tag); ask: how the app asks the user in that chat's window;
+  // chatKey: that chat, so that Stop on a page stops its run (onStop(chatKey))
+  async function tool(run, name, args, who, { ask, chatKey } = {}) {
     if (note) return { error: note };
-    const r = await runTool({ hub, rows: state().rows, run, shotsDir, now, who, ask, allowAlways: allowSite }, name, args);
+    const mark = (id, tabId) => { if (chatKey && tabId !== undefined && tabId !== null) lastChat.set(`${id}:${tabId}`, chatKey); };
+    // every command a chat sends to a tab (and the tab it answers with) makes that chat the tab's last user
+    const seen = hub && chatKey ? { command: async (id, cmd, a, o) => { if (a) mark(id, a.tab); const d = await hub.command(id, cmd, a, o); if (d && d.tab) mark(id, d.tab.id); return d; }, isConnected: (id) => hub.isConnected(id), versionOf: (id) => hub.versionOf(id) } : hub;
+    const r = await runTool({ hub: seen, rows: state().rows, run, shotsDir, now, who, ask, allowAlways: allowSite }, name, args);
     if (r && r.error) {
       for (const id of [...stopped]) {
         const label = labelFor(id);

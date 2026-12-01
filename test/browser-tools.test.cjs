@@ -181,14 +181,14 @@ test('browser_list shows each connected browser with its tabs and the others in 
   assert.deepEqual(hub.calls.map((x) => x.id), ['chrome:Default', 'edge:Default']);
 });
 
-test("the chat's engine rides along with acting commands only", async () => {
+test("the chat's engine rides along with every page command, not list, open or close", async () => {
   const who = { name: 'Claude', color: '#d97757' };
   const hub = fakeHub({ list: () => ({ tabs: [] }), wait: () => ({ tab: TAB, ready: true, waitedMs: 10 }), close: () => ({}), shot: () => ({ tab: TAB, jpeg: '', width: 1, height: 1, scale: 1 }) });
   const c = ctx([personal], hub, { who });
   for (const [tool, args] of [['browser_click', { element: 2 }], ['browser_type', { text: 'hi' }], ['browser_keys', { keys: 'Enter' }], ['browser_scroll', { direction: 'down' }],
     ['browser_read', {}], ['browser_open', { url: 'https://example.com' }], ['browser_screenshot', {}], ['browser_list', {}], ['browser_wait', {}], ['browser_close', { tab: 5 }]]) await runTool(c, tool, args);
   const carried = hub.calls.filter((x) => x.args && x.args.who).map((x) => x.cmd);
-  assert.deepEqual(carried, ['click', 'type', 'keys', 'scroll']);
+  assert.deepEqual(carried, ['click', 'type', 'keys', 'scroll', 'read', 'shot', 'wait']);
   assert.deepEqual(hub.calls[0].args.who, who);
 });
 

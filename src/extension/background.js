@@ -24,6 +24,10 @@ const queues = new Map();   // tab id -> the promise of its last command
 const attached = new Map(); // tab id -> the timer that lets the debugger go
 const scales = new Map();   // tab id -> picture pixels per CSS pixel, from its last screenshot
 const started = new Map();  // tab id -> when its running command began (for the tabs that command opened)
+const stopGens = new Map(); // tab id -> how many times the person pressed Stop on its page (a queued command checks it)
+const stopWaits = new Map(); // tab id -> reject functions of its queued and running commands
+const whoOf = new Map();    // tab id -> the chat that last acted there (the pill names it)
+const STOP_SENTENCE = 'The user pressed Stop on the page.';
 const born = [];            // the last tabs opened by another tab: { id, opener, at }
 chrome.tabs.onCreated.addListener((t) => { if (t.openerTabId !== undefined && t.openerTabId !== null) { born.push({ id: t.id, opener: t.openerTabId, at: Date.now() }); if (born.length > 50) born.shift(); } });
 
@@ -163,13 +167,15 @@ async function runCommand(cmd, args) {
   const onPage = cmd !== 'open' && cmd !== 'close' && cmd !== 'wait' && cmd !== 'where';
   return enqueue(tabId, () => withLimit(tabId, cmd, async () => {
     started.set(tabId, Date.now());
+    if (args.who) whoOf.set(tabId, args.who);
     if (onPage) await ready(tabId);
+    if ((onPage || cmd === 'wait') && whoOf.has(tabId)) await pointerCall(tabId, 'working', whoOf.get(tabId)); // the pill and the glow
     // the app asked the user about the site this tab was on; if the tab is on another one by now, do nothing (it asks again)
     if (args.expectSite !== undefined && args.expectSite !== null && cmd !== 'open' && cmd !== 'close' && cmd !== 'where') {
       const site = hostSite((await tabInfo(tabId)).url);
       if (site !== args.expectSite) throw new Error(`The page moved to ${site || 'a page that never asks'}; try again.`);
     }
-    return fn(tabId, args);
+    try { return await fn(tabId, args); } finally { if ((onPage || cmd === 'wait') && whoOf.has(tabId)) await pointerCall(tabId, 'idle'); } // they stay 6 s more
   }, args));
 }
 async function resolveTab(tab) {
@@ -182,11 +188,30 @@ async function resolveTab(tab) {
   try { await chrome.tabs.get(id); } catch { throw new Error(`Tab ${tab} is not open any more.`); }
   return id;
 }
+// Stop on the page (userStop) rejects the commands of this tab that are queued or running, at once; a queued one
+// never starts, and the running one fails at its next debugger call (the debugger is let go of).
 function enqueue(tabId, fn) {
+  const gen = stopGens.get(tabId) || 0;
   const prev = queues.get(tabId) || Promise.resolve();
-  const next = prev.then(fn, fn);
-  queues.set(tabId, next.then(() => {}, () => {}));
-  return next;
+  let giveUp; const stopped = new Promise((_resolve, reject) => { giveUp = reject; });
+  const waits = stopWaits.get(tabId) || new Set(); stopWaits.set(tabId, waits); waits.add(giveUp);
+  const run = () => { if ((stopGens.get(tabId) || 0) !== gen) throw new Error(STOP_SENTENCE); return fn(); };
+  const work = prev.then(run, run);
+  queues.set(tabId, work.then(() => {}, () => {}));
+  return Promise.race([work, stopped]).finally(() => { waits.delete(giveUp); });
+}
+async function userStop(tabId) {
+  stopGens.set(tabId, (stopGens.get(tabId) || 0) + 1);
+  for (const giveUp of [...(stopWaits.get(tabId) || [])]) giveUp(new Error(STOP_SENTENCE));
+  send({ t: 'stop', tabId }); // the app stops the chat's run without waiting for the rest
+  queues.delete(tabId); // what comes next does not wait for work that was given up on; it has no debugger to use
+  await detach(tabId);
+  await pointerCall(tabId, 'off');
+}
+// The pill and the glow take no mouse while the extension sends its own: its click on a spot under the pill is the page's
+async function withInput(tabId, fn) {
+  await pointerCall(tabId, 'inputBusy', true);
+  try { return await fn(); } finally { await pointerCall(tabId, 'inputBusy', false); }
 }
 async function tabInfo(tabId) {
   try { const t = await chrome.tabs.get(tabId); return { id: t.id, title: t.title || '', url: t.url || t.pendingUrl || '' }; }
@@ -400,7 +425,7 @@ async function click(tabId, { n, name, x, y, button, count, modifiers, who }) {
   if (kind === 'right') await inPage(tabId, 'lastMenu', [], at.frameId || 0).catch(() => null); // makes sure the page script listens for the menu
   const t0 = Date.now();
   await pointerCall(tabId, 'press');
-  await mouse(tabId, { x: at.x, y: at.y, button: kind, count: times, modifiers: mask });
+  await withInput(tabId, () => mouse(tabId, { x: at.x, y: at.y, button: kind, count: times, modifiers: mask }));
   let menu;
   if (kind === 'right') { // did the page open a menu of its own? (the browser's own menu is not drawn in the page)
     await new Promise((r) => setTimeout(r, 60));
@@ -415,7 +440,7 @@ async function hover(tabId, { n, name, x, y, who }) {
   await guard(tabId);
   if (await attach(tabId)) await new Promise((r) => setTimeout(r, 150));
   const at = await pointAt(tabId, { n, name, x, y }, 'hover over', who);
-  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+  await withInput(tabId, () => cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y }));
   await new Promise((r) => setTimeout(r, 150)); // a menu that opens on hover needs a moment to show
   touch(tabId);
   return { tab: await tabInfo(tabId), target: at.desc };
@@ -429,7 +454,7 @@ async function dragCmd(tabId, { from, to, who }) {
   const b = await locateTarget(tabId, to, { gently: true }); // found after the start: scrolling to the start may have moved it
   if (!b) throw new Error(noTarget('drag to'));
   await pointerCall(tabId, 'press');
-  const { html5 } = await drag(tabId, a, b, who);
+  const { html5 } = await withInput(tabId, () => drag(tabId, a, b, who));
   const after = await settleAfter(tabId, before);
   touch(tabId);
   return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}), from: a.desc, to: b.desc, html5 };
@@ -472,7 +497,7 @@ async function upload(tabId, { n, name, files, who }) {
     await cdp(tabId, 'Page.enable');
     await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: true }); intercepting = true;
     await pointerCall(tabId, 'press');
-    await mouse(tabId, { x: at.x, y: at.y, button: 'left', count: 1, modifiers: 0 });
+    await withInput(tabId, () => mouse(tabId, { x: at.x, y: at.y, button: 'left', count: 1, modifiers: 0 }));
     const c = await chooser;
     if (c.mode === 'selectSingle' && list.length > 1) throw new Error('That upload button takes one file; give one path.');
     if (!c.backendNodeId) throw new Error('This browser did not say which file box the page opened, so the upload cannot go in; update the browser.');
@@ -573,7 +598,7 @@ async function scroll(tabId, { direction, amount, n, name, x, y, who }) {
   const sideways = direction === 'left' || direction === 'right';
   const dist = Math.max(1, Math.round(Number(amount) || (sideways ? vp.clientWidth : vp.clientHeight) * 0.85));
   const dy = sideways ? 0 : direction === 'up' ? -dist : dist; const dx = !sideways ? 0 : direction === 'left' ? -dist : dist;
-  await cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: px, y: py, deltaX: dx, deltaY: dy });
+  await withInput(tabId, () => cdp(tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: px, y: py, deltaX: dx, deltaY: dy }));
   // a wheel scroll glides for a moment: read the state every 60 ms until it has stopped (two equal reads after a
   // change), or nothing moved for 300 ms, or 1.2 s have passed
   const sig = (st) => JSON.stringify([st.winY, st.winX, st.pane && st.pane.top, st.pane && st.pane.left, st.topY, st.topX]);
@@ -679,13 +704,17 @@ chrome.debugger.onDetach.addListener((src, reason) => {
   clearTimeout(attached.get(src.tabId)); attached.delete(src.tabId);
   if (reason === 'canceled_by_user') send({ t: 'canceled', tabId: src.tabId }); // the person clicked Cancel on the bar
 });
-chrome.tabs.onRemoved.addListener((tabId) => { clearTimeout(attached.get(tabId)); attached.delete(tabId); queues.delete(tabId); scales.delete(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { clearTimeout(attached.get(tabId)); attached.delete(tabId); queues.delete(tabId); scales.delete(tabId); stopGens.delete(tabId); stopWaits.delete(tabId); whoOf.delete(tabId); });
 chrome.runtime.onStartup.addListener(() => { connect(); });
 chrome.runtime.onInstalled.addListener(() => { connect(); });
 chrome.alarms.create('tm-link', { periodInMinutes: 0.5 }); // wakes this worker to reconnect when the app comes back
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'tm-link') connect(); });
-chrome.runtime.onMessage.addListener((msg, _sender, reply) => { // from the popup
+chrome.runtime.onMessage.addListener((msg, sender, reply) => { // from the popup, and the Stop button in a page
   (async () => {
+    if (msg && msg.type === 'tm-stop') { // only this extension's own script, in a tab
+      if (sender && sender.id === chrome.runtime.id && sender.tab && sender.tab.id !== undefined) await userStop(sender.tab.id);
+      return { ok: true };
+    }
     if (msg && msg.type === 'status') {
       let label = pairing && pairing.label;
       if (!label) { try { label = (await loadPairing()).label; } catch { /* never plugged in */ } }

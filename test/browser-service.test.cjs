@@ -31,12 +31,12 @@ function hubs({ startError, answer } = {}) {
   };
   return { make, made };
 }
-function service({ hub = {}, loadWs, userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-svc-')) } = {}) {
+function service({ hub = {}, loadWs, onStop, userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-svc-')) } = {}) {
   const clip = []; const launched = []; const changes = []; const h = hubs(hub);
   const s = createBrowsers({
     userData, srcExtDir: SRC, findProfiles: () => PROFILES,
     clipboard: { writeText: (t) => clip.push(t) }, launch: (exe, args) => launched.push([exe, args]),
-    onChange: (st) => changes.push(st), log: () => {},
+    onChange: (st) => changes.push(st), onStop, log: () => {},
     loadWs: loadWs || (() => ({ WebSocketServer: function Fake() {} })), makeHub: h.make,
   });
   return { s, userData, clip, launched, changes, h };
@@ -208,4 +208,23 @@ test('the chat tool asks through the app and "Always allow" lands in the store',
   assert.ok(r.text, JSON.stringify(r));
   assert.equal(asked[0].site, 'app.example.com');
   assert.deepEqual(rowOf(s, 'chrome:Default').sites, ['app.example.com']);
+});
+
+test('Stop names the chat that last used that tab', async () => {
+  const stops = [];
+  const { s, h } = service({ onStop: (ck) => stops.push(ck) });
+  await s.start();
+  await s.connect('chrome:Default');
+  h.made[0].hello('chrome:Default');
+  const who = { name: 'Claude', color: '#d97757' };
+  await s.tool({}, 'browser_read', {}, who, { chatKey: 'chat-a' });
+  await s.tool({}, 'browser_read', {}, who, { chatKey: 'chat-b' });
+  h.made[0].emit('stop', { id: 'chrome:Default', tabId: 1 });
+  assert.deepEqual(stops, ['chat-b'], 'the chat that used the tab last, not the first');
+  await s.tool({}, 'browser_read', {}, who, { chatKey: 'chat-a' });
+  h.made[0].emit('stop', { id: 'chrome:Default', tabId: 1 });
+  assert.deepEqual(stops, ['chat-b', 'chat-a']);
+  h.made[0].emit('stop', { id: 'chrome:Default', tabId: 77 });
+  h.made[0].emit('stop', { id: 'edge:Default', tabId: 1 });
+  assert.equal(stops.length, 2, 'a tab no chat used, or another browser, stops nothing');
 });
