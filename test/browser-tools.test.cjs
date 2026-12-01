@@ -86,7 +86,7 @@ test('the run keeps using the tab it opened', async () => {
   const hub = fakeHub({ open: () => ({ tab: { id: 41, title: 'Example', url: 'https://example.com/' }, loading: false }), read: (_id, a) => ({ tab: { ...TAB, id: a.tab }, text: '', cut: false, elements: [] }) });
   const c = ctx([personal], hub);
   const opened = await runTool(c, 'browser_open', { url: 'https://example.com' });
-  assert.equal(opened.text, "Chrome 'Personal': opened tab 41: \"Example\" https://example.com/");
+  assert.equal(opened.text, "Chrome 'Personal': opened tab 41 in the background: \"Example\" https://example.com/");
   assert.deepEqual(hub.calls[0], { id: 'chrome:Default', cmd: 'open', args: { url: 'https://example.com' }, timeoutMs: 50000 }); // a new tab: no tab sent
   assert.equal(c.run.browserTabs.get('chrome:Default'), 41);
   await runTool(c, 'browser_read', {});
@@ -626,4 +626,12 @@ test('browser_dialog can be a step of a batch', async () => {
   const r = await runTool(ctx([personal], hub), 'browser_batch', { steps: [{ tool: 'browser_dialog', args: { accept: true } }] });
   assert.ok(!r.error, JSON.stringify(r));
   assert.deepEqual(hub.calls.map((x) => x.cmd), ['dialog']);
+});
+
+test('browser_open says "in the background" unless the tab was shown', async () => {
+  const hub = fakeHub({ open: () => ({ tab: { id: 41, title: 'Example', url: 'https://example.com/' }, loading: false }) });
+  const c = ctx([personal], hub);
+  const shown = await runTool(c, 'browser_open', { url: 'https://example.com', show: true });
+  assert.equal(shown.text, "Chrome 'Personal': opened and showed tab 41: \"Example\" https://example.com/");
+  assert.equal(hub.calls[0].args.show, true);
 });

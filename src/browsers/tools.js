@@ -264,7 +264,7 @@ async function runStep(c, tool, args = {}) {
   const t = data.tab || {};
   if (cmd === 'close') { if (run.browserTabs.get(r.id) === sent.tab) run.browserTabs.delete(r.id); return { text: `${r.label}: closed tab ${sent.tab}.` }; }
   if (t.id !== undefined && t.id !== null) run.browserTabs.set(r.id, t.id);
-  if (cmd === 'open') return { text: `${r.label}: opened tab ${t.id}: ${where(t)}${data.loading ? ' (still loading)' : ''}` };
+  if (cmd === 'open') return { text: `${r.label}: ${sent.show === true ? `opened and showed tab ${t.id}` : `opened tab ${t.id} in the background`}: ${where(t)}${data.loading ? ' (still loading)' : ''}` };
   if (cmd === 'read') return { text: formatRead(r.label, data) };
   if (cmd === 'find') return { text: formatFind(r.label, { ...data, query: sent.text }) };
   if (cmd === 'shot') {

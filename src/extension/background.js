@@ -30,7 +30,7 @@ const started = new Map();  // tab id -> when its running command began (for the
 // The last tabs opened by another tab: { id, opener, at }. A tab is attributed to an action by its opener and the time, not by
 // cause: a tab the user (or an unrelated page script) opens from the same tab while the action runs is reported as opened by it.
 const born = [];
-chrome.tabs.onCreated.addListener((t) => { if (t.openerTabId !== undefined && t.openerTabId !== null) { born.push({ id: t.id, opener: t.openerTabId, at: Date.now() }); if (born.length > 50) born.shift(); } });
+chrome.tabs.onCreated.addListener((t) => { if (t.openerTabId !== undefined && t.openerTabId !== null) { born.push({ id: t.id, opener: t.openerTabId, windowId: t.windowId, at: Date.now() }); if (born.length > 50) born.shift(); } });
 
 // ---------- the link ----------
 async function loadPairing() { const r = await fetch(chrome.runtime.getURL('pairing.json'), { cache: 'no-store' }); return r.json(); }
@@ -224,7 +224,14 @@ async function settleAfter(tabId, before) {
   const w = dialogOpens(tabId); // a dialog ends the watch at once: the page is held up by it
   try { await Promise.race([new Promise((r) => setTimeout(r, 120)), w.promise]); } finally { chrome.tabs.onUpdated.removeListener(onUpd); w.stop(); }
   const opened = [];
-  for (const { id } of born.filter((b) => b.opener === tabId && b.at >= since)) { await waitLoad(id, 1500); try { opened.push(await tabInfo(id)); } catch { /* closed again */ } }
+  // A page in a background tab that opens a new tab gets it brought to the front by Chrome, and Chrome then names the tab that was
+  // in front as the opener: those are this action's too, and the tab that was in front is given back (never takes the screen).
+  let own = null; try { own = (await chrome.tabs.get(tabId)).windowId; } catch { /* closed */ }
+  for (const b of born.filter((x) => x.at >= since && (x.opener === tabId || (own !== null && x.windowId === own && x.opener !== undefined)))) {
+    await waitLoad(b.id, 1500);
+    try { opened.push(await tabInfo(b.id)); } catch { continue; /* closed again */ }
+    if (b.opener !== tabId) { try { if ((await chrome.tabs.get(b.id)).active) await chrome.tabs.update(b.opener, { active: true }); } catch { /* it is gone */ } }
+  }
   const extra = () => ({ ...(opened.length ? { opened } : {}), ...(openDialog(tabId) ? { dialog: dialogWords(openDialog(tabId)) } : {}) });
   if (openDialog(tabId)) return { navigated: false, ...extra() };
   let t; try { t = await chrome.tabs.get(tabId); } catch { return { navigated: false, ...extra() }; }
@@ -273,15 +280,20 @@ function hostSite(url) {
 }
 // Where a tab is now (its address), without waiting for it to load: the app asks the user about a new site first.
 async function where(tabId) { return { tab: await tabInfo(tabId) }; }
-async function open(tabId, { url }) {
+// Never takes the screen (spec 5.11): a new tab opens in the background (active: false), a new window unfocused, and an
+// existing tab is given its address without being activated; only show: true brings the tab (and its window) forward.
+async function open(tabId, { url, show }) {
   url = normalizeUrl(url);
   let id = tabId;
   if (id === null) {
     let win = null;
     try { win = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }); } catch { /* no window */ }
-    if (win) { const t = await chrome.tabs.create({ windowId: win.id, url, active: true }); id = t.id; await intoGroup(id, win.id); }
-    else { const w = await chrome.windows.create({ url, focused: true }); id = w.tabs[0].id; await intoGroup(id, w.id); }
-  } else await chrome.tabs.update(id, { url, active: true });
+    if (win) { const t = await chrome.tabs.create({ windowId: win.id, url, active: show === true }); id = t.id; await intoGroup(id, win.id); }
+    else { const w = await chrome.windows.create({ url, focused: show === true }); id = w.tabs[0].id; await intoGroup(id, w.id); }
+  } else await chrome.tabs.update(id, { url });
+  if (show === true) {
+    try { const t = await chrome.tabs.update(id, { active: true }); await chrome.windows.update(t.windowId, { focused: true }); } catch { /* the page still opened */ }
+  }
   const loaded = await waitLoad(id, 30000);
   return { tab: await tabInfo(id), loading: !loaded };
 }
@@ -386,17 +398,37 @@ async function attach(tabId, { enable = true } = {}) {
     // Page events (dialogs) are announced only after Page.enable. A dialog already open holds that call up, so it is not waited for
     // long (such a dialog is never announced to this attach, and cannot be answered by it: devtools.js UNHEARD).
     if (enable) { const enabled = cdp(tabId, 'Page.enable').catch(() => {}); await Promise.race([enabled, sleep(1000)]); }
+    await keepAlive(tabId);
   }
   touch(tabId);
   return fresh;
 }
+// Keeps the tab drawing while the debugger is on it (spec 5.11, as Codex's and Claude's extensions do): focus emulation
+// makes the page think it has the focus, and a tiny screencast (every frame acknowledged) keeps a covered, minimized or
+// background tab drawing, so pictures, timers and loading work without the tab ever being brought to the front. Both
+// end when the debugger lets go.
+const keepAlives = new Map(); // tab id -> { frames }: the keep-alive screencast, frames seen since it started
+async function keepAlive(tabId) {
+  if (keepAlives.has(tabId)) return;
+  keepAlives.set(tabId, { frames: 0 });
+  const focus = cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+  const cast = cdp(tabId, 'Page.startScreencast', { format: 'jpeg', quality: 10, maxWidth: 64, maxHeight: 64, everyNthFrame: 30 }).catch(() => {});
+  await Promise.race([Promise.all([focus, cast]), sleep(1000)]); // a dialog that holds the page up does not hold this up
+}
+function stopKeepAlive(tabId) { keepAlives.delete(tabId); } // the debugger's own end stops the screencast and the emulation
+chrome.debugger.onEvent.addListener((src, method, params) => {
+  if (method !== 'Page.screencastFrame' || src.tabId === undefined) return;
+  const k = keepAlives.get(src.tabId);
+  if (k) k.frames += 1;
+  chrome.debugger.sendCommand({ tabId: src.tabId }, 'Page.screencastFrameAck', { sessionId: params.sessionId }).catch(() => {});
+});
 function touch(tabId) {
   clearTimeout(attached.get(tabId));
   attached.set(tabId, setTimeout(() => { if (openDialog(tabId)) touch(tabId); else detach(tabId); }, capturing(tabId) ? CAPTURE_IDLE_MS : (pairing && pairing.idleMs) || 30000)); // an open dialog keeps the debugger; capturing console or requests: it stays longer
 }
 async function detach(tabId) {
   forgetDialog(tabId);
-  clearTimeout(attached.get(tabId)); attached.delete(tabId); forgetCapture(tabId);
+  clearTimeout(attached.get(tabId)); attached.delete(tabId); forgetCapture(tabId); stopKeepAlive(tabId);
   try { await chrome.debugger.detach({ tabId }); } catch { /* already gone */ }
 }
 const noTarget = (verb) => `Say what to ${verb}: "element" (a number from browser_read), "name" (what it says), or "x" and "y" (pixels in the last screenshot).`;
@@ -652,8 +684,7 @@ function jpegSize(b64) { // width and height from the picture's own header (its 
 }
 async function shot(tabId, { zoom, n } = {}) {
   await guard(tabId);
-  await chrome.tabs.update(tabId, { active: true }); // a tab draws only when it is the one showing
-  await attach(tabId);
+  await attach(tabId); // the keep-alive screencast makes the tab draw wherever it is; nothing is brought to the front
   let el = null; // an element to zoom on: its box in CSS pixels (measured before the page is measured: it may scroll)
   if (!zoom && n !== undefined && n !== null) {
     el = await boxOf(tabId, n);
@@ -686,7 +717,9 @@ async function shot(tabId, { zoom, n } = {}) {
     const draw = async (sc) => {
       const clip = { x: offX + region.x, y: offY + region.y, width: region.width, height: region.height, scale: sc };
       const capture = cdp(tabId, 'Page.captureScreenshot', { format: 'jpeg', quality: 80, optimizeForSpeed: true, clip });
-      return Promise.race([capture, new Promise((_r, j) => setTimeout(() => j(new Error('The browser did not draw this tab in time (is its window minimized?).')), 15000))]);
+      // no picture within 8 s with the keep-alive running: the browser is not drawing this tab at all (a minimized window
+      // answers in about 4 s; a static page sends no screencast frame, so the frames do not tell)
+      return Promise.race([capture, new Promise((_r, j) => setTimeout(() => j(new Error('The browser did not draw this tab (is its window minimized and the browser asleep?).')), 8000))]);
     };
     r = await draw(scale);
     // the picture's own size is what click points are measured in: read it, and if Chrome drew it at another size than
@@ -707,10 +740,10 @@ async function shot(tabId, { zoom, n } = {}) {
 // ---------- events ----------
 chrome.debugger.onDetach.addListener((src, reason) => {
   if (src.tabId === undefined) return;
-  clearTimeout(attached.get(src.tabId)); attached.delete(src.tabId); forgetCapture(src.tabId);
+  clearTimeout(attached.get(src.tabId)); attached.delete(src.tabId); forgetCapture(src.tabId); stopKeepAlive(src.tabId);
   if (reason === 'canceled_by_user') send({ t: 'canceled', tabId: src.tabId }); // the person clicked Cancel on the bar
 });
-chrome.tabs.onRemoved.addListener((tabId) => { clearTimeout(attached.get(tabId)); attached.delete(tabId); forgetCapture(tabId); queues.delete(tabId); scales.delete(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { clearTimeout(attached.get(tabId)); attached.delete(tabId); forgetCapture(tabId); stopKeepAlive(tabId); queues.delete(tabId); scales.delete(tabId); });
 chrome.runtime.onStartup.addListener(() => { connect(); });
 chrome.runtime.onInstalled.addListener(() => { connect(); });
 chrome.alarms.create('tm-link', { periodInMinutes: 0.5 }); // wakes this worker to reconnect when the app comes back
