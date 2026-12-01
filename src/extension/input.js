@@ -2,7 +2,7 @@
 // debugger call, the mouse (clicks of every kind, with keys held), the drag (a mouse drag, and HTML drag and drop)
 // and the key presses with their tables. It shares the worker's globals with background.js (glide, pointerCall, ...).
 const lastInput = new Map(); // tab id -> when the extension last sent it real input (background.js: which tab an opened tab belongs to)
-const cdp = (tabId, method, params = {}) => { haltCheck(tabId); if (method.startsWith('Input.')) lastInput.set(tabId, Date.now()); return chrome.debugger.sendCommand({ tabId }, method, params); }; // (haltCheck: background.js; a refused input is never recorded)
+const cdp = (tabId, method, params = {}) => { haltCheck(tabId); if (method.startsWith('Input.')) { notePerson(tabId); lastInput.set(tabId, Date.now()); } return chrome.debugger.sendCommand({ tabId }, method, params); }; // (haltCheck: background.js; a refused input is never recorded)
 
 // Keys as the person would press them: "Enter", "ctrl+a", "shift+Tab", "Tab Tab Enter".
 const NAMED = {
@@ -141,8 +141,11 @@ async function typeText(tabId, text, { checkEvery = 20 } = {}) {
   };
   if (chars.length > TYPE_KEYS_MAX) {
     await check();
-    await cdp(tabId, 'Input.insertText', { text: chars.join('') });
-    return { typed: chars.length, skipped };
+    // a new line inserted into a one-line box can press Enter and submit what is typed so far: it becomes a space there
+    let replaced = 0; let out = chars;
+    if (chars.includes('\n') && !(await focusMultiline(tabId))) out = chars.map((c) => { if (c !== '\n') return c; replaced += 1; return ' '; });
+    await cdp(tabId, 'Input.insertText', { text: out.join('') });
+    return { typed: chars.length, skipped: replaced, replaced }; // (skipped: the app's answer says how many new lines a one-line box did not take)
   }
   for (let i = 0; i < chars.length; i += 1) {
     if (i < TYPE_FIRST_CHECKS || i % checkEvery === 0) await check();

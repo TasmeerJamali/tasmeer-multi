@@ -256,7 +256,7 @@
   // The element at a point (into web components), whether it is a frame, and the nearest pane that can scroll there.
   function paneAt(x, y) {
     let el = document.elementFromPoint(x, y); let pane = null;
-    while (el && el.shadowRoot) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; } // into web components
+    for (let r = rootOf(el); el && r; r = rootOf(el)) { const inner = r.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; } // into web components, closed ones too
     const frame = !!el && /^(IFRAME|FRAME)$/.test(el.tagName);
     for (let n = el; n && n !== document.body && n !== document.documentElement;) {
       const cs = getComputedStyle(n);

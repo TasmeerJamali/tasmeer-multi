@@ -83,7 +83,7 @@ test('a point with no known picture scale is refused with a plain sentence', { s
   await tool('browser_open', { url: `${site.url}/browser-page.html?t=scale-none` });
   const page = ctx.pages().find((p) => p.url().includes('?t=scale-none'));
   const r = await tool('browser_click', { x: 40, y: 40 });
-  assert.match(r.error || '', /screenshot first/, JSON.stringify(r));
+  assert.match(r.error || '', /Take a screenshot/, JSON.stringify(r));
   assert.equal(await page.textContent('#count'), 'Clicked 0');
   await tool('browser_close', { tab: run.browserTabs.get(ID) });
 });

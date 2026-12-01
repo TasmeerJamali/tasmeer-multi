@@ -20,6 +20,7 @@ const SECRET = { // the boxes a chat never types into or reads (page.js refuses 
   code: 'That is a one-time code box: Tasmeer Multi never types or reads one-time codes; ask the user to type it.',
   card: 'That is a card box: Tasmeer Multi never types or reads card numbers or codes; ask the user to type it.',
 };
+const CANNOT_CHECK = 'Tasmeer Multi could not check whether the focus is in a password, one-time code or card box (the page changed or did not answer), so it did not act; try again.';
 const MAX_SIDE = 1568; // the longer side of a screenshot, in pixels
 
 let ws = null; let connected = false; let connecting = false; let pairing = null;
@@ -39,17 +40,50 @@ const born = [];
 // Never takes the screen when a page opens a tab: a tab that the extension's own input opened (a link with target=_blank, a
 // script's window.open) is claimed by the tab that received that input, and the tab that was in front is given back at once,
 // when the new tab is created, not after it loads. Chrome names the tab in front as the opener when the click came in a
-// background tab, so that is also taken as this tab's. Only a tab created within INPUT_MS of the extension's input in that
+// background tab, so that is also taken as this tab's. Only a tab created within OPEN_MS (5 s) of the extension's input in that
 // window counts: a tab the person opens (or another chat's action elsewhere) is neither reported nor moved.
-const INPUT_MS = 600;
+// A tab or window that the input's own tab opens within OPEN_MS (5 s) of that input counts too, even when the page opened it
+// late (after a fetch, a timer, an OAuth hand-off): the page's click handler may run for a while. Before each input the
+// person's last-focused window and its front tab are remembered (notePerson); when the action opens a tab or a window, that
+// window and tab get the focus back, and the new tab is reported in `opened`.
+const OPEN_MS = 5000;
 const fronts = new Map(); // window id -> the tab in front of it now
-const claimed = new Map(); // tab id -> { front, at }: tabs opened by our input, and who to give the front back to
+const claimed = new Map(); // tab id -> { front, win, at }: tabs opened by our input, and who to give the front back to
+let focusedWin; let chromeFocused = false; // the window the person last had the focus in, and whether this browser has the focus at all
+const personAt = new Map(); // tab id -> { win, tab, focused, at }: what the person had in front when our input last went to that tab
+const claimedWins = new Set(); // windows our input opened: they never count as the person's own focus
 chrome.tabs.query({ active: true }).then((ts) => { for (const t of ts) if (!fronts.has(t.windowId)) fronts.set(t.windowId, t.id); }).catch(() => {});
-const recentInput = (id) => Date.now() - (lastInput.get(id) || 0) < INPUT_MS;
+chrome.windows.getLastFocused().then((w) => { if (focusedWin === undefined) { focusedWin = w.id; chromeFocused = !!w.focused; } }).catch(() => {});
+chrome.windows.onFocusChanged.addListener((id) => {
+  if (id === chrome.windows.WINDOW_ID_NONE) { chromeFocused = false; return; }
+  if (claimedWins.has(id)) return; // a window our input opened took it: that is not the person's choice
+  focusedWin = id; chromeFocused = true;
+});
+const recentInput = (id, ms = OPEN_MS) => Date.now() - (lastInput.get(id) || 0) < ms;
+function notePerson(tabId) { // called just before each of our inputs (input.js cdp): synchronous, so it adds no wait
+  const last = personAt.get(tabId);
+  if (last && Date.now() - last.at < OPEN_MS && claimedWins.size && claimedWins.has(last.win)) return; // keep what the person had before the window that took it
+  personAt.set(tabId, { win: focusedWin, tab: focusedWin === undefined ? undefined : fronts.get(focusedWin), focused: chromeFocused, at: Date.now() });
+  if (personAt.size > 50) personAt.delete(personAt.keys().next().value);
+}
 function giveBack(id) {
   const c = claimed.get(id);
-  if (c && c.front !== undefined && c.front !== id) chrome.tabs.update(c.front, { active: true }).catch(() => {});
+  if (!c) return;
+  if (c.front !== undefined && c.front !== id) chrome.tabs.update(c.front, { active: true }).catch(() => {});
+  if (c.win !== undefined && c.focused) chrome.windows.update(c.win, { focused: true }).catch(() => {}); // only when this browser had the focus: never takes the screen from another program
 }
+const giveBackTwice = (id) => { giveBack(id); setTimeout(() => giveBack(id), 400); }; // the new window may take the focus a moment after it is created
+chrome.windows.onCreated.addListener((w) => {
+  if (w.type && w.type !== 'normal' && w.type !== 'popup') return;
+  let owner = null; let best = 0;
+  for (const [id, at] of lastInput) if (Date.now() - at < OPEN_MS && at > best) { owner = id; best = at; }
+  const p = owner === null ? null : personAt.get(owner);
+  if (!p || p.win === undefined || p.win === w.id) return;
+  claimedWins.add(w.id); if (claimedWins.size > 50) claimedWins.delete(claimedWins.keys().next().value);
+  claimed.set(`w${w.id}`, { front: p.tab, win: p.win, focused: p.focused, at: Date.now() });
+  giveBackTwice(`w${w.id}`);
+});
+chrome.windows.onRemoved.addListener((id) => { claimedWins.delete(id); });
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
   const c = claimed.get(tabId);
   if (c && Date.now() - c.at < 2000) { giveBack(tabId); return; } // the front stays where it was
@@ -63,14 +97,20 @@ chrome.tabs.onCreated.addListener(async (t) => {
     owner = null;
     if (opener === front) {
       for (const [id, at] of lastInput) {
-        if (id === opener || Date.now() - at >= INPUT_MS) continue;
+        if (id === opener || Date.now() - at >= OPEN_MS) continue;
         try { if ((await chrome.tabs.get(id)).windowId === t.windowId) owner = id; } catch { /* closed */ }
       }
     }
   }
-  if (owner !== null && owner !== opener) { claimed.set(t.id, { front, at: Date.now() }); if (claimed.size > 50) claimed.delete(claimed.keys().next().value); if (t.active) giveBack(t.id); }
-  else if (owner === opener && recentInput(opener)) { claimed.set(t.id, { front, at: Date.now() }); if (t.active) giveBack(t.id); }
-  born.push({ id: t.id, opener: owner === null ? opener : owner, at: Date.now() }); if (born.length > 50) born.shift();
+  const mine = owner !== null && (owner !== opener || recentInput(opener));
+  if (mine) {
+    const p = personAt.get(owner); // what the person had in front when our input went in (the popup's own window is no "front")
+    claimed.set(t.id, { front: p && p.tab !== undefined ? p.tab : front, win: p ? p.win : undefined, focused: p ? p.focused : false, at: Date.now() });
+    if (claimed.size > 50) claimed.delete(claimed.keys().next().value);
+    if (t.active || (p && p.win !== undefined && t.windowId !== p.win)) giveBackTwice(t.id);
+  }
+  const running = (stopWaits.get(owner === null ? opener : owner) || new Set()).size > 0; // a tab that comes after the command ended is told by the next one
+  born.push({ id: t.id, opener: owner === null ? opener : owner, at: Date.now(), late: mine && !running, told: false }); if (born.length > 50) born.shift();
 });
 
 // ---------- the link ----------
@@ -158,14 +198,22 @@ function adopt(s) {
   s.onclose = () => {
     if (ws !== s) return; // replaced, or closed on purpose (Disconnect)
     ws = null; connected = false; clearInterval(pingTimer); badge(); scheduleRetry();
+    stopAll(); // nobody is left to read the answers: let go of the tabs
   };
   clearInterval(pingTimer); // (hello went out in the handshake)
   pingTimer = setInterval(() => send({ t: 'ping' }), 20000); // also keeps this worker awake while linked
   badge();
 }
+// Disconnect (and a link that dropped) stops all work the way Stop on the page does, for every tab with work or a debugger on it:
+// running and queued commands end at once and the debugging bar goes. The app is not told per tab (the link is going down).
+async function stopAll() {
+  const ids = new Set([...attached.keys(), ...queues.keys(), ...stopWaits.keys()]);
+  await Promise.all([...ids].map((id) => userStop(id, { notify: false }).catch(() => {})));
+}
 async function pause() {
   await chrome.storage.local.set({ paused: true });
   clearTimeout(retryTimer);
+  await stopAll();
   const s = ws;
   if (s) { send({ t: 'bye', reason: 'paused' }); ws = null; connected = false; clearInterval(pingTimer); try { s.close(); } catch { /* gone */ } }
   badge();
@@ -244,10 +292,10 @@ function enqueue(tabId, fn) {
   queues.set(tabId, work.then(() => {}, () => {}));
   return Promise.race([work, stopped]).finally(() => { waits.delete(giveUp); });
 }
-async function userStop(tabId) {
+async function userStop(tabId, { notify = true } = {}) {
   stopGens.set(tabId, (stopGens.get(tabId) || 0) + 1);
   for (const giveUp of [...(stopWaits.get(tabId) || [])]) giveUp(new Error(STOP_SENTENCE));
-  send({ t: 'stop', tabId }); // the app stops the chat's run without waiting for the rest
+  if (notify) send({ t: 'stop', tabId }); // the app stops the chat's run without waiting for the rest
   // Work that was running when Stop came is given up on, but it is still executing: until it has ended, every attach,
   // debugger call and page call of this tab refuses (haltCheck), so nothing it does can land after Stop. Commands
   // sent afterwards queue behind it and start once it has ended (fast: its next step throws).
@@ -292,7 +340,7 @@ async function settleAfter(tabId, before) {
   const w = dialogOpens(tabId); // a dialog ends the watch at once: the page is held up by it
   try { await Promise.race([new Promise((r) => setTimeout(r, 120)), w.promise]); } finally { chrome.tabs.onUpdated.removeListener(onUpd); w.stop(); }
   const opened = [];
-  for (const { id } of born.filter((b) => b.opener === tabId && b.at >= since)) { await waitLoad(id, 1500); try { opened.push(await tabInfo(id)); } catch { /* closed again */ } }
+  for (const b of born.filter((b) => b.opener === tabId && (b.at >= since || (b.late && !b.told)))) { b.told = true; await waitLoad(b.id, 1500); try { opened.push(await tabInfo(b.id)); } catch { /* closed again */ } }
   const extra = () => ({ ...(opened.length ? { opened } : {}), ...(openDialog(tabId) ? { dialog: dialogWords(openDialog(tabId)) } : {}) });
   if (openDialog(tabId)) return { navigated: false, ...extra() };
   let t; try { t = await chrome.tabs.get(tabId); } catch { return { navigated: false, ...extra() }; }
@@ -419,10 +467,10 @@ async function focusSensitive(tabId) {
   try {
     res = await ask();
     if (res.some((r) => r && r.result && r.result.missing)) { await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['page.js'] }); res = await ask(); }
-  } catch { return null; }
+  } catch { throw new Error(CANNOT_CHECK); } // fails closed: a page that went away mid-check (an autofocused password page, say) is not "not sensitive"
   const got = res.map((r) => r && r.result).filter((r) => r && !r.missing);
   const top = got.find((r) => r.top);
-  if (!top) return null;
+  if (!top) throw new Error(CANNOT_CHECK);
   if (top.sensitive) return top.sensitive;
   if (top.frame) { const inner = got.find((r) => !r.top && r.sensitive); if (inner) return inner.sensitive; }
   return null;
@@ -767,7 +815,7 @@ async function shot(tabId, { zoom, n } = {}) {
   const dpr = Number((await cdp(tabId, 'Runtime.evaluate', { expression: 'devicePixelRatio', returnByValue: true })).result.value) || 1; // layout metrics are in CSS pixels at any scaling
   const offX = (m.cssVisualViewport && m.cssVisualViewport.pageX) || 0; const offY = (m.cssVisualViewport && m.cssVisualViewport.pageY) || 0;
   const fullSide = Math.min(MAX_SIDE, bigger(cssW, cssH) * dpr); // longer side of a whole-screen picture
-  const k = scales.get(tabId) || fullSide / bigger(cssW, cssH); // click scale: picture pixels per CSS pixel
+  const k = (await scaleOf(tabId)) || fullSide / bigger(cssW, cssH); // click scale: picture pixels per CSS pixel
   // the region to draw, in CSS pixels, and the zoom over the whole-screen picture (up to 2x)
   let region = { x: 0, y: 0, width: cssW, height: cssH }; let zoomed = false; let factor = 1;
   let box = null;
@@ -804,7 +852,7 @@ async function shot(tabId, { zoom, n } = {}) {
     w = real ? real.w : Math.max(1, Math.round(region.width * scale * dpr)); h = real ? real.h : Math.max(1, Math.round(region.height * scale * dpr));
   } finally { await pointerCall(tabId, 'unhide'); }
   const pixelsPerCss = w / region.width;
-  if (!zoomed) scales.set(tabId, w / cssW); // a zoomed picture leaves the click scale alone
+  if (!zoomed) saveScale(tabId, w / cssW); // a zoomed picture leaves the click scale alone
   touch(tabId);
   return { tab: await tabInfo(tabId), jpeg: r.data, width: w, height: h, scale: pixelsPerCss };
 }
@@ -815,7 +863,7 @@ chrome.debugger.onDetach.addListener((src, reason) => {
   clearTimeout(attached.get(src.tabId)); attached.delete(src.tabId); forgetCapture(src.tabId); stopKeepAlive(src.tabId);
   if (reason === 'canceled_by_user') send({ t: 'canceled', tabId: src.tabId }); // the person clicked Cancel on the bar
 });
-chrome.tabs.onRemoved.addListener((tabId) => { clearTimeout(attached.get(tabId)); attached.delete(tabId); forgetCapture(tabId); stopKeepAlive(tabId); queues.delete(tabId); scales.delete(tabId); stopGens.delete(tabId); stopWaits.delete(tabId); whoOf.delete(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { clearTimeout(attached.get(tabId)); attached.delete(tabId); forgetCapture(tabId); stopKeepAlive(tabId); queues.delete(tabId); forgetScale(tabId); stopGens.delete(tabId); stopWaits.delete(tabId); whoOf.delete(tabId); });
 chrome.runtime.onStartup.addListener(() => { connect(); });
 chrome.runtime.onInstalled.addListener(() => { connect(); });
 chrome.alarms.create('tm-link', { periodInMinutes: 0.5 }); // wakes this worker to reconnect when the app comes back
