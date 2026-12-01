@@ -17,6 +17,21 @@ function strip() {
   const log = document.querySelector('#log').getBoundingClientRect(); const act = document.querySelector('#log .activity');
   return { head: s.querySelector('.ag-head').innerText.replace(/\s+/g, ' ').trim(), sb, lines, logR: log.right, logL: log.left, actB: act ? act.getBoundingClientRect().bottom : null, headMark: !!s.querySelector('.ag-head .live-mark'), spin: s.querySelectorAll('.ag-spin').length };
 }
+// the chat's row in the left list: its "N agents" mark, the title's room, the pulse animation
+function sideRow(key) {
+  const row = document.querySelector('.chat[data-key="' + key + '"]'); if (!row) return null;
+  const rb = row.getBoundingClientRect(); const m = row.querySelector('.ag-mark'); const tt = row.querySelector('.tt'); const dot = row.querySelector('.ag-pulse');
+  const mb = m ? m.getBoundingClientRect() : null;
+  return { text: m ? m.innerText.replace(/\s+/g, ' ').trim() : null, inside: !!mb && mb.left >= rb.left && mb.right <= rb.right + 0.5 && mb.top >= rb.top - 0.5 && mb.bottom <= rb.bottom + 0.5, ttW: tt ? tt.getBoundingClientRect().width : 0, rowH: rb.height, anim: dot ? getComputedStyle(dot).animationName : null, rowW: rb.width, dup: row.querySelectorAll('.ag-mark').length };
+}
+// the send / stop button
+function goBtn() { const g = document.querySelector('#go'); return { stop: g.classList.contains('stop'), title: g.title, disabled: g.disabled, label: g.getAttribute('aria-label') }; }
+// the live step lines under the running agents
+function steps() {
+  const s = document.querySelector('#log .agents'); if (!s) return [];
+  const sb = s.getBoundingClientRect();
+  return [...s.querySelectorAll('.ag-step')].map((e) => { const b = e.getBoundingClientRect(); const prev = e.previousElementSibling; return { text: e.innerText, inside: b.left >= sb.left && b.right <= sb.right + 0.5, h: b.height, prev: prev ? prev.className : '', prevText: prev ? prev.innerText.replace(/\s+/g, ' ').trim() : '', below: prev ? b.top >= prev.getBoundingClientRect().bottom - 1 : false }; });
+}
 // geometry of the working line
 function working() {
   const a = document.querySelector('#log .activity'); if (!a) return null;
@@ -42,6 +57,15 @@ module.exports = {
     ok('lines do not overlap each other', s.lines.every((l, i) => i === 0 || l.lb.y >= s.lines[i - 1].lb.b - 0.5), '');
     ok('the strip stays inside the chat column', s.sb.x >= s.logL && s.sb.r <= s.logR, `${s.sb.x}-${s.sb.r} in ${s.logL}-${s.logR}`);
     ok('it sits below the working line', s.actB !== null && s.sb.y >= s.actB - 0.5, `${s.sb.y} vs ${s.actB}`);
+    const st = await win.webContents.executeJavaScript(`(${steps.toString()})()`);
+    ok('two agents show a live step line, the third (no live data) keeps the old display', st.length === 2, st.length);
+    ok('a step line says what it is doing and the tool-use count', st[0] && /^Running npm test.*5 tool uses$/.test(st[0].text), st[0] && st[0].text);
+    ok('each step line sits right under its own agent line, inside the strip', st.every((x) => x.below && x.inside && /ag-line running/.test(x.prev)), JSON.stringify(st.map((x) => [x.below, x.inside, x.prev])));
+    ok('a step line is one line high (long text is cut with an ellipsis, not wrapped)', st.every((x) => x.h < 20), st.map((x) => x.h).join(','));
+    const sr = await win.webContents.executeJavaScript(`(${sideRow.toString()})("claude:desk")`);
+    ok('the left list row says "3 agents", inside its row, once', sr && sr.text === '3 agents' && sr.inside && sr.dup === 1, JSON.stringify(sr));
+    ok('the title still has room (at least 60 px)', sr && sr.ttW >= 60, sr && sr.ttW);
+    ok('the mark pulses gently', sr && sr.anim === 'ag-pulse', sr && sr.anim);
     const w = await win.webContents.executeJavaScript(`(${working.toString()})()`);
     ok('the working line is there', w);
     if (!w) return rows;
@@ -60,6 +84,8 @@ module.exports = {
     await sleep(300);
     const rm = await win.webContents.executeJavaScript(`(${working.toString()})()`);
     ok('reduced motion: the mark is still (no ring, core not animated)', rm.ringShown === 'none' && rm.coreAnim === 'none', `${rm.ringShown}/${rm.coreAnim}`);
+    const rs = await win.webContents.executeJavaScript(`(${sideRow.toString()})("claude:desk")`);
+    ok('reduced motion: the agents mark in the list does not pulse', rs && rs.anim === 'none', rs && rs.anim);
     await dbg.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
     dbg.detach();
     return rows;
@@ -75,6 +101,22 @@ module.exports = {
     ok('lines fit inside the strip', s.lines.every((l) => l.lb.x >= s.sb.x && l.lb.r <= s.sb.r + 0.5 && l.kids.every((k) => !k.clipped)), '');
     const w = await win.webContents.executeJavaScript(`(${working.toString()})()`);
     ok('no "is working" line', !w);
+    const st = await win.webContents.executeJavaScript(`(${steps.toString()})()`);
+    ok('both running agents show their live step', st.length === 2 && /^Running Sleep for 30 seconds, 4 tool uses$/.test(st[0].text) && /^Reading test\/banner.test.js, 1 tool use$/.test(st[1].text), JSON.stringify(st.map((x) => x.text)));
+    ok('step lines sit under their own agent line, inside the strip', st.every((x) => x.below && x.inside && /ag-line running/.test(x.prev)), '');
+    const sr = await win.webContents.executeJavaScript(`(${sideRow.toString()})("claude:long")`);
+    ok('the left list row says "2 agents", inside its row', sr && sr.text === '2 agents' && sr.inside && sr.dup === 1, JSON.stringify(sr));
+    ok('the title still has room (at least 60 px)', sr && sr.ttW >= 60, sr && sr.ttW);
+    const g = await win.webContents.executeJavaScript(`(${goBtn.toString()})()`);
+    ok('no reply runs but 2 agents work: the button is Stop, enabled, "Stop the 2 helper agents"', g.stop && !g.disabled && g.title === 'Stop the 2 helper agents', JSON.stringify(g));
+    await win.webContents.executeJavaScript(`document.querySelector('#go').click(), 0`);
+    await sleep(200);
+    const stopped = await win.webContents.executeJavaScript('window.__stopped || []');
+    ok('pressing it calls stop for this chat', stopped.includes('claude:long'), JSON.stringify(stopped));
+    await win.webContents.executeJavaScript(`(() => { const i = document.querySelector('#input'); i.value = 'hello'; i.dispatchEvent(new Event('input')); })()`);
+    await sleep(100);
+    const g2 = await win.webContents.executeJavaScript(`(${goBtn.toString()})()`);
+    ok('typing turns it back into Send', !g2.stop && !g2.disabled && /^Send/.test(g2.title), JSON.stringify(g2));
     return rows;
   },
   async 'agents-quiet'(win) {
@@ -90,6 +132,12 @@ module.exports = {
     ok('the quiet one says "no word for 25m"', q && /no word for 2[56]m/.test(q.text), q && q.text);
     ok('the quiet one is muted and has no spinner', q && q.kids.some((k) => /ag-ic/.test(k.cls)), '');
     ok('lines fit inside the strip', s.lines.every((l) => l.lb.x >= s.sb.x && l.lb.r <= s.sb.r + 0.5 && l.kids.every((k) => !k.clipped && k.b.r <= l.lb.r + 0.5)), '');
+    const st = await win.webContents.executeJavaScript(`(${steps.toString()})()`);
+    ok('no live data in this chat: no step lines, the old display', st.length === 0, st.length);
+    const sr = await win.webContents.executeJavaScript(`(${sideRow.toString()})("claude:long")`);
+    ok('the left list row says "1 agent"', sr && sr.text === '1 agent' && sr.inside, JSON.stringify(sr));
+    const g = await win.webContents.executeJavaScript(`(${goBtn.toString()})()`);
+    ok('the button says "Stop the 1 helper agent"', g.stop && g.title === 'Stop the 1 helper agent', JSON.stringify(g));
     return rows;
   },
 };

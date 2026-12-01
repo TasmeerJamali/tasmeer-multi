@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('multi', {
   pathOf: (file) => { try { return webUtils.getPathForFile(file) || ''; } catch { return ''; } },
   stop: (key) => ipcRenderer.invoke('stop', key),
   onQueue: on('queue'),
+  onAgentLive: on('agent-live'),
   unqueue: (key, id) => ipcRenderer.invoke('unqueue', key, id),
   agentLiveness: (key, ids) => ipcRenderer.invoke('agent-liveness', key, ids),
   sendNow: (key, text, files) => ipcRenderer.invoke('send-now', key, text, files),

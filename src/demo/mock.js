@@ -275,18 +275,27 @@
   const bgDone = (id, status, ago) => ({ role: 'note', text: 'Agent finished', ts: iso(ago), task: true, toolUseId: id, taskId: 'aid-' + id, status });
   // what the main process would say of each agent's log (agent-liveness): { procAlive, files: { agentId: ms | null } }
   let agentLive = { procAlive: true, files: {} };
+  // what the chat's own process says each helper is doing (the 'agent-live' event, as main.js sends it): ag-3 has no live data on purpose
+  let agentTasks = null; let agentsOn = null;
+  const liveTask = (id, description, toolUses, tokens) => ({ id: 'aid-' + id, toolUseId: id, type: 'local_agent', description, lastTool: 'Bash', toolUses, tokens, ms: toolUses * 4000, status: '' });
   if (state === 'agents') {
     chats['claude:desk'].push(...bgAgent('ag-1', 'Review Task 9: upload retry', 2 * MIN), ...bgAgent('ag-2', 'Review Task 10: avatar crop and the banner', 100e3), ...bgAgent('ag-3', 'Check the 17 PRs for review comments nobody answered', 95e3), ...bgAgent('ag-4', 'Write the release notes draft', 90e3), bgDone('ag-4', 'failed', 15e3));
     Object.assign(lives['claude:desk'], { startedAt: now - (2 * MIN + 14e3), steps: 7, phase: 'tool', running: [{ name: 'Bash', detail: 'npm test -- --runInBand', id: 'run-1', at: now - 47e3 }] });
+    agentsOn = { key: 'claude:desk', n: 3 };
+    agentTasks = { key: 'claude:desk', tasks: [liveTask('ag-1', 'Running npm test -- test/upload.test.js --repeat 20', 5, 31200), liveTask('ag-2', 'Editing src/avatar-crop.js and the banner stylesheet and then rerunning every one of the affected tests', 3, 22800)] };
   }
   if (state === 'agents-after') {
     chats['claude:long'].push(...bgAgent('ag-1', 'Review Task 9: upload retry', 5 * MIN), ...bgAgent('ag-2', 'Review Task 10: avatar crop and the banner', 4 * MIN), ...bgAgent('ag-3', 'Check the 17 PRs for review comments nobody answered', 3 * MIN), bgDone('ag-3', 'completed', 12e3));
     agentLive = { procAlive: false, files: { 'aid-ag-1': now - 4e3, 'aid-ag-2': now - 9e3 } };
+    agentsOn = { key: 'claude:long', n: 2 };
+    agentTasks = { key: 'claude:long', tasks: [liveTask('ag-1', 'Running Sleep for 30 seconds', 4, 18579), liveTask('ag-2', 'Reading test/banner.test.js', 1, 9200)] };
   }
   if (state === 'agents-quiet') { // one agent working, one that nobody has heard from for 25 minutes, one done
     chats['claude:long'].push(...bgAgent('ag-1', 'Review Task 9: upload retry', 40 * MIN), ...bgAgent('ag-2', 'Review Task 10: avatar crop and the banner', 4 * MIN), ...bgAgent('ag-3', 'Check the 17 PRs for review comments nobody answered', 3 * MIN), bgDone('ag-3', 'completed', 12e3));
     agentLive = { procAlive: false, files: { 'aid-ag-1': now - 25 * MIN, 'aid-ag-2': now - 3e3 } };
+    agentsOn = { key: 'claude:long', n: 1 };
   }
+  if (agentsOn) Object.assign(sessions.find((x) => x.key === agentsOn.key), { agents: agentsOn.n });
   // messages waiting for a chat to be free (yours, and another chat's)
   const queues = state === 'chat-working' || state === 'now' || state === 'run-think' || state === 'run-agent' ? { 'claude:desk': [
     { id: 'q-you', text: 'also add the release date to the page', by: 'you', from: null, at: now - 2 * MIN },
@@ -423,7 +432,7 @@
   window.multi = {
     onAccounts: on('accounts'), onSessions: on('sessions'), onView: on('view'), onAppend: on('append'), onPrepend: on('prepend'),
     onLive: on('live'), onPrefs: on('chat-prefs'), onAsk: on('ask'), onSelect: on('select'), onCollapsed: on('collapsed'),
-    onCommands: on('commands'), onUsageDone: on('usage-done'), onOrg: on('org'), onQueue: on('queue'),
+    onCommands: on('commands'), onUsageDone: on('usage-done'), onOrg: on('org'), onQueue: on('queue'), onAgentLive: on('agent-live'),
     sendNow: (k, t) => { const l = lives[k]; if (l && !l.done) { l.said = [...(l.said || []), { text: t, at: Date.now(), taken: false }]; (window.__sentNow ||= []).push(t); emit('live', { key: k, live: { ...l } }); return Promise.resolve('sent-now'); } return window.multi.send(k, t); },
     queueSendNow: (k, id) => { const q = queues[k] || []; const i = q.findIndex((x) => x.id === id); if (i < 0) return Promise.resolve(null); const [it] = q.splice(i, 1); emit('queue', { key: k, items: q.slice() }); return window.multi.sendNow(k, it.text); },
     agentLiveness: (key, ids) => Promise.resolve({ procAlive: agentLive.procAlive, files: Object.fromEntries((ids || []).map((x) => [x, x in agentLive.files ? agentLive.files[x] + (Date.now() - now) : null])) }), // the demo's clock moves on with the page
@@ -432,12 +441,12 @@
     commands: () => Promise.resolve(commands),
     organise, chatMenu: () => {}, folderMenu: () => {}, markAllRead: () => {}, deleteChat: () => {},
     voiceType: () => {}, speakLast: () => {}, stopSpeaking: () => {}, exportChat: () => {},
-    init: () => { emit('accounts', { accounts }); emit('org', JSON.parse(JSON.stringify(org))); emit('sessions', sessions); emit('collapsed', collapsed); return Promise.resolve(true); },
+    init: () => { emit('accounts', { accounts }); emit('org', JSON.parse(JSON.stringify(org))); emit('sessions', sessions); emit('collapsed', collapsed); if (agentTasks) setTimeout(() => emit('agent-live', agentTasks), 250); return Promise.resolve(true); },
     open, more: () => { emit('prepend', { key: view.key, items: older, more: false }); return Promise.resolve(); },
     setPrefs: (k, patch) => { calls('setPrefs', [k, patch]); return setPrefs(k, patch); }, setCollapsed: (c) => { collapsed = c; return Promise.resolve(); },
     pickFolder: () => {}, reveal: () => {}, send: (k, t) => Promise.race([send(k, t), wait(20)]).then((x) => x || 'sent'),
     saveAttachment: (name) => Promise.resolve(HOME + '\\AppData\\Roaming\\Tasmeer Multi\\attachments\\' + Date.now() + '-3f9c2a-' + name),
-    pathOf: () => '', stop: () => {}, addAccount: () => {}, accountMenu: () => {}, renameAccount: () => {}, openExternal: () => {},
+    pathOf: () => '', stop: (k) => { (window.__stopped ||= []).push(k); }, addAccount: () => {}, accountMenu: () => {}, renameAccount: () => {}, openExternal: () => {},
     // your answer to what a run asked: recorded for the tests, and the card goes away like in the app
     answer: (key, id, reply) => {
       (window.__answers ||= []).push({ key, id, ...reply });
