@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fixext</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; }
+  tm-pointer { display: none !important; }
+</style>
+</head>
+<body>
+<!-- A made-up page for the final fix wave: a scrolling pane inside a closed shadow root, a popup window, a tab that opens late,
+     and a one-line box inside a form that notes when it is submitted. -->
+<div id="host"></div>
+<button id="pop" type="button" onclick="window.open('/second?t=popup', 'oauth', 'popup,width=400,height=300')">Open popup</button>
+<button id="late" type="button" onclick="setTimeout(function () { window.open('/second?t=late'); }, 1500)">Open later</button>
+<form id="f" onsubmit="event.preventDefault(); document.getElementById('log').textContent += 'submitted;'">
+  <input id="one" aria-label="One line box" autocomplete="off">
+</form>
+<div id="log"></div>
+<script>
+  var root = document.getElementById('host').attachShadow({ mode: 'closed' });
+  root.innerHTML = '<div style="height:100px;width:300px;overflow:auto;border:1px solid #999"><div style="height:800px"><button type="button">Pane button</button></div></div>';
+</script>
+</body>
+</html>

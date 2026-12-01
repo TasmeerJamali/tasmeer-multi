@@ -83,6 +83,15 @@ for whether chats may use it, each chat has its own on/off (the globe), the brow
 while a chat acts, and the extension's button has Disconnect. You can watch it work: a pointer tagged Claude or
 GPT glides to each spot before it clicks or types, and a chat waits for pages and scrolls the pane it points at.
 
+Browser tools 1.2: a chat can do a whole form in two calls (one read, then a batch of steps ending in a read),
+find things by their words, hover, right-click, double-click, drag, pick from dropdowns, upload files, go back and
+forward, answer dialogs, see inside web components and frames, read the page's console and network, and run
+JavaScript (asked every time). It skips the boxes it recognises as password, one-time code or card boxes (a
+heuristic: a box named otpcode or cardcvv with no autocomplete hint can be missed), asks before it uses a new
+site, shows a Stop pill on the page, and works in the background: its tabs do not take your screen, and covered or
+background windows work. A minimized window can fail: its screenshot can hit the 8 s limit (seen in about 2 of 6
+real runs). After updating, click Reload on the extension (the Browsers panel says when).
+
 ![A chat using your own Chrome: it lists your browsers, opens the supplier's portal, finds the order and reads its status, with the Browsers panel in the sidebar](docs/browsers.png)
 
 Plugging a profile in, once:

@@ -333,7 +333,7 @@ const fmtDur = (ms) => { const s = Math.round(ms / 1000); if (s < 60) return s +
 // Tool names as people read them: the app's own chat tools by what they do, other MCP tools by name
 // and server ("navigate (Chrome)"), Claude Code's own tools as they are (Bash, Read, Edit).
 const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent',
-  browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page' };
+  browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page', browser_find: 'Find on page', browser_hover: 'Hover', browser_drag: 'Drag', browser_select: 'Choose option', browser_upload: 'Upload file', browser_nav: 'Back, forward, reload', browser_dialog: 'Answer dialog', browser_console: 'Console messages', browser_network: 'Network requests', browser_js: 'Run JavaScript', browser_batch: 'Several steps' };
 function niceTool(name) {
   const n = String(name || 'step');
   const dotted = /^tasmeer_multi\.(\w+)$/.exec(n); // how some Codex versions name an MCP tool
@@ -532,6 +532,8 @@ function askCard(key, live) {
   };
   if (a.kind === 'question') buildQuestions(card, a, reply);
   else if (a.kind === 'plan') buildChoice(card, a, reply, 'Plan ready for your OK', 'Keep planning', 'Approve plan');
+  else if (a.kind === 'site') buildSite(card, a, reply);
+  else if (a.kind === 'js') buildJs(card, a, reply);
   else buildChoice(card, a, reply, `Wants to use ${a.tool}`, 'Deny', 'Allow');
   card.append(err);
   askCards.set(a.id, card); if (askCards.size > 30) askCards.delete(askCards.keys().next().value);
@@ -577,6 +579,23 @@ function buildQuestions(card, a, reply) {
   skip.onclick = () => reply({ decision: 'deny' });
   submit.onclick = send;
   row.append(skip, submit); card.append(row);
+}
+function buildSite(card, a, reply) { // the app asks: may this chat use a site it has not used yet (Dec 2, 2026)
+  const box = el('div', 'ask-q'); box.append(el('div', 'ask-text', `${a.who || 'Claude'} wants to use ${a.site} in ${a.label}`));
+  const row = el('div', 'ask-actions');
+  const no = el('button', 'ghost-btn', "Don't allow"); no.type = 'button'; no.onclick = () => reply({ decision: 'deny' });
+  const chat = el('button', 'ghost-btn', 'Allow for this chat'); chat.type = 'button'; chat.title = 'This chat may use the site until Tasmeer Multi restarts.'; chat.onclick = () => reply({ decision: 'allow', answer: 'chat' });
+  const always = el('button', 'primary', 'Always allow'); always.type = 'button'; always.title = `Every chat may use ${a.site} in ${a.label}. Remove it later in the Browsers panel.`; always.onclick = () => reply({ decision: 'allow', answer: 'always' });
+  row.append(no, chat, always); card.append(box, row);
+}
+function buildJs(card, a, reply) { // the app asks before every JavaScript run: the code is shown first (Dec 2, 2026)
+  const box = el('div', 'ask-q'); box.append(el('div', 'ask-text', `${a.who || 'Claude'} wants to run JavaScript on ${a.site || 'this page'} in ${a.label}`));
+  const code = String(a.detail || ''); box.append(el('div', 'ask-detail ask-code', code)); // all of it: the person reads what runs; the block scrolls
+  if (code.length > 1500) box.append(el('div', 'ask-desc', `${code.length} characters; scroll to read it all`));
+  const row = el('div', 'ask-actions');
+  const no = el('button', 'ghost-btn', "Don't allow"); no.type = 'button'; no.onclick = () => reply({ decision: 'deny' });
+  const yes = el('button', 'primary', 'Allow'); yes.type = 'button'; yes.title = 'Runs this code once. The next run asks again.'; yes.onclick = () => reply({ decision: 'allow' });
+  row.append(no, yes); card.append(box, row);
 }
 function buildChoice(card, a, reply, title, noLabel, yesLabel) { // a permission prompt or a plan approval
   const box = el('div', 'ask-q'); box.append(el('div', 'ask-text', title));
@@ -1376,9 +1395,31 @@ function browserRow(r) {
     sw.onclick = () => { r.allowed = !r.allowed; sw.setAttribute('aria-checked', String(r.allowed)); M.browserAllow(r.id, r.allowed); applyChrome(); };
     row.append(sw);
     row.title = `${r.label}\nDouble-click to see the setup steps again.`;
-    row.ondblclick = (e) => { if (!e.target.closest('.switch')) connectBrowser(r); };
+    row.ondblclick = (e) => { if (!e.target.closest('.switch, .bsites')) connectBrowser(r); };
+    row.append(sitesBox(r));
   }
   return row;
+}
+// Under a plugged-in browser: the switch "Ask before new sites" and the sites always allowed in it (a chip each, with a remove button)
+function sitesBox(r) {
+  const box = el('div', 'bsites');
+  const line = el('div', 'bsites-line'); line.append(el('span', 'bsites-label', 'Ask before new sites'));
+  const sw = el('button', 'switch'); sw.type = 'button'; sw.setAttribute('role', 'switch');
+  const on = r.askSites !== false;
+  sw.setAttribute('aria-checked', String(on)); sw.setAttribute('aria-label', `Ask before a chat uses a new site in ${r.label}`);
+  sw.title = on ? 'A chat asks you before it reads or acts on a site it has not used yet. Click to stop asking.' : 'Chats use any site here without asking. Click to ask first.';
+  sw.onclick = () => { r.askSites = !(r.askSites !== false); sw.setAttribute('aria-checked', String(r.askSites)); M.browserAskSites(r.id, r.askSites); };
+  line.append(sw); box.append(line);
+  const chips = el('div', 'bchips');
+  for (const site of r.sites || []) {
+    const chip = el('span', 'bchip'); chip.dataset.site = site; chip.title = `Chats may always use ${site} in ${r.label}`;
+    const x = el('button', 'bchip-x', '\u00d7'); x.type = 'button'; x.setAttribute('aria-label', `Remove ${site}`); x.title = `Ask again before a chat uses ${site}`;
+    x.onclick = () => { chip.remove(); M.browserForgetSite(r.id, site); r.sites = (r.sites || []).filter((s) => s !== site); chips.hidden = !chips.children.length; };
+    chip.append(el('span', 'bchip-name', site), x); chips.append(chip);
+  }
+  chips.hidden = !chips.children.length;
+  box.append(chips);
+  return box;
 }
 let setupFor = null; let setupTimer = null;
 async function connectBrowser(r) {

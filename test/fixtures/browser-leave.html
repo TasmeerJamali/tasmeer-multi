@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Leave</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; }
+  tm-pointer { display: none !important; }
+</style>
+</head>
+<body>
+<!-- A made-up page that asks "Leave site?" when the person leaves it (after they have used the page). -->
+<h1>Unsaved form</h1>
+<button id="edit" type="button" onclick="document.getElementById('out').textContent = 'edited'">Edit the form</button>
+<p id="out">clean</p>
+<script>window.addEventListener('beforeunload', (e) => { e.preventDefault(); e.returnValue = ''; });</script>
+</body>
+</html>

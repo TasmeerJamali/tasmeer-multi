@@ -7,6 +7,7 @@ const path = require('path');
 const { createHub } = require('./hub');
 const setup = require('./setup');
 const { runTool, cleanShots } = require('./tools');
+const { forgetForChat } = require('./sites.js');
 const { labelOf } = require('./profiles');
 const { CODEX_BROWSER_TOOLS } = require('./policy');
 
@@ -20,7 +21,7 @@ function older(a, b) {
   return false;
 }
 
-function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, onChange = () => {}, log = () => {}, loadWs = () => require('ws'), makeHub = createHub, now = Date.now }) {
+function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, onChange = () => {}, onStop = () => {}, log = () => {}, loadWs = () => require('ws'), makeHub = createHub, now = Date.now }) {
   const storeFile = path.join(userData, 'browsers.json');
   const shotsDir = path.join(userData, 'browser-shots');
   const manifest = JSON.parse(fs.readFileSync(path.join(srcExtDir, 'manifest.json'), 'utf8'));
@@ -29,6 +30,8 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
   let profiles = [];
   let hub = null;
   let note = '';
+  const lastChat = new Map(); // `${browser id}:${tab id}` -> the chat that last used that tab (Stop on the page stops its run)
+  const runs = new Set(); // every chat's browser memory seen so far (its "allow for this chat" sites live there)
   const stopped = new Set(); // browsers the user stopped with Cancel on the bar: the next tool error says so
 
   const rescan = () => { try { profiles = findProfiles() || []; } catch (e) { log('browsers: could not list profiles: ' + e.message); profiles = []; } };
@@ -41,7 +44,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     const e = store.profiles[p.id];
     const live = !!(hub && hub.isConnected(p.id));
     const st = !e || !e.key || (!e.seenAt && !live) ? 'new' : live ? 'connected' : e.pausedAt ? 'paused' : 'closed';
-    return { id: p.id, browser: p.browser, profile: p.name, label: labelOf(p), state: st, allowed: !e || e.allowed !== false, paired: !!(e && e.seenAt), update: st === 'connected' && older(hub.versionOf(p.id), manifest.version) };
+    return { id: p.id, browser: p.browser, profile: p.name, label: labelOf(p), state: st, allowed: !e || e.allowed !== false, paired: !!(e && e.seenAt), askSites: !e || e.askSites !== false, sites: (e && Array.isArray(e.sites)) ? [...e.sites] : [], update: st === 'connected' && older(hub.versionOf(p.id), manifest.version) };
   }
   function state() { return { rows: profiles.map(rowOf), note, codex: CODEX_BROWSER_TOOLS }; }
   const changed = () => { try { onChange(state()); } catch (e) { log('browsers: ' + e.message); } };
@@ -57,6 +60,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     h.on('hello', ({ id, version }) => { const e = store.profiles[id]; if (e) { e.seenAt = now(); e.version = version; e.pausedAt = null; save(); } changed(); });
     h.on('gone', () => changed());
     h.on('bye', ({ id, reason }) => { const e = store.profiles[id]; if (e && reason === 'paused') { e.pausedAt = now(); save(); } changed(); });
+    h.on('stop', ({ id, tabId }) => { const ck = lastChat.get(`${id}:${tabId}`); if (ck) { try { onStop(ck); } catch (e) { log('browsers: ' + e.message); } } });
     h.on('canceled', ({ id }) => { const e = store.profiles[id]; if (e) { e.allowed = false; save(); } stopped.add(id); changed(); });
     try { await h.start(); hub = h; note = ''; } catch (e) { note = String(e && e.message || e); log('browsers: ' + note); }
     changed();
@@ -86,9 +90,37 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     save(); changed();
   }
 
-  async function tool(run, name, args, who) { // who: { name, color } of the chat acting (its pointer's tag)
+  // Ask before new sites (Dec 2, 2026): a switch per browser (on by default) and the sites always allowed in it
+  function setAskSites(id, on) {
+    const e = store.profiles[id];
+    if (!e) return;
+    e.askSites = !!on;
+    save(); changed();
+  }
+  function allowSite(id, site) {
+    const e = store.profiles[id];
+    if (!e || !site) return;
+    if (!Array.isArray(e.sites)) e.sites = [];
+    if (!e.sites.includes(site)) { e.sites.push(site); save(); }
+    changed();
+  }
+  function forgetSite(id, site) {
+    const e = store.profiles[id];
+    if (!e || !Array.isArray(e.sites)) return;
+    e.sites = e.sites.filter((x) => x !== site);
+    for (const run of runs) forgetForChat(run, id, site); // a chat that already used it asks again too
+    save(); changed();
+  }
+
+  // who: { name, color } of the chat acting (its pointer's tag); ask: how the app asks the user in that chat's window;
+  // chatKey: that chat, so that Stop on a page stops its run (onStop(chatKey))
+  async function tool(run, name, args, who, { ask, chatKey } = {}) {
     if (note) return { error: note };
-    const r = await runTool({ hub, rows: state().rows, run, shotsDir, now, who }, name, args);
+    if (run && typeof run === 'object') runs.add(run);
+    const mark = (id, tabId) => { if (chatKey && tabId !== undefined && tabId !== null) lastChat.set(`${id}:${tabId}`, chatKey); };
+    // every command a chat sends to a tab (and the tab it answers with) makes that chat the tab's last user
+    const seen = hub && chatKey ? { command: async (id, cmd, a, o) => { if (a) mark(id, a.tab); const d = await hub.command(id, cmd, a, o); if (d && d.tab) mark(id, d.tab.id); return d; }, isConnected: (id) => hub.isConnected(id), versionOf: (id) => hub.versionOf(id) } : hub;
+    const r = await runTool({ hub: seen, rows: state().rows, run, shotsDir, now, who, ask, allowAlways: allowSite }, name, args);
     if (r && r.error) {
       for (const id of [...stopped]) {
         const label = labelFor(id);
@@ -104,7 +136,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
   // no free port), chats keep Claude in Chrome rather than losing both (review, Nov 30, 2026).
   const inUse = () => !note && state().rows.some((r) => r.paired && r.allowed);
 
-  return { start, state, inUse, connect, allow, tool, stop };
+  return { start, state, inUse, connect, allow, setAskSites, allowSite, forgetSite, tool, stop };
 }
 
 module.exports = { createBrowsers, older, NO_WS };

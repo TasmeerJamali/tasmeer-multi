@@ -17,7 +17,7 @@ test('codexMcpArgs hands Codex the app server with only the browser tools and th
     '-c', `"mcp_servers.tasmeer_multi.command='C:\\x\\electron.exe'"`,
     '-c', `"mcp_servers.tasmeer_multi.args=['C:\\x\\tm-tools.cjs']"`,
     '-c', `"mcp_servers.tasmeer_multi.env={ELECTRON_RUN_AS_NODE='1',TM_BRIDGE_PORT='5123',TM_BRIDGE_TOKEN='abc',TM_TOOLSET='browsers',TM_BROWSERS='1',TM_ENGINE='codex'}"`,
-    '-c', '"mcp_servers.tasmeer_multi.tool_timeout_sec=90"',
+    '-c', '"mcp_servers.tasmeer_multi.tool_timeout_sec=900"',
     // codex exec never asks, so without this every MCP call was refused ("MCP tool call requires approval,
     // but approval policy is never", real run Nov 30, 2026, Codex 0.155)
     '-c', `"mcp_servers.tasmeer_multi.default_tools_approval_mode='approve'"`,
@@ -72,7 +72,7 @@ test('the Codex steps it showed before still show the same', () => {
 test('Claude runs pre-allow the browser tools only when they are on', () => {
   assert.deepEqual(engine.claudeBrowserArgs(false), []);
   assert.deepEqual(engine.claudeBrowserArgs(true), ['--allowedTools', '"' + BROWSER_TOOL_NAMES.map((n) => 'mcp__tasmeer_multi__' + n).join(',') + '"']);
-  assert.equal(BROWSER_TOOL_NAMES.length, 10);
+  assert.equal(BROWSER_TOOL_NAMES.length, 21);
 });
 
 test('a Claude run with browser tools tells its MCP server so', () => {
@@ -84,4 +84,9 @@ test('a Claude run with browser tools tells its MCP server so', () => {
   assert.equal(on.TM_BRIDGE_TOKEN, 't');
   const off = read(engine.mcpConfigFile({ port: 1, token: 't', file: path.join(dir, 'off.json') }));
   assert.equal(off.TM_BROWSERS, undefined);
+});
+
+test('GPT runs give the browser tools 900 s', () => {
+  const a = engine.codexMcpArgs({ port: 5123, token: 'abc' }, { command: CMD, script: SCRIPT });
+  assert.ok(a.includes('"mcp_servers.tasmeer_multi.tool_timeout_sec=900"'));
 });

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Frames</title></head>
+<body style="font: 14px sans-serif">
+<!-- A page with two frames: one from the same site, and (below a tall spacer) one from another site. 127.0.0.1 and
+     localhost are different sites, so Chromium runs the second one in a process of its own. -->
+<h1>Page with frames</h1>
+<iframe id="same" title="Same site" src="browser-frame-inner.html?who=same" style="width: 360px; height: 220px; border: 2px solid #888; padding: 4px"></iframe>
+<!-- a frame that is drawn hidden: its own page shows things, but the page around it never tells it where it sits -->
+<iframe id="hidden" title="Hidden" src="browser-frame-inner.html?who=hidden" style="width: 300px; height: 120px; visibility: hidden"></iframe>
+<div style="height: 1500px">Spacer, so the other frame starts below the fold</div>
+<iframe id="other" title="Other site" style="width: 360px; height: 220px; border: 2px solid #888"></iframe>
+<script>document.getElementById('other').src = `http://localhost:${location.port}/browser-frame-inner.html?who=other`;</script>
+</body>
+</html>

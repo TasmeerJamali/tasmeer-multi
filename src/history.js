@@ -107,10 +107,18 @@ function toolItem(c, ts) {
   else if (c.name === 'SendMessage' && inp.to) it.agent = { send: true, to: String(inp.to) };
   return it;
 }
-const BROWSER_STEP = { browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page' };
+const BROWSER_STEP = { browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page', browser_find: 'Find on page', browser_hover: 'Hover', browser_drag: 'Drag', browser_select: 'Choose option', browser_upload: 'Upload file', browser_nav: 'Back, forward, reload', browser_dialog: 'Answer dialog', browser_console: 'Console messages', browser_network: 'Network requests', browser_js: 'Run JavaScript', browser_batch: 'Several steps' };
 function browserDetail(tool, inp) {
   if (tool === 'browser_open') return String(inp.url || '').slice(0, 200);
-  if (tool === 'browser_click') return inp.element !== undefined && inp.element !== null ? `element ${inp.element}` : inp.x !== undefined ? `${inp.x}, ${inp.y}` : '';
+  if (tool === 'browser_drag') { const end = (t) => (t && t.element !== undefined && t.element !== null ? `element ${t.element}` : t && t.name ? String(t.name).slice(0, 40) : t && t.x !== undefined ? `${t.x}, ${t.y}` : '?'); return `${end(inp.from)} to ${end(inp.to)}`; }
+  if (tool === 'browser_click' || tool === 'browser_hover') return inp.element !== undefined && inp.element !== null ? `element ${inp.element}` : inp.name ? String(inp.name).slice(0, 60) : inp.x !== undefined ? `${inp.x}, ${inp.y}` : '';
+  if (tool === 'browser_select') return `${inp.element !== undefined && inp.element !== null ? `element ${inp.element}` : String(inp.name || '').slice(0, 40)}: ${[].concat(inp.options || []).join(', ').slice(0, 60)}`;
+  if (tool === 'browser_upload') return [].concat(inp.files || []).map((f) => String(f).split(/[\\/]/).pop()).join(', ').slice(0, 80);
+  if (tool === 'browser_nav') return String(inp.go || '');
+  if (tool === 'browser_dialog') return inp.accept === false ? 'dismiss' : 'accept';
+  if (tool === 'browser_console' || tool === 'browser_network') return String(inp.match || '').slice(0, 60);
+  if (tool === 'browser_js') return String(inp.code || '').replace(/\s+/g, ' ').slice(0, 60);
+  if (tool === 'browser_find') return String(inp.text || '').slice(0, 60);
   if (tool === 'browser_type') return String(inp.text || '').slice(0, 60);
   if (tool === 'browser_keys') return String(inp.keys || '');
   if (tool === 'browser_scroll') return String(inp.direction || '');

@@ -31,12 +31,12 @@ function hubs({ startError, answer } = {}) {
   };
   return { make, made };
 }
-function service({ hub = {}, loadWs, userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-svc-')) } = {}) {
+function service({ hub = {}, loadWs, onStop, userData = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-svc-')) } = {}) {
   const clip = []; const launched = []; const changes = []; const h = hubs(hub);
   const s = createBrowsers({
     userData, srcExtDir: SRC, findProfiles: () => PROFILES,
     clipboard: { writeText: (t) => clip.push(t) }, launch: (exe, args) => launched.push([exe, args]),
-    onChange: (st) => changes.push(st), log: () => {},
+    onChange: (st) => changes.push(st), onStop, log: () => {},
     loadWs: loadWs || (() => ({ WebSocketServer: function Fake() {} })), makeHub: h.make,
   });
   return { s, userData, clip, launched, changes, h };
@@ -177,4 +177,68 @@ test('inUse only counts paired browsers that are switched on', async () => {
   s.allow('chrome:Default', true);
   h.made[0].gone('chrome:Default');
   assert.equal(s.inUse(), true, 'a closed but plugged-in browser still keeps Claude in Chrome off');
+});
+
+test('asking is on by default and sites are kept per browser', async () => {
+  const { s, userData, h } = service();
+  await s.start();
+  h.made[0].hello('chrome:Default');
+  assert.equal(rowOf(s, 'chrome:Default').askSites, true);
+  assert.deepEqual(rowOf(s, 'chrome:Default').sites, []);
+  await s.connect('chrome:Default'); await s.connect('chrome:Profile 1');
+  s.allowSite('chrome:Default', 'app.example.com'); s.allowSite('chrome:Default', 'app.example.com'); s.allowSite('chrome:Default', 'b.example');
+  assert.deepEqual(rowOf(s, 'chrome:Default').sites, ['app.example.com', 'b.example'], 'no duplicates');
+  assert.deepEqual(rowOf(s, 'chrome:Profile 1').sites, []);
+  s.forgetSite('chrome:Default', 'app.example.com');
+  assert.deepEqual(rowOf(s, 'chrome:Default').sites, ['b.example']);
+  s.setAskSites('chrome:Default', false);
+  assert.equal(rowOf(s, 'chrome:Default').askSites, false);
+  assert.equal(rowOf(s, 'chrome:Profile 1').askSites, true);
+  const again = service({ userData });
+  await again.s.start();
+  assert.equal(rowOf(again.s, 'chrome:Default').askSites, false, 'kept across restarts');
+  assert.deepEqual(rowOf(again.s, 'chrome:Default').sites, ['b.example']);
+});
+
+test('the chat tool asks through the app and "Always allow" lands in the store', async () => {
+  const { s, h } = service({ hub: { answer: () => ({ tab: { id: 1, title: 'App', url: 'https://app.example.com/' }, text: 'Hi', cut: false, elements: [] }) } });
+  await s.start(); await s.connect('chrome:Default'); h.made[0].hello('chrome:Default');
+  const asked = [];
+  const r = await s.tool({}, 'browser_read', {}, { name: 'Claude' }, { ask: async (req) => { asked.push(req); return 'always'; } });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(asked[0].site, 'app.example.com');
+  assert.deepEqual(rowOf(s, 'chrome:Default').sites, ['app.example.com']);
+});
+
+test('Stop names the chat that last used that tab', async () => {
+  const stops = [];
+  const { s, h } = service({ onStop: (ck) => stops.push(ck) });
+  await s.start();
+  await s.connect('chrome:Default');
+  h.made[0].hello('chrome:Default');
+  const who = { name: 'Claude', color: '#d97757' };
+  await s.tool({}, 'browser_read', {}, who, { chatKey: 'chat-a' });
+  await s.tool({}, 'browser_read', {}, who, { chatKey: 'chat-b' });
+  h.made[0].emit('stop', { id: 'chrome:Default', tabId: 1 });
+  assert.deepEqual(stops, ['chat-b'], 'the chat that used the tab last, not the first');
+  await s.tool({}, 'browser_read', {}, who, { chatKey: 'chat-a' });
+  h.made[0].emit('stop', { id: 'chrome:Default', tabId: 1 });
+  assert.deepEqual(stops, ['chat-b', 'chat-a']);
+  h.made[0].emit('stop', { id: 'chrome:Default', tabId: 77 });
+  h.made[0].emit('stop', { id: 'edge:Default', tabId: 1 });
+  assert.equal(stops.length, 2, 'a tab no chat used, or another browser, stops nothing');
+});
+
+test('removing an allowed site also takes it from chats that already used it', async () => {
+  const { s, h } = service({ hub: { answer: () => ({ tab: { id: 1, title: 'App', url: 'https://app.example.com/' }, text: 'Hi', cut: false, elements: [] }) } });
+  await s.start(); await s.connect('chrome:Default'); h.made[0].hello('chrome:Default');
+  const runA = {}; const runB = {};
+  await s.tool(runB, 'browser_read', { browser: 'chrome:Default' }, { name: 'Claude' }, { ask: async () => ({ answer: 'chat' }) });
+  await s.tool(runA, 'browser_read', { browser: 'chrome:Default' }, { name: 'Claude' }, { ask: async () => ({ answer: 'always' }) });
+  assert.ok(runB.sites['chrome:Default'].includes('app.example.com'), 'a chat that said "this chat" remembered it');
+  assert.deepEqual(rowOf(s, 'chrome:Default').sites, ['app.example.com']);
+  assert.ok(runA.sites && runA.sites['chrome:Default'].includes('app.example.com'), 'the chat remembered it');
+  s.forgetSite('chrome:Default', 'app.example.com');
+  assert.deepEqual(runA.sites['chrome:Default'], []);
+  assert.deepEqual(runB.sites['chrome:Default'], []);
 });

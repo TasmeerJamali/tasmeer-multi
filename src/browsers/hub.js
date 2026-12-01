@@ -15,7 +15,8 @@
 //   app -> extension: { t: 'challenge', nonce } on connect, then { t: 'welcome', proof } once the extension proved
 //                     itself; then { t: 'cmd', id, cmd, args } | { t: 'pong' }
 //   extension -> app: { t: 'hello', version, proof, nonce } | { t: 'ping' } | { t: 'res', id, ok, data | error }
-//                     | { t: 'canceled', tabId } (Cancel on the browser's debugging bar) | { t: 'bye', reason }
+//                     | { t: 'canceled', tabId } (Cancel on the browser's debugging bar) | { t: 'stop', tabId } (Stop in a page's pill)
+//                     | { t: 'bye', reason }
 const EventEmitter = require('events');
 const crypto = require('crypto');
 
@@ -80,6 +81,7 @@ function createHub({ ports, extensionId, pairingFor, labelFor = (id) => id, log 
         pending.delete(m.id); clearTimeout(p.timer);
         if (m.ok) p.resolve(m.data); else p.reject(new Error(String(m.error || `${label(id)} refused that.`)));
       } else if (m.t === 'canceled') hub.emit('canceled', { id, tabId: m.tabId });
+      else if (m.t === 'stop') hub.emit('stop', { id, tabId: m.tabId });
       else if (m.t === 'bye') hub.emit('bye', { id, reason: String(m.reason || '') });
     });
     ws.on('close', () => {

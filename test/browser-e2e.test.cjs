@@ -12,7 +12,7 @@ const { serveFixtures, launch } = require('./helpers/browser.cjs');
 const { writeCopy, extensionId, kidOf } = require('../src/browsers/setup.js');
 const { createHub } = require('../src/browsers/hub.js');
 const { runTool } = require('../src/browsers/tools.js');
-const { pixelAt } = require('./helpers/png.cjs');
+const { pixelAtImage, pixelsOfRow } = require('./helpers/image.cjs');
 
 const SKIP = !process.env.TM_E2E;
 const SRC = path.join(__dirname, '..', 'src', 'extension');
@@ -83,9 +83,6 @@ test('open, read, click, type, keys, scroll and close work on a real page', { sk
   // a screenshot, then a click by a point in it
   const shot = await tool('browser_screenshot');
   assert.ok(shot.image && fs.existsSync(shot.image), JSON.stringify(shot));
-  const png = fs.readFileSync(shot.image);
-  assert.deepEqual([...png.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
-  assert.ok(Math.max(png.readUInt32BE(16), png.readUInt32BE(20)) <= 1568);
   await page.evaluate(() => scrollTo(0, 0));
   const at = await page.evaluate(() => { const b = document.querySelector('#count').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
   const r5 = await tool('browser_click', { x: Math.round(at.x), y: Math.round(at.y) });
@@ -203,9 +200,81 @@ test('a screenshot never shows the pointer', { skip: SKIP }, async () => {
   const p = await pointerAt(page, '#count');
   const shot = await tool('browser_screenshot');
   const scale = Number(/\((\d+)x\d+\)/.exec(shot.text)[1]) / (await page.evaluate(() => innerWidth));
-  const [r, g, b] = pixelAt(fs.readFileSync(shot.image), (p.x + 3) * scale, (p.y + 8) * scale); // inside the arrow
+  const [r, g, b] = await pixelAtImage(ctx, shot.image, (p.x + 3) * scale, (p.y + 8) * scale); // inside the arrow
   assert.ok(!(Math.abs(r - 217) < 40 && Math.abs(g - 119) < 40 && Math.abs(b - 87) < 40), `the arrow's colour is in the picture: ${r},${g},${b}`);
   assert.notEqual((await pointerAt(page)).display, 'none', 'and it is back after the picture');
+  await tool('browser_close', { tab });
+});
+
+test('a screenshot is a JPEG no wider than 1568 px', { skip: SKIP }, async () => {
+  const { tab } = await openFixture('jpeg');
+  const shot = await tool('browser_screenshot');
+  assert.ok(shot.image && shot.image.endsWith('.jpg'), JSON.stringify(shot));
+  const bytes = fs.readFileSync(shot.image);
+  assert.deepEqual([...bytes.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  const [w, h] = (/\((\d+)x(\d+)\)/.exec(shot.text) || []).slice(1).map(Number);
+  assert.ok(w > 0 && Math.max(w, h) <= 1568, shot.text);
+  const real = await inWorker(async (b64) => { const bmp = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + b64)).blob()); return [bmp.width, bmp.height]; }, bytes.toString('base64'));
+  assert.deepEqual(real, [w, h], 'the size the answer states is the picture\'s own');
+  await tool('browser_close', { tab });
+});
+
+// a point (x, y) is measured on the last screenshot, and the extension refuses one with no picture to measure it on: take one first
+const pictureScale = async (page) => Number(/\((\d+)x\d+\)/.exec((await tool('browser_screenshot')).text)[1]) / (await page.evaluate(() => innerWidth));
+const boxOf = (page, sel) => page.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left, y: b.top, width: b.width, height: b.height }; }, sel);
+
+test('a zoomed screenshot shows the region bigger and leaves click points alone', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('zoom');
+  const full = await tool('browser_screenshot');
+  const fw = Number(/\((\d+)x\d+\)/.exec(full.text)[1]);
+  const k = fw / (await page.evaluate(() => innerWidth));
+  const b = await boxOf(page, '#count');
+  const box = { x: Math.floor(b.x * k), y: Math.floor(b.y * k), width: Math.ceil(b.width * k), height: Math.ceil(b.height * k) };
+  const z = await tool('browser_screenshot', { zoom: box });
+  assert.ok(z.image && z.image.endsWith('.jpg'), JSON.stringify(z));
+  const zw = Number(/\((\d+)x\d+\)/.exec(z.text)[1]);
+  assert.ok(zw > box.width, `the picture (${zw}) is wider than the box (${box.width})`);
+  assert.ok(zw <= box.width * 2 + 2, 'and at most 2x');
+  // the same spot of the button (a little inside its left edge) in both pictures
+  const f = zw / box.width;
+  const inFull = await pixelAtImage(ctx, full.image, b.x * k + 6, box.y + box.height / 2);
+  const inZoom = await pixelAtImage(ctx, z.image, (b.x * k + 6 - box.x) * f, (box.height / 2) * f);
+  for (let i = 0; i < 3; i += 1) assert.ok(Math.abs(inFull[i] - inZoom[i]) < 40, `button colour in the full picture ${inFull} and the zoomed one ${inZoom}`);
+  // a point from the earlier whole-screen picture still clicks the button
+  const r = await tool('browser_click', { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(await page.textContent('#count'), 'Clicked 1');
+  const e = await tool('browser_screenshot', { element: num((await tool('browser_read')).text, 'Clicked 1') });
+  assert.match(e.text, /^Zoomed screenshot/);
+  await tool('browser_close', { tab });
+});
+
+test('a click on a link waits for the new page', { skip: SKIP }, async () => {
+  const { tab } = await openFixture('link');
+  const r = await tool('browser_click', { element: num((await tool('browser_read')).text, 'Open the help page') });
+  assert.match(r.text, /Now: "Help"/, JSON.stringify(r));
+  await tool('browser_close', { tab });
+});
+
+test('a command on a page still loading waits for it', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('slow');
+  await page.evaluate((u) => { setTimeout(() => { location.href = u; }, 0); }, `${site.url}/slow?ms=1500`);
+  await sleep(300); // the browser has started the load; the page is not there yet
+  const r = await tool('browser_read');
+  assert.match(r.text, /Slow page/, JSON.stringify(r));
+  await tool('browser_close', { tab });
+});
+
+test('a scroll on a page that keeps scrolling itself answers within about a second and a half', { skip: SKIP }, async () => {
+  const { tab, page } = await openFixture('selfscroll');
+  await page.evaluate(() => { let d = 1; window.__selfScroll = setInterval(() => { scrollBy(0, 4 * d); if (scrollY > 2000) d = -1; if (scrollY < 100) d = 1; }, 50); });
+  const t0 = Date.now();
+  const r = await tool('browser_scroll', { direction: 'down', amount: 200 });
+  const ms = Date.now() - t0;
+  await page.evaluate(() => clearInterval(window.__selfScroll));
+  assert.ok(r.text, JSON.stringify(r));
+  assert.match(r.text, /scrolled down/);
+  assert.ok(ms < 2000, `the scroll took ${ms} ms`);
   await tool('browser_close', { tab });
 });
 
@@ -280,7 +349,8 @@ test('a target that moves while the pointer glides is still the one clicked', { 
 test('a pane inside a web component scrolls, and says so', { skip: SKIP }, async () => {
   const { tab, page } = await openFixture('shadowpane');
   const at = await page.evaluate(() => { document.getElementById('logbox').scrollIntoView({ block: 'center' }); const b = document.getElementById('logbox').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
-  const r = await tool('browser_scroll', { x: at.x, y: at.y, direction: 'down' });
+  const k = await pictureScale(page);
+  const r = await tool('browser_scroll', { x: Math.round(at.x * k), y: Math.round(at.y * k), direction: 'down' });
   assert.match(r.text || '', /: scrolled down inside the "#inner" pane;/, JSON.stringify(r));
   await tool('browser_close', { tab });
 });
@@ -294,11 +364,13 @@ test('a page whose body scrolls is not "nothing scrolled"', { skip: SKIP }, asyn
   await tool('browser_close', { tab });
 });
 
-test('scrolling over a frame says it cannot tell', { skip: SKIP }, async () => {
+test('scrolling over a frame says what moved inside it', { skip: SKIP }, async () => {
   const { tab, page } = await openFixture('overframe');
   const at = await page.evaluate(() => { document.getElementById('login').scrollIntoView({ block: 'center' }); const b = document.getElementById('login').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
-  const r = await tool('browser_scroll', { x: at.x, y: at.y, direction: 'down' });
-  assert.equal(r.text, `${LABEL}, tab ${tab}: scrolled down over a frame; it cannot see inside to tell whether anything moved.`);
+  const k = await pictureScale(page);
+  const r = await tool('browser_scroll', { x: Math.round(at.x * k), y: Math.round(at.y * k), direction: 'down' });
+  assert.match(r.text || '', new RegExp(`^${LABEL}, tab ${tab}: scrolled down inside the frame; the page is [1-9]\\d* pixels down of [1-9]\\d*\\.$`), JSON.stringify(r));
+  assert.ok(await page.frames().find((f) => f.url().includes('browser-frame.html')).evaluate(() => scrollY) > 0, 'the frame itself scrolled');
   await tool('browser_close', { tab });
 });
 

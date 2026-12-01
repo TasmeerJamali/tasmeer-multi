@@ -152,7 +152,7 @@ function codexMcpArgs(bridge, { command = process.execPath, script = MCP_SCRIPT 
     '-c', `"mcp_servers.tasmeer_multi.command='${command}'"`,
     '-c', `"mcp_servers.tasmeer_multi.args=['${script}']"`,
     '-c', `"mcp_servers.tasmeer_multi.env=${env}"`,
-    '-c', '"mcp_servers.tasmeer_multi.tool_timeout_sec=90"', // a page may take a while to load
+    '-c', '"mcp_servers.tasmeer_multi.tool_timeout_sec=900"', // a page may take a while to load, and a batch of browser steps longer
     // codex exec never asks, so without this every call was refused ("MCP tool call requires approval, but
     // approval policy is never", real run Nov 30, 2026, Codex 0.155). Tasmeer: full access in every mode.
     '-c', `"mcp_servers.tasmeer_multi.default_tools_approval_mode='approve'"`,

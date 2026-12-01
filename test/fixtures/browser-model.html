@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Order model</title>
+<style>body { font: 14px system-ui, sans-serif; margin: 24px; }</style>
+</head>
+<body>
+<!-- A made-up page for the page model tests: web components (open and closed), secret boxes, options, menus, similar names. -->
+<h1>Order desk</h1>
+<p>Welcome back. Pick an order to work on.</p>
+<button id="count" type="button" onclick="this.dataset.n = (+this.dataset.n || 0) + 1; this.textContent = 'Clicked ' + this.dataset.n">Clicked 0</button>
+<input id="search" type="text" placeholder="Search orders">
+<label for="parcel">Parcel number</label> <input id="parcel" type="text">
+<label for="otp">Verification code</label> <input id="otp" type="text" autocomplete="one-time-code" value="123456">
+<label for="card">Card number</label> <input id="card" type="text" autocomplete="cc-number" value="4242424242424242">
+<!-- boxes a page names only by id, name, aria-label or placeholder (no label, no autocomplete), and two that must stay ordinary -->
+<input id="otpCode" title="by id otpCode" value="901001">
+<input id="otpInput" title="by id otpInput" value="901002">
+<input id="mfaToken" title="by id mfaToken" value="901003">
+<input id="smsOtp" title="by id smsOtp" value="901004">
+<input id="cardCVV" title="by id cardCVV" value="901005">
+<input name="cvv" title="by name cvv" value="901006">
+<input aria-label="Card number again" value="5105105105105100">
+<input placeholder="One-time code" value="901007">
+<input aria-label="Zip code" value="90210">
+<select aria-label="Expiry month" autocomplete="cc-exp-month"><option>January</option><option selected>March</option></select>
+<select id="size" aria-label="Size"><option>Small</option><option>Large</option></select>
+<button id="menu" type="button" aria-haspopup="menu" aria-expanded="false" onclick="this.setAttribute('aria-expanded', 'true')">Menu</button>
+<button id="save" type="button" onclick="this.textContent = 'Saved'">Save</button>
+<button id="draft" type="button" onclick="this.textContent = 'Draft saved'">Save draft</button>
+<open-box id="open"></open-box>
+<closed-box id="closed"></closed-box>
+<script>
+  customElements.define('open-box', class extends HTMLElement {
+    constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<p>Open component text</p><button type="button">Inside open</button>'; }
+  });
+  customElements.define('closed-box', class extends HTMLElement {
+    constructor() {
+      super();
+      const root = this.attachShadow({ mode: 'closed' });
+      root.innerHTML = '<p>Closed component text</p><button type="button">Inside closed</button>';
+      root.querySelector('button').onclick = (e) => { e.target.textContent = 'Closed clicked'; };
+    }
+  });
+</script>
+</body>
+</html>

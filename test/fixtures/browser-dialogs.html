@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dialogs</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; }
+  tm-pointer { display: none !important; }
+</style>
+</head>
+<body>
+<!-- A made-up page for the dialog tests: an alert, a confirm and a prompt, each opened by a button. -->
+<h1>Dialog desk</h1>
+<button id="ask" type="button" onclick="document.getElementById('out').textContent = confirm('Delete this order?') ? 'confirmed' : 'cancelled'">Ask to confirm</button>
+<button id="q" type="button" onclick="document.getElementById('out').textContent = prompt('Who is this for?', 'Nobody') ?? 'no answer'">Ask a question</button>
+<button id="al" type="button" onclick="alert('Order saved'); document.getElementById('out').textContent = 'alert closed'">Show an alert</button>
+<form onsubmit="event.preventDefault(); document.getElementById('out').textContent = confirm('Send this form?') ? 'sent' : 'not sent'"><input id="note" type="text" aria-label="Note"></form>
+<p id="out">idle</p>
+</body>
+</html>

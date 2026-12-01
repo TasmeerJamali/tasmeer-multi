@@ -50,12 +50,12 @@
 
   // ---------- browsers (the Browsers panel, Nov 30, 2026) ----------
   // Three profiles everywhere (a usual PC); the browser states get six, one in every state, with a long name.
-  const B = (id, profile, st, extra = {}) => { const browser = { chrome: 'Chrome', edge: 'Edge', brave: 'Brave' }[id.split(':')[0]]; return { id, browser, profile, label: `${browser} '${profile}'`, state: st, allowed: true, paired: st !== 'new', update: false, ...extra }; };
+  const B = (id, profile, st, extra = {}) => { const browser = { chrome: 'Chrome', edge: 'Edge', brave: 'Brave' }[id.split(':')[0]]; return { id, browser, profile, label: `${browser} '${profile}'`, state: st, allowed: true, paired: st !== 'new', update: false, askSites: true, sites: [], ...extra }; };
   const browserState = { note: '', codex: true, rows: /^browser/.test(state) ? [
-    B('chrome:Default', 'Personal', 'connected'), B('chrome:Profile 1', 'work.example.com', 'new'), B('edge:Default', 'Profile 1', 'closed', { allowed: false }),
+    B('chrome:Default', 'Personal', 'connected', { sites: ['app.example.com', 'portal.example.org'] }), B('chrome:Profile 1', 'work.example.com', 'new'), B('edge:Default', 'Profile 1', 'closed', { allowed: false }),
     B('edge:Profile 2', 'Profile 2', 'new'), B('brave:Default', 'A profile with a very long name for testing the row width', 'connected', { update: true }),
     B('chrome:Profile 3', 'Side project', 'paused'),
-  ] : [B('chrome:Default', 'Personal', 'connected'), B('chrome:Profile 1', 'work.example.com', 'new'), B('edge:Default', 'Profile 1', 'closed')] };
+  ] : [B('chrome:Default', 'Personal', 'connected', { sites: ['app.example.com'] }), B('chrome:Profile 1', 'work.example.com', 'new'), B('edge:Default', 'Profile 1', 'closed')] };
   const browsersNow = () => JSON.parse(JSON.stringify(browserState));
   const calls = (fn, args) => (window.__calls ||= []).push({ fn, args });
 
@@ -463,6 +463,8 @@
       const [bk, folder] = id.split(':');
       return Promise.resolve({ path: [HOME, 'AppData', 'Roaming', 'Tasmeer Multi', 'browser-extension', bk + '-' + folder.replace(/[^A-Za-z0-9]+/g, '-')].join(String.fromCharCode(92)), browser: r.browser, profile: r.profile, extensionsUrl: bk + '://extensions/', opened: true });
     },
+    browserAskSites: (id, on) => { calls('browserAskSites', [id, on]); const r = browserState.rows.find((x) => x.id === id); if (r) r.askSites = !!on; return Promise.resolve(); },
+    browserForgetSite: (id, site) => { calls('browserForgetSite', [id, site]); const r = browserState.rows.find((x) => x.id === id); if (r) r.sites = r.sites.filter((s) => s !== site); return Promise.resolve(); },
     browserAllow: (id, on) => { calls('browserAllow', [id, on]); const r = browserState.rows.find((x) => x.id === id); if (r) r.allowed = !!on; emit('browsers', browsersNow()); return Promise.resolve(); },
   };
 
@@ -515,6 +517,46 @@
       const words = (id) => row(id).querySelector('.bstate').textContent;
       await wait(300);
       r.rows6 = document.querySelectorAll('#browsers .brow').length === 6;
+      const sw0 = row('chrome:Default').querySelector('.bsites .switch');
+      r.askSwitchOn = !!sw0 && sw0.getAttribute('aria-checked') === 'true' && row('chrome:Default').querySelector('.bsites-label').textContent === 'Ask before new sites' && !row('chrome:Profile 1').querySelector('.bsites');
+      sw0.click(); await wait(100);
+      const asked = (window.__calls || []).find((c) => c.fn === 'browserAskSites');
+      r.askSwitchCalls = !!asked && JSON.stringify(asked.args) === JSON.stringify(['chrome:Default', false]) && sw0.getAttribute('aria-checked') === 'false';
+      sw0.click(); await wait(100);
+      const chips = [...row('chrome:Default').querySelectorAll('.bchip')];
+      r.chips = chips.length === 2 && chips[0].dataset.site === 'app.example.com' && chips[0].querySelector('.bchip-x').getAttribute('aria-label') === 'Remove app.example.com';
+      chips[0].querySelector('.bchip-x').click(); await wait(100);
+      const forgot = (window.__calls || []).find((c) => c.fn === 'browserForgetSite');
+      r.chipRemoves = !!forgot && JSON.stringify(forgot.args) === JSON.stringify(['chrome:Default', 'app.example.com']) && row('chrome:Default').querySelectorAll('.bchip').length === 1;
+      { // a site ask in a chat: three buttons, each answers the app
+        const key = 'claude:long'; $('.chat[data-key="' + key + '"]').click(); await wait(300);
+        lives[key] = { user: 'open the portal', text: '', thinking: '', phase: 'tool', running: [], sub: null, subSteps: 0, account: 'main@example.com', startedAt: Date.now(), steps: 0, step: null, ask: { id: 'ask-1', kind: 'site', site: 'portal.example.org', label: "Chrome 'Personal'", who: 'Claude', input: {}, detail: '', tool: 'Site' } };
+        emit('live', { key, live: { ...lives[key] } }); await wait(250);
+        const card = document.querySelector('#log .ask-card');
+        const btns = card ? [...card.querySelectorAll('.ask-actions button')].map((b) => b.textContent) : [];
+        r.siteCard = !!card && card.querySelector('.ask-text').textContent === "Claude wants to use portal.example.org in Chrome 'Personal'" && JSON.stringify(btns) === JSON.stringify(["Don't allow", 'Allow for this chat', 'Always allow']);
+        if (card) { [...card.querySelectorAll('.ask-actions button')][2].click(); await wait(150); }
+        const ans = (window.__answers || []).pop();
+        r.siteCardAnswers = !!ans && ans.id === 'ask-1' && ans.decision === 'allow' && ans.answer === 'always';
+        delete lives[key]; emit('live', { key, live: null }); await wait(200);
+      }
+      { // a JavaScript ask: the code in a scrollable block (first 1,500 characters), two buttons, "Allow" answers once
+        const key = 'claude:long'; $('.chat[data-key="' + key + '"]').click(); await wait(300);
+        const code = 'document.title;' + String.fromCharCode(10) + ('// padding line' + String.fromCharCode(10)).repeat(120);
+        lives[key] = { user: 'read the title', text: '', thinking: '', phase: 'tool', running: [], sub: null, subSteps: 0, account: 'main@example.com', startedAt: Date.now(), steps: 0, step: null, ask: { id: 'ask-2', kind: 'js', site: 'portal.example.org', label: "Chrome 'Personal'", who: 'Claude', input: {}, detail: code, tool: 'JavaScript' } };
+        emit('live', { key, live: { ...lives[key] } }); await wait(250);
+        const card = document.querySelector('#log .ask-card');
+        const btns = card ? [...card.querySelectorAll('.ask-actions button')].map((b) => b.textContent) : [];
+        const block = card && card.querySelector('.ask-code');
+        const cs = block ? getComputedStyle(block) : null;
+        r.jsCard = !!card && card.querySelector('.ask-text').textContent === "Claude wants to run JavaScript on portal.example.org in Chrome 'Personal'" && JSON.stringify(btns) === JSON.stringify(["Don't allow", 'Allow']);
+        const note = card && card.querySelector('.ask-q .ask-desc'); r.jsCardNote = !!note && note.textContent === code.length + ' characters; scroll to read it all';
+        r.jsCardCode = !!block && block.textContent === code && code.length > 1500 && block.textContent.startsWith('document.title;') && cs.fontFamily.toLowerCase().includes('mono') && block.scrollHeight > block.clientHeight && block.getBoundingClientRect().right <= card.getBoundingClientRect().right;
+        if (card) { [...card.querySelectorAll('.ask-actions button')][1].click(); await wait(150); }
+        const ans = (window.__answers || []).pop();
+        r.jsCardAnswers = !!ans && ans.id === 'ask-2' && ans.decision === 'allow' && !ans.answer;
+        delete lives[key]; emit('live', { key, live: null }); await wait(200);
+      }
       r.stateWords = words('chrome:Default') === 'Chrome, connected' && words('chrome:Profile 1') === 'Chrome, not set up' && words('edge:Default') === 'Edge, closed' && words('chrome:Profile 3') === 'Chrome, disconnected in the browser';
       const upd = row('brave:Default').querySelector('.bstate');
       r.updateWarn = upd.textContent === 'update: click Reload on the extensions page' && upd.classList.contains('warn');

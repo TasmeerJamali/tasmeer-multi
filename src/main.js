@@ -17,6 +17,7 @@ const { createProcs } = require('./procs');
 const P = createProcs(); // each live Claude process: its chat key, settings, background work (src/procs.js)
 const { createBrowsers } = require('./browsers/service'); // loads `ws` only when it starts: a missing package never stops the app
 const { runBrowserSetup } = require('./browsers/policy');
+const { createAskQueue, createAskSlot } = require('./browsers/asks');
 const { findProfiles } = require('./browsers/profiles');
 const { renameMeta, staleRenames } = require('./titles');
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
@@ -802,10 +803,10 @@ function onRunEvent(entry, ev) {
   if (ev.kind === 'model') { if (entry.turn) { entry.turn.model = ev.model; const m = mixed.get(entry.mixed.id); if (m) mixed.save(m); } return; }
   if (ev.kind === 'usage') { mergeRunUsage(acct.id, ev.usage); return; } // the limits this run reports, folded in live
   if (ev.kind === 'ask') { // Claude Code asks you something (a question, a permission, a plan): show it, ping you if you are elsewhere
-    live.ask = { id: ev.id, tool: ev.tool, input: ev.input, detail: ev.detail, kind: ev.tool === 'AskUserQuestion' ? 'question' : ev.tool === 'ExitPlanMode' ? 'plan' : 'permission' };
-    pushLive(entry.key); pushSessions(); askNotify(entry.key, live); return;
+    askSlot(entry).claude({ id: ev.id, tool: ev.tool, input: ev.input, detail: ev.detail, kind: ev.tool === 'AskUserQuestion' ? 'question' : ev.tool === 'ExitPlanMode' ? 'plan' : 'permission' });
+    askNotify(entry.key, live); return;
   }
-  if (ev.kind === 'ask-cancel') { if (live.ask && live.ask.id === ev.id) { live.ask = null; pushLive(entry.key); pushSessions(); } return; }
+  if (ev.kind === 'ask-cancel') { askSlot(entry).claudeDone(ev.id); return; }
   if (ev.kind === 'done') { finishRun(entry, ev); return; }
   if (ev.kind === 'said') { const m = (live.said || []).find((x) => !x.taken); if (m) m.taken = true; pushLive(entry.key); return; } // Claude took a message sent into this reply
   if (ev.kind === 'turn-end') { live.phase = 'thinking'; pushLive(entry.key); return; } // it answered; a message sent late comes next
@@ -917,6 +918,8 @@ function finishRun(entry, ev) {
     const m = mixed.get(entry.mixed.id); if (m) mixed.save(m);
   }
   const live = entry.live; const acct = entry.acct; const key = entry.key;
+  if (entry.asks) entry.asks.cancelAll('deny'); // what still waits for an answer is a no
+  if (entry.slot) entry.slot.clearAll();
   live.ask = null;
   if (runs.get(key) === entry) runs.delete(key);
   // The process stays alive between turns while it may still have helpers (or takes a follow-up): its bridge key,
@@ -966,6 +969,7 @@ function startBrowsers() {
       // the browser itself, on that profile's extensions page (a browser window is meant to show; no console)
       launch: (exe, args) => require('child_process').spawn(exe, args, { detached: true, stdio: 'ignore' }).unref(),
       onChange: (s) => send('browsers', s),
+      onStop: (ck) => runs.get(ck)?.handle?.stop(), // the Stop button on a page: stops that chat's run, as the window's Stop does
       log: usageLog,
     });
     browsers.start().catch((e) => usageLog('browsers: ' + e.message));
@@ -974,6 +978,28 @@ function startBrowsers() {
 ipcMain.handle('browsers', () => (browsers ? browsers.state() : { rows: [], note: 'The browsers did not start; see errors.log.', codex: false }));
 ipcMain.handle('browser-connect', async (_e, id) => { if (!browsers) return { error: 'The browsers did not start.' }; try { return await browsers.connect(String(id)); } catch (e) { return { error: String(e && e.message || e) }; } });
 ipcMain.handle('browser-allow', (_e, id, on) => { if (browsers) browsers.allow(String(id), !!on); });
+ipcMain.handle('browser-ask-sites', (_e, id, on) => { if (browsers) browsers.setAskSites(String(id), !!on); });
+ipcMain.handle('browser-forget-site', (_e, id, site) => { if (browsers) browsers.forgetSite(String(id), String(site)); });
+// The app's own asks to the user (a new site; JavaScript later): one queue per run, shown in that chat's ask slot
+// (live.ask, kinds 'site' and 'js').
+// The slot shows a Claude ask over an app ask and brings the app ask back when the Claude ask is gone (asks.js).
+function askSlot(entry) {
+  if (!entry.slot) entry.slot = createAskSlot({ render: (a) => { entry.live.ask = a; pushLive(entry.key); pushSessions(); } });
+  return entry.slot;
+}
+function askInRun(entry, req) {
+  if (entry.done) return Promise.resolve('deny');
+  if (!entry.asks) {
+    entry.asks = createAskQueue({
+      show: (a) => {
+        askSlot(entry).appShow({ id: a.id, kind: a.kind, tool: a.kind === 'js' ? 'JavaScript' : 'Site', input: {}, detail: a.code || '', site: a.site || '', label: a.label || '', who: a.who || 'Claude' });
+        askNotify(entry.key, entry.live);
+      },
+      clear: (a) => askSlot(entry).appClear(a),
+    });
+  }
+  return entry.asks.ask(req);
+}
 
 // ---------- chats talking to each other ----------
 // What the Claude app gives its sessions (SendMessage, start_session, a report when a session it
@@ -1012,7 +1038,7 @@ async function bridgeTool(entry, tool, args) {
     const ck = renamed.get(entry.key) || entry.key;
     if (!browserTabs.has(ck)) browserTabs.set(ck, {});
     const who = entry.acct && entry.acct.engine === 'codex' ? { name: 'GPT', color: '#a8a4f8' } : { name: 'Claude', color: '#d97757' }; // the pointer's tag
-    return browsers.tool(browserTabs.get(ck), tool, args, who);
+    return browsers.tool(browserTabs.get(ck), tool, args, who, { ask: (req) => askInRun(entry, req), chatKey: ck });
   }
   if (entry.toolset === 'browsers') return { error: 'Only the browser tools are open to this run.' };
   if (tool === 'list_chats') return { text: listChatsText(entry, args) };
@@ -1285,6 +1311,11 @@ ipcMain.handle('restart', (_e, whenIdle) => {
 ipcMain.handle('answer', (_e, key, id, reply = {}) => {
   let k = key; let r = runs.get(key);
   if (!r || !r.live.ask || r.live.ask.id !== id) for (const [kk, rr] of runs) if (rr.live && rr.live.ask && rr.live.ask.id === id) { k = kk; r = rr; }
+  if (r && r.live.ask && r.live.ask.id === id && (r.live.ask.kind === 'site' || r.live.ask.kind === 'js')) { // the app's own ask: { decision, answer? }
+    const kind = r.live.ask.kind;
+    const answer = reply.decision !== 'allow' ? 'deny' : kind === 'site' ? (reply.answer === 'always' ? 'always' : 'chat') : 'allow';
+    return !!(r.asks && r.asks.settle(id, answer));
+  }
   if (!r || !r.live.ask || r.live.ask.id !== id || !r.handle || !r.handle.answer) return false;
   const a = r.live.ask; const why = String(reply.message || '').trim().slice(0, 2000); let response;
   if (reply.decision === 'allow') {
@@ -1296,12 +1327,12 @@ ipcMain.handle('answer', (_e, key, id, reply = {}) => {
     response = { behavior: 'deny', message: a.kind === 'question' ? 'The user skipped this question' + (why ? ': ' + why : '. Go on with your best judgment and say what you assumed.') : a.kind === 'plan' ? 'The user wants to keep planning' + (why ? ': ' + why : '.') : 'The user said no to this' + (why ? ': ' + why : '.') };
   }
   const ok = r.handle.answer(id, response);
-  if (ok) { r.live.ask = null; pushLive(k); pushSessions(); }
+  if (ok) askSlot(r).claudeDone(id);
   return !!ok;
 });
 function askNotify(key, live) {
   if (win && win.isFocused() && view?.key === key) return;
-  const a = live.ask; const q = a.kind === 'question' ? (a.input.questions?.[0]?.question || 'A question for you') : a.kind === 'plan' ? 'A plan is waiting for your OK' : `${a.tool} is waiting for your OK`;
+  const a = live.ask; const q = a.kind === 'site' ? `${a.who} wants to use ${a.site} in ${a.label}` : a.kind === 'js' ? `${a.who} wants to run JavaScript in ${a.label}` : a.kind === 'question' ? (a.input.questions?.[0]?.question || 'A question for you') : a.kind === 'plan' ? 'A plan is waiting for your OK' : `${a.tool} is waiting for your OK`;
   if (Notification.isSupported()) {
     const n = new Notification({ title: sessions.find((x) => x.key === key)?.title || 'Chat', body: `${live.account} asks: ${q}`.slice(0, 220) });
     n.on('click', () => { win.show(); win.focus(); openChat(key); send('select', key); }); n.show();
