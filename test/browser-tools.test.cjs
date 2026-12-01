@@ -438,3 +438,20 @@ test('a wait for text to go says what is still there', async () => {
   assert.deepEqual(hub.calls[0].args, { tab: 'active', gone: 'Loading...', seconds: 2 });
   assert.match(r.text, /"Loading\.\.\." is still on the page/);
 });
+
+test('console and network asks are sent in the extension\'s words and answered line by line', async () => {
+  const at = new Date(2026, 11, 2, 9, 5, 7).getTime();
+  const hub = fakeHub({
+    console: () => ({ tab: TAB, since: at, fresh: false, entries: [{ t: at, level: 'error', text: 'Boom 42 token=abc', source: 'http://x.test/a.js:3' }, { t: at, level: 'log', text: 'Bearer abcdef123456 sent', source: 'console' }] }),
+    network: () => ({ tab: TAB, since: at, fresh: false, entries: [{ t: at, method: 'GET', url: 'http://x.test/missing', status: 404, type: 'fetch', size: 9, ms: 12, failed: true }, { t: at, method: 'GET', url: 'http://x.test/api?token=abc123secret&page=2', status: undefined, type: 'xhr', failed: true, reason: 'ERR_FAILED' }] }),
+  });
+  const c = await runTool(ctx([personal], hub), 'browser_console', { errors_only: true, match: 'Boom', clear: true });
+  assert.deepEqual(hub.calls[0].args, { tab: 'active', errorsOnly: true, match: 'Boom', clear: true });
+  assert.match(c.text, /^Chrome 'Personal', tab 5: 2 console messages since 09:05:07, now cleared:\n\[09:05:07\] error: Boom 42 token=abc \(http:\/\/x\.test\/a\.js:3\)\n\[09:05:07\] log: Bearer \[hidden\] sent \(console\)$/);
+  const n = await runTool(ctx([personal], hub), 'browser_network', { failed_only: true });
+  assert.deepEqual(hub.calls[1].args, { tab: 'active', failedOnly: true });
+  assert.match(n.text, /\[09:05:07\] GET http:\/\/x\.test\/missing -> 404 fetch 9 B 12 ms\n/);
+  assert.match(n.text, /api\?token=\[hidden\]&page=2 -> failed: ERR_FAILED xhr - - ms$/);
+  const first = await runTool(ctx([personal], fakeHub({ console: () => ({ tab: TAB, since: at, fresh: true, entries: [] }) })), 'browser_console', {});
+  assert.equal(first.text, "Chrome 'Personal', tab 5: capturing console messages from now (09:05:07). Reload the page (browser_nav, go: reload) to see what it says while it starts.");
+});

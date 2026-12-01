@@ -3,10 +3,10 @@
 // the chat to read (and, through it, the user): which browser, what is wrong, what the user can do about it.
 const fs = require('fs');
 const path = require('path');
-const { formatRead, formatFind, clip, where } = require('./answers.js');
+const { formatRead, formatFind, formatLogs, clip, where } = require('./answers.js');
 const { checkUploadFiles } = require('./uploads.js');
 
-const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find', browser_hover: 'hover', browser_drag: 'drag', browser_select: 'select', browser_upload: 'upload', browser_nav: 'nav' };
+const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find', browser_hover: 'hover', browser_drag: 'drag', browser_select: 'select', browser_upload: 'upload', browser_nav: 'nav', browser_console: 'console', browser_network: 'network' };
 const ACTING = new Set(['click', 'hover', 'drag', 'type', 'keys', 'scroll', 'select', 'upload']); // these move the pointer, tagged with who is acting
 const FRESH = new Set(['click', 'hover', 'drag', 'type', 'keys', 'select', 'nav']); // the commands that take read: true
 const secs = (ms) => String(Math.round((Number(ms) || 0) / 100) / 10);
@@ -156,6 +156,11 @@ async function runStep({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
     if (sent.n === undefined && !String(sent.name || '').trim()) return { error: 'Say which upload button: "element" (a number from browser_read), or "name" (what it says).' };
     sent.files = checked.files;
   }
+  if (cmd === 'console' || cmd === 'network') { // snake_case from the tool, camelCase to the extension
+    for (const [from, to] of [['errors_only', 'errorsOnly'], ['failed_only', 'failedOnly']]) { if (from in sent) { sent[to] = sent[from] === true; delete sent[from]; } }
+    if (sent.clear !== undefined) sent.clear = sent.clear === true;
+    if (sent.match !== undefined) sent.match = String(sent.match);
+  }
   if (cmd === 'nav' && !['back', 'forward', 'reload'].includes(sent.go)) return { error: '"go" is back, forward or reload.' };
   if (cmd === 'drag' && !(hasTarget(sent.from) && hasTarget(sent.to))) return { error: 'Say where to drag from and to ("from" and "to", each an element, a name or x and y).' };
   if (cmd === 'find' && !String(sent.text || '').trim()) return { error: 'Say what to find ("text").' };
@@ -223,6 +228,7 @@ async function runStep({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   if (cmd === 'keys') return reply(`${head} pressed ${sent.keys}${sent.repeat > 1 ? ` ${sent.repeat} times` : ''}. Now: ${where(t)}${opened}`);
   if (cmd === 'select') return reply(`${head} chose ${(Array.isArray(data.chosen) ? data.chosen : []).map((c) => `"${clip(c, 60)}"`).join(', ') || 'the option'} in ${data.target || (sent.n !== undefined ? 'element ' + sent.n : 'the dropdown')}. Now: ${where(t)}${opened}`);
   if (cmd === 'upload') return { text: `${head} attached ${data.count || sent.files.length} file${(data.count || sent.files.length) === 1 ? '' : 's'} through ${data.target || 'the upload button'}. Now: ${where(t)}${opened}` };
+  if (cmd === 'console' || cmd === 'network') return { text: formatLogs(cmd, r.label, data, { filtered: !!(sent.match || sent.errorsOnly || sent.failedOnly), cleared: sent.clear === true }) };
   if (cmd === 'nav') return reply(`${head} ${{ back: 'went back', forward: 'went forward', reload: 'reloaded the page' }[sent.go]}${data.loading ? ' (the page is still loading)' : ''}. Now: ${where(t)}`);
   if (cmd === 'scroll') {
     const there = data.where || 'the page';

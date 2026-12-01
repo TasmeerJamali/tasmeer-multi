@@ -72,7 +72,7 @@ test('the Codex steps it showed before still show the same', () => {
 test('Claude runs pre-allow the browser tools only when they are on', () => {
   assert.deepEqual(engine.claudeBrowserArgs(false), []);
   assert.deepEqual(engine.claudeBrowserArgs(true), ['--allowedTools', '"' + BROWSER_TOOL_NAMES.map((n) => 'mcp__tasmeer_multi__' + n).join(',') + '"']);
-  assert.equal(BROWSER_TOOL_NAMES.length, 16);
+  assert.equal(BROWSER_TOOL_NAMES.length, 18);
 });
 
 test('a Claude run with browser tools tells its MCP server so', () => {

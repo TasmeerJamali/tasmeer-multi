@@ -7,6 +7,8 @@
 // - Commands on one tab run one after another; the debugger lets go of a tab after it has been idle.
 importScripts('frames.js'); // frames, numbers and pointing (inPage, locateTarget, readTab, ...)
 importScripts('input.js'); // real input (cdp, mouse, drag, keys)
+importScripts('clean.js'); // hides secrets in what a chat reads (cleanText, cleanUrl)
+importScripts('logs.js'); // console messages and network requests (consoleCmd, networkCmd)
 const VERSION = chrome.runtime.getManifest().version;
 const BACKOFF = [1000, 2000, 5000, 10000];
 const GROUP = 'Tasmeer Multi';
@@ -137,7 +139,7 @@ async function onMessage(sock, data) {
 }
 
 // ---------- tabs ----------
-const COMMANDS = { list, open, read, find, shot, click, hover, drag: dragCmd, type, keys, scroll, close, wait, select, upload, nav };
+const COMMANDS = { list, open, read, find, shot, click, hover, drag: dragCmd, type, keys, scroll, close, wait, select, upload, nav, console: consoleCmd, network: networkCmd };
 // Every command gets a time limit of its own (pairing.cmdMs, 25 s; open 40 s), below the app's, so a stuck page
 // (an endless loop, a dialog) gives a clear answer, and the tab's next commands are not stuck behind it.
 const cmdMs = () => (pairing && pairing.cmdMs) || 25000;
@@ -353,10 +355,10 @@ async function attach(tabId) {
 }
 function touch(tabId) {
   clearTimeout(attached.get(tabId));
-  attached.set(tabId, setTimeout(() => { detach(tabId); }, (pairing && pairing.idleMs) || 30000));
+  attached.set(tabId, setTimeout(() => { detach(tabId); }, capturing(tabId) ? CAPTURE_IDLE_MS : (pairing && pairing.idleMs) || 30000)); // capturing console or requests: the debugger stays longer
 }
 async function detach(tabId) {
-  clearTimeout(attached.get(tabId)); attached.delete(tabId);
+  clearTimeout(attached.get(tabId)); attached.delete(tabId); forgetCapture(tabId);
   try { await chrome.debugger.detach({ tabId }); } catch { /* already gone */ }
 }
 const noTarget = (verb) => `Say what to ${verb}: "element" (a number from browser_read), "name" (what it says), or "x" and "y" (pixels in the last screenshot).`;
@@ -654,10 +656,10 @@ async function shot(tabId, { zoom, n } = {}) {
 // ---------- events ----------
 chrome.debugger.onDetach.addListener((src, reason) => {
   if (src.tabId === undefined) return;
-  clearTimeout(attached.get(src.tabId)); attached.delete(src.tabId);
+  clearTimeout(attached.get(src.tabId)); attached.delete(src.tabId); forgetCapture(src.tabId);
   if (reason === 'canceled_by_user') send({ t: 'canceled', tabId: src.tabId }); // the person clicked Cancel on the bar
 });
-chrome.tabs.onRemoved.addListener((tabId) => { clearTimeout(attached.get(tabId)); attached.delete(tabId); queues.delete(tabId); scales.delete(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { clearTimeout(attached.get(tabId)); attached.delete(tabId); forgetCapture(tabId); queues.delete(tabId); scales.delete(tabId); });
 chrome.runtime.onStartup.addListener(() => { connect(); });
 chrome.runtime.onInstalled.addListener(() => { connect(); });
 chrome.alarms.create('tm-link', { periodInMinutes: 0.5 }); // wakes this worker to reconnect when the app comes back
