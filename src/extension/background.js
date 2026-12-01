@@ -10,6 +10,7 @@ importScripts('input.js'); // real input (cdp, mouse, drag, keys)
 importScripts('devtools.js'); // what the debugger announces: dialogs (openDialog, orDialog, failIfDialog, dialog)
 importScripts('clean.js'); // hides secrets in what a chat reads (cleanText, cleanUrl)
 importScripts('logs.js'); // console messages and network requests (consoleCmd, networkCmd)
+importScripts('jsrun.js'); // browser_js: JavaScript in the page after the user's OK (jsCmd)
 const VERSION = chrome.runtime.getManifest().version;
 const BACKOFF = [1000, 2000, 5000, 10000];
 const GROUP = 'Tasmeer Multi';
@@ -142,13 +143,13 @@ async function onMessage(sock, data) {
 }
 
 // ---------- tabs ----------
-const COMMANDS = { list, open, where, read, find, shot, click, hover, drag: dragCmd, type, keys, scroll, close, wait, select, upload, nav, dialog, console: consoleCmd, network: networkCmd };
+const COMMANDS = { list, open, where, read, find, shot, click, hover, drag: dragCmd, type, keys, scroll, close, wait, select, upload, nav, dialog, console: consoleCmd, network: networkCmd, js: jsCmd };
 // Every command gets a time limit of its own (pairing.cmdMs, 25 s; open 40 s), below the app's, so a stuck page
 // (an endless loop, a dialog) gives a clear answer, and the tab's next commands are not stuck behind it.
 const cmdMs = () => (pairing && pairing.cmdMs) || 25000;
 const waitSeconds = (args) => Math.min(30, Math.max(1, Number(args && args.seconds) || 10));
 function withLimit(tabId, cmd, work, args) {
-  const ms = cmd === 'open' ? Math.max(cmdMs(), 40000) : cmd === 'wait' ? waitSeconds(args) * 1000 + 3000 : cmdMs();
+  const ms = cmd === 'open' ? Math.max(cmdMs(), 40000) : cmd === 'js' ? Math.max(cmdMs(), 15000) : cmd === 'wait' ? waitSeconds(args) * 1000 + 3000 : cmdMs();
   let timer;
   const giveUp = new Promise((_resolve, reject) => {
     timer = setTimeout(() => {

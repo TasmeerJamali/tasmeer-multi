@@ -184,6 +184,13 @@ const BROWSER_TOOLS = [{
     tab: TAB, browser: BROWSER,
   }),
 }, {
+  name: 'browser_js',
+  description: "Runs JavaScript in the page itself (top frame only) and answers with what the code returns, as JSON cut at 10,000 characters, or the error it threw; secrets such as passwords and tokens in the answer are hidden. The user is asked to allow every run and sees the code first; the code stops after 10 s. Top-level await works, and a value you want back must be what the code ends with, like document.title. Prefer the other browser tools for reading and clicking; use this only when they cannot do it.",
+  inputSchema: obj({
+    code: { type: 'string', description: 'The JavaScript to run. Its last expression is the answer.' },
+    tab: TAB, browser: BROWSER,
+  }, ['code']),
+}, {
   name: 'browser_close',
   description: 'Closes a tab.',
   inputSchema: obj({ tab: { type: 'number', description: 'The tab to close (an id from browser_list or browser_open).' }, browser: BROWSER }, ['tab']),

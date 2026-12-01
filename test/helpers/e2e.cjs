@@ -33,7 +33,8 @@ async function startE2E({ port, idleMs = 1500, cmdMs = 3000 }) {
   const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
   const run = {};
   const rows = () => [{ id: ID, label: LABEL, browser: 'Chromium', profile: 'Test', state: hub.isConnected(ID) ? 'connected' : 'closed', allowed: true, paired: true, update: false }];
-  const tool = (name, args = {}) => runTool({ hub, rows: rows(), run, shotsDir, who: WHO }, name, args);
+  const extra = {}; // more of what the app passes a run (a test sets extra.ask to answer the app's asks)
+  const tool = (name, args = {}) => runTool({ hub, rows: rows(), run, shotsDir, who: WHO, ...extra }, name, args);
   async function openFixture(file, tag) {
     const r = await tool('browser_open', { url: `${site.url}/${file}?t=${tag}` });
     assert.ok(r.text, JSON.stringify(r));
@@ -41,7 +42,7 @@ async function startE2E({ port, idleMs = 1500, cmdMs = 3000 }) {
     return { tab: run.browserTabs.get(ID), page };
   }
   async function stop() { await ctx.close(); await hub.stop(); await site.close(); }
-  return { tool, openFixture, ctx, hub, sw, site, run, LABEL, stop };
+  return { tool, openFixture, ctx, hub, sw, site, run, extra, LABEL, stop };
 }
 
 module.exports = { startE2E };

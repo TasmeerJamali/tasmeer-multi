@@ -627,3 +627,65 @@ test('browser_dialog can be a step of a batch', async () => {
   assert.ok(!r.error, JSON.stringify(r));
   assert.deepEqual(hub.calls.map((x) => x.cmd), ['dialog']);
 });
+
+// ---------- JavaScript, asked every time (Dec 2, 2026) ----------
+test('JavaScript asks every time and runs only when allowed', async () => {
+  const JSTAB = { id: 5, title: 'Orders', url: 'https://app.example.com/orders' };
+  const mk = (answer) => { const hub = fakeHub({ where: () => ({ tab: JSTAB }), js: () => ({ tab: JSTAB, value: '"Orders"' }) }); return { hub, a: asker(answer) }; };
+  { // no: nothing is sent to the page
+    const { hub, a } = mk('deny');
+    const r = await runTool(ctx([askRow()], hub, { ...a, who: { name: 'Claude' } }), 'browser_js', { code: 'document.title' });
+    assert.equal(r.error, 'The user did not allow this JavaScript.');
+    assert.deepEqual(hub.calls.map((x) => x.cmd), ['where']);
+    assert.deepEqual(a.asked[0], { kind: 'js', code: 'document.title', site: 'app.example.com', rowId: 'chrome:Default', label: "Chrome 'Personal'", who: 'Claude' });
+  }
+  { // yes: it runs, and the next run asks again
+    const { hub, a } = mk('allow'); const run = {};
+    const c = () => ctx([askRow()], hub, { run, ...a, who: { name: 'Claude' } });
+    const r = await runTool(c(), 'browser_js', { code: 'document.title' });
+    assert.equal(r.text, `Chrome 'Personal', tab 5: the code returned: "Orders"`);
+    assert.deepEqual(hub.calls.map((x) => x.cmd), ['where', 'js']);
+    assert.equal(hub.calls[1].args.code, 'document.title');
+    assert.equal(hub.calls[1].args.expectSite, 'app.example.com');
+    await runTool(c(), 'browser_js', { code: '1+1' });
+    assert.equal(a.asked.length, 2, 'asked again');
+  }
+  { // asking about sites off for this browser does not skip the JavaScript ask
+    const { hub, a } = mk('deny');
+    const r = await runTool(ctx([askRow({ askSites: false })], hub, a), 'browser_js', { code: '1' });
+    assert.equal(r.error, 'The user did not allow this JavaScript.'); assert.equal(a.asked.length, 1);
+  }
+  { // nobody to ask: refused, never run
+    const hub = fakeHub({ js: () => ({ tab: JSTAB, value: '1' }) });
+    const r = await runTool(ctx([personal], hub), 'browser_js', { code: '1' });
+    assert.equal(r.error, 'The user did not allow this JavaScript.'); assert.equal(hub.calls.length, 0);
+  }
+  { // answers
+    const run = async (data) => { const hub = fakeHub({ where: () => ({ tab: JSTAB }), js: () => data }); return runTool(ctx([askRow()], hub, asker('allow')), 'browser_js', { code: 'x' }); };
+    assert.equal((await run({ tab: JSTAB, error: 'ReferenceError: x is not defined' })).text, `Chrome 'Personal', tab 5: the code threw: ReferenceError: x is not defined`);
+    assert.equal((await run({ tab: JSTAB, timedOut: true })).text, `Chrome 'Personal', tab 5: the code ran past 10 s and was stopped.`);
+    assert.equal((await run({ tab: JSTAB })).text, `Chrome 'Personal', tab 5: the code returned: undefined`);
+  }
+  assert.equal((await runTool(ctx([askRow()], fakeHub(), asker('allow')), 'browser_js', { code: '  ' })).error, 'Say what JavaScript to run ("code").');
+});
+
+test('a JavaScript OK does not approve the site for other tools', async () => {
+  const JSTAB = { id: 5, title: 'Orders', url: 'https://app.example.com/orders' };
+  const hub = fakeHub({ where: () => ({ tab: JSTAB }), js: () => ({ tab: JSTAB, value: '1' }), read: () => ({ tab: JSTAB, text: 'Hello', cut: false, elements: [] }) });
+  const kinds = []; const run = {};
+  const ask = async (req) => { kinds.push(req.kind); return req.kind === 'js' ? 'allow' : 'deny'; };
+  const c = () => ctx([askRow()], hub, { run, ask });
+  await runTool(c(), 'browser_js', { code: '1' });
+  assert.deepEqual(run.sites || {}, {});
+  const r = await runTool(c(), 'browser_read', {});
+  assert.deepEqual(kinds, ['js', 'site']);
+  assert.equal(r.error, 'The user did not allow app.example.com for this chat.');
+});
+
+test('a batch pauses its clock while a JavaScript ask waits', async () => {
+  const JSTAB = { id: 5, title: 'Orders', url: 'https://app.example.com/orders' };
+  const hub = fakeHub({ where: () => ({ tab: JSTAB }), js: () => ({ tab: JSTAB, value: '2' }) });
+  const c = ctx([askRow({ askSites: false })], hub, asker('allow'));
+  const r = await runTool(c, 'browser_batch', { steps: [{ tool: 'browser_js', args: { code: '1+1' } }] });
+  assert.ok(r.text && /the code returned: 2/.test(r.text), JSON.stringify(r));
+});
