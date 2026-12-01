@@ -16,6 +16,14 @@ const NO_PICK = 'not clickable by number; use a screenshot point';
 // reported as it is.
 const vanished = (e) => /No (document|frame) with id|was removed|tab .*(closed|No tab)|No tab with id/i.test(String((e && e.message) || e));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A page that does not answer a call in 3 s is showing a dialog it opened while nothing was attached (a dialog blocks the
+// page's scripts and is not announced to a debugger that comes later) or is busy: said so, never waited for.
+const NOT_ANSWERING = 'The page is not answering: it may be showing a dialog (browser_dialog can answer it) or be busy.';
+function watchdog(work) {
+  let timer;
+  const stuck = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error(NOT_ANSWERING)), 3000); });
+  return Promise.race([work, stuck]).finally(() => clearTimeout(timer));
+}
 const MAX_FRAMES = 10; const MAX_FRAME_TEXT = 3000; const MAX_ELEMENTS = 300; const MAX_FIND_ELEMENTS = 20; const MAX_FIND_LINES = 10; const MAX_CANDIDATES = 8;
 if (!globalThis.__tmNumbers) globalThis.__tmNumbers = new Map(); // tab id -> { topDoc, byKey, byGlobal }
 // The next free number, one counter for every tab, kept in chrome.storage.session too: a restarted worker has an empty
@@ -41,10 +49,10 @@ async function callFull(tabId, where, file, global, method, args) {
     if (!o || o.v !== v) return { missing: true };
     try { return { r: await o[m](...a) }; } catch (e) { return { __tmError: String((e && e.message) || e) }; }
   }, args: [global, method, args, VERSION] });
-  let [res] = await run();
+  let [res] = await watchdog(run());
   if (res && res.result && res.result.missing) {
-    await chrome.scripting.executeScript({ target, files: [file] });
-    [res] = await run();
+    await watchdog(chrome.scripting.executeScript({ target, files: [file] }));
+    [res] = await watchdog(run());
   }
   if (!res || !res.result) return { r: undefined, documentId: res && res.documentId };
   if (res.result.missing) throw new Error(`The page script ${file} did not start in this page.`);
@@ -69,8 +77,8 @@ async function inFrames(tabId, method, args = []) {
   }, args: [method, args, VERSION] });
   let res;
   try {
-    res = await ask();
-    if (res.some((r) => r && r.result && r.result.missing)) { await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['page.js'] }); res = await ask(); }
+    res = await watchdog(ask());
+    if (res.some((r) => r && r.result && r.result.missing)) { await watchdog(chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['page.js'] })); res = await watchdog(ask()); }
   } catch (e) { return protect(tabId, e); }
   const bad = res.find((r) => r && r.result && r.result.__tmError);
   if (bad) throw new Error(`The page could not do "${method}" (frame ${bad.frameId}): ${bad.result.__tmError}`);

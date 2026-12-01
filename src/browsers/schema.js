@@ -158,6 +158,14 @@ const BROWSER_TOOLS = [{
     tab: TAB, browser: BROWSER,
   }, ['go']),
 }, {
+  name: 'browser_dialog',
+  description: 'Answers the JavaScript dialog open on a tab: an alert, a confirm, a prompt, or a "Leave site?" question. A click, key press or back that opens one says so in its answer; until it is answered the page is stuck and other browser tools say what the dialog says.',
+  inputSchema: obj({
+    accept: { type: 'boolean', description: 'true: OK, Yes or Leave. false: Cancel or Stay.' },
+    text: { type: 'string', description: 'For a prompt: the text to type into it before accepting.' },
+    tab: TAB, browser: BROWSER,
+  }, ['accept']),
+}, {
   name: 'browser_close',
   description: 'Closes a tab.',
   inputSchema: obj({ tab: { type: 'number', description: 'The tab to close (an id from browser_list or browser_open).' }, browser: BROWSER }, ['tab']),

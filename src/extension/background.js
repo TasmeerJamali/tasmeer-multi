@@ -7,6 +7,7 @@
 // - Commands on one tab run one after another; the debugger lets go of a tab after it has been idle.
 importScripts('frames.js'); // frames, numbers and pointing (inPage, locateTarget, readTab, ...)
 importScripts('input.js'); // real input (cdp, mouse, drag, keys)
+importScripts('devtools.js'); // what the debugger announces: dialogs (openDialog, orDialog, failIfDialog, dialog)
 const VERSION = chrome.runtime.getManifest().version;
 const BACKOFF = [1000, 2000, 5000, 10000];
 const GROUP = 'Tasmeer Multi';
@@ -139,7 +140,7 @@ async function onMessage(sock, data) {
 }
 
 // ---------- tabs ----------
-const COMMANDS = { list, open, read, find, shot, click, hover, drag: dragCmd, type, keys, scroll, close, wait, select, upload, nav };
+const COMMANDS = { list, open, read, find, shot, click, hover, drag: dragCmd, type, keys, scroll, close, wait, select, upload, nav, dialog };
 // Every command gets a time limit of its own (pairing.cmdMs, 25 s; open 40 s), below the app's, so a stuck page
 // (an endless loop, a dialog) gives a clear answer, and the tab's next commands are not stuck behind it.
 const cmdMs = () => (pairing && pairing.cmdMs) || 25000;
@@ -162,8 +163,8 @@ async function runCommand(cmd, args) {
   if (cmd === 'list') return list();
   if (cmd === 'open' && (args.tab === undefined || args.tab === null)) return withLimit(null, cmd, () => open(null, args));
   const tabId = await resolveTab(args.tab);
-  const onPage = cmd !== 'open' && cmd !== 'close' && cmd !== 'wait';
-  return enqueue(tabId, () => withLimit(tabId, cmd, async () => { started.set(tabId, Date.now()); if (onPage) await ready(tabId); return fn(tabId, args); }, args));
+  const onPage = cmd !== 'open' && cmd !== 'close' && cmd !== 'wait' && cmd !== 'dialog';
+  return enqueue(tabId, () => withLimit(tabId, cmd, async () => { started.set(tabId, Date.now()); if (onPage) { failIfDialog(tabId); await ready(tabId); } return fn(tabId, args); }, args));
 }
 async function resolveTab(tab) {
   if (tab === 'active' || tab === undefined || tab === null) {
@@ -209,16 +210,23 @@ async function settleAfter(tabId, before) {
   const since = started.get(tabId) || Date.now(); // tabs this tab opened since its command began (the click that opened one is over by now)
   const onUpd = (id, info) => { if (id === tabId && (info.status === 'loading' || (info.url && info.url !== before))) began = true; };
   chrome.tabs.onUpdated.addListener(onUpd);
-  try { await new Promise((r) => setTimeout(r, 120)); } finally { chrome.tabs.onUpdated.removeListener(onUpd); }
+  const w = dialogOpens(tabId); // a dialog ends the watch at once: the page is held up by it
+  try { await Promise.race([new Promise((r) => setTimeout(r, 120)), w.promise]); } finally { chrome.tabs.onUpdated.removeListener(onUpd); w.stop(); }
   const opened = [];
   for (const { id } of born.filter((b) => b.opener === tabId && b.at >= since)) { await waitLoad(id, 1500); try { opened.push(await tabInfo(id)); } catch { /* closed again */ } }
-  const extra = opened.length ? { opened } : {};
-  let t; try { t = await chrome.tabs.get(tabId); } catch { return { navigated: false, ...extra }; }
-  if (began || t.status === 'loading' || (t.url || '') !== before) { await waitLoad(tabId, 15000); return { navigated: true, ...extra }; }
-  return { navigated: false, ...extra };
+  const extra = () => ({ ...(opened.length ? { opened } : {}), ...(openDialog(tabId) ? { dialog: dialogWords(openDialog(tabId)) } : {}) });
+  if (openDialog(tabId)) return { navigated: false, ...extra() };
+  let t; try { t = await chrome.tabs.get(tabId); } catch { return { navigated: false, ...extra() }; }
+  if (began || t.status === 'loading' || (t.url || '') !== before) {
+    const w2 = dialogOpens(tabId); // a page that asks "Leave site?" never finishes loading until it is answered
+    try { await Promise.race([waitLoad(tabId, 15000), w2.promise]); } finally { w2.stop(); }
+    return { navigated: !openDialog(tabId), ...extra() };
+  }
+  return { navigated: false, ...extra() };
 }
 // A tab that is still loading: wait for it (up to 10 s) before a page command reads or acts on it.
 const ready = (tabId) => waitLoad(tabId, 10000);
+const afterNote = (after) => ({ ...(after.opened ? { opened: after.opened } : {}), ...(after.dialog ? { dialog: after.dialog } : {}) }); // what an action's answer adds: tabs it opened, a dialog it raised
 async function intoGroup(tabId, windowId) {
   try {
     const [g] = await chrome.tabGroups.query({ windowId, title: GROUP });
@@ -258,9 +266,11 @@ async function close(tabId) { await chrome.tabs.remove(tabId); return {}; }
 // text (if any) is not; a time-out is an answer (ready: false), so a chat waits with this instead of sleeping in a shell.
 async function wait(tabId, { text, gone, seconds, quietMs }) {
   await guard(tabId);
+  failIfDialog(tabId);
   const limit = waitSeconds({ seconds }) * 1000; const t0 = Date.now();
   const quiet = quietMs !== undefined && quietMs !== null && Number(quietMs) >= 0 ? Math.min(2000, Number(quietMs)) : 500;
   for (;;) {
+    failIfDialog(tabId); // a dialog that opened while waiting
     let t; try { t = await chrome.tabs.get(tabId); } catch { throw new Error(`Tab ${tabId} is not open any more.`); }
     let q = null;
     if (t.status === 'complete') { try { q = await inPage(tabId, 'quiet', [text || '', gone || '']); } catch { q = null; } } // mid-navigation: try again
@@ -335,7 +345,7 @@ async function find(tabId, { text, kind }) {
 
 // ---------- acting: the debugger (Chrome shows its bar while attached) ----------
 // Returns true when it attached just now (Chrome's bar may have just appeared and moved the page).
-async function attach(tabId) {
+async function attach(tabId, { enable = true } = {}) {
   let fresh = false;
   if (!attached.has(tabId)) {
     const DEVTOOLS = 'Another debugger (DevTools) is open on this tab; close it there and try again.';
@@ -349,15 +359,19 @@ async function attach(tabId) {
     }
     attached.set(tabId, null);
     fresh = true;
+    // Page events (dialogs) are announced only after Page.enable. A dialog already open holds that call up, so it is not waited for
+    // long: the dialog command still answers it.
+    if (enable) { const enabled = cdp(tabId, 'Page.enable').catch(() => {}); await Promise.race([enabled, sleep(1000)]); }
   }
   touch(tabId);
   return fresh;
 }
 function touch(tabId) {
   clearTimeout(attached.get(tabId));
-  attached.set(tabId, setTimeout(() => { detach(tabId); }, (pairing && pairing.idleMs) || 30000));
+  attached.set(tabId, setTimeout(() => { if (openDialog(tabId)) touch(tabId); else detach(tabId); }, (pairing && pairing.idleMs) || 30000));
 }
 async function detach(tabId) {
+  forgetDialog(tabId);
   clearTimeout(attached.get(tabId)); attached.delete(tabId);
   try { await chrome.debugger.detach({ tabId }); } catch { /* already gone */ }
 }
@@ -380,16 +394,16 @@ async function click(tabId, { n, name, x, y, button, count, modifiers, who }) {
   if (kind === 'right') await inPage(tabId, 'lastMenu', [], at.frameId || 0).catch(() => null); // makes sure the page script listens for the menu
   const t0 = Date.now();
   await pointerCall(tabId, 'press');
-  await mouse(tabId, { x: at.x, y: at.y, button: kind, count: times, modifiers: mask });
+  await orDialog(tabId, mouse(tabId, { x: at.x, y: at.y, button: kind, count: times, modifiers: mask })); // a click that opens a dialog is held until it is answered
   let menu;
-  if (kind === 'right') { // did the page open a menu of its own? (the browser's own menu is not drawn in the page)
+  if (kind === 'right' && !openDialog(tabId)) { // did the page open a menu of its own? (the browser's own menu is not drawn in the page)
     await new Promise((r) => setTimeout(r, 60));
     const m = await inPage(tabId, 'lastMenu', [], at.frameId || 0).catch(() => null);
     menu = m && m.at >= t0 - 50 && m.prevented ? 'page' : 'none';
   }
   const after = await settleAfter(tabId, before);
   touch(tabId);
-  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}), target: at.desc, done: { button: kind, count: times, modifiers: mask }, ...(menu ? { menu } : {}) }; // done: what was really performed (an older extension does not say)
+  return { tab: await tabInfo(tabId), ...afterNote(after), target: at.desc, done: { button: kind, count: times, modifiers: mask }, ...(menu ? { menu } : {}) }; // done: what was really performed (an older extension does not say)
 }
 async function hover(tabId, { n, name, x, y, who }) {
   await guard(tabId);
@@ -412,7 +426,7 @@ async function dragCmd(tabId, { from, to, who }) {
   const { html5 } = await drag(tabId, a, b, who);
   const after = await settleAfter(tabId, before);
   touch(tabId);
-  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}), from: a.desc, to: b.desc, html5 };
+  return { tab: await tabInfo(tabId), ...afterNote(after), from: a.desc, to: b.desc, html5 };
 }
 
 // A native dropdown: the page script chooses the option(s); the pointer glides to it like for a click.
@@ -427,7 +441,7 @@ async function select(tabId, { n, name, options, who }) {
   const { r } = await inElement(tabId, num, 'selectOption', [list]);
   if (!r || !r.ok) throw new Error(!r || !r.error ? CHANGED : r.error.startsWith('There is no element') ? CHANGED : r.error);
   const after = await settleAfter(tabId, before);
-  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}), target: spot.desc, chosen: r.chosen };
+  return { tab: await tabInfo(tabId), ...afterNote(after), target: spot.desc, chosen: r.chosen };
 }
 const CHOOSER_MS = 3000; // how long the page gets to open its file chooser after the click
 // Attaches files through the page's own upload button: the chooser the click opens is caught by the debugger (the
@@ -463,7 +477,7 @@ async function upload(tabId, { n, name, files, who }) {
   }
   const after = await settleAfter(tabId, before);
   touch(tabId);
-  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}), target: at.desc, count: list.length };
+  return { tab: await tabInfo(tabId), ...afterNote(after), target: at.desc, count: list.length };
 }
 // Back, forward and reload, the browser's own.
 async function nav(tabId, { go }) {
@@ -478,9 +492,9 @@ async function nav(tabId, { go }) {
     if (go !== 'reload') throw new Error(`There is no ${go === 'back' ? 'earlier' : 'later'} page in this tab's history.`);
     throw e;
   }
-  await settleAfter(tabId, before);
+  const after = await settleAfter(tabId, before);
   const t = await chrome.tabs.get(tabId);
-  return { tab: await tabInfo(tabId), loading: t.status !== 'complete' };
+  return { tab: await tabInfo(tabId), loading: t.status !== 'complete' && !after.dialog, ...afterNote(after) };
 }
 
 const SAFE_IN_SECRET = new Set(['tab', 'shift+tab', 'escape', 'esc']);
@@ -495,12 +509,14 @@ async function keys(tabId, { keys: list, repeat, who }) {
   for (let i = 0; i < times; i += 1) {
     for (const { c, k } of parsed) {
       if (!SAFE_IN_SECRET.has(c.toLowerCase())) { const s = await focusSensitive(tabId); if (s) throw new Error(SECRET[s]); }
-      await pressKey(tabId, k);
+      await orDialog(tabId, pressKey(tabId, k));
+      if (openDialog(tabId)) break;
     }
+    if (openDialog(tabId)) break;
   }
   const after = await settleAfter(tabId, before);
   touch(tabId);
-  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}) };
+  return { tab: await tabInfo(tabId), ...afterNote(after) };
 }
 async function type(tabId, { n, name, text, clear, submit, who }) {
   const before = (await guard(tabId)).url;
@@ -518,7 +534,7 @@ async function type(tabId, { n, name, text, clear, submit, who }) {
   let after = {};
   if (submit) { await pressKey(tabId, { ...NAMED.enter, modifiers: 0 }); after = await settleAfter(tabId, before); }
   touch(tabId);
-  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}), ...(counted || {}) };
+  return { tab: await tabInfo(tabId), ...afterNote(after), ...(counted || {}) };
 }
 async function typeNow(tabId, { text, clear }) {
   const words = String(text == null ? '' : text);

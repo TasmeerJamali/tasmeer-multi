@@ -6,7 +6,7 @@ const path = require('path');
 const { formatRead, formatFind, clip, where } = require('./answers.js');
 const { checkUploadFiles } = require('./uploads.js');
 
-const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find', browser_hover: 'hover', browser_drag: 'drag', browser_select: 'select', browser_upload: 'upload', browser_nav: 'nav' };
+const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find', browser_hover: 'hover', browser_drag: 'drag', browser_select: 'select', browser_upload: 'upload', browser_nav: 'nav', browser_dialog: 'dialog' };
 const ACTING = new Set(['click', 'hover', 'drag', 'type', 'keys', 'scroll', 'select', 'upload']); // these move the pointer, tagged with who is acting
 const FRESH = new Set(['click', 'hover', 'drag', 'type', 'keys', 'select', 'nav']); // the commands that take read: true
 const secs = (ms) => String(Math.round((Number(ms) || 0) / 100) / 10);
@@ -105,6 +105,8 @@ async function runTool(c, tool, args = {}) {
   } catch (e) { return { ...out, text: out.text + `\n\n(The fresh page could not be read: ${String(e && e.message || e)})` }; }
 }
 const openedNote = (data) => (Array.isArray(data.opened) ? data.opened.map((o) => `; it opened tab ${o.id}: "${clip(o.title, 120)}" ${clip(o.url, 300)}`).join('') : '');
+// a dialog the action raised: the page is stuck until it is answered
+const dialogNote = (data) => (data.dialog && data.dialog.type ? `; ${/^[aeiou]/i.test(data.dialog.type) ? 'an' : 'a'} ${data.dialog.type} opened: "${clip(data.dialog.message, 300)}". Answer it with browser_dialog (accept true or false).` : '');
 
 async function runStep({ hub, rows, run, shotsDir, now = Date.now, who }, tool, args = {}) {
   const cmd = COMMAND[tool];
@@ -156,6 +158,7 @@ async function runStep({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
     if (sent.n === undefined && !String(sent.name || '').trim()) return { error: 'Say which upload button: "element" (a number from browser_read), or "name" (what it says).' };
     sent.files = checked.files;
   }
+  if (cmd === 'dialog' && typeof sent.accept !== 'boolean') return { error: 'Say whether to accept the dialog ("accept": true or false).' };
   if (cmd === 'nav' && !['back', 'forward', 'reload'].includes(sent.go)) return { error: '"go" is back, forward or reload.' };
   if (cmd === 'drag' && !(hasTarget(sent.from) && hasTarget(sent.to))) return { error: 'Say where to drag from and to ("from" and "to", each an element, a name or x and y).' };
   if (cmd === 'find' && !String(sent.text || '').trim()) return { error: 'Say what to find ("text").' };
@@ -203,8 +206,8 @@ async function runStep({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
     return { text: `Screenshot of tab ${t.id} "${clip(t.title, 120)}" (${data.width}x${data.height}), saved at ${file}. browser_click x and y are pixels in this picture.`, image: file };
   }
   const head = `${r.label}, tab ${t.id}:`;
-  const reply = (text) => ({ text, ...(args.read === true && FRESH.has(cmd) ? { _after: { hub, id: r.id, label: r.label, tab: t.id } } : {}) });
-  const opened = openedNote(data);
+  const reply = (text) => ({ text, ...(args.read === true && FRESH.has(cmd) && !(data.dialog && data.dialog.type) ? { _after: { hub, id: r.id, label: r.label, tab: t.id } } : {}) });
+  const opened = openedNote(data) + dialogNote(data);
   if (cmd === 'click') {
     const asked = (sent.button && sent.button !== 'left') || Number(sent.count) > 1 || !!sent.modifiers;
     const done = data.done && typeof data.done === 'object' ? data.done : null;
@@ -223,7 +226,12 @@ async function runStep({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   if (cmd === 'keys') return reply(`${head} pressed ${sent.keys}${sent.repeat > 1 ? ` ${sent.repeat} times` : ''}. Now: ${where(t)}${opened}`);
   if (cmd === 'select') return reply(`${head} chose ${(Array.isArray(data.chosen) ? data.chosen : []).map((c) => `"${clip(c, 60)}"`).join(', ') || 'the option'} in ${data.target || (sent.n !== undefined ? 'element ' + sent.n : 'the dropdown')}. Now: ${where(t)}${opened}`);
   if (cmd === 'upload') return { text: `${head} attached ${data.count || sent.files.length} file${(data.count || sent.files.length) === 1 ? '' : 's'} through ${data.target || 'the upload button'}. Now: ${where(t)}${opened}` };
-  if (cmd === 'nav') return reply(`${head} ${{ back: 'went back', forward: 'went forward', reload: 'reloaded the page' }[sent.go]}${data.loading ? ' (the page is still loading)' : ''}. Now: ${where(t)}`);
+  if (cmd === 'nav') return reply(`${head} ${{ back: 'went back', forward: 'went forward', reload: 'reloaded the page' }[sent.go]}${data.loading ? ' (the page is still loading)' : ''}. Now: ${where(t)}${opened}`);
+  if (cmd === 'dialog') {
+    if (!data.answered) return { text: `${head} no dialog was open.` };
+    const what = data.type ? `the ${data.type}${data.message !== undefined && data.message !== null ? ` "${clip(data.message, 300)}"` : ''}` : 'the dialog';
+    return reply(`${head} ${sent.accept ? 'accepted' : 'dismissed'} ${what}. Now: ${where(t)}${opened}`);
+  }
   if (cmd === 'scroll') {
     const there = data.where || 'the page';
     if (data.moved === null) return { text: `${head} scrolled ${sent.direction} over a frame; it cannot see inside to tell whether anything moved.` };
