@@ -58,3 +58,32 @@ test('a point from a screenshot lands on its spot at 125% scaling', { skip: SKIP
   console.log(`# 125%: viewport ${css} CSS px, picture ${w}x${h}, ${(k).toFixed(4)} picture px per CSS px`);
   await tool('browser_close', { tab: run.browserTabs.get(ID) });
 });
+
+// A worker restart forgets the picture scale held in memory (Dec 2, 2026): a point from an earlier picture must still land
+// where the picture shows it, and with no known scale at all the click is refused, never guessed at 1.
+test('a point from an earlier screenshot still lands after the worker forgot its memory', { skip: SKIP }, async () => {
+  await tool('browser_open', { url: `${site.url}/browser-page.html?t=scale-restart` });
+  const page = ctx.pages().find((p) => p.url().includes('?t=scale-restart'));
+  const shot = await tool('browser_screenshot');
+  assert.ok(shot.image, JSON.stringify(shot));
+  const w = Number((/\((\d+)x(\d+)\)/.exec(shot.text) || [])[1]);
+  const css = await page.evaluate(() => innerWidth);
+  const k = w / css;
+  assert.ok(Math.abs(k - 1) > 0.05, `the picture is not at 1:1 (${k})`);
+  const sw = ctx.serviceWorkers()[0];
+  await sw.evaluate(() => scales.clear()); // what a restart does to the worker's memory
+  const b = await page.evaluate(() => { const r = document.querySelector('#count').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const r = await tool('browser_click', { x: Math.round(b.x * k), y: Math.round(b.y * k) });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(await page.textContent('#count'), 'Clicked 1');
+  await tool('browser_close', { tab: run.browserTabs.get(ID) });
+});
+
+test('a point with no known picture scale is refused with a plain sentence', { skip: SKIP }, async () => {
+  await tool('browser_open', { url: `${site.url}/browser-page.html?t=scale-none` });
+  const page = ctx.pages().find((p) => p.url().includes('?t=scale-none'));
+  const r = await tool('browser_click', { x: 40, y: 40 });
+  assert.match(r.error || '', /screenshot first/, JSON.stringify(r));
+  assert.equal(await page.textContent('#count'), 'Clicked 0');
+  await tool('browser_close', { tab: run.browserTabs.get(ID) });
+});
