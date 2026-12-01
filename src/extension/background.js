@@ -8,6 +8,8 @@
 importScripts('frames.js'); // frames, numbers and pointing (inPage, locateTarget, readTab, ...)
 importScripts('input.js'); // real input (cdp, mouse, drag, keys)
 importScripts('devtools.js'); // what the debugger announces: dialogs (openDialog, orDialog, failIfDialog, dialog)
+importScripts('clean.js'); // hides secrets in what a chat reads (cleanText, cleanUrl)
+importScripts('logs.js'); // console messages and network requests (consoleCmd, networkCmd)
 const VERSION = chrome.runtime.getManifest().version;
 const BACKOFF = [1000, 2000, 5000, 10000];
 const GROUP = 'Tasmeer Multi';
@@ -140,7 +142,7 @@ async function onMessage(sock, data) {
 }
 
 // ---------- tabs ----------
-const COMMANDS = { list, open, read, find, shot, click, hover, drag: dragCmd, type, keys, scroll, close, wait, select, upload, nav, dialog };
+const COMMANDS = { list, open, where, read, find, shot, click, hover, drag: dragCmd, type, keys, scroll, close, wait, select, upload, nav, dialog, console: consoleCmd, network: networkCmd };
 // Every command gets a time limit of its own (pairing.cmdMs, 25 s; open 40 s), below the app's, so a stuck page
 // (an endless loop, a dialog) gives a clear answer, and the tab's next commands are not stuck behind it.
 const cmdMs = () => (pairing && pairing.cmdMs) || 25000;
@@ -163,8 +165,17 @@ async function runCommand(cmd, args) {
   if (cmd === 'list') return list();
   if (cmd === 'open' && (args.tab === undefined || args.tab === null)) return withLimit(null, cmd, () => open(null, args));
   const tabId = await resolveTab(args.tab);
-  const onPage = cmd !== 'open' && cmd !== 'close' && cmd !== 'wait' && cmd !== 'dialog';
-  return enqueue(tabId, () => withLimit(tabId, cmd, async () => { started.set(tabId, Date.now()); if (onPage) { failIfDialog(tabId); await ready(tabId); } return fn(tabId, args); }, args));
+  const onPage = cmd !== 'open' && cmd !== 'close' && cmd !== 'wait' && cmd !== 'dialog' && cmd !== 'where';
+  return enqueue(tabId, () => withLimit(tabId, cmd, async () => {
+    started.set(tabId, Date.now());
+    if (onPage) { failIfDialog(tabId); await ready(tabId); }
+    // the app asked the user about the site this tab was on; if the tab is on another one by now, do nothing (it asks again)
+    if (args.expectSite !== undefined && args.expectSite !== null && cmd !== 'open' && cmd !== 'close' && cmd !== 'where') {
+      const site = hostSite((await tabInfo(tabId)).url);
+      if (site !== args.expectSite) throw new Error(`The page moved to ${site || 'a page that never asks'}; try again.`);
+    }
+    return fn(tabId, args);
+  }, args));
 }
 async function resolveTab(tab) {
   if (tab === 'active' || tab === undefined || tab === null) {
@@ -249,6 +260,19 @@ async function list() {
   for (const w of wins) for (const t of w.tabs || []) tabs.push({ id: t.id, title: t.title || '', url: t.url || t.pendingUrl || '', active: !!t.active, windowId: w.id, grouped: ours.has(t.groupId) });
   return { tabs };
 }
+// Which site a page is: its host without "www."; '' for a local page, a file or a browser page (the app never asks
+// about those). The same rule as src/browsers/sites.js (hostSite); the app sends expectSite in this form.
+function hostSite(url) {
+  let s = String(url || '').trim();
+  if (!s) return '';
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
+  let u; try { u = new URL(s); } catch { return ''; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  return !host || host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host.endsWith('.localhost') ? '' : host;
+}
+// Where a tab is now (its address), without waiting for it to load: the app asks the user about a new site first.
+async function where(tabId) { return { tab: await tabInfo(tabId) }; }
 async function open(tabId, { url }) {
   url = normalizeUrl(url);
   let id = tabId;
@@ -368,11 +392,11 @@ async function attach(tabId, { enable = true } = {}) {
 }
 function touch(tabId) {
   clearTimeout(attached.get(tabId));
-  attached.set(tabId, setTimeout(() => { if (openDialog(tabId)) touch(tabId); else detach(tabId); }, (pairing && pairing.idleMs) || 30000));
+  attached.set(tabId, setTimeout(() => { if (openDialog(tabId)) touch(tabId); else detach(tabId); }, capturing(tabId) ? CAPTURE_IDLE_MS : (pairing && pairing.idleMs) || 30000)); // an open dialog keeps the debugger; capturing console or requests: it stays longer
 }
 async function detach(tabId) {
   forgetDialog(tabId);
-  clearTimeout(attached.get(tabId)); attached.delete(tabId);
+  clearTimeout(attached.get(tabId)); attached.delete(tabId); forgetCapture(tabId);
   try { await chrome.debugger.detach({ tabId }); } catch { /* already gone */ }
 }
 const noTarget = (verb) => `Say what to ${verb}: "element" (a number from browser_read), "name" (what it says), or "x" and "y" (pixels in the last screenshot).`;
@@ -683,10 +707,10 @@ async function shot(tabId, { zoom, n } = {}) {
 // ---------- events ----------
 chrome.debugger.onDetach.addListener((src, reason) => {
   if (src.tabId === undefined) return;
-  clearTimeout(attached.get(src.tabId)); attached.delete(src.tabId);
+  clearTimeout(attached.get(src.tabId)); attached.delete(src.tabId); forgetCapture(src.tabId);
   if (reason === 'canceled_by_user') send({ t: 'canceled', tabId: src.tabId }); // the person clicked Cancel on the bar
 });
-chrome.tabs.onRemoved.addListener((tabId) => { clearTimeout(attached.get(tabId)); attached.delete(tabId); queues.delete(tabId); scales.delete(tabId); });
+chrome.tabs.onRemoved.addListener((tabId) => { clearTimeout(attached.get(tabId)); attached.delete(tabId); forgetCapture(tabId); queues.delete(tabId); scales.delete(tabId); });
 chrome.runtime.onStartup.addListener(() => { connect(); });
 chrome.runtime.onInstalled.addListener(() => { connect(); });
 chrome.alarms.create('tm-link', { periodInMinutes: 0.5 }); // wakes this worker to reconnect when the app comes back

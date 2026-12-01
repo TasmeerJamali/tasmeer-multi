@@ -4,12 +4,12 @@
 const BROWSER = { type: 'string', description: "Which browser, when more than one is connected: a name from browser_list, like Chrome 'Personal'." };
 const TAB = { type: 'number', description: 'Tab id from browser_list or browser_open. Default: the tab this chat used last in that browser, else its active tab.' };
 const NAME = { type: 'string', description: 'Or the name of the thing, as browser_read shows it ("Save"): exact (case and spaces ignored), else the one that contains it. If several fit, the answer lists them with numbers.' };
-const READ = { type: 'boolean', description: 'true: wait for the page to settle after this and answer with the fresh page as browser_read would (saves a call).' };
+const READ = { type: 'boolean', description: 'true: wait for the page to settle after this and answer with the fresh page as browser_read would (add it when you want to see the result; saves a call).' };
 const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}) });
 
 const BROWSER_TOOLS = [{
   name: 'browser_list',
-  description: "The user's own browsers plugged into Tasmeer Multi on this PC and the tabs open in each; use these tools for any browser work.",
+  description: "The user's own browsers plugged into Tasmeer Multi on this PC and the tabs open in each; use these tools for any browser work. To do several things in a row, give them to browser_batch in one call.",
   inputSchema: obj({ browser: BROWSER }),
 }, {
   name: 'browser_open',
@@ -21,7 +21,7 @@ const BROWSER_TOOLS = [{
   }, ['url']),
 }, {
   name: 'browser_read',
-  description: 'The page\'s text and a numbered list of the things on it you can click or type into.',
+  description: 'The page\'s text and a numbered list of the things on it you can click or type into. When you already know the words on a thing, name it ("name") instead of reading first.',
   inputSchema: obj({ tab: TAB, browser: BROWSER }),
 }, {
   name: 'browser_screenshot',
@@ -166,10 +166,46 @@ const BROWSER_TOOLS = [{
     tab: TAB, browser: BROWSER,
   }, ['accept']),
 }, {
+  name: 'browser_console',
+  description: "The page's console messages (errors, warnings, logs) since the first time you asked for this tab; the first ask only starts capturing, so reload the page (browser_nav, go: reload) and ask again. Keeps the last 300; secrets such as tokens and passwords are hidden.",
+  inputSchema: obj({
+    errors_only: { type: 'boolean', description: 'Only errors.' },
+    match: { type: 'string', description: 'Only messages that contain these words.' },
+    clear: { type: 'boolean', description: 'Empty the list after answering.' },
+    tab: TAB, browser: BROWSER,
+  }),
+}, {
+  name: 'browser_network',
+  description: "The page's network requests (method, address, status, type, size, time) since the first time you asked for this tab; the first ask only starts capturing, so reload the page (browser_nav, go: reload) and ask again. Keeps the last 300; never headers or bodies; secrets in addresses are hidden.",
+  inputSchema: obj({
+    failed_only: { type: 'boolean', description: 'Only requests that failed or answered with an error status (400 and up).' },
+    match: { type: 'string', description: 'Only requests whose address contains these words.' },
+    clear: { type: 'boolean', description: 'Empty the list after answering.' },
+    tab: TAB, browser: BROWSER,
+  }),
+}, {
   name: 'browser_close',
   description: 'Closes a tab.',
   inputSchema: obj({ tab: { type: 'number', description: 'The tab to close (an id from browser_list or browser_open).' }, browser: BROWSER }, ['tab']),
 }];
+// browser_batch comes last so the tools it may run (every one but browser_list and itself) are all listed before it
+const STEP_NAMES = BROWSER_TOOLS.map((t) => t.name).filter((n) => n !== 'browser_list');
+const STEP_ENUM = [...STEP_NAMES, ...STEP_NAMES.map((n) => n.slice('browser_'.length))]; // the browser_ prefix is optional
+BROWSER_TOOLS.push({
+  name: 'browser_batch',
+  description: 'Runs several browser steps in one call, in order, and answers one line per step; it stops at the first step that fails and says which were not run. Use it whenever you know the next steps (click, type, press keys, scroll, wait), and end with browser_read or a screenshot to see the result. At most 25 steps and 120 s; no browser_list.',
+  inputSchema: obj({
+    steps: {
+      type: 'array',
+      description: 'The steps, in order: each { tool, args } with the arguments that tool takes, like { "tool": "browser_click", "args": { "name": "Save" } }.',
+      items: obj({
+        tool: { type: 'string', enum: STEP_ENUM, description: 'Which browser tool to run, with or without the browser_ prefix.' },
+        args: { type: 'object', description: "That tool's arguments (a step's browser is the batch's unless it names its own)." },
+      }, ['tool']),
+    },
+    browser: BROWSER,
+  }, ['steps']),
+});
 const BROWSER_TOOL_NAMES = BROWSER_TOOLS.map((t) => t.name);
 
 module.exports = { BROWSER_TOOLS, BROWSER_TOOL_NAMES };

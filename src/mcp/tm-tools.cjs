@@ -105,20 +105,22 @@ if (BROWSERS_ON) LISTED.push(...BROWSER_TOOLS);
 const isBrowserTool = (name) => BROWSER_TOOLS.some((t) => t.name === name);
 
 const text = (t, isError) => ({ content: [{ type: 'text', text: String(t) }], ...(isError ? { isError: true } : {}) });
-function answer(j) { // the app's words, plus the picture itself when it sent a screenshot (Claude runs only)
-  const r = text(j.text);
-  if (j.image && ENGINE !== 'codex') {
-    try { r.content.push({ type: 'image', data: fs.readFileSync(String(j.image)).toString('base64'), mimeType: /\.jpe?g$/i.test(String(j.image)) ? 'image/jpeg' : 'image/png' }); } catch { /* the file is gone: the words still say where it was */ }
+function answer(j, isError) { // the app's words, plus the pictures themselves when it sent screenshots (Claude runs only)
+  const r = text(isError ? j.error : j.text, isError);
+  if (ENGINE !== 'codex') {
+    for (const f of [...(j.image ? [j.image] : []), ...(Array.isArray(j.images) ? j.images : [])]) {
+      try { r.content.push({ type: 'image', data: fs.readFileSync(String(f)).toString('base64'), mimeType: /\.jpe?g$/i.test(String(f)) ? 'image/jpeg' : 'image/png' }); } catch { /* the file is gone: the words still say where it was */ }
+    }
   }
   return r;
 }
 function askApp(tool, args) { // one call to the app's local bridge (a helper agent may work for up to an hour)
   return new Promise((resolve) => {
     const body = JSON.stringify({ token: TOKEN, tool, args: args || {} });
-    const req = http.request({ host: '127.0.0.1', port: PORT, path: '/tool', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }, timeout: tool === 'run_agent' ? 3600000 : 60000 }, (res) => {
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: '/tool', method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) }, timeout: tool === 'run_agent' ? 3600000 : isBrowserTool(tool) ? 900000 : 60000 }, (res) => {
       let out = ''; res.setEncoding('utf8');
       res.on('data', (d) => { out += d; });
-      res.on('end', () => { let j = null; try { j = JSON.parse(out); } catch { /* not JSON */ } resolve(j && j.text ? answer(j) : text((j && j.error) || `Tasmeer Multi did not answer (HTTP ${res.statusCode}).`, true)); });
+      res.on('end', () => { let j = null; try { j = JSON.parse(out); } catch { /* not JSON */ } resolve(j && j.text ? answer(j) : j && j.error && Array.isArray(j.images) && j.images.length ? answer(j, true) : text((j && j.error) || `Tasmeer Multi did not answer (HTTP ${res.statusCode}).`, true)); });
     });
     req.on('timeout', () => req.destroy(new Error('timed out')));
     req.on('error', (e) => resolve(text(`Could not reach Tasmeer Multi: ${e.message}. Is the app still open?`, true)));
