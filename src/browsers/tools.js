@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { formatRead, formatFind, clip, where } = require('./answers.js');
 const { checkUploadFiles } = require('./uploads.js');
+const { runBatch } = require('./batch.js');
 
 const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find', browser_hover: 'hover', browser_drag: 'drag', browser_select: 'select', browser_upload: 'upload', browser_nav: 'nav' };
 const ACTING = new Set(['click', 'hover', 'drag', 'type', 'keys', 'scroll', 'select', 'upload']); // these move the pointer, tagged with who is acting
@@ -93,6 +94,7 @@ function shotFile(dir, at, tabId) {
 // read: true (click, hover, drag, type, keys, select, nav): after the action the page settles (a started load, else 300 ms
 // without changes, at most 2 s) and the answer carries the fresh page as browser_read gives it. The one place for it.
 async function runTool(c, tool, args = {}) {
+  if (tool === 'browser_batch') return runBatch(c, args || {}, runTool); // each step comes back through here
   const out = await runStep(c, tool, args);
   const after = out._after;
   if (!after) return out;

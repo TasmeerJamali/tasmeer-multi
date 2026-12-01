@@ -42,14 +42,14 @@ async function bridge(reply) {
 test('lists the browser tools only when TM_BROWSERS=1', async () => {
   const on = await toolNames({ TM_BROWSERS: '1', TM_BRIDGE_PORT: '1', TM_BRIDGE_TOKEN: 'k' });
   const off = await toolNames({ TM_BRIDGE_PORT: '1', TM_BRIDGE_TOKEN: 'k' });
-  for (const n of ['browser_list', 'browser_open', 'browser_read', 'browser_screenshot', 'browser_click', 'browser_type', 'browser_keys', 'browser_scroll', 'browser_close', 'browser_wait', 'browser_find', 'browser_hover', 'browser_drag', 'browser_select', 'browser_upload', 'browser_nav']) assert.ok(on.includes(n), n);
+  for (const n of ['browser_list', 'browser_open', 'browser_read', 'browser_screenshot', 'browser_click', 'browser_type', 'browser_keys', 'browser_scroll', 'browser_close', 'browser_wait', 'browser_find', 'browser_hover', 'browser_drag', 'browser_select', 'browser_upload', 'browser_nav', 'browser_batch']) assert.ok(on.includes(n), n);
   assert.ok(on.includes('send_user_file') && on.includes('list_chats'), 'the other tools stay');
   assert.ok(!off.some((n) => n.startsWith('browser_')), 'no browser tools without TM_BROWSERS');
 });
 
 test('TM_TOOLSET=browsers lists only the browser tools', async () => {
   const names = await toolNames({ TM_BROWSERS: '1', TM_TOOLSET: 'browsers', TM_BRIDGE_PORT: '1', TM_BRIDGE_TOKEN: 'k' });
-  assert.equal(names.length, 16);
+  assert.equal(names.length, 17);
   assert.ok(names.every((n) => n.startsWith('browser_')));
 });
 
@@ -103,4 +103,20 @@ test('without the app the browser tools say they are off', async () => {
     assert.equal(r.isError, true);
     assert.match(r.content[0].text, /not started by Tasmeer Multi, so the browser tools are off here/);
   } finally { s.close(); }
+});
+
+test('browser calls may wait 15 minutes and carry several pictures', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-shot-'));
+  const a = path.join(dir, 'a.jpg'); const b2 = path.join(dir, 'b.jpg');
+  fs.writeFileSync(a, Buffer.from([0xff, 0xd8, 1])); fs.writeFileSync(b2, Buffer.from([0xff, 0xd8, 2]));
+  const b = await bridge({ text: '1. shot\n2. shot', images: [a, b2] });
+  try {
+    const s = server({ TM_BROWSERS: '1', TM_BRIDGE_PORT: String(b.port), TM_BRIDGE_TOKEN: 'k1', TM_ENGINE: 'claude' });
+    try {
+      const r = (await s.ask('tools/call', { name: 'browser_batch', arguments: { steps: [] } })).result;
+      assert.equal(r.content.length, 3);
+      assert.deepEqual(r.content.slice(1).map((c) => [c.type, c.mimeType]), [['image', 'image/jpeg'], ['image', 'image/jpeg']]);
+    } finally { s.close(); }
+    assert.match(fs.readFileSync(SCRIPT, 'utf8'), /isBrowserTool\(tool\) \? 900000/);
+  } finally { b.close(); }
 });
