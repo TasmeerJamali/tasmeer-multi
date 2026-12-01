@@ -96,7 +96,7 @@
     theme: q.get('theme') || 'dark', readAloud: false, chrome: true, sideWidth: 300, sideHidden: state === 'hidden',
   };
   let collapsed = state === 'tucked' ? { __accounts: true } : {};
-  if (/^(dnd|dnd-test|reorder|reorder-test)$/.test(state)) { org.pinOrder = []; org.folders = []; } // a list with nothing pinned and no folders
+  if (/^(dnd|dnd-test|reorder|reorder-test|side-test|side-idle)$/.test(state)) { org.pinOrder = []; org.folders = []; } // a list with nothing pinned and no folders
 
   const tools = (list, from, step) => list.map(([name, detail], i) => ({ role: 'tool', name, detail, ts: iso(from - i * step) }));
   const md = [
@@ -843,6 +843,29 @@
       await wait(250);
       $('.dnd-target').dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
     },
+    // the chat list between updates (Dec 1, 2026): rows kept when nothing about them changed, a redraw held back while a button is down
+    'side-idle': () => { window.__sideBump = (key, on) => { sessions.find((x) => x.key === key).running = on; emit('sessions', sessions); }; }, // for tools/side-click-probe.cjs (real mouse input)
+    'side-test': async () => {
+      const r = {}; const rows = () => new Map([...document.querySelectorAll('#chats .chat')].map((x) => [x.dataset.key, x]));
+      const heads = () => [...document.querySelectorAll('#chats > *')];
+      STEPS['side-idle']();
+      const a = rows(); const ha = heads();
+      renderSide(); // a redraw with nothing changed
+      const b = rows(); r.sameRows = a.size > 5 && [...a].every(([k, n]) => b.get(k) === n);
+      r.sameChildren = ha.length === heads().length && ha.every((n, i) => heads()[i] === n);
+      window.__sideBump('claude:g5', true); await wait(80); // one chat starts working
+      const c = rows(); r.changedRowRebuilt = c.get('claude:g5') !== a.get('claude:g5') && c.get('claude:g5').classList.contains('working');
+      r.othersKept = [...a].filter(([k]) => k !== 'claude:g5').every(([k, n]) => c.get(k) === n);
+      const box = $('#chats'); box.scrollTop = 40; const sc = box.scrollTop; renderSide(); r.scrollKept = sc > 0 ? box.scrollTop === sc : null;
+      // a button is down on a row while its chat changes: the row is not replaced until the button is up
+      const g3 = c.get('claude:g3'); g3.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+      window.__sideBump('claude:g3', true); await wait(80);
+      r.heldWhileDown = c.get('claude:g3').isConnected && rows().get('claude:g3') === g3 && !g3.classList.contains('working');
+      g3.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 })); await wait(80);
+      r.updatedAfterUp = rows().get('claude:g3') !== g3 && rows().get('claude:g3').classList.contains('working');
+      window.__sideBump('claude:g3', false); window.__sideBump('claude:g5', false); await wait(80);
+      window.__sideResult = r; console.log('SIDE ' + JSON.stringify(r));
+    },
     // the whole drag and drop story, checked step by step: results in window.__dndResult
     'dnd-test': async () => {
       const r = {}; const ev = (node, type, dt) => node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
@@ -858,7 +881,7 @@
       sessions.find((x) => x.key === 'claude:g5').running = true; emit('sessions', sessions); // a list update arrives mid-drag
       const dt2 = new DataTransfer(); const row2 = $('.chat[data-key="claude:g7"]'); ev(row2, 'dragstart', dt2); await wait(60);
       sessions.find((x) => x.key === 'claude:g5').running = false; emit('sessions', sessions);
-      r.rowSurvivedUpdate = row2.isConnected; ev(row2, 'dragend', dt2); await wait(80); r.redrawnAfter = !row2.isConnected;
+      r.rowSurvivedUpdate = row2.isConnected; ev(row2, 'dragend', dt2); await wait(80); r.redrawnAfter = row2.isConnected && !row2.classList.contains('dragging') && !$('#chats').classList.contains('dnd'); // the held-back redraw ran (the row is kept: nothing about it changed)
       const files = new DataTransfer(); files.items.add(new File(['hello'], 'notes.txt', { type: 'text/plain' }));
       ev($('#side'), 'dragover', files); ev($('#side'), 'drop', files); await wait(300); // a file let go over the sidebar
       r.attachedFromSidebar = [...document.querySelectorAll('.file-chip .file-name')].map((x) => x.textContent);

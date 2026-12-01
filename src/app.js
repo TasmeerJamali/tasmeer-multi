@@ -94,16 +94,33 @@ function endDrag() {
   if (!drag && !$('#chats').classList.contains('dnd')) return;
   drag = null; clearDrop(); $('#chats').classList.remove('dnd');
   document.querySelectorAll('.chat.dragging').forEach((x) => x.classList.remove('dragging'));
-  if (sideDirty) { sideDirty = false; renderSide(); }
+  if (sideDirty) renderSide();
 }
 document.addEventListener('dragend', endDrag, true);
 document.addEventListener('mousemove', (e) => { if (drag && !e.buttons) endDrag(); }); // a drag that ended without telling us
 
-function chatRow(s, where) {
+// Everything one chat row shows, as one string: the row is rebuilt only when this changes (Dec 1, 2026).
+function chatFacts(s, where) {
   const mt = metaOf(s.key);
   const working = !!(s.running || s.active);
   const done = !working && !!s.done;
   const draft = hasDraft(s.key); draftShown.set(s.key, draft); // something typed or attached here and not sent
+  const p = project(s.cwd);
+  const tip = [
+    titleOf(s),
+    `${ENGINE_NAME[s.engine] || s.engine} chat in ${p.name}${p.tree ? ' (worktree ' + p.tree + ')' : ''}`,
+    s.cwd,
+    working ? 'Working right now.' : done ? 'Finished while you were away.' : 'Last message ' + when(s.updated) + '.',
+    draft ? 'Unsent message saved here.' : '',
+    s.archivedFile ? 'Its history file was moved to the archive folder.' : '',
+    'Right-click: pin, star, rename, folders, delete. Drag to move.',
+  ].filter(Boolean).join('\n');
+  const fresh = done && freshDone[s.key] && performance.now() - freshDone[s.key] < 1700 ? freshDone[s.key] : 0; // the done dot's one-time spring
+  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, !!mt.star, !!s.archivedFile, draft, ago(s.updated), where, tip, fresh]);
+  return { mt, working, done, draft, tip, sig };
+}
+function chatRow(s, where, facts = chatFacts(s, where)) {
+  const { mt, working, done, draft } = facts;
   const b = el('button', 'chat' + (cur && s.key === cur.key ? ' on' : '') + (working ? ' working' : '') + (done ? ' done' : ''));
   b.type = 'button'; b.draggable = true; b.dataset.key = s.key; b.dataset.where = where;
   b.append(el('span', 'emark ' + s.engine), el('span', 'tt', titleOf(s)));
@@ -114,16 +131,7 @@ function chatRow(s, where) {
   else if (working) { const eq = el('span', 'eq'); for (const o of [-200, -500, -800]) eq.append(inPhase(el('i'), 900, o)); right.append(eq); }
   else { if (done) right.append(doneDot(s.key)); right.append(draft ? el('span', 'draft-mark', 'Draft') : el('span', 'when', ago(s.updated))); }
   b.append(right);
-  const p = project(s.cwd);
-  b.title = [
-    titleOf(s),
-    `${ENGINE_NAME[s.engine] || s.engine} chat in ${p.name}${p.tree ? ' (worktree ' + p.tree + ')' : ''}`,
-    s.cwd,
-    working ? 'Working right now.' : done ? 'Finished while you were away.' : 'Last message ' + when(s.updated) + '.',
-    draft ? 'Unsent message saved here.' : '',
-    s.archivedFile ? 'Its history file was moved to the archive folder.' : '',
-    'Right-click: pin, star, rename, folders, delete. Drag to move.',
-  ].filter(Boolean).join('\n');
+  b.title = facts.tip;
   b.onclick = () => select(s.key);
   b.oncontextmenu = (e) => { e.preventDefault(); M.chatMenu(s.key); };
   b.ondragstart = (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.key); startDrag(s.key, b); };
@@ -172,16 +180,40 @@ function newDraftMark() {
   if (on && !m) { m = el('span', 'draft-mark', 'Draft'); b.insertBefore(m, kb); } else if (!on && m) m.remove();
   if (kb) kb.hidden = on;
 }
+// The list is kept between updates (Dec 1, 2026). Updates arrive every few seconds while anything works, and
+// emptying the list replaced the row under the pointer: its hover flickered, its tooltip reset, and a click whose
+// press and release fell either side of the rebuild never fired. Now each row, group head and button is kept with
+// a signature of what it shows; an update reuses the element when the signature matches and builds a new one only
+// when it changed, and a redraw waits while a pointer button is down inside the list.
+const sideCache = new Map(); // id -> { sig, node }
+let sideNext = null; // the ids kept by the render in progress
+function kept(id, sig, build) {
+  let c = sideCache.get(id);
+  if (!c || c.sig !== sig) { c = { sig, node: build() }; sideCache.set(id, c); }
+  sideNext.add(id); return c.node;
+}
+let pointerDown = false; // a mouse button is down inside the list
+document.addEventListener('pointerdown', (e) => { if (e.target.closest && e.target.closest('#chats')) pointerDown = true; }, true);
+const pointerUp = () => { if (!pointerDown) return; pointerDown = false; if (sideDirty && !drag) setTimeout(() => { if (sideDirty && !pointerDown && !drag) renderSide(); }, 0); }; // after the click has fired
+document.addEventListener('pointerup', pointerUp, true);
+document.addEventListener('pointercancel', pointerUp, true);
+document.addEventListener('mousemove', (e) => { if (pointerDown && !e.buttons) pointerUp(); }); // a release we never heard (outside the window)
 function renderSide() {
-  if (drag) { sideDirty = true; return; }
+  if (drag || pointerDown) { sideDirty = true; return; }
+  sideDirty = false;
   newDraftMark();
-  const box = $('#chats'); const keep = box.scrollTop; box.textContent = '';
+  const box = $('#chats'); const keep = box.scrollTop; sideNext = new Set(); const nodes = [];
+  const add = (n) => { nodes.push(n); return n; };
+  const rowFor = (s, where) => { const f = chatFacts(s, where); return kept('r:' + s.key, f.sig, () => chatRow(s, where, f)); };
+  const headFor = (id, name, count, opts) => kept('h:' + id, JSON.stringify([id, name, count, !!collapsed[id], opts.icon || '', opts.title || '', !!opts.menu]), () => groupHead(id, name, count, opts));
   // the drop targets a dragged chat needs, shown only while dragging (stays at the top as the list scrolls)
-  const bar = el('div', 'dnd-bar');
-  const pinT = el('div', 'dnd-target'); pinT.append(iconEl('pin', 14), el('span', null, 'Pin')); pinT.title = 'Drop a chat here to pin it';
-  const folderT = el('div', 'dnd-target'); folderT.append(iconEl('folder', 14), el('span', null, 'New folder')); folderT.title = 'Drop a chat here to start a new folder with it';
-  bar.append(dropTarget(pinT, (k) => M.organise({ kind: 'move', key: k, to: 'pinned' })), dropTarget(folderT, (k) => askFolder(k)));
-  box.append(bar);
+  add(kept('bar', '', () => {
+    const bar = el('div', 'dnd-bar');
+    const pinT = el('div', 'dnd-target'); pinT.append(iconEl('pin', 14), el('span', null, 'Pin')); pinT.title = 'Drop a chat here to pin it';
+    const folderT = el('div', 'dnd-target'); folderT.append(iconEl('folder', 14), el('span', null, 'New folder')); folderT.title = 'Drop a chat here to start a new folder with it';
+    bar.append(dropTarget(pinT, (k) => M.organise({ kind: 'move', key: k, to: 'pinned' })), dropTarget(folderT, (k) => askFolder(k)));
+    return bar;
+  }));
   const q = query.toLowerCase();
   const match = (s) => (filter === 'all' || filter === 'star' || filter === 'archived' || s.engine === filter || (s.engine === 'mixed' && (s.engines || []).includes(filter)))
     && (filter !== 'star' || metaOf(s.key).star)
@@ -194,29 +226,34 @@ function renderSide() {
   // Pinned (in your order)
   const pinned = org.pinOrder.map((k) => byKey.get(k)).filter(Boolean);
   if (pinned.length) {
-    box.append(groupHead('__pinned', 'Pinned', pinned.length, { icon: 'pin', dropTo: 'pinned', title: 'Drag chats here to pin them' }));
-    if (!collapsed.__pinned) for (const s of pinned) box.append(chatRow(s, 'pinned'));
+    add(headFor('__pinned', 'Pinned', pinned.length, { icon: 'pin', dropTo: 'pinned', title: 'Drag chats here to pin them' }));
+    if (!collapsed.__pinned) for (const s of pinned) add(rowFor(s, 'pinned'));
     for (const s of pinned) placed.add(s.key);
   }
   // Your folders (in your order)
   for (const f of org.folders) {
     const items = f.order.map((k) => byKey.get(k)).filter(Boolean).filter((s) => !placed.has(s.key));
-    box.append(groupHead('__f_' + f.id, f.name, items.length, { icon: 'folder', dropTo: f.id, menu: () => M.folderMenu(f.id), title: 'Your folder. Drag chats in; right-click to rename or delete.' }));
-    if (!collapsed['__f_' + f.id]) for (const s of items) box.append(chatRow(s, f.id));
+    add(headFor('__f_' + f.id, f.name, items.length, { icon: 'folder', dropTo: f.id, menu: () => M.folderMenu(f.id), title: 'Your folder. Drag chats in; right-click to rename or delete.' }));
+    if (!collapsed['__f_' + f.id]) for (const s of items) add(rowFor(s, f.id));
     for (const s of items) placed.add(s.key);
   }
   // Everything else: one flat list (no project groups), newest first or in your own order.
   const rest = orderFlat(list.filter((s) => !placed.has(s.key)));
   if ((pinned.length || org.folders.length || org.listOrder) && rest.length) {
-    const lab = el('div', 'list-label'); lab.append(el('span', null, 'Chats'));
-    if (org.listOrder) { const b = el('button', 'list-sort', 'Sort by newest'); b.type = 'button'; b.title = 'Put the chats in newest-first order once. After that they stay where they are: nothing moves unless you drag it.'; b.onclick = () => M.organise({ kind: 'sort', mode: 'recent' }); lab.append(b); }
-    box.append(lab);
+    add(kept('label', String(!!org.listOrder), () => {
+      const lab = el('div', 'list-label'); lab.append(el('span', null, 'Chats'));
+      if (org.listOrder) { const b = el('button', 'list-sort', 'Sort by newest'); b.type = 'button'; b.title = 'Put the chats in newest-first order once. After that they stay where they are: nothing moves unless you drag it.'; b.onclick = () => M.organise({ kind: 'sort', mode: 'recent' }); lab.append(b); }
+      return lab;
+    }));
   }
   const limit = flatLimit || (q || filter === 'star' ? 1e9 : 80);
-  for (const s of rest.slice(0, limit)) box.append(chatRow(s, 'project'));
-  if (rest.length > limit) { const m = el('button', 'more-in', `Show ${rest.length - limit} more`); m.type = 'button'; m.onclick = () => { flatLimit = limit + 200; renderSide(); }; box.append(m); }
-  if (!list.length) box.append(el('div', 'side-empty', sessions.length ? (filter === 'star' ? 'No starred chats yet. Right-click a chat to star it.' : filter === 'archived' ? 'Nothing archived.' : 'No chats match.') : 'Reading your chats...'));
-  const nf = el('button', 'more-in newf'); nf.type = 'button'; nf.append(iconEl('plus', 14), document.createTextNode('New folder')); nf.onclick = () => askFolder(); box.append(dropTarget(nf, (k) => askFolder(k)));
+  for (const s of rest.slice(0, limit)) add(rowFor(s, 'project'));
+  if (rest.length > limit) add(kept('more', rest.length + '|' + limit, () => { const m = el('button', 'more-in', `Show ${rest.length - limit} more`); m.type = 'button'; m.onclick = () => { flatLimit = limit + 200; renderSide(); }; return m; }));
+  if (!list.length) { const msg = sessions.length ? (filter === 'star' ? 'No starred chats yet. Right-click a chat to star it.' : filter === 'archived' ? 'Nothing archived.' : 'No chats match.') : 'Reading your chats...'; add(kept('empty', msg, () => el('div', 'side-empty', msg))); }
+  add(kept('newf', '', () => { const nf = el('button', 'more-in newf'); nf.type = 'button'; nf.append(iconEl('plus', 14), document.createTextNode('New folder')); nf.onclick = () => askFolder(); return dropTarget(nf, (k) => askFolder(k)); }));
+  for (const id of [...sideCache.keys()]) if (!sideNext.has(id)) sideCache.delete(id); // gone from the list
+  // reused rows are placed, not rebuilt; when nothing moved the list is left alone (moving a row restarts its animation)
+  if (box.children.length !== nodes.length || nodes.some((n, i) => box.children[i] !== n)) box.replaceChildren(...nodes);
   box.scrollTop = keep;
   renderAccounts();
   renderBrowsers();
