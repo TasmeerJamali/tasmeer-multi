@@ -1,6 +1,8 @@
 // Opt-in live check (TM_LIVE_CLAUDE=1): the real Claude Code, a few cents of haiku. A helper starts in the
 // background; after the first result a second message is answered by the SAME process while the helper is
-// still listed; the wake turn arrives later; the process exits at the end.
+// still listed; the wake turn arrives later; the process exits at the end. The helper itself stays busy (~25 s in the
+// foreground): a helper that only starts a background command reports back at once, and its report then lands in the
+// same turn as the second message (Claude answers both together), which is fine in use but makes this check race.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -17,7 +19,7 @@ test('live: a message sent while a background helper works is answered by the sa
   const t0 = Date.now(); const log = (...a) => console.log('+' + ((Date.now() - t0) / 1000).toFixed(1) + 's', ...a);
   const first = []; let h;
   try {
-    const prompt = "Use the Agent tool exactly once: subagent_type general-purpose, model haiku, run_in_background true, description 'sleeper', prompt 'Start the Bash command sleep 20 with run_in_background true, then reply with the single word SLEPT.' Right after launching it, reply with the single word LAUNCHED and end your turn. Do not wait for the agent and do not check on it.";
+    const prompt = "Use the Agent tool exactly once: subagent_type general-purpose, model haiku, run_in_background true, description 'sleeper', prompt 'Run the Bash command ping -n 26 127.0.0.1 > /dev/null in the foreground (do not use run_in_background) and wait for it to finish, then reply with the single word SLEPT.' Right after launching it, reply with the single word LAUNCHED and end your turn. Do not wait for the agent and do not check on it.";
     h = engine.run(tmp, { acct: { engine: 'claude', id: 'live', main: true }, chat: { cwd: tmp, mode: 'full', model: 'haiku', ephemeral: true, bridge: { file: path.join(tmp, 'mcp.json') } }, prompt }, (e) => { first.push(e); if (e.kind === 'done' || e.kind === 'wake' || e.kind === 'exit') log('first listener:', e.kind); });
     await until(() => first.some((e) => e.kind === 'done'), 90000);
     assert.ok(!first.find((e) => e.kind === 'done').error, 'first turn error: ' + first.find((e) => e.kind === 'done').error);
