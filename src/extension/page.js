@@ -391,6 +391,20 @@
       el.dispatchEvent(new Event('change', { bubbles: true }));
       return { ok: true, chosen: [...el.selectedOptions].map((o) => clean(o.text).slice(0, 60)) };
     },
+    // What this frame's secret boxes (password, one-time code, card; also hidden ones) hold right now, so the cleaner can
+    // hide those values wherever a page prints them. Asked by the extension only: it never goes to the app.
+    sensitiveValues() {
+      const out = new Set(); const stack = [document.documentElement];
+      while (stack.length) {
+        const el = stack.pop();
+        if (!el || SKIP.has(el.tagName)) continue;
+        if ((el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && el.value && secretOf(el)) out.add(String(el.value));
+        for (const k of el.children) stack.push(k);
+        const root = rootOf(el);
+        if (root) for (const k of root.children) stack.push(k);
+      }
+      return [...out];
+    },
     focusInfo() { return { sensitive: secretOf(deepActive()) }; },
     focusMultiline() { const a = deepActive(); return !!a && (a.tagName === 'TEXTAREA' || a.isContentEditable); }, // a box that takes several lines
     focusedFrame() { const a = deepActive(); return !!a && /^(IFRAME|FRAME)$/.test(a.tagName); }, // the focus is on a frame: the frame's own page script says what is in it

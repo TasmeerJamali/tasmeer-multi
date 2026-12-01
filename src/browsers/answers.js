@@ -1,5 +1,6 @@
 // What a browser read or find says, in words a chat can act on (moved out of tools.js, Dec 2, 2026). A secret box
 // (password, one-time code, card) is listed by its name only, whatever the data holds: its value never reaches a chat.
+const { cleanText } = require('../extension/clean.js'); // the extension cleans first; an older one may not, so the words are cleaned here too
 const clip = (s, n) => { s = String(s == null ? '' : s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 const where = (t) => `"${clip(t && t.title, 120)}" ${clip(t && t.url, 300)}`;
 const SECRET_KINDS = new Set(['password box', 'code box', 'card box']);
@@ -65,4 +66,26 @@ function formatFind(label, data) {
   return out.join('\n');
 }
 
-module.exports = { formatRead, formatFind, clip, where };
+
+// Console messages and requests (Dec 2, 2026): one line each, newest last, at most the last 100 shown.
+const hms = (ms) => { const d = new Date(Number(ms) || 0); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':'); };
+const SHOWN = 100;
+const bytes = (n) => (!Number.isFinite(n) ? '-' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+function formatLogs(kind, label, data, { filtered = false, cleared = false } = {}) {
+  const t = data.tab || {};
+  const head = `${label}, tab ${t.id}:`;
+  const noun = kind === 'console' ? 'console messages' : 'requests';
+  if (data.fresh) return `${head} capturing ${noun} from now (${hms(data.since)}). Reload the page (browser_nav, go: reload) to see what it says while it starts.`;
+  const all = Array.isArray(data.entries) ? data.entries : [];
+  if (!all.length) return `${head} No ${noun}${filtered ? ' match' : ''} since capturing began (${hms(data.since)}).`;
+  const rows = all.slice(-SHOWN);
+  const lines = rows.map((e) => {
+    if (kind === 'console') return `[${hms(e.t)}] ${clip(cleanText(e.level), 10)}: ${clip(cleanText(e.text), 300)} (${clip(cleanText(e.source), 200)})`;
+    const result = e.status !== undefined && e.status !== null ? e.status : e.failed ? `failed: ${clip(cleanText(e.reason || 'failed'), 100)}` : 'pending';
+    return `[${hms(e.t)}] ${clip(cleanText(e.method), 10)} ${clip(cleanText(e.url), 200)} -> ${result} ${clip(cleanText(e.type), 20)} ${bytes(e.size)} ${Number.isFinite(e.ms) ? e.ms : '-'} ms`;
+  });
+  const out = [`${head} ${all.length} ${noun} since ${hms(data.since)}${all.length > rows.length ? ` (the last ${rows.length} shown)` : ''}${cleared ? ', now cleared' : ''}:`, ...lines];
+  return out.join('\n');
+}
+
+module.exports = { formatRead, formatFind, formatLogs, clip, where };

@@ -158,6 +158,24 @@ const BROWSER_TOOLS = [{
     tab: TAB, browser: BROWSER,
   }, ['go']),
 }, {
+  name: 'browser_console',
+  description: "The page's console messages (errors, warnings, logs) since the first time you asked for this tab; the first ask only starts capturing, so reload the page (browser_nav, go: reload) and ask again. Keeps the last 300; secrets such as tokens and passwords are hidden.",
+  inputSchema: obj({
+    errors_only: { type: 'boolean', description: 'Only errors.' },
+    match: { type: 'string', description: 'Only messages that contain these words.' },
+    clear: { type: 'boolean', description: 'Empty the list after answering.' },
+    tab: TAB, browser: BROWSER,
+  }),
+}, {
+  name: 'browser_network',
+  description: "The page's network requests (method, address, status, type, size, time) since the first time you asked for this tab; the first ask only starts capturing, so reload the page (browser_nav, go: reload) and ask again. Keeps the last 300; never headers or bodies; secrets in addresses are hidden.",
+  inputSchema: obj({
+    failed_only: { type: 'boolean', description: 'Only requests that failed or answered with an error status (400 and up).' },
+    match: { type: 'string', description: 'Only requests whose address contains these words.' },
+    clear: { type: 'boolean', description: 'Empty the list after answering.' },
+    tab: TAB, browser: BROWSER,
+  }),
+}, {
   name: 'browser_close',
   description: 'Closes a tab.',
   inputSchema: obj({ tab: { type: 'number', description: 'The tab to close (an id from browser_list or browser_open).' }, browser: BROWSER }, ['tab']),

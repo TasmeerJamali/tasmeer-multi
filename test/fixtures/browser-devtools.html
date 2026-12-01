@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Devtools</title>
+<style>body { font: 14px system-ui, sans-serif; margin: 16px; } tm-pointer { display: none !important; }</style>
+</head>
+<body>
+<!-- A made-up page for the console and network tests: buttons that log an error, fetch a missing address, fetch with a token. -->
+<button type="button" onclick="console.error('Boom 42')">Log an error</button>
+<button type="button" onclick="console.log('hello from the page')">Log a note</button>
+<button type="button" onclick="fetch('/missing')">Fetch missing</button>
+<button type="button" onclick="fetch('/api?token=abc123secret&page=2')">Fetch with token</button>
+<button type="button" onclick="console.log('pw is ' + document.getElementById('pw').value)">Log the password</button>
+<label>Password <input id="pw" type="password" value="hunter2pw"></label>
+</body>
+</html>

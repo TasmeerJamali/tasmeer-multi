@@ -448,6 +448,22 @@ function asker(answer) {
   return { asked, saved, ask: async (req) => { asked.push(req); return typeof answer === 'function' ? answer(req) : answer; }, allowAlways: (id, site) => saved.push([id, site]) };
 }
 
+test('browser_console and browser_network ask about a new site like any page read, and carry expectSite', async () => {
+  const empty = { tab: NEWTAB, since: 1, fresh: false, entries: [] };
+  for (const tool of ['browser_console', 'browser_network']) {
+    const cmd = tool === 'browser_console' ? 'console' : 'network';
+    const hub = siteHub({ [cmd]: () => empty }); const no = asker('deny');
+    const r = await runTool(ctx([askRow()], hub, no), tool, {});
+    assert.equal(r.error, 'The user did not allow app.example.com for this chat.', tool);
+    assert.deepEqual(hub.calls.map((x) => x.cmd), ['where'], tool + ': nothing is read without the OK');
+    const hub2 = siteHub({ [cmd]: () => empty }); const yes = asker('chat');
+    await runTool(ctx([askRow()], hub2, yes), tool, {});
+    assert.equal(yes.asked[0].site, 'app.example.com', tool);
+    assert.deepEqual(hub2.calls.map((x) => x.cmd), ['where', cmd], tool);
+    assert.equal(hub2.calls[1].args.expectSite, 'app.example.com', tool);
+  }
+});
+
 test('a new site asks before reading, and "Allow for this chat" is remembered', async () => {
   const hub = siteHub(); const a = asker('chat'); const run = {};
   const c = (extra) => ctx([askRow()], hub, { run, ...a, who: { name: 'Claude' }, ...extra });
@@ -564,4 +580,21 @@ test('a late navigation after the click: the read meets "page moved", asks for t
   const ok = await runTool(ctx([askRow({ sites: ['app.example.com'] })], hub, b), 'browser_click', { name: 'Go', read: true });
   assert.ok(ok.text.includes('Other site text'), ok.text);
   assert.equal(hub.calls.filter((x) => x.cmd === 'read').pop().args.expectSite, 'other.example');
+});
+
+test('console and network asks are sent in the extension\'s words and answered line by line', async () => {
+  const at = new Date(2026, 11, 2, 9, 5, 7).getTime();
+  const hub = fakeHub({
+    console: () => ({ tab: TAB, since: at, fresh: false, entries: [{ t: at, level: 'error', text: 'Boom 42 token=abc', source: 'http://x.test/a.js:3' }, { t: at, level: 'log', text: 'Bearer abcdef123456 sent', source: 'console' }] }),
+    network: () => ({ tab: TAB, since: at, fresh: false, entries: [{ t: at, method: 'GET', url: 'http://x.test/missing', status: 404, type: 'fetch', size: 9, ms: 12, failed: true }, { t: at, method: 'GET', url: 'http://x.test/api?token=abc123secret&page=2', status: undefined, type: 'xhr', failed: true, reason: 'ERR_FAILED' }] }),
+  });
+  const c = await runTool(ctx([personal], hub), 'browser_console', { errors_only: true, match: 'Boom', clear: true });
+  assert.deepEqual(hub.calls[0].args, { tab: 'active', errorsOnly: true, match: 'Boom', clear: true });
+  assert.match(c.text, /^Chrome 'Personal', tab 5: 2 console messages since 09:05:07, now cleared:\n\[09:05:07\] error: Boom 42 token=abc \(http:\/\/x\.test\/a\.js:3\)\n\[09:05:07\] log: Bearer \[hidden\] sent \(console\)$/);
+  const n = await runTool(ctx([personal], hub), 'browser_network', { failed_only: true });
+  assert.deepEqual(hub.calls[1].args, { tab: 'active', failedOnly: true });
+  assert.match(n.text, /\[09:05:07\] GET http:\/\/x\.test\/missing -> 404 fetch 9 B 12 ms\n/);
+  assert.match(n.text, /api\?token=\[hidden\]&page=2 -> failed: ERR_FAILED xhr - - ms$/);
+  const first = await runTool(ctx([personal], fakeHub({ console: () => ({ tab: TAB, since: at, fresh: true, entries: [] }) })), 'browser_console', {});
+  assert.equal(first.text, "Chrome 'Personal', tab 5: capturing console messages from now (09:05:07). Reload the page (browser_nav, go: reload) to see what it says while it starts.");
 });
