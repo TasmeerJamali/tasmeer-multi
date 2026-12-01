@@ -38,6 +38,21 @@ test('secrets files are refused', () => {
   assert.deepEqual(checkUploadFiles([ok], statOf({ [ok]: file() })), { files: [ok] });
 });
 
+test('Windows trailing dots and spaces do not hide a secrets file', () => {
+  for (const f of ['C:\\x\\a.pem.', 'C:\\x\\a.pem ', 'C:\\x\\.env. .', 'C:\\x\\id_rsa..']) {
+    const out = checkUploadFiles([f], statOf({ [f]: file() }));
+    assert.match(out.error || '', /looks like a secrets file/, JSON.stringify(f));
+  }
+});
+
+test('a link to a secrets file is refused by the target\'s name', () => {
+  const f = 'C:\\x\\ok.txt';
+  const real = (p) => (p === f ? 'C:\\secret\\.env' : p);
+  assert.deepEqual(checkUploadFiles([f], statOf({ [f]: file() }), real), { error: '.env looks like a secrets file; Tasmeer Multi does not upload those.' });
+  assert.deepEqual(checkUploadFiles([f], statOf({ [f]: file() }), (p) => p), { files: [f] }, 'a real file stays fine');
+  assert.deepEqual(checkUploadFiles([f], statOf({ [f]: file() }), () => { throw new Error('EPERM'); }), { files: [f] }, 'no real path: the name stands');
+});
+
 test('no files is refused', () => {
   assert.deepEqual(checkUploadFiles([], statOf({})), { error: 'Say which files to upload ("files").' });
 });

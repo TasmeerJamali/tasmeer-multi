@@ -24,7 +24,9 @@ const queues = new Map();   // tab id -> the promise of its last command
 const attached = new Map(); // tab id -> the timer that lets the debugger go
 const scales = new Map();   // tab id -> picture pixels per CSS pixel, from its last screenshot
 const started = new Map();  // tab id -> when its running command began (for the tabs that command opened)
-const born = [];            // the last tabs opened by another tab: { id, opener, at }
+// The last tabs opened by another tab: { id, opener, at }. A tab is attributed to an action by its opener and the time, not by
+// cause: a tab the user (or an unrelated page script) opens from the same tab while the action runs is reported as opened by it.
+const born = [];
 chrome.tabs.onCreated.addListener((t) => { if (t.openerTabId !== undefined && t.openerTabId !== null) { born.push({ id: t.id, opener: t.openerTabId, at: Date.now() }); if (born.length > 50) born.shift(); } });
 
 // ---------- the link ----------
@@ -467,6 +469,7 @@ async function upload(tabId, { n, name, files, who }) {
 async function nav(tabId, { go }) {
   const before = (await guard(tabId)).url;
   if (!['back', 'forward', 'reload'].includes(go)) throw new Error('"go" is back, forward or reload.');
+  await attach(tabId); // attached first, so a "Leave site?" prompt that the navigation raises is seen by the debugger (Task 7 answers it)
   try {
     if (go === 'back') await chrome.tabs.goBack(tabId);
     else if (go === 'forward') await chrome.tabs.goForward(tabId);

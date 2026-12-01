@@ -9,7 +9,7 @@ const { startE2E } = require('./helpers/e2e.cjs');
 
 const SKIP = !process.env.TM_E2E;
 let e2e;
-test.before(async () => { if (SKIP) return; e2e = await startE2E({ port: 47914 }); });
+test.before(async () => { if (SKIP) return; e2e = await startE2E({ port: 47914, cmdMs: 8000 }); });
 test.after(async () => { if (SKIP) return; await e2e.stop(); });
 const tool = (name, args) => e2e.tool(name, args);
 
@@ -340,5 +340,54 @@ test('a file goes in through the page\'s own upload button', { skip: SKIP }, asy
     assert.match(r.text, /attached 1 file/);
     assert.equal(await page.textContent('#files'), path.basename(f));
   } finally { fs.rmSync(f, { force: true }); }
+  await tool('browser_close', { tab });
+});
+
+// The file chooser interception must be off again after any upload that failed: left on, the tab could never open a
+// native file dialog. The worker listens for the chooser event; a click on the page's own button, after the failure, must
+// raise none (the event only comes while interception is on).
+async function chooserEventsAfterClick(page) {
+  await e2e.sw.evaluate(() => { globalThis.__fc = []; if (!globalThis.__fcl) { globalThis.__fcl = (_s, m) => { if (m === 'Page.fileChooserOpened') globalThis.__fc.push(m); }; chrome.debugger.onEvent.addListener(globalThis.__fcl); } });
+  await page.click('#up', { timeout: 3000 }).catch(() => {});
+  await new Promise((r) => setTimeout(r, 700));
+  return e2e.sw.evaluate(() => globalThis.__fc.length);
+}
+test('a failed upload turns the chooser interception off again', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'nochooser');
+  await e2e.sw.evaluate(() => { pairing.idleMs = 30000; }); // keep the debugger attached: detaching would also clear the interception
+  const f = path.join(os.tmpdir(), 'tm-e2e-upload-nc-' + process.pid + '.txt');
+  fs.writeFileSync(f, 'hello');
+  try {
+    const r = await tool('browser_upload', { name: 'Clicked 0', files: [f] }); // a button that opens no chooser
+    assert.match(r.error || '', /did not open a file chooser/, JSON.stringify(r));
+    assert.equal(await chooserEventsAfterClick(page), 0, 'a chooser event came after the failed upload: interception was left on');
+    const good = await tool('browser_upload', { name: 'Upload a file', files: [f] });
+    assert.ok(good.text, 'a later upload still works: ' + JSON.stringify(good));
+    assert.equal(await page.textContent('#files'), path.basename(f));
+  } finally { fs.rmSync(f, { force: true }); await e2e.sw.evaluate(() => { pairing.idleMs = 1500; }); }
+  await tool('browser_close', { tab });
+});
+
+test('two files for a one-file upload button is refused and leaves the interception off', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'onefile');
+  await e2e.sw.evaluate(() => { pairing.idleMs = 30000; });
+  const a = path.join(os.tmpdir(), 'tm-e2e-upload-a-' + process.pid + '.txt'); const b = path.join(os.tmpdir(), 'tm-e2e-upload-b-' + process.pid + '.txt');
+  fs.writeFileSync(a, 'a'); fs.writeFileSync(b, 'b');
+  try {
+    const r = await tool('browser_upload', { name: 'Upload one file', files: [a, b] });
+    assert.match(r.error || '', /takes one file/, JSON.stringify(r));
+    assert.equal(await page.evaluate(() => document.getElementById('file1').files.length), 0);
+    assert.equal(await chooserEventsAfterClick(page), 0, 'interception was left on');
+  } finally { fs.rmSync(a, { force: true }); fs.rmSync(b, { force: true }); await e2e.sw.evaluate(() => { pairing.idleMs = 1500; }); }
+  await tool('browser_close', { tab });
+});
+
+test('back, forward and reload attach the debugger first', { skip: SKIP }, async () => {
+  const { tab } = await e2e.openFixture('browser-actions.html', 'navattach');
+  await e2e.sw.evaluate((id) => detach(id), tab); // as after the idle let-go
+  assert.equal(await e2e.sw.evaluate((id) => attached.has(id), tab), false);
+  const r = await tool('browser_nav', { go: 'reload' });
+  assert.match(r.text || '', /reloaded/, JSON.stringify(r));
+  assert.equal(await e2e.sw.evaluate((id) => attached.has(id), tab), true, 'attached before the navigation');
   await tool('browser_close', { tab });
 });
