@@ -415,6 +415,15 @@ ipcMain.handle('open', (_e, key) => {
   firstOpen = false;
   openChat(key); markRead(key);
 });
+// Is a chat's background agent still working? Asked by the window every few seconds while the open chat has an agent
+// with no notice yet: is the process this app started for the chat alive, and when did each agent's own log last grow.
+ipcMain.handle('agent-liveness', (_e, key, ids) => {
+  const s = sessions.find((x) => x.key === key); if (!s) return { procAlive: false, files: {} };
+  const part = s.engine === 'mixed' ? (s.parts || []).find((x) => x.engine === 'claude') : s; // a mixed chat keeps its Claude half in a file of its own
+  if (!part || part.engine !== 'claude' || !part.file) return { procAlive: false, files: {} };
+  const h = procs.get(part.key || key);
+  return { procAlive: !!(h && h.alive && h.alive()), files: history.agentLogTimes(part.file, Array.isArray(ids) ? ids.slice(0, 200) : []) };
+});
 ipcMain.handle('mark-all-read', () => { prefs.unread = {}; savePrefs(); pushSessions(); });
 ipcMain.handle('more', () => {
   if (!view || !view.file || view.start <= 0 || view.engine === 'antigravity') return;

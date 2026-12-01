@@ -1,5 +1,6 @@
 // Load one demo state in a hidden window and print what some expressions evaluate to.
 // usage: npx electron tools/probe.cjs <state> <theme> "<js expression>" ["<js expression>" ...]
+//        PROBE_CHECK=<name> npx electron tools/probe.cjs <state> <theme>   (a named check from tools/probe-checks.cjs)
 const { app, BrowserWindow, session } = require('electron');
 const path = require('path');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -16,6 +17,12 @@ app.whenReady().then(async () => {
   await win.loadFile(path.join(__dirname, '..', 'src', 'app.html'), { query: { demo: state, theme } });
   for (let i = 0; i < 100; i += 1) { if (await win.webContents.executeJavaScript('!!window.__demoReady').catch(() => false)) break; await sleep(100); }
   await sleep(800);
+  if (process.env.PROBE_CHECK) { // a named window check (tools/probe-checks.cjs): PASS or FAIL per line, exit 1 on any FAIL
+    const rows = await require('./probe-checks.cjs')[process.env.PROBE_CHECK](win); let bad = 0;
+    for (const [label, pass, detail] of rows) { if (!pass) bad += 1; console.log((pass ? 'PASS ' : 'FAIL ') + label + (detail && !pass ? '  [' + detail + ']' : '')); }
+    console.log(`CHECK ${process.env.PROBE_CHECK}: ${rows.length - bad} of ${rows.length} pass`);
+    app.exit(bad ? 1 : 0); return;
+  }
   for (const x of exprs) {
     // an expression may return a promise: it is awaited
     const v = await win.webContents.executeJavaScript(`(async () => { try { return JSON.stringify(await (${x})); } catch (e) { return 'THREW ' + e.message; } })()`).catch((e) => 'FAILED ' + e.message);
