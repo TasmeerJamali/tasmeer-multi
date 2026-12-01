@@ -96,7 +96,21 @@ function toolItem(c, ts) {
   }
   if (c.name === 'mcp__tasmeer_multi__list_chats') return { role: 'tool', name: 'List chats', detail: String(inp.query || ''), ts, id: c.id || '' };
   if (c.name === 'mcp__tasmeer_multi__read_chat') return { role: 'tool', name: 'Read chat', detail: String(inp.chat || ''), ts, id: c.id || '' };
+  // the user's own browsers (Nov 30, 2026): what the step did, and on what
+  const bt = /tasmeer_multi(?:__|\.)(browser_[a-z]+)$/.exec(String(c.name || ''));
+  if (bt && BROWSER_STEP[bt[1]]) return { role: 'tool', name: BROWSER_STEP[bt[1]], detail: browserDetail(bt[1], inp), ts, id: c.id || '' };
   return { role: 'tool', name: c.name, detail: toolDetail(inp), ts, id: c.id || '' };
+}
+const BROWSER_STEP = { browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page' };
+function browserDetail(tool, inp) {
+  if (tool === 'browser_open') return String(inp.url || '').slice(0, 200);
+  if (tool === 'browser_click') return inp.element !== undefined && inp.element !== null ? `element ${inp.element}` : inp.x !== undefined ? `${inp.x}, ${inp.y}` : '';
+  if (tool === 'browser_type') return String(inp.text || '').slice(0, 60);
+  if (tool === 'browser_keys') return String(inp.keys || '');
+  if (tool === 'browser_scroll') return String(inp.direction || '');
+  if (tool === 'browser_close') return inp.tab !== undefined && inp.tab !== null ? `tab ${inp.tab}` : '';
+  if (tool === 'browser_wait') return inp.text ? String(inp.text).slice(0, 60) : inp.seconds ? `${inp.seconds} s` : '';
+  return String(inp.browser || '');
 }
 // A background agent's or command's "finished" notice, as one line: Claude Code's own summary
 // ('Agent "Check the PRs" finished', 'Background command "npm test" completed (exit code 0)').
@@ -273,11 +287,12 @@ function list() {
   const have = new Map(final.map((s, i) => [s.key, i]));
   for (const r of app) {
     const key = 'claude:' + r.cliSessionId;
-    if (have.has(key)) { if (r.title) final[have.get(key)] = { ...final[have.get(key)], title: r.title }; continue; }
+    // appTitle: the Claude app's own name, kept beside, so a rename made in Tasmeer Multi can win over it (titles.js)
+    if (have.has(key)) { const i = have.get(key); final[i] = { ...final[i], ...(r.title ? { title: r.title } : {}), appTitle: r.title || '' }; continue; }
     const f = archivedFile(r.cliSessionId); if (!f) continue;
     try {
       const st = fs.statSync(f); const info = infoFor('claude', f, st);
-      final.push({ ...(info || { key, engine: 'claude', id: r.cliSessionId, file: f, size: st.size }), key, title: r.title || (info && info.title) || 'Untitled', cwd: r.cwd || (info && info.cwd) || '', updated: Math.max(info ? info.updated : 0, r.lastActivityAt || 0) || st.mtimeMs, mtime: st.mtimeMs, archivedFile: true });
+      final.push({ ...(info || { key, engine: 'claude', id: r.cliSessionId, file: f, size: st.size }), key, title: r.title || (info && info.title) || 'Untitled', appTitle: r.title || '', cwd: r.cwd || (info && info.cwd) || '', updated: Math.max(info ? info.updated : 0, r.lastActivityAt || 0) || st.mtimeMs, mtime: st.mtimeMs, archivedFile: true });
     } catch { /* unreadable */ }
   }
   final.sort((a, b) => b.updated - a.updated);
@@ -417,4 +432,4 @@ function lastTalk(engine, file, mtime) {
   return at;
 }
 
-module.exports = { lastTalk, rename, readAll, claudeModelsSeen, list, readBefore, readAfter, findFile, loadCache, saveCache };
+module.exports = { lastTalk, rename, readAll, claudeModelsSeen, list, readBefore, readAfter, findFile, loadCache, saveCache, toolItem };

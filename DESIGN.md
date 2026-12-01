@@ -416,6 +416,78 @@ every answer is back. A run_agent step also shows its task (or "3 tasks: a | b |
 chat's history, where before it showed nothing after "Ask another agent". Picture: docs/helpers.png
 (demo state `helpers`).
 
+## Drafts per chat, and pictures inside the app (Nov 26, 2026)
+
+**Each chat keeps its own unsent message.** The typed words were already kept per chat; the attached
+files were one shared tray, so a screenshot pasted in one chat followed you into every chat. Now a chat's
+files are kept with its words in the window's storage (`tm-files:<chat>` beside `tm-draft:<chat>`), and
+switching chats swaps both; a restart keeps both; sending clears both. A picture still being saved when you
+switch chats lands in the chat you pasted it in. A send refused before it starts gives the files back, in
+front of anything attached since. Any chat with something unsent says "Draft" in the list, in place of its
+time (one step brighter and heavier than the time, no new colour); the New chat button says it too, in
+place of its Ctrl N hint.
+
+**Pictures open here.** A click on a picture, in a message you sent, in a run's file card or in the
+message box, opens it over the chat instead of in the Windows Photos app: fitted with a 32 px margin and
+never blown up past its own size, a click on it for actual size, Esc, Close or a click outside to close,
+and Show in folder. A picture that was deleted says "This picture is not on this PC any more." Pasted
+pictures are still saved, in the app's own folder (`<data>/attachments`), never in Pictures: Claude, GPT
+and Gemini read a picture from a file. Other files still open in their own program. Checked by the window
+tests `drafts-test` (14 checks) and `viewer-test` (12) and the gallery states `drafts` and `viewer`.
+
+## Browsers: our own extension (Nov 30, 2026)
+
+**What it is.** Chats see and use the Chrome, Edge and Brave profiles you plug in, through the app's own
+extension (`src/extension`), not the official Claude in Chrome (that one pairs by Claude account, and on Nov 25
+it drove a browser on another PC). The app finds every profile from the browser's own `Local State` file and
+lists it in a Browsers panel directly above Accounts, folded and counted the same way (count = profiles plugged
+in; folded, one 8 px square per profile, filled `--fg-2` when connected).
+
+**A row.** 40 px high (it grows only for the update line), 7 px corners: a 20 px mark with the browser's
+initial (5 px corners, `--sel`, 11 px 600 `--fg-2`; no brand logos), the profile's name (13 px, ellipsis),
+and `Chrome, connected` under it (11 px `--fg-3`; also `not set up`, `closed`, `disconnected in the browser`).
+"Connected" gets no hue: green means finished in this app. An older extension says
+`update: click Reload on the extensions page` in `--warn`, on two lines when it needs them, because an
+instruction is read whole. The one control: `Connect` until the profile is plugged in, then a switch (28 x 16,
+track `--fg` and knob `--bg` when on, track `--line-2` and knob `--fg-3` when off, so off reads at a glance in
+dark), "Chats may use Chrome 'Personal'". Double-click a plugged-in row for the steps again.
+
+**Plugging in.** Connect makes that profile's own copy of the extension (`<data>/browser-extension/
+chrome-Profile-1`, with a key only that profile holds), copies the folder path, and opens that very profile on
+its extensions page. A dialog (460 px, the `.dialog` look) gives three steps (Developer mode: top right in
+Chrome and Brave, left side in Edge; Load unpacked; paste the folder), the path in Cascadia Mono with Copy, and
+`Waiting for the extension to connect...`, which turns `Connected.` in `--done` when the extension says hello;
+the dialog closes 1.2 s later. A browser cannot be made to install an extension silently, so this is the one
+step left to you, once per profile.
+
+**The link.** The extension finds the app on 127.0.0.1 (47835, then 47836-47839). The key never travels: the
+address names it by an id, then each side signs the other's random challenge with it, naming the port in use,
+and the extension acts on nothing until the app has proven itself (added after the final review: the first
+version sent the key to whoever answered first on the port). Each command has its own time limit (25 s, open
+40 s), so a stuck page answers and the tab's next command is not stuck behind it.
+
+**In a chat.** Once a profile is plugged in and switched on, the globe in the message box is this chat's switch
+for the browser tools, in Claude and GPT chats alike, and Claude runs start with `--no-chrome`. The browser
+steps read as what they did (Open page, Read page, Click, Type, Press keys, Scroll, Screenshot, Close tab).
+In Chrome, the icon shows `AI` while a chat acts and `off` while not linked, Chrome's own debugging bar shows
+while a chat clicks or types (it lets go after 30 s idle), and the popup has Disconnect. Cancel on that bar
+switches the browser off here. Password fields are never typed into or read.
+
+**The pointer (Dec 1, 2026).** Tasmeer, after watching a chat work in his Chrome: "give it a mouse pointer or
+something ... like it can actually click". The extension draws its own pointer on the page (the real mouse never
+moves): an arrow in the acting engine's colour (Claude `#d97757`, GPT `#a8a4f8`) with a white edge, and a tag with
+its name. It glides to each spot (220 to 520 ms by distance, `cubic-bezier(.2,.7,.2,1)`), and only then does the real
+click, wheel or typing land there; a ring shows the click (420 ms), a caret blinks while it types. It lives in the
+page's top layer (a manual popover, re-raised on each move, so it shows over modal dialogs), every style is inline
+`!important` (page CSS cannot hide it), it takes no clicks, it is not in `browser_read`, it hides for screenshots,
+and it fades after 6 s without commands. Chats also wait with `browser_wait` (loaded, no page changes for 500 ms,
+or some text present; a time-out is an answer) instead of sleeping in a shell, and `browser_scroll` scrolls the
+pane under an element, a point or the pointer, and says when nothing moved.
+
+Checked by the window test `browsers-test` (16 checks), the gallery states `browsers` and `browser-setup`, the
+unit tests `test/browser-*.test.cjs`, and the end-to-end run in Playwright's own headless Chromium
+(`TM_E2E=1 node --test test/browser-page.test.cjs test/browser-e2e.test.cjs`, 17 checks).
+
 ## The queue (Nov 24, 2026)
 
 While a reply is being written, the send button is Stop until you type; then it queues (aria-label

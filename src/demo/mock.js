@@ -48,6 +48,17 @@
         { group: 'Claude and GPT models', label: '5-hour', used: 0, resetsAt: now + 5 * HOUR }, { group: 'Claude and GPT models', label: 'Weekly', used: 4, resetsAt: now + 6.9 * DAY }] } },
   ];
 
+  // ---------- browsers (the Browsers panel, Nov 30, 2026) ----------
+  // Three profiles everywhere (a usual PC); the browser states get six, one in every state, with a long name.
+  const B = (id, profile, st, extra = {}) => { const browser = { chrome: 'Chrome', edge: 'Edge', brave: 'Brave' }[id.split(':')[0]]; return { id, browser, profile, label: `${browser} '${profile}'`, state: st, allowed: true, paired: st !== 'new', update: false, ...extra }; };
+  const browserState = { note: '', codex: true, rows: /^browser/.test(state) ? [
+    B('chrome:Default', 'Personal', 'connected'), B('chrome:Profile 1', 'work.example.com', 'new'), B('edge:Default', 'Profile 1', 'closed', { allowed: false }),
+    B('edge:Profile 2', 'Profile 2', 'new'), B('brave:Default', 'A profile with a very long name for testing the row width', 'connected', { update: true }),
+    B('chrome:Profile 3', 'Side project', 'paused'),
+  ] : [B('chrome:Default', 'Personal', 'connected'), B('chrome:Profile 1', 'work.example.com', 'new'), B('edge:Default', 'Profile 1', 'closed')] };
+  const browsersNow = () => JSON.parse(JSON.stringify(browserState));
+  const calls = (fn, args) => (window.__calls ||= []).push({ fn, args });
+
   // ---------- chats ----------
   const HOME = 'C:\\Users\\you';
   const WT = HOME + '\\code\\shop-api\\.claude\\worktrees\\calm-otter-1f2e3d';
@@ -122,7 +133,18 @@
     '',
     'Motion: springs for anything that can be interrupted, nothing that loops at rest. Check every state with hard content: long emails, a title that runs on, emoji first, a failed usage check.',
   ].join('\n');
+  // a chat using your own browser (the README's picture; made-up supplier portal)
+  if (state === 'browser-chat') sessions.unshift(S('claude:web', 'Has the supplier shipped order 4471?', 70e3, [HOME, 'code', 'shop-api'].join(String.fromCharCode(92))));
   const chats = {
+    'claude:web': [
+      { role: 'user', text: 'has the supplier shipped order 4471 yet? their portal is open in my Chrome, I am signed in', ts: iso(3 * MIN), via: 'Tasmeer Multi' },
+      { role: 'thinking', text: 'The portal is in Chrome. List the browsers, open the orders page, find 4471 and read its status.', ts: iso(2.95 * MIN) },
+      ...tools([
+        ['List browsers', ''], ['Open page', 'https://portal.example.com/orders'], ['Read page', ''], ['Type', '4471'],
+        ['Press keys', 'Enter'], ['Click', 'element 12'], ['Read page', ''], ['Screenshot', ''],
+      ], 2.9 * MIN, 11e3),
+      { role: 'assistant', text: 'Yes. Order **4471** shipped on Nov 28 by ground freight, tracking `1Z 999 AA1 01 2345 6784`, and the portal expects it on Dec 3. The order is open in a new tab in your Chrome, in the "Tasmeer Multi" group.', ts: iso(70e3), model: 'claude-opus-5-5' },
+    ],
     'claude:long': [
       { role: 'user', text: 'Make the UI feel designed (inspiration attached), without removing any feature: /unslop-ui it.', ts: iso(52 * MIN), via: 'Tasmeer Multi' },
       { role: 'assistant', text: 'Starting with an audit: before photos in dark and light, then a count of the slop.', ts: iso(51.5 * MIN), model: 'claude-opus-5-5' },
@@ -212,7 +234,7 @@
   };
   // "sent-files": messages with files attached show the files (pictures whole, other files as cards). The
   // pictures are this project's own README pictures, so the demo shows real images without any user data.
-  if (state === 'sent-files' || state === 'files-test') {
+  if (state === 'sent-files' || state === 'files-test' || state === 'viewer-test' || state === 'viewer') {
     const REPO = decodeURIComponent(location.pathname.replace(/^\//, '')).replace(/\/src\/app\.html$/, '').replace(/\//g, '\\');
     chats['claude:long'].push(
       { role: 'user', text: 'Why is the bar for the team account red, and does the renewal change our limits?\n\nAttached files (open from these paths):\n- ' + REPO + '\\docs\\pick-who-answers.png\n- ' + HOME + '\\Downloads\\Vendor agreement - Acme Hosting - signed renewal (August).pdf', ts: iso(3 * MIN), via: 'Tasmeer Multi' },
@@ -297,7 +319,7 @@
 
   // ---------- what the app asks for ----------
   if (state === 'empty') { accounts = []; sessions = []; }
-  const START = { helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice' }[state] || 'claude:long';
+  const START = { 'browser-chat': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice' }[state] || 'claude:long';
   let firstOpen = true; let view = null;
   function open(key) {
     if (firstOpen && key === 'new') key = START;
@@ -392,7 +414,7 @@
     voiceType: () => {}, speakLast: () => {}, stopSpeaking: () => {}, exportChat: () => {},
     init: () => { emit('accounts', { accounts }); emit('org', JSON.parse(JSON.stringify(org))); emit('sessions', sessions); emit('collapsed', collapsed); return Promise.resolve(true); },
     open, more: () => { emit('prepend', { key: view.key, items: older, more: false }); return Promise.resolve(); },
-    setPrefs, setCollapsed: (c) => { collapsed = c; return Promise.resolve(); },
+    setPrefs: (k, patch) => { calls('setPrefs', [k, patch]); return setPrefs(k, patch); }, setCollapsed: (c) => { collapsed = c; return Promise.resolve(); },
     pickFolder: () => {}, reveal: () => {}, send: (k, t) => Promise.race([send(k, t), wait(20)]).then((x) => x || 'sent'),
     saveAttachment: (name) => Promise.resolve(HOME + '\\AppData\\Roaming\\Tasmeer Multi\\attachments\\' + Date.now() + '-3f9c2a-' + name),
     pathOf: () => '', stop: () => {}, addAccount: () => {}, accountMenu: () => {}, renameAccount: () => {}, openExternal: () => {},
@@ -403,6 +425,16 @@
       return Promise.resolve(true);
     },
     openFile: () => Promise.resolve(''), revealFile: () => Promise.resolve(),
+    onBrowsers: on('browsers'),
+    browsers: () => Promise.resolve(browsersNow()),
+    browserConnect: (id) => {
+      calls('browserConnect', [id]);
+      const r = browserState.rows.find((x) => x.id === id);
+      if (state !== 'browser-setup') setTimeout(() => { r.state = 'connected'; r.paired = true; emit('browsers', browsersNow()); }, 1500); // the person loaded it
+      const [bk, folder] = id.split(':');
+      return Promise.resolve({ path: [HOME, 'AppData', 'Roaming', 'Tasmeer Multi', 'browser-extension', bk + '-' + folder.replace(/[^A-Za-z0-9]+/g, '-')].join(String.fromCharCode(92)), browser: r.browser, profile: r.profile, extensionsUrl: bk + '://extensions/', opened: true });
+    },
+    browserAllow: (id, on) => { calls('browserAllow', [id, on]); const r = browserState.rows.find((x) => x.id === id); if (r) r.allowed = !!on; emit('browsers', browsersNow()); return Promise.resolve(); },
   };
 
   // ---------- each state's last step: what a person would have done to get there ----------
@@ -429,7 +461,74 @@
       await wait(200); await typeInto('compare these two', 5);
     },
     fold: () => { const d = document.querySelector('#log details.steps'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } },
+    // a picture you sent, opened inside the app
+    viewer: async () => { await wait(300); $('#log .sent-img')?.click(); await wait(300); },
+    // unsent messages kept per chat: a picture and words waiting here, words waiting in another chat and in a new one
+    drafts: async () => {
+      try { localStorage.setItem('tm-draft:claude:g1', 'ask Dana whether the onboarding copy is final'); localStorage.setItem('tm-draft:new', 'compare the two release pages'); } catch { /* storage off */ }
+      const dt = new DataTransfer(); dt.items.add(await picture(1600, 900, 'Screenshot 2026-11-26 203114'));
+      $('#input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      await wait(300); await typeInto('why does this row still say 3m', 5);
+    },
     accounts: () => { const a = $('#accounts'); a.scrollTop = a.scrollHeight; }, // the Codex accounts: three usage windows, a same-login warning
+    // a chat that used your browser: its steps unfolded (the README's picture)
+    'browser-chat': async () => { await wait(200); document.querySelectorAll('#log details.steps').forEach((x) => { x.open = true; }); await wait(250); },
+    // the Browsers panel: one profile in every state, a long name, an older extension
+    browsers: async () => { await wait(200); },
+    // plugging a profile in: the three steps, the copied folder, waiting for the extension
+    'browser-setup': async () => { await wait(200); document.querySelector('#browsers .brow[data-id="chrome:Profile 1"] .bconnect').click(); await wait(300); },
+    // the panel, the setup dialog and the globe per chat, checked step by step: results in window.__browsersResult
+    'browsers-test': async () => {
+      const r = {}; const errs = []; const onErr = (e) => errs.push(String((e && (e.reason || e.message)) || e));
+      window.addEventListener('error', onErr); window.addEventListener('unhandledrejection', onErr);
+      const until = async (fn, ms) => { const end = performance.now() + ms; while (!fn() && performance.now() < end) await wait(50); return fn(); };
+      const row = (id) => document.querySelector(`#browsers .brow[data-id="${id}"]`);
+      const words = (id) => row(id).querySelector('.bstate').textContent;
+      await wait(300);
+      r.rows6 = document.querySelectorAll('#browsers .brow').length === 6;
+      r.stateWords = words('chrome:Default') === 'Chrome, connected' && words('chrome:Profile 1') === 'Chrome, not set up' && words('edge:Default') === 'Edge, closed' && words('chrome:Profile 3') === 'Chrome, disconnected in the browser';
+      const upd = row('brave:Default').querySelector('.bstate');
+      r.updateWarn = upd.textContent === 'update: click Reload on the extensions page' && upd.classList.contains('warn');
+      row('chrome:Default').querySelector('.switch').click(); await wait(100);
+      const allow = (window.__calls || []).find((c) => c.fn === 'browserAllow');
+      r.switchCallsAllow = !!allow && JSON.stringify(allow.args) === JSON.stringify(['chrome:Default', false]) && row('chrome:Default').querySelector('.switch').getAttribute('aria-checked') === 'false';
+      row('chrome:Default').querySelector('.switch').click(); await wait(100); // back on, for the globe below
+      row('chrome:Profile 1').querySelector('.bconnect').click(); await wait(200);
+      r.connectOpensDialog = !$('#bsetup').hidden && $('#bs-title').textContent === "Plug in Chrome 'work.example.com'";
+      r.pathShown = $('#bs-path').textContent === ['C:', 'Users', 'you', 'AppData', 'Roaming', 'Tasmeer Multi', 'browser-extension', 'chrome-Profile-1'].join(String.fromCharCode(92));
+      r.threeSteps = document.querySelectorAll('#bsetup .bs-steps li').length === 3;
+      r.chromeStepTopRight = $('#bs-step1').textContent === 'Turn on Developer mode (top right).';
+      const t0 = performance.now();
+      const connected = await until(() => $('#bs-status').textContent === 'Connected.', 2000);
+      const closed = await until(() => $('#bsetup').hidden, 3500 - (performance.now() - t0));
+      r.connectedThenCloses = connected && $('#bs-status').classList.contains('done') && closed;
+      row('edge:Profile 2').querySelector('.bconnect').click(); await wait(200);
+      r.edgeStepLeftSide = $('#bs-step1').textContent === 'Turn on Developer mode (left side, under Extensions).';
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(100);
+      r.escCloses = $('#bsetup').hidden;
+      await until(() => browserState.rows.find((x) => x.id === 'edge:Profile 2').state === 'connected', 2500); // that Connect lands first
+      $('.chat[data-key="codex:mail"]').click(); await wait(400); // a GPT chat
+      const g = $('#chrome');
+      r.globeForCodex = !g.hidden && g.classList.contains('on') && g.title.startsWith("Browser tools are ON for this chat: it can use Chrome 'Personal'");
+      g.click(); await wait(150);
+      const sp = (window.__calls || []).filter((c) => c.fn === 'setPrefs').pop();
+      r.globeClickSetsPref = !!sp && sp.args[0] === 'codex:mail' && JSON.stringify(sp.args[1]) === JSON.stringify({ browsers: false }) && !g.classList.contains('on') && g.title === 'Browser tools are OFF for this chat. Click to turn them on.';
+      const saved = JSON.stringify(browserState.rows);
+      browserState.rows.forEach((x) => { x.state = 'new'; x.paired = false; }); emit('browsers', browsersNow()); await wait(150); // nothing plugged in yet
+      const codexHidden = g.hidden;
+      $('.chat[data-key="claude:long"]').click(); await wait(400);
+      r.noneInUseRestoresChrome = codexHidden && !g.hidden && g.title.startsWith('Claude in Chrome is');
+      browserState.rows = JSON.parse(saved); emit('browsers', browsersNow()); await wait(150);
+      browserState.note = 'Browsers need npm install in the app folder.'; emit('browsers', browsersNow()); await wait(150); // the browsers could not start
+      r.noteKeepsChrome = !g.hidden && g.title.startsWith('Claude in Chrome is') && $('#brow-note').textContent === 'Browsers need npm install in the app folder.' && !$('#brow-note').hidden;
+      browserState.note = ''; emit('browsers', browsersNow()); await wait(150);
+      $('#brow-toggle').click(); await wait(150);
+      r.tuckedSquares6 = document.querySelectorAll('#brow-dots i').length === 6 && $('#browsers').hidden;
+      $('#brow-toggle').click(); await wait(100);
+      r.noErrors = errs.length === 0;
+      if (errs.length) r.errors = errs;
+      window.__browsersResult = r; console.log('BROWSERS ' + JSON.stringify(r));
+    },
     // "just sent" bubbles: gone once the file has the message or anything newer; long runs show their step
     'pending-test': async () => {
       const r = {}; const key = 'claude:long'; const shown = () => !!document.querySelector('#log .msg.user.pending');
@@ -572,6 +671,118 @@
       r.queuedShowsCard = !!(q && q.querySelector('.sent-file') && !/Attached file/.test(q.textContent));
       emit('queue', { key, items: [] });
       window.__filesResult = r; console.log('FILES ' + JSON.stringify(r));
+    },
+    // Each chat keeps its own unsent files with its text (Nov 26, 2026): a screenshot pasted in one chat used
+    // to follow you into every chat. A chat with something unsent says "Draft" in the list.
+    'drafts-test': async () => {
+      const r = {}; const A = 'claude:long'; const B = 'claude:g1';
+      const chips = () => document.querySelectorAll('#attach .file-chip').length;
+      const rowHasDraft = (k) => !!$(`.chat[data-key="${k}"] .draft-mark`);
+      const stored = (k) => { try { return JSON.parse(localStorage.getItem('tm-files:' + k) || '[]').length; } catch { return -1; } };
+      const paste = async (name, w = 800, h = 450) => { const dt = new DataTransfer(); dt.items.add(await picture(w, h, name)); $('#input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); };
+      const openRow = async (k) => { $(`.chat[data-key="${k}"]`).click(); await wait(250); };
+      const setText = (t) => { $('#input').value = t; $('#input').dispatchEvent(new Event('input', { bubbles: true })); };
+      const errs = []; const onErr = (e) => errs.push(String((e && (e.reason || e.message)) || e));
+      window.addEventListener('unhandledrejection', onErr); window.addEventListener('error', onErr);
+      await wait(200);
+      await paste('shot-a'); await wait(400);
+      r.chipInA = chips() === 1;
+      r.storedInA = stored(A) === 1;
+      r.markOnA = rowHasDraft(A);
+      await openRow(B);
+      r.noChipInB = chips() === 0 && $('#attach').hidden;
+      r.noMarkOnB = !rowHasDraft(B);
+      await typeInto('x', 5); await wait(100);
+      r.textMarksB = rowHasDraft(B);
+      await openRow(A);
+      r.chipBackInA = chips() === 1 && /shot-a\.png/.test($('#attach .file-name')?.textContent || '');
+      await paste('shot-race'); $(`.chat[data-key="${B}"]`).click(); await wait(600); // switched before the picture was saved
+      r.raceStaysInA = chips() === 0 && stored(A) === 2;
+      await openRow(A);
+      const realSend = window.multi.send; window.multi.send = () => Promise.resolve('refused');
+      setText('try'); $('#composer').requestSubmit(); await wait(300);
+      r.refusedGivesFilesBack = $('#input').value === 'try' && chips() === 2;
+      window.multi.send = realSend;
+      $('#composer').requestSubmit(); await wait(300);
+      r.sentClears = chips() === 0 && localStorage.getItem('tm-files:' + A) === null && !rowHasDraft(A);
+      const realSet = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('tm-files:')) throw new DOMException('full', 'QuotaExceededError'); return realSet.call(this, k, v); };
+      await paste('shot-q'); await wait(400);
+      r.quotaSafe = errs.length === 0 && chips() === 1;
+      Storage.prototype.setItem = realSet;
+      // a send refused while you already pasted something new: both come back, the refused ones first
+      await openRow(B);
+      await paste('r1'); await wait(400);
+      let refuse = null; window.multi.send = () => new Promise((res) => { refuse = () => res('refused'); });
+      $('#composer').requestSubmit(); await wait(50);
+      await paste('r2');
+      for (let i = 0; i < 40 && chips() < 1; i += 1) await wait(50); // the new picture is in the box first
+      if (refuse) refuse(); await wait(300); // then the send comes back refused
+      const names = [...document.querySelectorAll('#attach .file-name')].map((n) => n.textContent);
+      r.refusedMergesWithNew = names.length === 2 && /r1\.png/.test(names[0]) && /r2\.png/.test(names[1]);
+      window.multi.send = realSend;
+      $('#new').click(); await wait(250);
+      await typeInto('y', 5); await wait(100);
+      const newOn = !!$('#new .draft-mark');
+      setText(''); await wait(100);
+      r.newMark = newOn && !$('#new .draft-mark');
+      // a new chat's follow-up draft moved to its real key: the next new chat's draft still shows the mark
+      await typeInto('y', 5); await wait(100);
+      sentFromNew = Date.now(); // as right after a new chat's first send
+      await openRow(A); // the chat gets its key: the follow-up moves there
+      $('#new').click(); await wait(250);
+      await typeInto('z', 5); await wait(150);
+      r.newMarkAfterCarry = !!$('#new .draft-mark');
+      if (errs.length) r.errors = errs.slice(0, 3);
+      window.removeEventListener('unhandledrejection', onErr); window.removeEventListener('error', onErr);
+      window.__draftsResult = r; console.log('DRAFTS ' + JSON.stringify(r));
+    },
+    // Pictures open inside the app (Nov 26, 2026), not in the Windows Photos app: a sent picture, the message
+    // box's chip and a run's file card. Esc, Close and a click outside the picture close it; a click on the
+    // picture switches between fitted and actual size; files that are not pictures still open outside.
+    'viewer-test': async () => {
+      const r = {}; const key = 'claude:long';
+      const REPO = decodeURIComponent(location.pathname.replace(/^\//, '')).replace(/\/src\/app\.html$/, '').replace(/\//g, '\\');
+      let opened = 0; const realOpen = window.multi.openFile; window.multi.openFile = () => { opened += 1; return Promise.resolve(''); };
+      const shown = () => !!$('#viewer') && !$('#viewer').hidden;
+      const vimg = () => $('#viewer-img');
+      const fits = (b) => !!b && b.width > 0 && b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight;
+      const paste = async (w, h, label) => { const dt = new DataTransfer(); dt.items.add(await picture(w, h, label)); $('#input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); await wait(400); };
+      await wait(300);
+      const first = $('#log .sent-img'); const name = first ? decodeURIComponent(first.src.split('/').pop()) : '';
+      first?.click(); await wait(400);
+      r.opens = !!name && shown() && !!vimg() && decodeURIComponent(vimg().src).endsWith(name);
+      r.photosNotCalled = opened === 0;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(150);
+      r.escCloses = !shown() && document.activeElement === $('#input');
+      showPicture(REPO + '\\docs\\screenshot.png'); await wait(500); // 1280 x 860, as big as this window
+      r.bigFits = shown() && fits(vimg()?.getBoundingClientRect());
+      vimg()?.click(); await wait(200);
+      const actual = vimg()?.getBoundingClientRect().width;
+      vimg()?.click(); await wait(200);
+      r.zoomToggles = Math.round(actual) === vimg()?.naturalWidth && vimg().getBoundingClientRect().width < actual;
+      $('#viewer').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 4, clientY: innerHeight - 4 })); await wait(150);
+      r.scrimCloses = !shown();
+      showPicture(REPO + '\\build\\icon.png'); await wait(400); // 256 x 256: never blown up
+      const ib = vimg()?.getBoundingClientRect();
+      r.smallNotUpscaled = shown() && !!ib && ib.width > 0 && ib.width <= vimg().naturalWidth;
+      $('#viewer-close')?.click(); await wait(150);
+      r.closeButton = !shown();
+      await paste(800, 450, 'chip');
+      $('#attach .file-chip img')?.click(); await wait(300);
+      r.chipOpens = shown() && /chip\.png/.test($('#viewer-name')?.textContent || '') && opened === 0;
+      $('#viewer-close')?.click(); await wait(150);
+      showPicture('C:\\Users\\you\\Pictures\\gone.png'); await wait(400);
+      r.missingSaysSo = shown() && ($('#viewer')?.textContent || '').includes('This picture is not on this PC any more.') && (!vimg() || vimg().hidden || !vimg().naturalWidth);
+      $('#viewer-close')?.click(); await wait(150);
+      $('#log .sent-file:not(.missing)')?.click(); await wait(150);
+      r.pdfStillOpens = opened === 1;
+      emit('append', { key, items: [{ role: 'files', files: [REPO + '\\docs\\usage.png'], caption: 'shots', ts: new Date().toISOString() }] }); await wait(400);
+      [...document.querySelectorAll('#log .fthumb')].pop()?.click(); await wait(300);
+      r.runCardOpens = shown() && opened === 1;
+      $('#viewer-close')?.click();
+      window.multi.openFile = realOpen;
+      window.__viewerResult = r; console.log('VIEWER ' + JSON.stringify(r));
     },
     // what a run asks you: one click answers one question; several questions, a typed answer that
     // survives a redraw, and a permission denied with a reason

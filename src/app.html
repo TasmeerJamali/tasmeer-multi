@@ -26,6 +26,14 @@
       </div>
     </div>
     <nav id="chats" aria-label="Chats"></nav>
+    <section id="browsers-panel" aria-label="Browsers" hidden>
+      <div class="acct-head">
+        <button id="brow-toggle" class="sect-toggle" title="Show or hide your browsers: the Chrome, Edge and Brave profiles your chats may use"><span class="chev" data-icon="chevronDown" data-size="14"></span>Browsers <span id="brow-count" class="count"></span></button>
+        <span id="brow-dots" class="acct-dots brow-dots" hidden></span>
+      </div>
+      <p id="brow-note" class="brow-note" hidden></p>
+      <div id="browsers"></div>
+    </section>
     <section id="acct-panel">
       <div class="acct-head">
         <button id="acct-toggle" class="sect-toggle" title="Show or hide the account list"><span class="chev" data-icon="chevronDown" data-size="14"></span>Accounts <span id="acct-count" class="count"></span></button>
@@ -115,6 +123,31 @@
       <button type="submit" class="primary" id="m-ok">OK</button>
     </div>
   </form>
+</div>
+<div id="bsetup" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bs-title" data-fit>
+    <h2 id="bs-title"></h2>
+    <p id="bs-lead"></p>
+    <div id="bs-body" class="bs-body">
+      <ol class="bs-steps">
+        <li id="bs-step1"></li>
+        <li>Click Load unpacked.</li>
+        <li>Paste this folder (it is already copied) and click Select Folder.</li>
+      </ol>
+      <div class="bs-path"><code id="bs-path"></code><button type="button" id="bs-copy" class="ghost-btn">Copy</button></div>
+      <p id="bs-status" class="bs-status" role="status">Waiting for the extension to connect...</p>
+      <p class="bs-fine">If the browser says your organization blocks Developer mode, this profile cannot take the extension.</p>
+    </div>
+    <div class="row end"><button type="button" id="bs-close" class="ghost-btn">Close</button></div>
+  </div>
+</div>
+<div id="viewer" role="dialog" aria-modal="true" aria-label="Picture" hidden>
+  <div class="viewer-stage"><img id="viewer-img" alt=""><p id="viewer-missing" class="viewer-missing" hidden>This picture is not on this PC any more.</p></div>
+  <div class="viewer-bar">
+    <span id="viewer-name" class="viewer-name"></span>
+    <button type="button" id="viewer-folder" class="ghost-btn">Show in folder</button>
+    <button type="button" id="viewer-close" class="icon-btn" aria-label="Close" title="Close (Esc)"><span data-icon="close"></span></button>
+  </div>
 </div>
 <script src="ui/spring.js"></script>
 <script src="ui/icons.js"></script>

@@ -1,0 +1,227 @@
+// What a chat's browser tool call does in the app (Nov 30, 2026): which browser it means (by name, or the one
+// connected), which tab (the one this chat used last, else the active one), and what it reads back: words it
+// can act on, a page as text plus numbered things to click, never a password, and screenshots as files.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { pickBrowser, runTool, formatRead, cleanShots } = require('../src/browsers/tools.js');
+
+const row = (id, label, state, extra = {}) => ({ id, label, browser: label.split(' ')[0], profile: /'(.*)'/.exec(label)[1], state, allowed: true, paired: state !== 'new', update: false, ...extra });
+const personal = row('chrome:Default', "Chrome 'Personal'", 'connected');
+const work = row('chrome:Profile 1', "Chrome 'work.example.com'", 'closed');
+const edge = row('edge:Default', "Edge 'Profile 1'", 'connected');
+const TAB = { id: 5, title: 'Orders', url: 'https://example.com/orders' };
+
+// The hub, faked: records each command and answers with answers[cmd](id, args), or throws what it returns as an Error.
+function fakeHub(answers = {}) {
+  const calls = [];
+  return {
+    calls,
+    command: async (id, cmd, args, opts) => {
+      calls.push({ id, cmd, args, timeoutMs: opts && opts.timeoutMs });
+      const a = answers[cmd] ? answers[cmd](id, args) : { tab: TAB };
+      if (a instanceof Error) throw a;
+      return a;
+    },
+  };
+}
+const ctx = (rows, hub, extra = {}) => ({ hub, rows, run: {}, shotsDir: fs.mkdtempSync(path.join(os.tmpdir(), 'tm-shots-')), ...extra });
+
+test('one connected browser is used without naming it', async () => {
+  assert.equal(pickBrowser([personal, work]).row, personal);
+  const hub = fakeHub();
+  const r = await runTool(ctx([personal, work], hub), 'browser_read', {});
+  assert.ok(r.text, JSON.stringify(r));
+  assert.deepEqual(hub.calls[0], { id: 'chrome:Default', cmd: 'read', args: { tab: 'active' }, timeoutMs: 30000 });
+});
+
+test('several connected browsers must be named', async () => {
+  const sentence = 'Several browsers are connected: Chrome \'Personal\', Edge \'Profile 1\'. Say which one with "browser".';
+  assert.deepEqual(pickBrowser([personal, edge]), { error: sentence });
+  const hub = fakeHub();
+  assert.deepEqual(await runTool(ctx([personal, edge], hub), 'browser_read', {}), { error: sentence });
+  assert.equal(hub.calls.length, 0);
+  await runTool(ctx([personal, edge], hub), 'browser_read', { browser: 'edge' });
+  assert.equal(hub.calls[0].id, 'edge:Default');
+  assert.deepEqual(pickBrowser([personal, edge, work], 'chrome'), { error: '"chrome" fits more than one browser: Chrome \'Personal\', Chrome \'work.example.com\'. Say which one with "browser".' });
+});
+
+test('a closed browser says to open it first', () => {
+  assert.deepEqual(pickBrowser([work]), { error: "Chrome 'work.example.com' is closed; open it first." });
+  assert.deepEqual(pickBrowser([personal, work], 'work.example.com'), { error: "Chrome 'work.example.com' is closed; open it first." });
+  assert.deepEqual(pickBrowser([work, { ...edge, state: 'closed' }]), { error: "None of the browsers are open (Chrome 'work.example.com', Edge 'Profile 1'); open one first." });
+});
+
+test('a switched-off browser and a paused browser say so', () => {
+  const off = { ...personal, allowed: false };
+  assert.deepEqual(pickBrowser([off], 'personal'), { error: "Chrome 'Personal' is switched off for chats; the user can switch it on in the Browsers panel." });
+  assert.deepEqual(pickBrowser([off]), { error: "Chrome 'Personal' is switched off for chats; the user can switch it on in the Browsers panel." });
+  const paused = { ...edge, state: 'paused' };
+  const p = "Edge 'Profile 1' was disconnected from its Tasmeer Multi button in the browser; the user can click it and choose Connect.";
+  assert.deepEqual(pickBrowser([paused], 'Edge'), { error: p });
+  assert.deepEqual(pickBrowser([paused, work, off]), { error: p + " Chrome 'work.example.com' is closed; open it first." });
+});
+
+test('no browser plugged in says where to plug one in', () => {
+  const none = 'No browser is plugged into Tasmeer Multi yet. The user can plug one in from the Browsers panel.';
+  assert.deepEqual(pickBrowser([]), { error: none });
+  const fresh = row('edge:Default', "Edge 'Profile 1'", 'new');
+  assert.deepEqual(pickBrowser([fresh]), { error: none });
+  assert.deepEqual(pickBrowser([fresh], 'Profile 1'), { error: "Edge 'Profile 1' is not plugged in yet; the user can connect it from the Browsers panel." });
+});
+
+test('names match the label, the profile name or the id, ignoring case', () => {
+  const rows = [personal, edge, work];
+  assert.equal(pickBrowser(rows, "chrome 'personal'").row, personal);
+  assert.equal(pickBrowser(rows, 'PERSONAL').row, personal);
+  assert.equal(pickBrowser(rows, '  Personal ').row, personal);
+  assert.equal(pickBrowser(rows, 'EDGE:default').row, edge);
+  assert.equal(pickBrowser(rows, 'Edge').row, edge); // the only Edge
+  assert.deepEqual(pickBrowser(rows, 'Firefox'), { error: "No browser called \"Firefox\". The browsers are: Chrome 'Personal', Edge 'Profile 1', Chrome 'work.example.com'." });
+});
+
+test('the run keeps using the tab it opened', async () => {
+  const hub = fakeHub({ open: () => ({ tab: { id: 41, title: 'Example', url: 'https://example.com/' }, loading: false }), read: (_id, a) => ({ tab: { ...TAB, id: a.tab }, text: '', cut: false, elements: [] }) });
+  const c = ctx([personal], hub);
+  const opened = await runTool(c, 'browser_open', { url: 'https://example.com' });
+  assert.equal(opened.text, "Chrome 'Personal': opened tab 41: \"Example\" https://example.com/");
+  assert.deepEqual(hub.calls[0], { id: 'chrome:Default', cmd: 'open', args: { url: 'https://example.com' }, timeoutMs: 50000 }); // a new tab: no tab sent
+  assert.equal(c.run.browserTabs.get('chrome:Default'), 41);
+  await runTool(c, 'browser_read', {});
+  assert.deepEqual(hub.calls[1].args, { tab: 41 });
+  await runTool(c, 'browser_read', { tab: 7 });
+  assert.deepEqual(hub.calls[2].args, { tab: 7 });
+  assert.equal(c.run.browserTabs.get('chrome:Default'), 7);
+  await runTool(c, 'browser_click', { element: 3 });
+  assert.deepEqual(hub.calls[3].args, { tab: 7, n: 3 });
+});
+
+test('a tab the user closed falls back to the active tab', async () => {
+  const hub = fakeHub({ read: (_id, a) => (a.tab === 41 ? new Error('Tab 41 is not open any more.') : { tab: { ...TAB, id: 77 }, text: 'x', cut: false, elements: [] }) });
+  const c = ctx([personal], hub);
+  c.run.browserTabs = new Map([['chrome:Default', 41]]); // the tab this chat used last, closed since
+  const r = await runTool(c, 'browser_read', {});
+  assert.ok(r.text && r.text.startsWith("Chrome 'Personal', tab 77:"), JSON.stringify(r));
+  assert.deepEqual(hub.calls.map((x) => x.args.tab), [41, 'active']);
+  assert.equal(c.run.browserTabs.get('chrome:Default'), 77);
+  // a tab the chat named itself is not swapped for another one
+  const named = await runTool(c, 'browser_read', { tab: 41 });
+  assert.deepEqual(named, { error: 'Tab 41 is not open any more.' });
+});
+
+test('read shows the text and the numbered elements, never a password', async () => {
+  const data = { tab: TAB, text: 'Order desk\nWelcome back', cut: true, elements: [
+    { n: 1, kind: 'link', name: 'Open the help page', href: 'https://example.com/help' },
+    { n: 2, kind: 'text box', name: 'Search orders', value: 'abc' },
+    { n: 3, kind: 'password box', name: 'Password', value: 'hunter2' },
+    { n: 4, kind: 'checkbox', name: 'Send me a copy', checked: true },
+    { n: 5, kind: 'button', name: 'Save', disabled: true },
+  ] };
+  const out = (await runTool(ctx([personal], fakeHub({ read: () => data })), 'browser_read', {})).text;
+  assert.equal(out, formatRead("Chrome 'Personal'", data));
+  for (const line of [
+    'Chrome \'Personal\', tab 5: "Orders" https://example.com/orders',
+    'Order desk\nWelcome back',
+    '(page text cut at 15,000 characters)',
+    'Things to click or type into (numbers for browser_click and browser_type):',
+    '[1] link "Open the help page" -> https://example.com/help',
+    '[2] text box "Search orders" value "abc"',
+    '[3] password box "Password" (never read)',
+    '[4] checkbox "Send me a copy" (checked)',
+    '[5] button "Save" (disabled)',
+  ]) assert.ok(out.includes(line), line);
+  assert.ok(!out.includes('hunter2'));
+});
+
+test('a screenshot is saved as a PNG and old ones are cleared', async () => {
+  const c = ctx([personal], fakeHub({ shot: () => ({ tab: { ...TAB, id: 9 }, png: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]).toString('base64'), width: 1280, height: 720, scale: 1 }) }));
+  const now = new Date(2026, 10, 30, 14, 5, 9).getTime();
+  const old = path.join(c.shotsDir, 'shot-20261128-090000-3.png'); fs.writeFileSync(old, 'x');
+  const notes = path.join(c.shotsDir, 'notes.txt'); fs.writeFileSync(notes, 'x');
+  for (const f of [old, notes]) fs.utimesSync(f, new Date(now - 2 * 86400000), new Date(now - 2 * 86400000));
+  const r = await runTool({ ...c, now: () => now }, 'browser_screenshot', {});
+  const file = path.join(c.shotsDir, 'shot-20261130-140509-9.png');
+  assert.equal(r.image, file);
+  assert.equal(r.text, `Screenshot of tab 9 "Orders" (1280x720), saved at ${file}. browser_click x and y are pixels in this picture.`);
+  assert.deepEqual([...fs.readFileSync(file).subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.ok(!fs.existsSync(old), 'a 2-day-old screenshot is gone');
+  assert.ok(fs.existsSync(notes), 'only screenshots are cleared');
+  assert.equal(cleanShots(path.join(c.shotsDir, 'missing'), now), 0);
+});
+
+test('browser_list shows each connected browser with its tabs and the others in one line', async () => {
+  const rows = [personal, edge, work, row('chrome:Profile 3', "Chrome 'Side project'", 'paused'), row('chrome:Profile 4', "Chrome 'Spare'", 'connected', { allowed: false }), row('edge:Profile 2', "Edge 'Profile 2'", 'new')];
+  const hub = fakeHub({ list: (id) => ({ tabs: id === 'chrome:Default' ? [
+    { id: 12, title: 'Orders', url: 'https://example.com/orders', active: true, windowId: 1, grouped: false },
+    { id: 15, title: 'Help', url: 'https://example.com/help', active: false, windowId: 1, grouped: true },
+  ] : [] }) });
+  const r = await runTool(ctx(rows, hub), 'browser_list', {});
+  assert.equal(r.text, [
+    "Chrome 'Personal':",
+    '  tab 12: "Orders" https://example.com/orders (active)',
+    '  tab 15: "Help" https://example.com/help (in the Tasmeer Multi group)',
+    "Edge 'Profile 1':",
+    '  no tabs open',
+    "Chrome 'work.example.com': closed",
+    "Chrome 'Side project': disconnected in the browser",
+    "Chrome 'Spare': switched off",
+    "Edge 'Profile 2': not plugged in",
+  ].join('\n'));
+  assert.deepEqual(hub.calls.map((x) => x.id), ['chrome:Default', 'edge:Default']);
+});
+
+test("the chat's engine rides along with acting commands only", async () => {
+  const who = { name: 'Claude', color: '#d97757' };
+  const hub = fakeHub({ list: () => ({ tabs: [] }), wait: () => ({ tab: TAB, ready: true, waitedMs: 10 }), close: () => ({}), shot: () => ({ tab: TAB, png: '', width: 1, height: 1, scale: 1 }) });
+  const c = ctx([personal], hub, { who });
+  for (const [tool, args] of [['browser_click', { element: 2 }], ['browser_type', { text: 'hi' }], ['browser_keys', { keys: 'Enter' }], ['browser_scroll', { direction: 'down' }],
+    ['browser_read', {}], ['browser_open', { url: 'https://example.com' }], ['browser_screenshot', {}], ['browser_list', {}], ['browser_wait', {}], ['browser_close', { tab: 5 }]]) await runTool(c, tool, args);
+  const carried = hub.calls.filter((x) => x.args && x.args.who).map((x) => x.cmd);
+  assert.deepEqual(carried, ['click', 'type', 'keys', 'scroll']);
+  assert.deepEqual(hub.calls[0].args.who, who);
+});
+
+test('a wait answers ready, or still not ready, never as an error', async () => {
+  const ready = fakeHub({ wait: () => ({ tab: TAB, ready: true, waitedMs: 1400 }) });
+  const r = await runTool(ctx([personal], ready), 'browser_wait', { text: 'Result is ready' });
+  assert.equal(r.text, 'Chrome \'Personal\', tab 5: ready after 1.4 s. Now: "Orders" https://example.com/orders');
+  assert.deepEqual(ready.calls[0], { id: 'chrome:Default', cmd: 'wait', args: { tab: 'active', text: 'Result is ready', seconds: 10 }, timeoutMs: 15000 });
+  const late = fakeHub({ wait: () => ({ tab: TAB, ready: false, waitedMs: 1000 }) });
+  const r2 = await runTool(ctx([personal], late), 'browser_wait', { text: 'never here', seconds: 1 });
+  assert.deepEqual(r2, { text: 'Chrome \'Personal\', tab 5: still not ready after 1 s (no "never here" on the page yet).' });
+  const capped = fakeHub({ wait: () => ({ tab: TAB, ready: true, waitedMs: 0 }) });
+  await runTool(ctx([personal], capped), 'browser_wait', { seconds: 99 });
+  assert.deepEqual([capped.calls[0].args.seconds, capped.calls[0].timeoutMs], [30, 35000]);
+});
+
+test('scroll aims at an element or a point and says when nothing moved', async () => {
+  const moved = fakeHub({ scroll: () => ({ tab: TAB, moved: true, where: 'clickable "Log"', scrollY: 0, scrollHeight: 3400 }) });
+  const r = await runTool(ctx([personal], moved), 'browser_scroll', { element: 4, direction: 'down' });
+  assert.equal(r.text, 'Chrome \'Personal\', tab 5: scrolled down inside clickable "Log"; the page is 0 pixels down of 3400.');
+  assert.deepEqual(moved.calls[0].args, { tab: 'active', direction: 'down', n: 4 });
+  const still = fakeHub({ scroll: () => ({ tab: TAB, moved: false, where: 'the page', scrollY: 0, scrollHeight: 3400 }) });
+  const r2 = await runTool(ctx([personal], still), 'browser_scroll', { direction: 'up' });
+  assert.equal(r2.text, 'Chrome \'Personal\', tab 5: nothing scrolled there (the page); try another element or point.');
+});
+
+test('a wait that runs out says why: text missing, text there but still changing, or still loading', async () => {
+  const say = async (data, args) => (await runTool(ctx([personal], fakeHub({ wait: () => ({ tab: TAB, ready: false, waitedMs: 1000, ...data }) })), 'browser_wait', args)).text;
+  assert.equal(await say({ found: false, quiet: true }, { text: 'Total', seconds: 1 }), 'Chrome \'Personal\', tab 5: still not ready after 1 s (no "Total" on the page yet).');
+  assert.equal(await say({ found: true, quiet: false }, { text: 'Total', seconds: 1 }), 'Chrome \'Personal\', tab 5: still not ready after 1 s ("Total" is on the page, but the page is still changing).');
+  assert.equal(await say({ found: true, quiet: false }, { seconds: 1 }), 'Chrome \'Personal\', tab 5: still not ready after 1 s (the page is still loading or changing).');
+});
+
+test('a scroll over a frame says it cannot tell', async () => {
+  const r = await runTool(ctx([personal], fakeHub({ scroll: () => ({ tab: TAB, moved: null, where: 'a frame', scrollY: 0, scrollHeight: 900 }) })), 'browser_scroll', { direction: 'down', x: 10, y: 10 });
+  assert.equal(r.text, 'Chrome \'Personal\', tab 5: scrolled down over a frame; it cannot see inside to tell whether anything moved.');
+});
+
+test('an older extension says to click Reload', async () => {
+  const hub = fakeHub({ read: () => new Error('unknown command read') });
+  const r = await runTool(ctx([{ ...personal, update: true }], hub), 'browser_read', {});
+  assert.deepEqual(r, { error: "unknown command read (Chrome 'Personal' has an older Tasmeer Multi extension; the user must click Reload on its extensions page.)" });
+  const r2 = await runTool(ctx([personal], fakeHub({ read: () => new Error('Tab 5 is not open any more.') })), 'browser_read', {});
+  assert.deepEqual(r2, { error: 'Tab 5 is not open any more.' });
+});

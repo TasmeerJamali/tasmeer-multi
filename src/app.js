@@ -12,7 +12,8 @@ $('#mode').dataset.heading = 'What it may do';
 let accounts = [];
 let sessions = []; let filter = 'all'; let query = ''; let collapsed = {};
 let cur = null;          // { key, engine, cwd, title, items, more }
-let prefs = null;        // { key, accountId, mode, model, effort }
+let prefs = null;        // { key, accountId, mode, model, effort, browsers }
+let browserState = { rows: [], note: '', codex: true }; // the Browsers panel: { rows, note, codex } from the app
 const lives = {};        // key -> live overlay from a run started here
 const ranHere = {};      // key -> last time this app was running it
 const held = {};         // key -> { text, at }: streamed words kept on screen until their saved copy arrives
@@ -102,6 +103,7 @@ function chatRow(s, where) {
   const mt = metaOf(s.key);
   const working = !!(s.running || s.active);
   const done = !working && !!s.done;
+  const draft = hasDraft(s.key); draftShown.set(s.key, draft); // something typed or attached here and not sent
   const b = el('button', 'chat' + (cur && s.key === cur.key ? ' on' : '') + (working ? ' working' : '') + (done ? ' done' : ''));
   b.type = 'button'; b.draggable = true; b.dataset.key = s.key; b.dataset.where = where;
   b.append(el('span', 'emark ' + s.engine), el('span', 'tt', titleOf(s)));
@@ -110,7 +112,7 @@ function chatRow(s, where) {
   if (mt.star) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
   if (s.asking) { const q = el('span', 'ask-dot', '?'); q.title = 'Waiting for your answer'; right.append(q); }
   else if (working) { const eq = el('span', 'eq'); for (const o of [-200, -500, -800]) eq.append(inPhase(el('i'), 900, o)); right.append(eq); }
-  else { if (done) right.append(doneDot(s.key)); right.append(el('span', 'when', ago(s.updated))); }
+  else { if (done) right.append(doneDot(s.key)); right.append(draft ? el('span', 'draft-mark', 'Draft') : el('span', 'when', ago(s.updated))); }
   b.append(right);
   const p = project(s.cwd);
   b.title = [
@@ -118,6 +120,7 @@ function chatRow(s, where) {
     `${ENGINE_NAME[s.engine] || s.engine} chat in ${p.name}${p.tree ? ' (worktree ' + p.tree + ')' : ''}`,
     s.cwd,
     working ? 'Working right now.' : done ? 'Finished while you were away.' : 'Last message ' + when(s.updated) + '.',
+    draft ? 'Unsent message saved here.' : '',
     s.archivedFile ? 'Its history file was moved to the archive folder.' : '',
     'Right-click: pin, star, rename, folders, delete. Drag to move.',
   ].filter(Boolean).join('\n');
@@ -162,8 +165,16 @@ function dropTarget(node, onDrop) {
   node.ondrop = (e) => { e.preventDefault(); const k = drag; clearDrop(); if (k) onDrop(k); };
   return node;
 }
+// The New chat button says "Draft" too when the new chat has something unsent (in place of its Ctrl N hint).
+function newDraftMark() {
+  const b = $('#new'); if (!b) return;
+  const on = hasDraft('new'); draftShown.set('new', on); let m = b.querySelector('.draft-mark'); const kb = b.querySelector('kbd');
+  if (on && !m) { m = el('span', 'draft-mark', 'Draft'); b.insertBefore(m, kb); } else if (!on && m) m.remove();
+  if (kb) kb.hidden = on;
+}
 function renderSide() {
   if (drag) { sideDirty = true; return; }
+  newDraftMark();
   const box = $('#chats'); const keep = box.scrollTop; box.textContent = '';
   // the drop targets a dragged chat needs, shown only while dragging (stays at the top as the list scrolls)
   const bar = el('div', 'dnd-bar');
@@ -208,6 +219,7 @@ function renderSide() {
   const nf = el('button', 'more-in newf'); nf.type = 'button'; nf.append(iconEl('plus', 14), document.createTextNode('New folder')); nf.onclick = () => askFolder(); box.append(dropTarget(nf, (k) => askFolder(k)));
   box.scrollTop = keep;
   renderAccounts();
+  renderBrowsers();
 }
 // Accounts can be tucked away: the heading stays, with one small square per account in its colour.
 function renderAccounts() {
@@ -309,9 +321,13 @@ function groupItems(items) {
 }
 // Tool names as people read them: the app's own chat tools by what they do, other MCP tools by name
 // and server ("navigate (Chrome)"), Claude Code's own tools as they are (Bash, Read, Edit).
-const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent' };
+const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent',
+  browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page' };
 function niceTool(name) {
-  const n = String(name || 'step'); const parts = n.split('__');
+  const n = String(name || 'step');
+  const dotted = /^tasmeer_multi\.(\w+)$/.exec(n); // how some Codex versions name an MCP tool
+  if (dotted) return TM_TOOL[dotted[1]] || dotted[1].replace(/_/g, ' ');
+  const parts = n.split('__');
   if (parts[0] !== 'mcp' || parts.length < 3) return n;
   const server = parts[1]; const tool = parts.slice(2).join('__');
   if (server === 'tasmeer_multi') return TM_TOOL[tool] || tool.replace(/_/g, ' ');
@@ -406,12 +422,12 @@ function attachedNode(files) {
     const card = (missing) => {
       const c = el('button', 'sent-file' + (missing ? ' missing' : '')); c.type = 'button';
       c.title = f + (missing ? '\n(not on this PC any more)' : '\nClick to open');
-      c.append(el('span', 'file-ext', ext), el('span', 'file-name', name)); c.onclick = () => M.openFile(f);
+      c.append(el('span', 'file-ext', ext), el('span', 'file-name', name)); c.onclick = () => (IMG.test(f) ? showPicture(f) : M.openFile(f));
       return c;
     };
     if (IMG.test(f)) {
-      const im = document.createElement('img'); im.className = 'sent-img'; im.alt = name; im.title = name + '\nClick to open it full size';
-      im.loading = 'lazy'; im.src = fileUrl(f); im.onclick = () => M.openFile(f); im.onerror = () => im.replaceWith(card(true));
+      const im = document.createElement('img'); im.className = 'sent-img'; im.alt = name; im.title = name + '\nClick to see it bigger';
+      im.loading = 'lazy'; im.src = fileUrl(f); im.onclick = () => showPicture(f); im.onerror = () => im.replaceWith(card(true));
       row.append(im);
     } else row.append(card(false));
   }
@@ -434,16 +450,42 @@ function renderFiles(p) {
     if (isImg) {
       const im = document.createElement('img'); im.className = 'fthumb'; im.alt = name; im.loading = 'lazy'; im.src = fileUrl(f);
       im.onerror = () => { card.classList.remove('img'); card.classList.add('missing'); im.replaceWith(el('span', 'file-ext', ext)); };
-      im.onclick = () => M.openFile(f); card.append(im);
+      im.onclick = () => showPicture(f); card.append(im);
     } else card.append(el('span', 'file-ext', ext));
     const info = el('div', 'finfo'); info.append(el('span', 'file-name', name), el('span', 'file-meta', f.split(/[\\/]/).slice(0, -1).join('\\')));
     const acts = el('div', 'facts');
-    const open = el('button', 'ghost-btn', 'Open'); open.type = 'button'; open.onclick = () => M.openFile(f);
+    const open = el('button', 'ghost-btn', 'Open'); open.type = 'button'; open.onclick = () => (isImg ? showPicture(f) : M.openFile(f));
     const show = el('button', 'ghost-btn', 'Show in folder'); show.type = 'button'; show.onclick = () => M.revealFile(f);
     acts.append(open, show); info.append(acts); card.append(info); row.append(card);
   }
   box.append(row); return box;
 }
+// ---------- a picture, inside the app ----------
+// A click on a picture opens it here, over the chat, instead of in the Windows Photos app (Nov 26, 2026).
+// Fitted to the window and never blown up past its own size; a click on it shows it at actual size, another
+// fits it again. Esc, Close or a click outside the picture closes it. Other files still open outside.
+let viewerPath = '';
+function showPicture(p) {
+  const v = $('#viewer'); const im = $('#viewer-img'); const miss = $('#viewer-missing');
+  viewerPath = String(p || '');
+  v.classList.remove('actual'); miss.hidden = true; im.hidden = false;
+  im.onerror = () => { im.hidden = true; im.removeAttribute('src'); miss.hidden = false; };
+  im.src = fileUrl(viewerPath);
+  $('#viewer-name').textContent = viewerPath.split(/[\\/]/).pop().replace(/^\d{10,}-[0-9a-f]{6,}-/, ''); // a pasted picture's saved name starts with a time and an id
+  v.hidden = false; $('#viewer-close').focus();
+}
+function closePicture() {
+  const v = $('#viewer'); if (v.hidden) return;
+  v.hidden = true; $('#viewer-img').removeAttribute('src'); viewerPath = ''; input.focus();
+}
+$('#viewer-close').addEventListener('click', closePicture);
+$('#viewer-folder').addEventListener('click', () => { if (viewerPath) M.revealFile(viewerPath); });
+$('#viewer').addEventListener('click', (e) => {
+  if (e.target === $('#viewer-img')) { $('#viewer').classList.toggle('actual'); return; }
+  if (!e.target.closest('.viewer-bar')) closePicture();
+});
+// first in line for Esc (capture), so a menu or the message box does not take it while a picture is open
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#viewer').hidden) { e.preventDefault(); e.stopImmediatePropagation(); closePicture(); } }, true);
 function renderAsked(p) { // what Claude asked you and what you chose
   const pending = cur && lives[cur.key] && lives[cur.key].ask;
   if (!p.answered && pending) return null; // it is on screen as a live card right now
@@ -945,14 +987,26 @@ function submit(opts = {}) { // opts.now: while a reply runs, send into it inste
   const running = isRunning();
   if (running && key() === 'new') return; // a brand-new chat takes its next message once it has its name
   if (!running) delete lives[key()];
-  input.value = ''; grow(); saveDraft();
-  if (key() === 'new') sentFromNew = Date.now();
-  if (!running) lastSent[key()] = text; // to give it back if the send is refused before it starts
-  const files = attachments.map((x) => x.path);
-  attachments = []; renderAttach();
   const k = key();
+  input.value = ''; grow(); saveDraft();
+  if (k === 'new') sentFromNew = Date.now();
+  const sent = attachments; const files = sent.map((x) => x.path);
+  if (!running) { lastSent[k] = text; lastFiles[k] = sent; } // to give them back if the send is refused before it starts
+  attachments = []; renderAttach(); saveFiles(k, []);
   const go = running && opts.now && M.sendNow ? M.sendNow : M.send;
-  go(k, text, files).then((r) => { if (r === 'refused' && cur && cur.key === k && !input.value.trim()) { input.value = text; grow(); saveDraft(); } });
+  go(k, text, files).then((r) => {
+    if (r !== 'refused') return;
+    if (cur && cur.key === k && !input.value.trim()) { input.value = text; grow(); saveDraft(); }
+    filesBack(k, sent);
+  });
+}
+// A send refused before it started gives your files back to the chat they were for, open or not, in front of
+// anything you attached since (never twice: both ways back can fire for one send).
+function filesBack(k, list) {
+  if (!list || !list.length) return;
+  const merged = (have) => [...list, ...have.filter((x) => !list.some((y) => y.path === x.path))];
+  if (cur && cur.key === k) { attachments = merged(attachments); renderAttach(); renderSend(); saveFiles(k); }
+  else saveFiles(k, merged(loadFiles(k)));
 }
 
 // ---------- header / misc ----------
@@ -1025,14 +1079,30 @@ M.onSessions((list) => {
   renderSide(); renderPicker();
 });
 M.onCollapsed((c) => { collapsed = c || {}; renderSide(); });
-// Drafts are kept per chat, and survive a restart: switching chats never loses what you typed.
+// Drafts are kept per chat, and survive a restart: switching chats never loses what you typed, nor the files
+// you attached (Nov 26, 2026: a screenshot pasted in one chat used to follow you into every chat). A chat with
+// something unsent says "Draft" in the list.
 const draftKey = (k) => 'tm-draft:' + k;
-function saveDraft() { try { if (input.value) localStorage.setItem(draftKey(key()), input.value); else localStorage.removeItem(draftKey(key())); } catch { /* storage off */ } }
+const filesKey = (k) => 'tm-files:' + k;
+function loadFiles(k) {
+  try { const a = JSON.parse(localStorage.getItem(filesKey(k)) || '[]'); return Array.isArray(a) ? a.filter((f) => f && typeof f.path === 'string') : []; } catch { return []; }
+}
+function saveFiles(k = key(), list = attachments) {
+  try { if (list.length) localStorage.setItem(filesKey(k), JSON.stringify(list)); else localStorage.removeItem(filesKey(k)); } catch { /* storage full or off: the files stay in the message box, just not kept */ }
+  markDraft(k);
+}
+function hasDraft(k) { try { return !!(localStorage.getItem('tm-draft:' + k) || localStorage.getItem('tm-files:' + k)); } catch { return false; } } // no consts: the list can draw before they exist
+const draftShown = new Map(); // chat key -> whether the list, as last drawn, shows it as a draft (set by the drawing itself)
+function markDraft(k) { const on = hasDraft(k); if (draftShown.get(k) === on) return; draftShown.set(k, on); renderSide(); }
+function saveDraft() { const k = key(); try { if (input.value) localStorage.setItem(draftKey(k), input.value); else localStorage.removeItem(draftKey(k)); } catch { /* storage off */ } markDraft(k); }
 let sentFromNew = 0; // a new chat just sent: its follow-up draft moves with it when it gets its own key
 M.onView((v) => {
-  const carry = cur && cur.key === 'new' && v.key !== 'new' && Date.now() - sentFromNew < 120000 ? input.value : '';
+  const moving = cur && cur.key === 'new' && v.key !== 'new' && Date.now() - sentFromNew < 120000;
+  const carry = moving ? input.value : ''; const carryFiles = moving ? attachments.slice() : [];
   cur = { ...v, justOpened: true }; prefs = null;
   try { if (carry) { localStorage.setItem(draftKey(v.key), carry); localStorage.removeItem(draftKey('new')); } input.value = localStorage.getItem(draftKey(v.key)) || ''; } catch { input.value = carry; }
+  if (carryFiles.length) { saveFiles(v.key, carryFiles); saveFiles('new', []); }
+  attachments = carryFiles.length ? carryFiles : loadFiles(v.key); renderAttach();
   grow(); renderHead(); renderLog(); renderSide(); renderPicker(); input.focus();
 });
 M.onAppend((d) => { if (!cur || d.key !== cur.key) return; delete held[d.key]; cur.items.push(...d.items); cur.appended = (cur.appended || 0) + d.items.length; redraw('tail'); });
@@ -1051,11 +1121,12 @@ function savedAlready(k, text) {
   return false;
 }
 // A send refused before it started (Codex: the chat is open in the Codex app) gives your message back.
-const lastSent = {};
+const lastSent = {}; const lastFiles = {};
 function giveBack(k) {
+  const files = lastFiles[k]; delete lastFiles[k]; filesBack(k, files);
   const text = lastSent[k]; delete lastSent[k]; if (!text) return;
   if (cur && cur.key === k) { if (!input.value.trim()) { input.value = text; grow(); saveDraft(); input.focus(); } }
-  else { try { if (!localStorage.getItem(draftKey(k))) localStorage.setItem(draftKey(k), text); } catch { /* storage off */ } }
+  else { try { if (!localStorage.getItem(draftKey(k))) localStorage.setItem(draftKey(k), text); } catch { /* storage off */ } markDraft(k); }
 }
 M.onLive((d) => {
   ranHere[d.key] = Date.now();
@@ -1123,16 +1194,121 @@ function toggleSide() { org.sideHidden = !org.sideHidden; applySide(true); M.org
 $('#side-toggle').addEventListener('click', toggleSide);
 $('#side-close').addEventListener('click', toggleSide);
 document.addEventListener('keydown', (e) => { if (e.ctrlKey && (e.key === 'b' || e.key === 'B')) { e.preventDefault(); toggleSide(); } });
-// ---------- Claude in Chrome switch ----------
+// ---------- the globe: browser tools for this chat, else Claude in Chrome ----------
+// Once one of your own browsers is plugged in and switched on (the Browsers panel), the globe is this chat's
+// switch for the browser tools, in Claude and GPT chats alike, and Claude in Chrome stays off (Nov 30, 2026).
+// Before that it is the old switch for Claude in Chrome, for every Claude chat.
+// (when the browsers could not start, browserState.note says why, and chats keep Claude in Chrome)
+const browsersInUse = () => !browserState.note && (browserState.rows || []).some((r) => r.paired && r.allowed);
+const chatBrowsersOn = () => !prefs || prefs.browsers !== false;
 function applyChrome() {
-  const b = $('#chrome'); const on = org.chrome !== false;
+  const b = $('#chrome');
+  const eng = acctById($('#acct').value)?.engine;
+  const modeBox = $('#mode').closest('label'); if (modeBox) modeBox.hidden = eng === 'antigravity'; // Antigravity uses its own permission settings
+  if (browsersInUse()) {
+    const on = chatBrowsersOn();
+    b.classList.toggle('on', on);
+    b.hidden = !(eng === 'claude' || (eng === 'codex' && browserState.codex));
+    const live = browserState.rows.filter((r) => r.state === 'connected' && r.allowed).map((r) => r.label);
+    b.title = on ? `Browser tools are ON for this chat: it can use ${live.length ? live.join(', ') : 'your plugged-in browsers'}. Click to turn them off for this chat.` : 'Browser tools are OFF for this chat. Click to turn them on.';
+    b.setAttribute('aria-label', 'Browser tools for this chat');
+    return;
+  }
+  const on = org.chrome !== false;
   b.classList.toggle('on', on);
   b.title = on ? 'Claude in Chrome is ON: Claude can use your Chrome through the extension. Click to turn off.' : 'Claude in Chrome is OFF. Click to turn on.';
-  const eng = acctById($('#acct').value)?.engine;
   b.hidden = eng !== 'claude'; // only Claude Code links to the Claude in Chrome extension
-  const modeBox = $('#mode').closest('label'); if (modeBox) modeBox.hidden = eng === 'antigravity'; // Antigravity uses its own permission settings
+  b.setAttribute('aria-label', 'Claude in Chrome');
 }
-$('#chrome').addEventListener('click', () => { org.chrome = !(org.chrome !== false); applyChrome(); M.organise({ kind: 'chrome', on: org.chrome }); });
+$('#chrome').addEventListener('click', () => {
+  if (browsersInUse()) { const on = chatBrowsersOn(); if (prefs) prefs.browsers = !on; applyChrome(); M.setPrefs(key(), { browsers: !on }); return; }
+  org.chrome = !(org.chrome !== false); applyChrome(); M.organise({ kind: 'chrome', on: org.chrome });
+});
+
+// ---------- Browsers: the profiles chats may use (Nov 30, 2026) ----------
+// One row per Chrome, Edge or Brave profile on this PC. Connect plugs a profile in once (the app's own
+// extension, loaded unpacked); after that the row's switch says whether chats may use it.
+const BROWSER_WORDS = { new: 'not set up', connected: 'connected', closed: 'closed', paused: 'disconnected in the browser' };
+function renderBrowsers() {
+  const rows = browserState.rows || [];
+  const panel = $('#browsers-panel'); panel.hidden = !rows.length && !browserState.note;
+  const tucked = !!collapsed.__browsers;
+  $('#brow-toggle').classList.toggle('shut', tucked);
+  const paired = rows.filter((r) => r.paired).length;
+  $('#brow-count').textContent = paired ? String(paired) : '';
+  const dots = $('#brow-dots'); dots.textContent = ''; dots.hidden = !tucked;
+  if (tucked) for (const r of rows) { const d = el('i', r.state === 'connected' ? 'on' : ''); d.title = `${r.label}: ${BROWSER_WORDS[r.state] || r.state}`; dots.append(d); }
+  const noteText = browserState.note || (!browserState.codex && rows.some((r) => r.paired) ? 'GPT chats cannot use browsers yet: Codex refused the tools.' : '');
+  const note = $('#brow-note'); note.textContent = noteText; note.hidden = !noteText || tucked;
+  const box = $('#browsers'); box.hidden = tucked; box.textContent = '';
+  if (!tucked) for (const r of rows) box.append(browserRow(r));
+}
+function browserRow(r) {
+  const row = el('div', 'brow'); row.dataset.id = r.id;
+  const mark = el('span', 'bmark', (r.browser || '?').slice(0, 1)); mark.setAttribute('aria-hidden', 'true');
+  const n = el('span', 'bn');
+  const st = el('span', 'bstate' + (r.update ? ' warn' : ''), r.update ? 'update: click Reload on the extensions page' : `${r.browser}, ${BROWSER_WORDS[r.state] || r.state}`);
+  if (r.update) st.title = `${r.label} runs an older Tasmeer Multi extension. Open its extensions page and click Reload on Tasmeer Multi.`;
+  n.append(el('span', 'bname', r.profile), st);
+  row.append(mark, n);
+  if (r.state === 'new') {
+    const b = el('button', 'ghost-btn bconnect', 'Connect'); b.type = 'button';
+    b.title = `Plug ${r.label} into Tasmeer Multi: it opens that profile's extensions page and walks you through three steps, once.`;
+    b.onclick = () => connectBrowser(r);
+    row.append(b);
+    row.title = r.label;
+  } else {
+    const sw = el('button', 'switch'); sw.type = 'button'; sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-checked', String(!!r.allowed)); sw.setAttribute('aria-label', `Chats may use ${r.label}`);
+    sw.title = r.allowed ? `Chats may use ${r.label}. Click to stop them.` : `Chats may not use ${r.label}. Click to let them.`;
+    sw.onclick = () => { r.allowed = !r.allowed; sw.setAttribute('aria-checked', String(r.allowed)); M.browserAllow(r.id, r.allowed); applyChrome(); };
+    row.append(sw);
+    row.title = `${r.label}\nDouble-click to see the setup steps again.`;
+    row.ondblclick = (e) => { if (!e.target.closest('.switch')) connectBrowser(r); };
+  }
+  return row;
+}
+let setupFor = null; let setupTimer = null;
+async function connectBrowser(r) {
+  let res; try { res = await M.browserConnect(r.id); } catch (e) { res = { error: String(e && e.message || e) }; }
+  clearTimeout(setupTimer);
+  setupFor = r.id;
+  $('#bs-title').textContent = `Plug in ${r.label}`;
+  if (!res || res.error) {
+    $('#bs-lead').textContent = (res && res.error) || 'That did not work. Try again.';
+    $('#bs-body').hidden = true;
+  } else {
+    $('#bs-lead').textContent = res.opened ? `${res.browser} is opening its extensions page in that profile. Do this once:` : `Open ${r.label} and go to ${res.extensionsUrl}. Then:`;
+    $('#bs-step1').textContent = res.browser === 'Edge' ? 'Turn on Developer mode (left side, under Extensions).' : 'Turn on Developer mode (top right).';
+    $('#bs-path').textContent = res.path;
+    const st = $('#bs-status'); st.textContent = 'Waiting for the extension to connect...'; st.classList.remove('done');
+    $('#bs-body').hidden = false;
+  }
+  $('#bsetup').hidden = false;
+  setTimeout(() => $('#bs-close').focus(), 30);
+}
+function closeSetup() { $('#bsetup').hidden = true; setupFor = null; clearTimeout(setupTimer); }
+function setupCheck() { // the extension said hello: say so, then get out of the way
+  if (!setupFor || $('#bsetup').hidden) return;
+  const r = (browserState.rows || []).find((x) => x.id === setupFor);
+  const st = $('#bs-status');
+  if (!r || r.state !== 'connected' || st.classList.contains('done') || $('#bs-body').hidden) return;
+  st.textContent = 'Connected.'; st.classList.add('done');
+  setupTimer = setTimeout(closeSetup, 1200);
+}
+$('#bs-close').addEventListener('click', closeSetup);
+$('#bsetup').addEventListener('mousedown', (e) => { if (e.target === $('#bsetup')) closeSetup(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#bsetup').hidden) { e.preventDefault(); e.stopPropagation(); closeSetup(); } }, true);
+$('#bs-copy').addEventListener('click', async () => {
+  const b = $('#bs-copy'); const text = $('#bs-path').textContent;
+  try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+  catch { const range = document.createRange(); range.selectNodeContents($('#bs-path')); const s = getSelection(); s.removeAllRanges(); s.addRange(range); b.textContent = 'Selected: press Ctrl+C'; }
+  setTimeout(() => { b.textContent = 'Copy'; }, 1500);
+});
+$('#brow-toggle').addEventListener('click', () => { collapsed.__browsers = !collapsed.__browsers; M.setCollapsed(collapsed); renderBrowsers(); });
+function takeBrowsers(s) { if (!s || !Array.isArray(s.rows)) return; browserState = s; renderBrowsers(); applyChrome(); setupCheck(); }
+if (M.onBrowsers) M.onBrowsers(takeBrowsers);
+if (M.browsers) M.browsers().then(takeBrowsers, () => {});
 
 // Delete key on a chat in the list (or the open chat when the list has focus) deletes it, after the confirm box.
 document.addEventListener('keydown', (e) => {
@@ -1166,19 +1342,19 @@ $('#speaker').addEventListener('click', () => { org.readAloud = !org.readAloud; 
 $('#speaker').addEventListener('contextmenu', (e) => { e.preventDefault(); if (cur && cur.key !== 'new') M.speakLast(cur.key); });
 
 // ---------- attach, paste and drop files ----------
-let attachments = []; // { path, name, ext, size, thumb, dims }
+let attachments = []; // the open chat's files: { path, name, ext, size, thumb, dims }, kept per chat (saveFiles)
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B');
 function renderAttach() {
   const box = $('#attach'); box.textContent = ''; box.hidden = !attachments.length;
   attachments.forEach((f, i) => {
     const chip = el('span', 'file-chip' + (f.thumb ? ' pic' : '')); chip.title = f.path;
     // a picture shows whole, 64 px tall, the way the Claude app shows it before you send; a click opens it
-    if (f.thumb) { const im = document.createElement('img'); im.src = f.thumb; im.alt = ''; im.title = 'Open it full size'; im.onclick = () => M.openFile(f.path); chip.append(im); }
+    if (f.thumb) { const im = document.createElement('img'); im.src = f.thumb; im.alt = ''; im.title = 'See it bigger'; im.onclick = () => showPicture(f.path); chip.append(im); }
     else chip.append(el('span', 'file-ext', f.ext || 'FILE'));
     const info = el('span', 'file-info'); info.append(el('span', 'file-name', f.name), el('span', 'file-meta', [f.ext, f.dims, f.size != null ? fmtSize(f.size) : ''].filter(Boolean).join(', ')));
     chip.append(info);
     const x = el('button', 'icon-btn'); x.type = 'button'; x.title = 'Remove'; x.setAttribute('aria-label', 'Remove ' + f.name); x.innerHTML = icon('close', 12);
-    x.onclick = () => { attachments.splice(i, 1); renderAttach(); renderSend(); };
+    x.onclick = () => { attachments.splice(i, 1); renderAttach(); renderSend(); saveFiles(); };
     chip.append(x); box.append(chip);
   });
 }
@@ -1198,20 +1374,26 @@ function thumbOf(file) {
     im.src = url;
   });
 }
-async function addFiles(fileList) {
+// k: the chat the files were added in. Saving a pasted picture takes a moment; if you switch chats meanwhile,
+// the files still go to the chat you added them in, not to the one now open.
+async function addFiles(fileList, k = key()) {
+  const add = [];
   for (const f of fileList) {
     let p = M.pathOf(f);
     if (!p) { // pasted image or screenshot: no file on disk yet, so save it
       const ext = (f.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
       p = await M.saveAttachment(f.name && f.name !== 'image.png' ? f.name : 'pasted.' + ext, await f.arrayBuffer());
     }
-    if (p && !attachments.some((x) => x.path === p)) {
+    if (p && !add.some((x) => x.path === p)) {
       const name = p.split(/[\\/]/).pop().replace(/^\d+-[0-9a-f]+-/, '');
       const t = await thumbOf(f);
-      attachments.push({ path: p, name, ext: (name.includes('.') ? name.split('.').pop() : (f.type.split('/')[1] || '')).toUpperCase().slice(0, 5), size: f.size, thumb: t && t.thumb, dims: t && t.dims });
+      add.push({ path: p, name, ext: (name.includes('.') ? name.split('.').pop() : (f.type.split('/')[1] || '')).toUpperCase().slice(0, 5), size: f.size, thumb: t && t.thumb, dims: t && t.dims });
     }
   }
-  renderAttach(); renderSend(); input.focus();
+  const open = key() === k; const list = open ? attachments : loadFiles(k);
+  for (const a of add) if (!list.some((x) => x.path === a.path)) list.push(a);
+  if (open) { renderAttach(); renderSend(); input.focus(); }
+  saveFiles(k, list);
 }
 $('#attach-btn').addEventListener('click', () => $('#file-pick').click());
 $('#file-pick').addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addFiles(files); });

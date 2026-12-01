@@ -1,0 +1,40 @@
+// For the browser tests that need a real browser (run only with TM_E2E=1): a small web server over
+// test/fixtures, and Playwright's own Chromium (the build already on this PC), headless, so no window ever
+// shows, with the app's extension loaded when a test asks for it.
+const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const FIXTURES = path.join(__dirname, '..', 'fixtures');
+
+function serveFixtures(dir = FIXTURES) {
+  return new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      if (p === '/help') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end('<!doctype html><title>Help</title><h1>Help</h1><p>How to use the order desk.</p>'); return; }
+      if (p === '/') p = '/browser-page.html';
+      const f = path.join(dir, path.normalize(p).replace(/^[\\/]+/, ''));
+      if (!f.startsWith(dir) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); res.end('not found'); return; }
+      res.writeHead(200, { 'Content-Type': f.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/octet-stream' });
+      res.end(fs.readFileSync(f));
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({
+      url: `http://127.0.0.1:${srv.address().port}`,
+      close: () => new Promise((r) => { if (srv.closeAllConnections) srv.closeAllConnections(); srv.close(() => r()); }),
+    }));
+  });
+}
+
+async function launch({ extensionDir } = {}) {
+  const { chromium } = require('playwright-core');
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-chromium-'));
+  const args = extensionDir ? [`--disable-extensions-except=${extensionDir}`, `--load-extension=${extensionDir}`] : [];
+  // channel 'chromium': the full Chromium in its new headless mode, which runs extensions (the old headless shell does not)
+  const context = await chromium.launchPersistentContext(userDataDir, { channel: 'chromium', headless: true, args });
+  const close = context.close.bind(context);
+  context.close = async () => { await close(); try { fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* still locked: the temp folder is cleaned later */ } };
+  return context;
+}
+
+module.exports = { serveFixtures, launch, FIXTURES };
