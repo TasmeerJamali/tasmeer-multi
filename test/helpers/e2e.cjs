@@ -18,7 +18,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const within = (p, ms, what) => Promise.race([p, new Promise((_r, j) => setTimeout(() => j(new Error('timed out waiting for ' + what)), ms))]);
 async function until(fn, ms, what) { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('timed out waiting for ' + what); await sleep(100); } }
 
-async function startE2E({ port, idleMs = 1500, cmdMs = 3000 }) {
+// launcher: ({ extensionDir }) => a context-like { close }; given, it replaces Playwright's launch (a plainly launched browser).
+async function startE2E({ port, idleMs = 1500, cmdMs = 3000, launcher }) {
   const manifest = JSON.parse(fs.readFileSync(path.join(SRC, 'manifest.json'), 'utf8'));
   const site = await serveFixtures();
   const shotsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-e2e-shots-'));
@@ -28,9 +29,9 @@ async function startE2E({ port, idleMs = 1500, cmdMs = 3000 }) {
   const hub = createHub({ ports: [port], extensionId: extensionId(manifest.key), pairingFor: (kid) => (kid === kidOf(key) ? { id: ID, key } : null), labelFor: () => LABEL });
   await hub.start();
   const hello = new Promise((r) => hub.once('hello', r));
-  const ctx = await launch({ extensionDir: copy });
+  const ctx = launcher ? await launcher({ extensionDir: copy }) : await launch({ extensionDir: copy });
   await within(hello, 20000, 'the extension to say hello');
-  const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');
+  const sw = launcher ? null : (ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker'));
   const run = {};
   const rows = () => [{ id: ID, label: LABEL, browser: 'Chromium', profile: 'Test', state: hub.isConnected(ID) ? 'connected' : 'closed', allowed: true, paired: true, update: false }];
   const extra = {}; // more of what the app passes a run (a test sets extra.ask to answer the app's asks)

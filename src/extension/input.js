@@ -1,7 +1,8 @@
 // Real input for the extension's service worker (Dec 2, 2026), loaded by background.js with importScripts: the
 // debugger call, the mouse (clicks of every kind, with keys held), the drag (a mouse drag, and HTML drag and drop)
 // and the key presses with their tables. It shares the worker's globals with background.js (glide, pointerCall, ...).
-const cdp = (tabId, method, params = {}) => { haltCheck(tabId); return chrome.debugger.sendCommand({ tabId }, method, params); }; // (haltCheck: background.js)
+const lastInput = new Map(); // tab id -> when the extension last sent it real input (background.js: which tab an opened tab belongs to)
+const cdp = (tabId, method, params = {}) => { haltCheck(tabId); if (method.startsWith('Input.')) lastInput.set(tabId, Date.now()); return chrome.debugger.sendCommand({ tabId }, method, params); }; // (haltCheck: background.js; a refused input is never recorded)
 
 // Keys as the person would press them: "Enter", "ctrl+a", "shift+Tab", "Tab Tab Enter".
 const NAMED = {

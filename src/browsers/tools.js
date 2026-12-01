@@ -296,7 +296,11 @@ async function runStep(c, tool, args = {}) {
   const t = data.tab || {};
   if (cmd === 'close') { if (run.browserTabs.get(r.id) === sent.tab) run.browserTabs.delete(r.id); return { text: `${r.label}: closed tab ${sent.tab}.` }; }
   if (t.id !== undefined && t.id !== null) run.browserTabs.set(r.id, t.id);
-  if (cmd === 'open') return { text: `${r.label}: opened tab ${t.id}: ${where(t)}${data.loading ? ' (still loading)' : ''}` };
+  if (cmd === 'open') { // says "in the background" only when the extension says it opened it so (an older one ignores "show" and says nothing)
+    const how = data.background === true ? `opened tab ${t.id} in the background` : sent.show === true && data.background === false ? `opened and showed tab ${t.id}` : `opened tab ${t.id}`;
+    const old = data.background === undefined && r.update ? ` (${r.label} has an older Tasmeer Multi extension, so the tab may have come to the front; the user must click Reload on its extensions page.)` : '';
+    return { text: `${r.label}: ${how}: ${where(t)}${data.loading ? ' (still loading)' : ''}${old}` };
+  }
   if (cmd === 'read') return { text: formatRead(r.label, data) };
   if (cmd === 'find') return { text: formatFind(r.label, { ...data, query: sent.text }) };
   if (cmd === 'shot') {

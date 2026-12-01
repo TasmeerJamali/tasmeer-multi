@@ -689,3 +689,19 @@ test('a batch pauses its clock while a JavaScript ask waits', async () => {
   const r = await runTool(c, 'browser_batch', { steps: [{ tool: 'browser_js', args: { code: '1+1' } }] });
   assert.ok(r.text && /the code returned: 2/.test(r.text), JSON.stringify(r));
 });
+
+test('browser_open says "in the background" or "showed" only as the extension says it did', async () => {
+  const tab = { id: 41, title: 'Example', url: 'https://example.com/' };
+  const say = async (reply, args) => (await runTool(ctx([personal], fakeHub({ open: () => reply })), 'browser_open', { url: 'https://example.com', ...args })).text;
+  assert.equal(await say({ tab, loading: false, background: true }, {}), "Chrome 'Personal': opened tab 41 in the background: \"Example\" https://example.com/");
+  assert.equal(await say({ tab, loading: false, background: false }, { show: true }), "Chrome 'Personal': opened and showed tab 41: \"Example\" https://example.com/");
+  assert.equal(await say({ tab, loading: false }, {}), "Chrome 'Personal': opened tab 41: \"Example\" https://example.com/"); // no echo: no claim
+  assert.equal(await say({ tab, loading: false }, { show: true }), "Chrome 'Personal': opened tab 41: \"Example\" https://example.com/");
+});
+
+test('an older extension (no echo, row.update) gets the Reload hint on browser_open and no false claim', async () => {
+  const tab = { id: 41, title: 'Example', url: 'https://example.com/' };
+  const t = (await runTool(ctx([{ ...personal, update: true }], fakeHub({ open: () => ({ tab, loading: false }) })), 'browser_open', { url: 'https://example.com' })).text;
+  assert.ok(!t.includes('in the background'), t);
+  assert.ok(t.endsWith("has an older Tasmeer Multi extension, so the tab may have come to the front; the user must click Reload on its extensions page.)"), t);
+});

@@ -13,10 +13,11 @@ const BROWSER_TOOLS = [{
   inputSchema: obj({ browser: BROWSER }),
 }, {
   name: 'browser_open',
-  description: 'Opens a page in a new tab (in the "Tasmeer Multi" tab group), or in the given tab, and waits for it to load.',
+  description: 'Opens a page in a new tab (in the "Tasmeer Multi" tab group), or in the given tab, and waits for it to load. It works in the background and never takes the screen from the user; give "show" only when the user wants to watch.',
   inputSchema: obj({
     url: { type: 'string', description: 'The address to open, like https://example.com.' },
     tab: { type: 'number', description: 'Open it in this tab (an id from browser_list) instead of a new one.' },
+    show: { type: 'boolean', description: 'true brings the tab to the front, for when the user wants to watch. Default: the tab stays in the background.' },
     browser: BROWSER,
   }, ['url']),
 }, {
