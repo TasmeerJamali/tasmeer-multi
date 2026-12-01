@@ -49,7 +49,7 @@ test('lists the browser tools only when TM_BROWSERS=1', async () => {
 
 test('TM_TOOLSET=browsers lists only the browser tools', async () => {
   const names = await toolNames({ TM_BROWSERS: '1', TM_TOOLSET: 'browsers', TM_BRIDGE_PORT: '1', TM_BRIDGE_TOKEN: 'k' });
-  assert.equal(names.length, 20);
+  assert.equal(names.length, 21);
   assert.ok(names.every((n) => n.startsWith('browser_')));
 });
 

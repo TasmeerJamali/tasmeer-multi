@@ -237,7 +237,7 @@ async function runStep(c, tool, args = {}) {
   }
   if (cmd === 'scroll' && !['up', 'down', 'left', 'right'].includes(sent.direction)) return { error: 'Say which way to scroll ("direction": up, down, left or right).' };
   if (cmd === 'wait') sent.seconds = Math.min(30, Math.max(1, Math.round(Number(args.seconds) || 10)));
-  if (ACTING.has(cmd) && who) sent.who = who;
+  if (who && cmd !== 'open' && cmd !== 'close') sent.who = who; // acting commands move the pointer with it; every page command shows the pill with its name
 
   let data;
   let fromMemory = cmd !== 'open' && cmd !== 'close' && (args.tab === undefined || args.tab === null) && run.browserTabs.has(r.id);

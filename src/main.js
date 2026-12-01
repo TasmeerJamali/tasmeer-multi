@@ -863,6 +863,7 @@ function startBrowsers() {
       // the browser itself, on that profile's extensions page (a browser window is meant to show; no console)
       launch: (exe, args) => require('child_process').spawn(exe, args, { detached: true, stdio: 'ignore' }).unref(),
       onChange: (s) => send('browsers', s),
+      onStop: (ck) => runs.get(ck)?.handle?.stop(), // the Stop button on a page: stops that chat's run, as the window's Stop does
       log: usageLog,
     });
     browsers.start().catch((e) => usageLog('browsers: ' + e.message));
@@ -931,7 +932,7 @@ async function bridgeTool(entry, tool, args) {
     const ck = renamed.get(entry.key) || entry.key;
     if (!browserTabs.has(ck)) browserTabs.set(ck, {});
     const who = entry.acct && entry.acct.engine === 'codex' ? { name: 'GPT', color: '#a8a4f8' } : { name: 'Claude', color: '#d97757' }; // the pointer's tag
-    return browsers.tool(browserTabs.get(ck), tool, args, who, { ask: (req) => askInRun(entry, req) });
+    return browsers.tool(browserTabs.get(ck), tool, args, who, { ask: (req) => askInRun(entry, req), chatKey: ck });
   }
   if (entry.toolset === 'browsers') return { error: 'Only the browser tools are open to this run.' };
   if (tool === 'list_chats') return { text: listChatsText(entry, args) };

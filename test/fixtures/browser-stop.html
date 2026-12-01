@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stop</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; height: 2000px; }
+  #under { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); width: 120px; height: 36px; }
+</style>
+</head>
+<body>
+<!-- A made-up page for the Stop pill tests: a button at the bottom centre, right where the pill sits. -->
+<p>Some text to read.</p>
+<button id="under" type="button" onclick="document.getElementById('out').textContent = 'clicked under'">Under the pill</button>
+<div id="out"></div>
+<button id="far" type="button" style="position: absolute; left: 40px; top: 1500px">Far down</button>
+<!-- every key costs the page 40 ms, so a run of 50 keys takes a couple of seconds: long enough to stop it midway -->
+<input id="box" aria-label="Slow box" onkeydown="window.__keys = (window.__keys || 0) + 1; for (var t = Date.now(); Date.now() - t < 40;);">
+</body>
+</html>

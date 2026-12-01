@@ -25,7 +25,7 @@ async function jsCmd(tabId, { code } = {}) {
   const secrets = new Set();
   const before = await jsSecrets(tabId, secrets); // boxes as they are before the code runs (it may clear or move them)
   const t0 = Date.now(); let timedOut = false; let timer;
-  const keep = setInterval(() => touch(tabId), 1000); // the idle let-go must not detach the debugger under a long run
+  const keep = setInterval(() => { if (!halted.has(tabId)) touch(tabId); }, 1000); // the idle let-go must not detach the debugger under a long run
   const run = cdp(tabId, 'Runtime.evaluate', { expression: String(code), awaitPromise: true, returnByValue: true, userGesture: true, replMode: true, timeout: JS_MS });
   run.catch(() => {}); // (a late answer after the stop is dropped)
   const stop = new Promise((resolve) => { timer = setTimeout(() => { timedOut = true; resolve(null); }, JS_MS + 1500); }); // a promise that never settles is not covered by Chrome's own timeout

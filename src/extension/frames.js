@@ -42,7 +42,11 @@ const nonce = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) =>
 // ---------- calls into pages ----------
 // One call into a frame (or a document) when its script is already there; the file goes in only when it is missing or
 // older than this extension (the version stamp), so a command is one executeScript, not two. Answers { r, documentId }.
+// Every call into a page goes through here (callIn, inPage, inElement, offsetOf, locateGlobal), so work the person stopped
+// (haltCheck, background.js) can do nothing more in the page: no scrolling into view, no typing, no pointer. The pointer's
+// own clean-up (off, unhide, inputBusy) still gets through. inFrames (below) only reads and answers per frame, so it stays as is.
 async function callFull(tabId, where, file, global, method, args) {
+  if (!(file === 'cursor.js' && (method === 'off' || method === 'unhide' || method === 'inputBusy'))) haltCheck(tabId);
   const target = where.documentId ? { tabId, documentIds: [where.documentId] } : where.frameId ? { tabId, frameIds: [where.frameId] } : { tabId };
   const run = () => chrome.scripting.executeScript({ target, func: async (g, m, a, v) => {
     const o = globalThis[g];
@@ -65,6 +69,7 @@ async function protect(tabId, e) {
   throw e;
 }
 async function inPage(tabId, method, args = [], frameId = 0) {
+  haltCheck(tabId); // work the person stopped does nothing more in the page
   try { return await callIn(tabId, frameId, 'page.js', '__tmPage', method, args); }
   catch (e) { return protect(tabId, e); }
 }
