@@ -81,23 +81,42 @@ test('browser_dialog with nothing open says so', { skip: SKIP }, async () => {
   await tool('browser_close', { tab });
 });
 
+test('typing with submit into a form that asks to confirm answers at once with the dialog, and browser_dialog answers it', { skip: SKIP }, async () => {
+  const { tab, page, dialogs } = await dialogsPage('submit-confirm');
+  try {
+    const t0 = Date.now();
+    const r = await tool('browser_type', { name: 'Note', text: 'hello', submit: true });
+    assert.ok(r.text, JSON.stringify(r));
+    assert.match(r.text, /a confirm opened: "Send this form\?"\. Answer it with browser_dialog \(accept true or false\)\./);
+    assert.ok(Date.now() - t0 < 6000, `answered in ${Date.now() - t0} ms`);
+    await sleep(2500); // past idleMs (1.5 s) and the answer is still heard: the debugger is kept while a dialog is open
+    const a = await tool('browser_dialog', { accept: true });
+    assert.match(a.text || '', /accepted the confirm "Send this form\?"/);
+    await until(async () => (await page.textContent('#out')) === 'sent', 3000, 'the form to go on');
+    await tool('browser_close', { tab });
+  } finally { for (const d of dialogs) await d.dismiss().catch(() => {}); }
+});
+
 test('browser_dialog needs to know whether to accept', { skip: SKIP }, async () => {
   const r = await tool('browser_dialog', {});
   assert.equal(r.error, 'Say whether to accept the dialog ("accept": true or false).');
 });
 
 test('leaving a page that asks "Leave site?" reports it', { skip: SKIP }, async () => {
-  const { page, dialogs } = await dialogsPage('leave', 'browser-page.html');
+  const { tab, page, dialogs } = await dialogsPage('leave', 'browser-page.html');
   try {
     await page.goto(`${e2e.site.url}/browser-leave.html?t=leave2`);
     await tool('browser_click', { name: 'Edit the form' }); // the page must have been used, or the browser does not ask
     const r = await tool('browser_nav', { go: 'back' });
     assert.ok(r.text, JSON.stringify(r));
-    assert.match(r.text, /a beforeunload opened: ""\. Answer it with browser_dialog \(accept true or false\)\./);
+    assert.match(r.text, /a beforeunload opened: "Leave site\?"\. Answer it with browser_dialog \(accept true or false\)\./);
     const a = await tool('browser_dialog', { accept: true });
     assert.match(a.text, /accepted the beforeunload/);
     await until(() => page.url().includes('browser-page.html'), 5000, 'the page to be left');
-    // this tab stays open: closing it after a beforeunload dialog took the whole test browser down (Chromium, Dec 2, 2026)
+    // Playwright still counts the beforeunload as open (the extension answered it, not Playwright), and closing the browser then fails
+    // (bisected Dec 2, 2026: the extension is not involved; the browser is fine when Playwright's own answer, a harmless protocol error, comes first)
+    for (const d of dialogs) await d.dismiss().catch(() => {});
+    await tool('browser_close', { tab });
   } finally { for (const d of dialogs) await d.dismiss().catch(() => {}); } // answered by the extension already: this only stops the browser's shutdown waiting on it
 });
 
@@ -110,7 +129,7 @@ test('a page blocked by a dialog opened while not attached says it is not answer
     await sleep(500);
     const t0 = Date.now();
     const r = await tool('browser_read', {});
-    assert.equal(r.error, 'The page is not answering: it may be showing a dialog (browser_dialog can answer it) or be busy.');
+    assert.equal(r.error, 'The page is not answering: it may be showing a dialog that Tasmeer Multi did not see open (the user can answer it in the browser window) or be busy.');
     assert.ok(Date.now() - t0 < 6000, `answered in ${Date.now() - t0} ms`);
     // a debugger that comes later is never told of the dialog, and the browser then refuses to answer it for it: said so
     const a = await tool('browser_dialog', { accept: true });

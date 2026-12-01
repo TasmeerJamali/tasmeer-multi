@@ -18,7 +18,7 @@ const vanished = (e) => /No (document|frame) with id|was removed|tab .*(closed|N
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // A page that does not answer a call in 3 s is showing a dialog it opened while nothing was attached (a dialog blocks the
 // page's scripts and is not announced to a debugger that comes later) or is busy: said so, never waited for.
-const NOT_ANSWERING = 'The page is not answering: it may be showing a dialog (browser_dialog can answer it) or be busy.';
+const NOT_ANSWERING = 'The page is not answering: it may be showing a dialog that Tasmeer Multi did not see open (the user can answer it in the browser window) or be busy.';
 function watchdog(work) {
   let timer;
   const stuck = new Promise((_resolve, reject) => { timer = setTimeout(() => reject(new Error(NOT_ANSWERING)), 3000); });

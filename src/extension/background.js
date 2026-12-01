@@ -150,7 +150,7 @@ function withLimit(tabId, cmd, work, args) {
   let timer;
   const giveUp = new Promise((_resolve, reject) => {
     timer = setTimeout(() => {
-      if (tabId !== null) detach(tabId); // also stops its pending debugger commands
+      if (tabId !== null && !openDialog(tabId)) detach(tabId); // also stops its pending debugger commands (not while a dialog waits: it would be lost)
       reject(new Error(`The page did not answer within ${ms / 1000} s (it may be busy, or showing a dialog); try again, or close the tab.`));
     }, ms);
   });
@@ -360,7 +360,7 @@ async function attach(tabId, { enable = true } = {}) {
     attached.set(tabId, null);
     fresh = true;
     // Page events (dialogs) are announced only after Page.enable. A dialog already open holds that call up, so it is not waited for
-    // long: the dialog command still answers it.
+    // long (such a dialog is never announced to this attach, and cannot be answered by it: devtools.js UNHEARD).
     if (enable) { const enabled = cdp(tabId, 'Page.enable').catch(() => {}); await Promise.race([enabled, sleep(1000)]); }
   }
   touch(tabId);
@@ -423,7 +423,8 @@ async function dragCmd(tabId, { from, to, who }) {
   const b = await locateTarget(tabId, to, { gently: true }); // found after the start: scrolling to the start may have moved it
   if (!b) throw new Error(noTarget('drag to'));
   await pointerCall(tabId, 'press');
-  const { html5 } = await drag(tabId, a, b, who);
+  const dragged = await orDialog(tabId, drag(tabId, a, b, who)); // a drop handler may open a dialog
+  const html5 = openDialog(tabId) ? undefined : dragged.html5;
   const after = await settleAfter(tabId, before);
   touch(tabId);
   return { tab: await tabInfo(tabId), ...afterNote(after), from: a.desc, to: b.desc, html5 };
@@ -492,7 +493,12 @@ async function nav(tabId, { go }) {
     if (go !== 'reload') throw new Error(`There is no ${go === 'back' ? 'earlier' : 'later'} page in this tab's history.`);
     throw e;
   }
-  const after = await settleAfter(tabId, before);
+  let after = await settleAfter(tabId, before);
+  if (!after.navigated && !after.dialog) { // a "Leave site?" question can come a moment after the navigation was asked for
+    const w = dialogOpens(tabId);
+    try { await Promise.race([w.promise, sleep(800)]); } finally { w.stop(); }
+    if (openDialog(tabId)) after = { ...after, dialog: dialogWords(openDialog(tabId)) };
+  }
   const t = await chrome.tabs.get(tabId);
   return { tab: await tabInfo(tabId), loading: t.status !== 'complete' && !after.dialog, ...afterNote(after) };
 }
@@ -530,9 +536,13 @@ async function type(tabId, { n, name, text, clear, submit, who }) {
   if (spot) await glide(tabId, spot.x, spot.y, who);
   await pointerCall(tabId, 'typing', true);
   let counted = null;
-  try { if (String(text == null ? '' : text)) counted = await typeText(tabId, text); else await typeNow(tabId, { text, clear }); } finally { await pointerCall(tabId, 'typing', false); }
+  try {
+    if (String(text == null ? '' : text)) { const typed = await orDialog(tabId, typeText(tabId, text)); counted = openDialog(tabId) ? null : typed; } // a key handler may open a dialog
+    else await orDialog(tabId, typeNow(tabId, { text, clear }));
+  } finally { await pointerCall(tabId, 'typing', false); }
   let after = {};
-  if (submit) { await pressKey(tabId, { ...NAMED.enter, modifiers: 0 }); after = await settleAfter(tabId, before); }
+  if (submit && !openDialog(tabId)) await orDialog(tabId, pressKey(tabId, { ...NAMED.enter, modifiers: 0 })); // a form's submit handler may open one
+  if (submit || openDialog(tabId)) after = await settleAfter(tabId, before);
   touch(tabId);
   return { tab: await tabInfo(tabId), ...afterNote(after), ...(counted || {}) };
 }

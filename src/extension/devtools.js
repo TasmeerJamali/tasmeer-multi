@@ -3,7 +3,7 @@
 // or the "Leave site?" of a page being left) while this worker is attached to the tab; the state is kept here so a chat
 // is told at once, and answers it with the command dialog. A dialog that opened while nothing was attached is never
 // announced (and blocks the page's scripts): the 3 s watchdog in frames.js says "not answering", and the dialog command
-// still answers it, because Page.handleJavaScriptDialog works without having been told about it.
+// cannot answer it either (see UNHEARD below): only the person can, in the browser window.
 const dialogs = new Map(); // tab id -> { type, message, defaultPrompt } of the dialog open now
 const dialogWaiters = new Map(); // tab id -> functions to call when a dialog opens there
 const openDialog = (tabId) => dialogs.get(tabId) || null;
@@ -16,7 +16,9 @@ const dialogWords = (d) => ({ type: d.type, message: clipText(d.message, 300) })
 chrome.debugger.onEvent.addListener((src, method, params) => {
   if (src.tabId === undefined) return;
   if (method === 'Page.javascriptDialogOpening') {
-    const d = { type: String(params.type || 'dialog'), message: String(params.message || ''), defaultPrompt: String(params.defaultPrompt || '') };
+    const type = String(params.type || 'dialog');
+    const d = { type, message: String(params.message || '') || (type === 'beforeunload' ? 'Leave site?' : ''), // the browser's own question has no words of the page's
+      defaultPrompt: String(params.defaultPrompt || '') };
     dialogs.set(src.tabId, d);
     for (const fn of [...(dialogWaiters.get(src.tabId) || [])]) fn(d);
   } else if (method === 'Page.javascriptDialogClosed') dialogs.delete(src.tabId);
