@@ -352,9 +352,11 @@ function runOnce(root, { acct, chat, prompt }, on) {
       emit({ kind: 'ask-cancel', id: m.request_id });
     } else if (m.type === 'result') {
       if (taken < says && !m.is_error) { emit({ kind: 'turn-end' }); return; } // a message sent late is answered next, in this same run
+      const keepOpen = !m.is_error && !stopping; // keep input open: helpers may still work, or a follow-up may come
+      idle = keepOpen; // set before `done` goes out, so the app sees canTake() when it handles the end of the turn
       finish({ error: m.is_error ? (m.result || m.subtype) : null, cost: m.total_cost_usd });
-      if (m.is_error || stopping) endInput(); // the turn failed or was stopped: closing input lets Claude Code exit
-      else { idle = true; if (!bg.length) startGrace(); } // keep input open: helpers may still work, or a follow-up may come
+      if (!keepOpen) endInput(); // the turn failed or was stopped: closing input lets Claude Code exit
+      else if (!bg.length) startGrace();
     }
   };
   const handleCodex = (m) => {
@@ -377,7 +379,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
   });
   child.stderr.on('data', (d) => { errText += d.toString('utf8'); if (errText.length > 4000) errText = errText.slice(-4000); });
   child.on('error', (e) => finish({ error: `Could not start ${exe}: ${e.message}` }));
-  child.on('close', (code) => { clearTimeout(graceTimer); idle = false; finish(code ? { error: lastLines(errText) || `${exe} stopped (code ${code}).` } : {}); emit({ kind: 'exit', code }); });
+  child.on('close', (code) => { clearTimeout(graceTimer); idle = false; finish(code ? { error: lastLines(errText) || `${exe} stopped (code ${code}).` } : {}); if (twoWay) emit({ kind: 'exit', code }); });
 
   return {
     pid: child.pid,
