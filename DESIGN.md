@@ -490,9 +490,10 @@ unit tests `test/browser-*.test.cjs`, and the end-to-end run in Playwright's own
 
 ## Browsers 1.2 (Dec 1-2, 2026)
 
-**Why.** After a day of comparing our browser tools with the ones in Codex and in Claude, the finding was: per action
-we were as fast, per task we were slow. Codex runs a whole script in one chat turn and Claude sends batches of
-steps; ours cost one chat turn per action plus a read to see what happened, and it could not hover, right-click or
+**Why.** On Dec 1 we compared our browser tools with those in Codex and in Claude by reading their extensions
+(their speed was not measured). Codex's browser control is a JavaScript tool that runs a script per call; Claude's
+has a `browser_batch` tool that takes a list of steps. Ours cost one chat turn per action plus a read to see what
+happened, and it could not hover, right-click or
 double-click, drag, choose from a dropdown, upload a file, go back or forward, answer a dialog, or see inside web
 components and frames. Tasmeer asked for it to be "goated and versatile", and then to work without him having to
 stay on screen. Extension 1.2.0 is the answer; the Browsers panel asks each plugged-in browser for a Reload.
@@ -531,7 +532,7 @@ screencast), and screenshots are taken without bringing anything to the front. `
 brings the tab forward when the user wants to watch.
 
 **The bench.** `node tools/browser-bench.cjs 8`: 8 runs per tool, headless Chromium, through the same path a chat
-uses; medians. "Before" is Dec 1 on extension 1.1.0; "after" is Dec 2 on 1.2.0.
+uses; medians. "Before" is Dec 1 on extension 1.1.0; "after" is Dec 1 on 1.2.0 (bench run before the final commit).
 
 | Tool | Before (1.1.0) | After (1.2.0) |
 |---|---|---|
@@ -549,10 +550,11 @@ The read is the one that got slower per call, because it now does more; it stays
 saving is what the project was for. The same form (a search box, a note, Save, wait, read) done the old way, one tool
 call per step, is 6 tool calls (read, type, type, click, wait, read); done the new way, a read then one batch ending
 in a read, is 2 tool calls. In the bench the two take about the same time (1731 ms and 1725 ms) because there is no
-model between the steps; in a chat each call is a turn of the model, so the saving is 4 turns of about a second or
-more each, and the old way's 7 turns for a 4-field form become 2.
+model between the steps; in a chat each saved call is one model turn, so the form goes from 6 turns to 2. The bench cannot time a model turn;
+if a turn takes a second or more (an estimate, not measured), that is 4 or more seconds saved.
 
-**Checked.** The unit suite (167 pass, 0 fail; the 151 real-browser tests skip without `TM_E2E=1`), then the real-browser suite in
+**Checked.** The unit suite (167 pass, 0 fail; the 151 real-browser tests skip without `TM_E2E=1`),
+then the real-browser suite in
 Playwright's own headless Chromium, run in four batches because the whole suite no longer fits the test lock's
 15 minutes: 54 + 18 + 44 + 35 = 151 tests, all passing (page and link; names, frames and scale; actions, console
 and network, JavaScript; dialogs, Stop, merging and background work), and the window test `browsers-test` (all its
