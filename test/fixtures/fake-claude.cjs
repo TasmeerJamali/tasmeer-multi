@@ -1,0 +1,68 @@
+// A fake Claude Code for tests (stream-json in and out), scripted like the real run logged in
+// .superpowers/sdd/bug5-spike/spike-A.log (Dec 1, 2026, Claude Code 2.1.331).
+// The first message picks the scenario by a tag in its text:
+//   [BG]       starts a background agent, answers LAUNCHED. After TM_FAKE_HELPER_MS (default 1200) the agent ends:
+//              task_updated, task_notification, background_tasks_changed [], then a turn the fake starts by itself
+//              (init, "HELPER DONE", result).
+//   [FLICKER]  like [BG], but the list goes empty and, 150 ms later, holds a second task, which ends after
+//              TM_FAKE_HELPER_MS more (list empty, no turn of its own).
+//   [ERR]      an error result.
+// Any other message: init, echo, "ANSWER <text>", result. Every message taken is echoed (isReplay).
+// Reads an interrupt control request as "stop now". Exits when stdin ends and no task is left.
+const HELPER_MS = Number(process.env.TM_FAKE_HELPER_MS) || 1200;
+const SID = 'fake-session-1';
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+const sys = (subtype, rest) => out({ type: 'system', subtype, session_id: SID, uuid: 'u' + Math.random(), ...rest });
+const T1 = { task_id: 'agent1', run_id: 'r1', task_type: 'local_agent', subagent_type: 'general-purpose', description: 'sleeper' };
+const T2 = { task_id: 'agent2', run_id: 'r2', task_type: 'local_bash', description: 'second job' };
+let tasks = []; let ended = false; let turns = 0;
+const setTasks = (l) => { tasks = l; sys('background_tasks_changed', { tasks: l }); maybeExit(); };
+function maybeExit() { if (ended && !tasks.length) setTimeout(() => process.exit(0), 20); }
+const msgStart = () => out({ type: 'stream_event', session_id: SID, parent_tool_use_id: null, event: { type: 'message_start' } });
+function say(text) {
+  msgStart();
+  out({ type: 'stream_event', session_id: SID, parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
+  out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'text', text }] } });
+}
+const result = (text, err) => out({ type: 'result', subtype: err ? 'error_during_execution' : 'success', is_error: !!err, result: text, num_turns: ++turns, total_cost_usd: 0, session_id: SID });
+const echo = (text) => out({ type: 'user', isReplay: true, session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: text } });
+
+function onUser(text) {
+  sys('init', { cwd: process.cwd(), model: 'fake' });
+  echo(text);
+  if (text.includes('[ERR]')) { say('boom'); result('boom', true); return; }
+  if (text.includes('[BG]') || text.includes('[FLICKER]')) {
+    msgStart();
+    out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'tool_use', id: 'toolu_agent1', name: 'Agent', input: { run_in_background: true, description: 'sleeper' } }] } });
+    setTasks([T1]);
+    sys('task_started', { task_id: 'agent1', run_id: 'r1', tool_use_id: 'toolu_agent1', description: 'sleeper', subagent_type: 'general-purpose', is_backgrounded: true, task_type: 'local_agent' });
+    out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_agent1', content: 'Async agent launched successfully.' }] }, tool_use_result: { isAsync: true, status: 'async_launched', agentId: 'agent1' } });
+    sys('task_progress', { task_id: 'agent1', run_id: 'r1', tool_use_id: 'toolu_agent1', description: 'Running Sleep for 30 seconds', usage: { total_tokens: 18579, tool_uses: 1, duration_ms: 1297 }, last_tool_name: 'Bash' });
+    say('LAUNCHED'); result('LAUNCHED');
+    if (text.includes('[FLICKER]')) setTimeout(() => {
+      sys('task_updated', { task_id: 'agent1', run_id: 'r1', patch: { status: 'completed', end_time: Date.now() } });
+      setTasks([]);
+      setTimeout(() => { setTasks([T2]); setTimeout(() => setTasks([]), HELPER_MS); }, 150);
+    }, HELPER_MS);
+    else setTimeout(() => {
+      sys('task_updated', { task_id: 'agent1', run_id: 'r1', patch: { status: 'completed', end_time: Date.now() } });
+      sys('task_notification', { task_id: 'agent1', run_id: 'r1', tool_use_id: 'toolu_agent1', status: 'completed', output_file: 'x' });
+      tasks = []; sys('background_tasks_changed', { tasks: [] });
+      setTimeout(() => { sys('init', { cwd: process.cwd(), model: 'fake' }); say('HELPER DONE'); result('HELPER DONE'); maybeExit(); }, 50);
+    }, HELPER_MS);
+    return;
+  }
+  say('ANSWER ' + text.replace(/\[[A-Z]+\]/g, '').trim()); result('ANSWER');
+}
+
+let buf = '';
+process.stdin.on('data', (d) => {
+  buf += d; let i;
+  while ((i = buf.indexOf('\n')) >= 0) {
+    const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
+    let m; try { m = JSON.parse(line); } catch { continue; }
+    if (m.type === 'control_request' && m.request && m.request.subtype === 'interrupt') { process.exit(0); }
+    else if (m.type === 'user') onUser(typeof m.message.content === 'string' ? m.message.content : JSON.stringify(m.message.content));
+  }
+});
+process.stdin.on('end', () => { ended = true; maybeExit(); });
