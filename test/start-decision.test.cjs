@@ -31,3 +31,17 @@ test('sameSettings', () => {
   assert.equal(sameSettings(S, { ...S, cwd: 'C:/y' }), false);
   assert.equal(sameSettings(null, S), false);
 });
+
+test('the same folder written two ways is the same folder (draft vs the chat file)', () => {
+  const { normCwd } = require('../src/reuse.js');
+  assert.equal(normCwd('C:\\Work\\Repo\\', true), normCwd('c:/work/repo', true));
+  assert.equal(decideStart({ canTake: true, held: { ...S, cwd: 'C:\\Work\\Repo\\' }, want: { ...S, cwd: 'c:/work/repo' } }), 'reuse');
+  assert.notEqual(normCwd('C:\\Work\\Repo', true), normCwd('C:\\Work\\Other', true));
+});
+test('changedKeys names what changed, and queueNote says why a message waits', () => {
+  const { changedKeys, queueNote } = require('../src/reuse.js');
+  assert.deepEqual(changedKeys(S, { ...S, model: 'x', cwd: 'C:/y' }), ['model', 'cwd']);
+  assert.equal(queueNote(2, ['model']), 'Waits for the 2 helpers to finish (you changed the model). Send now stops them.');
+  assert.equal(queueNote(1, ['mode', 'accountId']), 'Waits for the helper to finish (you changed the mode and the account). Send now stops it.');
+  assert.equal(queueNote(0, ['model']), 'Waits for the background work to finish (you changed the model). Send now stops it.');
+});

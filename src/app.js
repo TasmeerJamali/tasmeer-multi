@@ -814,13 +814,13 @@ function queueNodes(k) { // your messages (and other chats') waiting for this ch
     const rel = relayOf(q.text);
     const w = el('div', 'user-wrap live-part queued');
     const row = el('div', 'q-label');
-    row.append(el('span', null, q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
+    row.append(el('span', null, q.note ? q.note : q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
     const x = el('button', 'icon-btn q-drop'); x.type = 'button'; x.append(iconEl('close', 12));
     x.title = q.by === 'you' ? 'Take it back: it goes back in the message box' : 'Remove it: that chat is not told';
     x.onclick = async () => { x.disabled = true; const t = await M.unqueue(k, q.id); if (t && cur && cur.key === k && !input.value.trim()) { input.value = t; grow(); saveDraft(); input.focus(); } };
     if (M.queueSendNow) { // or send it now, into the reply that is running
       const now = el('button', 'q-now', 'Send now'); now.type = 'button';
-      now.title = runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude reads it after the step it is on' : 'Stop this reply and send it now';
+      now.title = q.note ? 'Stop the helpers and send it now' : runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude reads it after the step it is on' : 'Stop this reply and send it now';
       now.onclick = async () => { now.disabled = true; x.disabled = true; await M.queueSendNow(k, q.id); };
       row.append(now);
     }

@@ -260,6 +260,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     args = codexArgs(root, acct, chat);
   }
   const child = spawn(exe, args, { cwd, env, shell: true, windowsHide: true });
+  child.stdin.on('error', () => {}); // a write to a process that just ended (EPIPE) must not become an unhandled stream error: idle processes live long now
   const twoWay = acct.engine === 'claude';
   const write = (m) => { try { if (child.stdin.writable) { child.stdin.write(JSON.stringify(m) + '\n'); return true; } } catch { /* closed */ } return false; };
   let inputEnded = false;
