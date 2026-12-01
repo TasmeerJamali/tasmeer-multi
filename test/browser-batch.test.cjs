@@ -163,3 +163,23 @@ test('a failed batch still carries the pictures of its earlier screenshot steps'
   assert.equal(t.images.length, 1);
   assert.match(t.error, /ran out of time after step 1/);
 });
+
+test('a batch whose click lands on an unapproved site stops before the next step', async () => {
+  const OTHER = { id: 5, title: 'Other', url: 'https://other.example/x' };
+  let moved = false;
+  const hub = fakeHub({ where: () => ({ tab: moved ? OTHER : TAB }), click: () => { moved = true; return { tab: OTHER, target: 'link "Go"' }; }, read: () => ({ tab: OTHER, text: 'x', cut: false, elements: [] }) });
+  const asked = [];
+  const c = ctx(hub, { rows: [{ ...personal, askSites: true, sites: ['example.com'] }], ask: async (req) => { asked.push(req.site); return 'deny'; } });
+  const r = await runTool(c, 'browser_batch', { steps: [{ tool: 'browser_click', args: { name: 'Go' } }, { tool: 'browser_click', args: { name: 'Save' } }, { tool: 'browser_read' }] });
+  assert.deepEqual(asked, ['other.example']);
+  assert.match(r.error, /^1\. .*clicked/);
+  assert.match(r.error, /Step 2 \(browser_click\) failed: The user did not allow other\.example for this chat\. Step 3 was not run\.$/);
+  assert.deepEqual(hub.calls.map((x) => x.cmd), ['where', 'click', 'where']);
+});
+
+test('time spent waiting for the user does not count against the 120 s', async () => {
+  let t = 0; const hub = fakeHub({ where: () => ({ tab: { ...TAB, url: 'https://new.example/' } }), scroll: () => scroll });
+  const c = ctx(hub, { rows: [{ ...personal, askSites: true, sites: [] }], now: () => t, ask: async () => { t += 300000; return 'chat'; } });
+  const r = await runTool(c, 'browser_batch', { steps: [{ tool: 'browser_scroll', args: { direction: 'down' } }, { tool: 'browser_scroll', args: { direction: 'down' } }] });
+  assert.ok(!r.error, r.error);
+});

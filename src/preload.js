@@ -55,4 +55,6 @@ contextBridge.exposeInMainWorld('multi', {
   browsers: () => ipcRenderer.invoke('browsers'),
   browserConnect: (id) => ipcRenderer.invoke('browser-connect', id),
   browserAllow: (id, on) => ipcRenderer.invoke('browser-allow', id, on),
+  browserAskSites: (id, on) => ipcRenderer.invoke('browser-ask-sites', id, on),
+  browserForgetSite: (id, site) => ipcRenderer.invoke('browser-forget-site', id, site),
 });

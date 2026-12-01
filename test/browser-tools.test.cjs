@@ -438,3 +438,106 @@ test('a wait for text to go says what is still there', async () => {
   assert.deepEqual(hub.calls[0].args, { tab: 'active', gone: 'Loading...', seconds: 2 });
   assert.match(r.text, /"Loading\.\.\." is still on the page/);
 });
+
+// ---------- asking before a chat uses a new site (Dec 2, 2026) ----------
+const NEWTAB = { id: 5, title: 'App', url: 'https://app.example.com/x' };
+const askRow = (extra = {}) => ({ ...personal, askSites: true, sites: [], ...extra });
+const siteHub = (more = {}) => fakeHub({ where: () => ({ tab: NEWTAB }), read: () => ({ tab: NEWTAB, text: 'Hello app', cut: false, elements: [] }), ...more });
+function asker(answer) {
+  const asked = []; const saved = [];
+  return { asked, saved, ask: async (req) => { asked.push(req); return typeof answer === 'function' ? answer(req) : answer; }, allowAlways: (id, site) => saved.push([id, site]) };
+}
+
+test('a new site asks before reading, and "Allow for this chat" is remembered', async () => {
+  const hub = siteHub(); const a = asker('chat'); const run = {};
+  const c = (extra) => ctx([askRow()], hub, { run, ...a, who: { name: 'Claude' }, ...extra });
+  const r = await runTool(c(), 'browser_read', {});
+  assert.ok(r.text.includes('Hello app'), JSON.stringify(r));
+  assert.equal(a.asked.length, 1);
+  assert.deepEqual(a.asked[0], { kind: 'site', site: 'app.example.com', rowId: 'chrome:Default', label: "Chrome 'Personal'", who: 'Claude' });
+  assert.deepEqual(hub.calls.map((x) => x.cmd), ['where', 'read']);
+  assert.equal(hub.calls[1].args.expectSite, 'app.example.com');
+  assert.equal(hub.calls[1].args.tab, 5, 'the tab that was checked is the tab that is read');
+  await runTool(c(), 'browser_read', {});
+  assert.equal(a.asked.length, 1, 'the same chat is not asked again');
+  assert.equal(a.saved.length, 0);
+  await runTool(ctx([askRow()], hub, { run: {}, ...a }), 'browser_read', {});
+  assert.equal(a.asked.length, 2, 'another chat asks again');
+});
+
+test('"Don\'t allow" refuses with a sentence', async () => {
+  const hub = siteHub(); const a = asker('deny');
+  const r = await runTool(ctx([askRow()], hub, a), 'browser_read', {});
+  assert.equal(r.error, 'The user did not allow app.example.com for this chat.');
+  assert.deepEqual(hub.calls.map((x) => x.cmd), ['where']);
+});
+
+test('no answer is a no, in words', async () => {
+  const hub = siteHub(); const a = asker({ answer: 'deny', reason: 'no answer' });
+  const r = await runTool(ctx([askRow()], hub, a), 'browser_read', {});
+  assert.equal(r.error, 'The user did not answer whether this chat may use app.example.com (asked for 10 minutes), so it is not allowed.');
+});
+
+test('"Always allow" is saved for that browser', async () => {
+  const hub = siteHub(); const a = asker('always'); const run = {};
+  const r = await runTool(ctx([askRow()], hub, { run, ...a }), 'browser_read', {});
+  assert.ok(r.text.includes('Hello app'));
+  assert.deepEqual(a.saved, [['chrome:Default', 'app.example.com']]);
+  await runTool(ctx([askRow({ sites: ['app.example.com'] })], hub, { run: {}, ...a }), 'browser_read', {});
+  assert.equal(a.asked.length, 1, 'a saved site is never asked');
+});
+
+test('browser_open asks before opening a new site', async () => {
+  const hub = fakeHub({ open: () => ({ tab: NEWTAB }) }); const a = asker('deny');
+  const r = await runTool(ctx([askRow()], hub, a), 'browser_open', { url: 'https://www.new.example/page' });
+  assert.equal(r.error, 'The user did not allow new.example for this chat.');
+  assert.equal(hub.calls.length, 0);
+  const b = asker('chat');
+  const ok = await runTool(ctx([askRow()], hub, b), 'browser_open', { url: 'new.example' });
+  assert.equal(b.asked[0].site, 'new.example');
+  assert.deepEqual(hub.calls.map((x) => x.cmd), ['open']);
+  assert.ok(ok.text.includes('opened tab 5'));
+  const c = asker('deny');
+  await runTool(ctx([askRow()], hub, c), 'browser_open', { url: 'http://localhost:3000/' });
+  assert.equal(c.asked.length, 0, 'a local page never asks');
+});
+
+test('a browser with asking off never asks', async () => {
+  const hub = siteHub(); const a = asker('deny');
+  const r = await runTool(ctx([askRow({ askSites: false })], hub, a), 'browser_read', {});
+  assert.ok(r.text.includes('Hello app'));
+  assert.equal(a.asked.length, 0);
+  assert.deepEqual(hub.calls.map((x) => x.cmd), ['read'], 'no where either, and no expectSite');
+  assert.equal(hub.calls[0].args.expectSite, undefined);
+});
+
+test('a local page is read without asking', async () => {
+  const local = { id: 5, title: 'Dev', url: 'http://localhost:3000/' };
+  const hub = fakeHub({ where: () => ({ tab: local }), read: () => ({ tab: local, text: 'Local', cut: false, elements: [] }) }); const a = asker('deny');
+  const r = await runTool(ctx([askRow()], hub, a), 'browser_read', {});
+  assert.ok(r.text.includes('Local'));
+  assert.equal(a.asked.length, 0);
+  assert.equal(hub.calls[1].args.expectSite, '', 'a page that never asks is still watched, so a move to a real site is refused');
+});
+
+test('a tab that moved to another site since the check is refused by the extension', async () => {
+  const hub = siteHub({ read: () => new Error('The page moved to other.example; try again.') });
+  const r = await runTool(ctx([askRow({ sites: ['app.example.com'] })], hub, asker('chat')), 'browser_read', {});
+  assert.equal(r.error, 'The page moved to other.example; try again.');
+});
+
+test('after a click moves to a new site, the read it brings waits for the OK', async () => {
+  const OTHER = { id: 5, title: 'Other', url: 'https://other.example/y' };
+  const hub = fakeHub({ where: () => ({ tab: NEWTAB }), click: () => ({ tab: OTHER, target: 'link "Go"' }), wait: () => ({ tab: OTHER, ready: true }), read: () => ({ tab: OTHER, text: 'Other site text', cut: false, elements: [] }) });
+  const a = asker('deny');
+  const r = await runTool(ctx([askRow({ sites: ['app.example.com'] })], hub, a), 'browser_click', { name: 'Go', read: true });
+  assert.equal(a.asked.length, 1);
+  assert.equal(a.asked[0].site, 'other.example');
+  assert.ok(r.text.includes('clicked'), 'the click happened and is reported');
+  assert.ok(!r.text.includes('Other site text'), 'the page was not read');
+  assert.ok(r.text.includes('The user did not allow other.example for this chat.'));
+  assert.ok(!hub.calls.some((x) => x.cmd === 'read'));
+  const b = asker('chat');
+  const ok = await runTool(ctx([askRow({ sites: ['app.example.com'] })], hub, b), 'browser_click', { name: 'Go', read: true });
+  assert.ok(ok.text.includes('Other site text'));
+});

@@ -14,6 +14,7 @@ const agy = require('./agy');
 const mixed = require('./mixed');
 const { createBrowsers } = require('./browsers/service'); // loads `ws` only when it starts: a missing package never stops the app
 const { runBrowserSetup } = require('./browsers/policy');
+const { createAskQueue } = require('./browsers/asks');
 const { findProfiles } = require('./browsers/profiles');
 const { renameMeta, staleRenames } = require('./titles');
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
@@ -813,6 +814,7 @@ function finishRun(entry, ev) {
     const m = mixed.get(entry.mixed.id); if (m) mixed.save(m);
   }
   const live = entry.live; const acct = entry.acct; const key = entry.key;
+  if (entry.asks) entry.asks.cancelAll('deny'); // what still waits for an answer is a no
   live.ask = null;
   if (runs.get(key) === entry) runs.delete(key);
   if (entry.token) { runTokens.delete(entry.token); try { fs.unlinkSync(entry.mcpFile); } catch { /* gone */ } }
@@ -868,6 +870,25 @@ function startBrowsers() {
 ipcMain.handle('browsers', () => (browsers ? browsers.state() : { rows: [], note: 'The browsers did not start; see errors.log.', codex: false }));
 ipcMain.handle('browser-connect', async (_e, id) => { if (!browsers) return { error: 'The browsers did not start.' }; try { return await browsers.connect(String(id)); } catch (e) { return { error: String(e && e.message || e) }; } });
 ipcMain.handle('browser-allow', (_e, id, on) => { if (browsers) browsers.allow(String(id), !!on); });
+ipcMain.handle('browser-ask-sites', (_e, id, on) => { if (browsers) browsers.setAskSites(String(id), !!on); });
+ipcMain.handle('browser-forget-site', (_e, id, site) => { if (browsers) browsers.forgetSite(String(id), String(site)); });
+// The app's own asks to the user (a new site; JavaScript later): one queue per run, shown in that chat's ask slot
+// (live.ask, kinds 'site' and 'js'). A Claude ask already on screen is never covered: the next one waits for it.
+function askInRun(entry, req) {
+  if (entry.done) return Promise.resolve('deny');
+  if (!entry.asks) {
+    entry.asks = createAskQueue({
+      show: function showAsk(a) {
+        if (entry.done) return;
+        if (entry.live.ask && !/^ask-/.test(String(entry.live.ask.id))) { setTimeout(() => showAsk(a), 500); return; }
+        entry.live.ask = { id: a.id, kind: a.kind, tool: a.kind === 'js' ? 'JavaScript' : 'Site', input: {}, detail: a.code || '', site: a.site || '', label: a.label || '', who: a.who || 'Claude' };
+        pushLive(entry.key); pushSessions(); askNotify(entry.key, entry.live);
+      },
+      clear: (a) => { if (entry.live.ask && entry.live.ask.id === a.id) { entry.live.ask = null; pushLive(entry.key); pushSessions(); } },
+    });
+  }
+  return entry.asks.ask(req);
+}
 
 // ---------- chats talking to each other ----------
 // What the Claude app gives its sessions (SendMessage, start_session, a report when a session it
@@ -906,7 +927,7 @@ async function bridgeTool(entry, tool, args) {
     const ck = renamed.get(entry.key) || entry.key;
     if (!browserTabs.has(ck)) browserTabs.set(ck, {});
     const who = entry.acct && entry.acct.engine === 'codex' ? { name: 'GPT', color: '#a8a4f8' } : { name: 'Claude', color: '#d97757' }; // the pointer's tag
-    return browsers.tool(browserTabs.get(ck), tool, args, who);
+    return browsers.tool(browserTabs.get(ck), tool, args, who, { ask: (req) => askInRun(entry, req) });
   }
   if (entry.toolset === 'browsers') return { error: 'Only the browser tools are open to this run.' };
   if (tool === 'list_chats') return { text: listChatsText(entry, args) };
@@ -1176,6 +1197,11 @@ ipcMain.handle('restart', (_e, whenIdle) => {
 ipcMain.handle('answer', (_e, key, id, reply = {}) => {
   let k = key; let r = runs.get(key);
   if (!r || !r.live.ask || r.live.ask.id !== id) for (const [kk, rr] of runs) if (rr.live && rr.live.ask && rr.live.ask.id === id) { k = kk; r = rr; }
+  if (r && r.live.ask && r.live.ask.id === id && (r.live.ask.kind === 'site' || r.live.ask.kind === 'js')) { // the app's own ask: { decision, answer? }
+    const kind = r.live.ask.kind;
+    const answer = reply.decision !== 'allow' ? 'deny' : kind === 'site' ? (reply.answer === 'always' ? 'always' : 'chat') : 'allow';
+    return !!(r.asks && r.asks.settle(id, answer));
+  }
   if (!r || !r.live.ask || r.live.ask.id !== id || !r.handle || !r.handle.answer) return false;
   const a = r.live.ask; const why = String(reply.message || '').trim().slice(0, 2000); let response;
   if (reply.decision === 'allow') {
@@ -1192,7 +1218,7 @@ ipcMain.handle('answer', (_e, key, id, reply = {}) => {
 });
 function askNotify(key, live) {
   if (win && win.isFocused() && view?.key === key) return;
-  const a = live.ask; const q = a.kind === 'question' ? (a.input.questions?.[0]?.question || 'A question for you') : a.kind === 'plan' ? 'A plan is waiting for your OK' : `${a.tool} is waiting for your OK`;
+  const a = live.ask; const q = a.kind === 'site' ? `${a.who} wants to use ${a.site} in ${a.label}` : a.kind === 'js' ? `${a.who} wants to run JavaScript in ${a.label}` : a.kind === 'question' ? (a.input.questions?.[0]?.question || 'A question for you') : a.kind === 'plan' ? 'A plan is waiting for your OK' : `${a.tool} is waiting for your OK`;
   if (Notification.isSupported()) {
     const n = new Notification({ title: sessions.find((x) => x.key === key)?.title || 'Chat', body: `${live.account} asks: ${q}`.slice(0, 220) });
     n.on('click', () => { win.show(); win.focus(); openChat(key); send('select', key); }); n.show();

@@ -178,3 +178,34 @@ test('inUse only counts paired browsers that are switched on', async () => {
   h.made[0].gone('chrome:Default');
   assert.equal(s.inUse(), true, 'a closed but plugged-in browser still keeps Claude in Chrome off');
 });
+
+test('asking is on by default and sites are kept per browser', async () => {
+  const { s, userData, h } = service();
+  await s.start();
+  h.made[0].hello('chrome:Default');
+  assert.equal(rowOf(s, 'chrome:Default').askSites, true);
+  assert.deepEqual(rowOf(s, 'chrome:Default').sites, []);
+  await s.connect('chrome:Default'); await s.connect('chrome:Profile 1');
+  s.allowSite('chrome:Default', 'app.example.com'); s.allowSite('chrome:Default', 'app.example.com'); s.allowSite('chrome:Default', 'b.example');
+  assert.deepEqual(rowOf(s, 'chrome:Default').sites, ['app.example.com', 'b.example'], 'no duplicates');
+  assert.deepEqual(rowOf(s, 'chrome:Profile 1').sites, []);
+  s.forgetSite('chrome:Default', 'app.example.com');
+  assert.deepEqual(rowOf(s, 'chrome:Default').sites, ['b.example']);
+  s.setAskSites('chrome:Default', false);
+  assert.equal(rowOf(s, 'chrome:Default').askSites, false);
+  assert.equal(rowOf(s, 'chrome:Profile 1').askSites, true);
+  const again = service({ userData });
+  await again.s.start();
+  assert.equal(rowOf(again.s, 'chrome:Default').askSites, false, 'kept across restarts');
+  assert.deepEqual(rowOf(again.s, 'chrome:Default').sites, ['b.example']);
+});
+
+test('the chat tool asks through the app and "Always allow" lands in the store', async () => {
+  const { s, h } = service({ hub: { answer: () => ({ tab: { id: 1, title: 'App', url: 'https://app.example.com/' }, text: 'Hi', cut: false, elements: [] }) } });
+  await s.start(); await s.connect('chrome:Default'); h.made[0].hello('chrome:Default');
+  const asked = [];
+  const r = await s.tool({}, 'browser_read', {}, { name: 'Claude' }, { ask: async (req) => { asked.push(req); return 'always'; } });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(asked[0].site, 'app.example.com');
+  assert.deepEqual(rowOf(s, 'chrome:Default').sites, ['app.example.com']);
+});

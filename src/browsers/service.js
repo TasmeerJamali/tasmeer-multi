@@ -41,7 +41,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     const e = store.profiles[p.id];
     const live = !!(hub && hub.isConnected(p.id));
     const st = !e || !e.key || (!e.seenAt && !live) ? 'new' : live ? 'connected' : e.pausedAt ? 'paused' : 'closed';
-    return { id: p.id, browser: p.browser, profile: p.name, label: labelOf(p), state: st, allowed: !e || e.allowed !== false, paired: !!(e && e.seenAt), update: st === 'connected' && older(hub.versionOf(p.id), manifest.version) };
+    return { id: p.id, browser: p.browser, profile: p.name, label: labelOf(p), state: st, allowed: !e || e.allowed !== false, paired: !!(e && e.seenAt), askSites: !e || e.askSites !== false, sites: (e && Array.isArray(e.sites)) ? [...e.sites] : [], update: st === 'connected' && older(hub.versionOf(p.id), manifest.version) };
   }
   function state() { return { rows: profiles.map(rowOf), note, codex: CODEX_BROWSER_TOOLS }; }
   const changed = () => { try { onChange(state()); } catch (e) { log('browsers: ' + e.message); } };
@@ -86,9 +86,31 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     save(); changed();
   }
 
-  async function tool(run, name, args, who) { // who: { name, color } of the chat acting (its pointer's tag)
+  // Ask before new sites (Dec 2, 2026): a switch per browser (on by default) and the sites always allowed in it
+  function setAskSites(id, on) {
+    const e = store.profiles[id];
+    if (!e) return;
+    e.askSites = !!on;
+    save(); changed();
+  }
+  function allowSite(id, site) {
+    const e = store.profiles[id];
+    if (!e || !site) return;
+    if (!Array.isArray(e.sites)) e.sites = [];
+    if (!e.sites.includes(site)) { e.sites.push(site); save(); }
+    changed();
+  }
+  function forgetSite(id, site) {
+    const e = store.profiles[id];
+    if (!e || !Array.isArray(e.sites)) return;
+    e.sites = e.sites.filter((x) => x !== site);
+    save(); changed();
+  }
+
+  // who: { name, color } of the chat acting (its pointer's tag); ask: how the app asks the user in that chat's window
+  async function tool(run, name, args, who, { ask } = {}) {
     if (note) return { error: note };
-    const r = await runTool({ hub, rows: state().rows, run, shotsDir, now, who }, name, args);
+    const r = await runTool({ hub, rows: state().rows, run, shotsDir, now, who, ask, allowAlways: allowSite }, name, args);
     if (r && r.error) {
       for (const id of [...stopped]) {
         const label = labelFor(id);
@@ -104,7 +126,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
   // no free port), chats keep Claude in Chrome rather than losing both (review, Nov 30, 2026).
   const inUse = () => !note && state().rows.some((r) => r.paired && r.allowed);
 
-  return { start, state, inUse, connect, allow, tool, stop };
+  return { start, state, inUse, connect, allow, setAskSites, allowSite, forgetSite, tool, stop };
 }
 
 module.exports = { createBrowsers, older, NO_WS };

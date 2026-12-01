@@ -39,7 +39,8 @@ async function runBatch(c, args, run) {
     lines.push(`${i + 1}. ${firstLine(last.text)}`);
     if (last.image) images.push(last.image);
     if (Array.isArray(last.images)) images.push(...last.images);
-    if (i < n - 1 && now() - start > BUDGET_MS) return { error: [...lines, `The batch ran out of time after step ${i + 1} (120 s in all).`].join('\n'), ...(images.length ? { images } : {}) };
+    // the time the user took to answer a site ask (c.pausedMs) does not count
+    if (i < n - 1 && now() - start - (c.pausedMs || 0) > BUDGET_MS) return { error: [...lines, `The batch ran out of time after step ${i + 1} (120 s in all).`].join('\n'), ...(images.length ? { images } : {}) };
   }
   const whole = WHOLE.has(nameOf(steps[n - 1].tool)) && String(last.text).includes('\n') ? '\n\n' + last.text : '';
   return { text: lines.join('\n') + whole, ...(images.length ? { images } : {}) };

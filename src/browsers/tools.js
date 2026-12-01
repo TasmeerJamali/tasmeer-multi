@@ -6,6 +6,7 @@ const path = require('path');
 const { formatRead, formatFind, clip, where } = require('./answers.js');
 const { checkUploadFiles } = require('./uploads.js');
 const { runBatch } = require('./batch.js');
+const { siteOf, mayUse, rememberForChat } = require('./sites.js');
 
 const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find', browser_hover: 'hover', browser_drag: 'drag', browser_select: 'select', browser_upload: 'upload', browser_nav: 'nav' };
 const ACTING = new Set(['click', 'hover', 'drag', 'type', 'keys', 'scroll', 'select', 'upload']); // these move the pointer, tagged with who is acting
@@ -90,16 +91,46 @@ function shotFile(dir, at, tabId) {
   return f;
 }
 
+// ---------- asking before a chat uses a new site ----------
+// A site this chat may not use yet is asked about in the chat's window (c.ask); the time spent waiting is paused time
+// for a batch (c.pausedMs). A "no" is remembered for the rest of this call, so a batch does not ask twice.
+// With no c.ask (nobody to ask) nothing is gated.
+const noSite = (site) => ({ error: `The user did not allow ${site} for this chat.` });
+async function clearSite(c, r, site) {
+  if (!site || typeof c.ask !== 'function' || mayUse(r, c.run, site)) return null;
+  if (c.denied && c.denied.has(site)) return noSite(site);
+  const clock = c.now || Date.now; const t0 = clock();
+  let a;
+  try { a = await c.ask({ kind: 'site', site, rowId: r.id, label: r.label, who: c.who && c.who.name }); }
+  finally { c.pausedMs = (c.pausedMs || 0) + Math.max(0, clock() - t0); }
+  const answer = a && typeof a === 'object' ? a.answer : a;
+  if (answer === 'chat' || answer === 'always') {
+    rememberForChat(c.run, r.id, site);
+    if (answer === 'always' && typeof c.allowAlways === 'function') c.allowAlways(r.id, site);
+    return null;
+  }
+  if (!c.denied) c.denied = new Set();
+  c.denied.add(site);
+  if (a && typeof a === 'object' && a.reason === 'no answer') return { error: `The user did not answer whether this chat may use ${site} (asked for 10 minutes), so it is not allowed.` };
+  return noSite(site);
+}
+const watching = (c, r) => typeof c.ask === 'function' && r.askSites !== false;
+
 // ---------- one tool call ----------
 // read: true (click, hover, drag, type, keys, select, nav): after the action the page settles (a started load, else 300 ms
 // without changes, at most 2 s) and the answer carries the fresh page as browser_read gives it. The one place for it.
 async function runTool(c, tool, args = {}) {
+  if (!c.run) c.run = {};
   if (tool === 'browser_batch') return runBatch(c, args || {}, runTool); // each step comes back through here
   const out = await runStep(c, tool, args);
   const after = out._after;
   if (!after) return out;
   delete out._after;
   if (!out.text) return out;
+  if (after.gate) { // the action may have taken the tab to a site this chat may not use yet: no read before the OK
+    const no = await clearSite(c, after.row, after.site);
+    if (no) return { ...out, text: out.text + '\n\n' + no.error + ' The page was not read.' };
+  }
   try {
     await after.hub.command(after.id, 'wait', { tab: after.tab, quietMs: 300, seconds: 2 }, { timeoutMs: 7000 });
     const data = await after.hub.command(after.id, 'read', { tab: after.tab }, { timeoutMs: 30000 });
@@ -108,7 +139,8 @@ async function runTool(c, tool, args = {}) {
 }
 const openedNote = (data) => (Array.isArray(data.opened) ? data.opened.map((o) => `; it opened tab ${o.id}: "${clip(o.title, 120)}" ${clip(o.url, 300)}`).join('') : '');
 
-async function runStep({ hub, rows, run, shotsDir, now = Date.now, who }, tool, args = {}) {
+async function runStep(c, tool, args = {}) {
+  let { hub, rows, run, shotsDir, now = Date.now, who } = c;
   const cmd = COMMAND[tool];
   if (!cmd) return { error: `Unknown browser tool: ${tool}` };
   args = args || {};
@@ -173,7 +205,28 @@ async function runStep({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   if (ACTING.has(cmd) && who) sent.who = who;
 
   let data;
-  const fromMemory = cmd !== 'open' && cmd !== 'close' && (args.tab === undefined || args.tab === null) && run.browserTabs.has(r.id);
+  let fromMemory = cmd !== 'open' && cmd !== 'close' && (args.tab === undefined || args.tab === null) && run.browserTabs.has(r.id);
+  const fail = (msg) => ({ error: r.update ? `${msg} (${r.label} has an older Tasmeer Multi extension; the user must click Reload on its extensions page.)` : msg });
+  const gate = watching(c, r);
+  if (gate && cmd === 'open') { const no = await clearSite(c, r, siteOf(sent.url)); if (no) return no; }
+  if (gate && cmd !== 'open' && cmd !== 'close') { // which site is the tab on now? ask first; the extension refuses if it moves meanwhile
+    const whereIs = (tab) => hub.command(r.id, 'where', { tab }, { timeoutMs: 15000 });
+    let w;
+    try { w = await whereIs(sent.tab); }
+    catch (e) {
+      const msg = String(e && e.message || e);
+      if (!(fromMemory && msg === `Tab ${sent.tab} is not open any more.`)) return fail(msg);
+      run.browserTabs.delete(r.id);
+      try { w = await whereIs('active'); } catch (e2) { return fail(String(e2 && e2.message || e2)); }
+    }
+    const wt = (w && w.tab) || {};
+    if (wt.id !== undefined && wt.id !== null) sent.tab = wt.id; // the tab that was checked is the tab that is used
+    fromMemory = false;
+    const site = siteOf(wt.url);
+    const no = await clearSite(c, r, site);
+    if (no) return no;
+    sent.expectSite = site || '';
+  }
   const timeoutMs = cmd === 'open' ? 50000 : cmd === 'wait' ? (sent.seconds + 5) * 1000 : 30000; // a page gets up to 30 s to load
   const ask = (a) => hub.command(r.id, cmd, a, { timeoutMs });
   try { data = await ask(sent); }
@@ -205,7 +258,7 @@ async function runStep({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
     return { text: `Screenshot of tab ${t.id} "${clip(t.title, 120)}" (${data.width}x${data.height}), saved at ${file}. browser_click x and y are pixels in this picture.`, image: file };
   }
   const head = `${r.label}, tab ${t.id}:`;
-  const reply = (text) => ({ text, ...(args.read === true && FRESH.has(cmd) ? { _after: { hub, id: r.id, label: r.label, tab: t.id } } : {}) });
+  const reply = (text) => ({ text, ...(args.read === true && FRESH.has(cmd) ? { _after: { hub, id: r.id, label: r.label, tab: t.id, ...(gate ? { gate: true, row: r, site: siteOf(t.url) } : {}) } } : {}) });
   const opened = openedNote(data);
   if (cmd === 'click') {
     const asked = (sent.button && sent.button !== 'left') || Number(sent.count) > 1 || !!sent.modifiers;
