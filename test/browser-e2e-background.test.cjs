@@ -16,9 +16,9 @@ async function until(fn, ms, what) { const end = Date.now() + ms; for (;;) { con
 const activeTab = () => e2e.sw.evaluate(async () => { const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }); return t.id; });
 const tabIsActive = (id) => e2e.sw.evaluate(async (i) => (await chrome.tabs.get(i)).active, id);
 // the tab the person is on: a page of its own, brought to the front
-async function personFront(tag) {
+async function personFront(tag, file = 'browser-page.html') {
   const front = await e2e.ctx.newPage();
-  await front.goto(`${e2e.site.url}/browser-page.html?t=${tag}`);
+  await front.goto(`${e2e.site.url}/${file}?t=${tag}`);
   await front.bringToFront();
   const id = await until(async () => { const id = await activeTab(); return (await e2e.sw.evaluate(async (i) => (await chrome.tabs.get(i)).url, id)).includes(`t=${tag}`) ? id : 0; }, 5000, 'the front tab');
   return { front, id };
@@ -77,6 +77,41 @@ test('show: true brings the tab to the front', { skip: SKIP }, async () => {
   const tab = Number(/showed tab (\d+)/.exec(r.text)[1]);
   assert.notEqual(before, tab);
   await until(async () => (await activeTab()) === tab, 3000, 'the tab to come to the front');
+  await tool('browser_close', { tab });
+  await front.close();
+});
+
+test('a link that opens a new tab, clicked in a background tab, leaves the persons tab in front and is reported', { skip: SKIP }, async () => {
+  const { front, id: before } = await personFront('blank-front');
+  const { tab } = await e2e.openFixture('browser-actions.html', 'blank-bg');
+  const r = await tool('browser_click', { tab, name: 'Open in new tab' });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.match(r.text, /it opened tab \d+: "/);
+  const id = Number(/it opened tab (\d+)/.exec(r.text)[1]);
+  await sleep(500);
+  assert.equal(await activeTab(), before, 'the persons tab is still in front');
+  assert.equal(await tabIsActive(id), false);
+  await tool('browser_close', { tab: id });
+  await tool('browser_close', { tab });
+  await front.close();
+});
+
+test('a tab the person opens in the same window during a chat action is neither reported nor moved', { skip: SKIP }, async () => {
+  const { front } = await personFront('mine-front', 'browser-actions.html');
+  const { tab } = await e2e.openFixture('browser-page.html', 'mine-bg');
+  const known = new Set((await e2e.sw.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.id))));
+  const waiting = tool('browser_wait', { tab, text: 'never on this page', seconds: 2 }); // the chat's action, no input
+  await sleep(500);
+  await front.click('a[target=_blank]'); // the person's own click: a new tab, in front
+  const mine = await until(async () => (await e2e.sw.evaluate(async () => (await chrome.tabs.query({})).filter((t) => t.url.includes('/second')).map((t) => t.id)))[0], 5000, 'the persons new tab');
+  assert.ok(!known.has(mine));
+  const w = await waiting;
+  assert.ok(!/opened tab/.test(w.text || ''), JSON.stringify(w));
+  await sleep(500);
+  assert.equal(await activeTab(), mine, 'the persons new tab stays in front');
+  const c = await tool('browser_click', { tab, name: 'Clicked 0' }); // a later action in the chat's tab does not claim it either
+  assert.ok(!/opened tab/.test(c.text || ''), JSON.stringify(c));
+  await tool('browser_close', { tab: mine });
   await tool('browser_close', { tab });
   await front.close();
 });

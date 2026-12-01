@@ -30,7 +30,42 @@ const started = new Map();  // tab id -> when its running command began (for the
 // The last tabs opened by another tab: { id, opener, at }. A tab is attributed to an action by its opener and the time, not by
 // cause: a tab the user (or an unrelated page script) opens from the same tab while the action runs is reported as opened by it.
 const born = [];
-chrome.tabs.onCreated.addListener((t) => { if (t.openerTabId !== undefined && t.openerTabId !== null) { born.push({ id: t.id, opener: t.openerTabId, windowId: t.windowId, at: Date.now() }); if (born.length > 50) born.shift(); } });
+// Never takes the screen when a page opens a tab: a tab that the extension's own input opened (a link with target=_blank, a
+// script's window.open) is claimed by the tab that received that input, and the tab that was in front is given back at once,
+// when the new tab is created, not after it loads. Chrome names the tab in front as the opener when the click came in a
+// background tab, so that is also taken as this tab's. Only a tab created within INPUT_MS of the extension's input in that
+// window counts: a tab the person opens (or another chat's action elsewhere) is neither reported nor moved.
+const INPUT_MS = 600;
+const fronts = new Map(); // window id -> the tab in front of it now
+const claimed = new Map(); // tab id -> { front, at }: tabs opened by our input, and who to give the front back to
+chrome.tabs.query({ active: true }).then((ts) => { for (const t of ts) if (!fronts.has(t.windowId)) fronts.set(t.windowId, t.id); }).catch(() => {});
+const recentInput = (id) => Date.now() - (lastInput.get(id) || 0) < INPUT_MS;
+function giveBack(id) {
+  const c = claimed.get(id);
+  if (c && c.front !== undefined && c.front !== id) chrome.tabs.update(c.front, { active: true }).catch(() => {});
+}
+chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+  const c = claimed.get(tabId);
+  if (c && Date.now() - c.at < 2000) { giveBack(tabId); return; } // the front stays where it was
+  fronts.set(windowId, tabId);
+});
+chrome.tabs.onCreated.addListener(async (t) => {
+  const front = fronts.get(t.windowId); const opener = t.openerTabId;
+  if (opener === undefined || opener === null) return;
+  let owner = opener;
+  if (!recentInput(opener)) { // the quirk: the click came in a background tab, and the front tab is named as the opener
+    owner = null;
+    if (opener === front) {
+      for (const [id, at] of lastInput) {
+        if (id === opener || Date.now() - at >= INPUT_MS) continue;
+        try { if ((await chrome.tabs.get(id)).windowId === t.windowId) owner = id; } catch { /* closed */ }
+      }
+    }
+  }
+  if (owner !== null && owner !== opener) { claimed.set(t.id, { front, at: Date.now() }); if (claimed.size > 50) claimed.delete(claimed.keys().next().value); if (t.active) giveBack(t.id); }
+  else if (owner === opener && recentInput(opener)) { claimed.set(t.id, { front, at: Date.now() }); if (t.active) giveBack(t.id); }
+  born.push({ id: t.id, opener: owner === null ? opener : owner, at: Date.now() }); if (born.length > 50) born.shift();
+});
 
 // ---------- the link ----------
 async function loadPairing() { const r = await fetch(chrome.runtime.getURL('pairing.json'), { cache: 'no-store' }); return r.json(); }
@@ -224,14 +259,7 @@ async function settleAfter(tabId, before) {
   const w = dialogOpens(tabId); // a dialog ends the watch at once: the page is held up by it
   try { await Promise.race([new Promise((r) => setTimeout(r, 120)), w.promise]); } finally { chrome.tabs.onUpdated.removeListener(onUpd); w.stop(); }
   const opened = [];
-  // A page in a background tab that opens a new tab gets it brought to the front by Chrome, and Chrome then names the tab that was
-  // in front as the opener: those are this action's too, and the tab that was in front is given back (never takes the screen).
-  let own = null; try { own = (await chrome.tabs.get(tabId)).windowId; } catch { /* closed */ }
-  for (const b of born.filter((x) => x.at >= since && (x.opener === tabId || (own !== null && x.windowId === own && x.opener !== undefined)))) {
-    await waitLoad(b.id, 1500);
-    try { opened.push(await tabInfo(b.id)); } catch { continue; /* closed again */ }
-    if (b.opener !== tabId) { try { if ((await chrome.tabs.get(b.id)).active) await chrome.tabs.update(b.opener, { active: true }); } catch { /* it is gone */ } }
-  }
+  for (const { id } of born.filter((b) => b.opener === tabId && b.at >= since)) { await waitLoad(id, 1500); try { opened.push(await tabInfo(id)); } catch { /* closed again */ } }
   const extra = () => ({ ...(opened.length ? { opened } : {}), ...(openDialog(tabId) ? { dialog: dialogWords(openDialog(tabId)) } : {}) });
   if (openDialog(tabId)) return { navigated: false, ...extra() };
   let t; try { t = await chrome.tabs.get(tabId); } catch { return { navigated: false, ...extra() }; }
@@ -295,7 +323,7 @@ async function open(tabId, { url, show }) {
     try { const t = await chrome.tabs.update(id, { active: true }); await chrome.windows.update(t.windowId, { focused: true }); } catch { /* the page still opened */ }
   }
   const loaded = await waitLoad(id, 30000);
-  return { tab: await tabInfo(id), loading: !loaded };
+  return { tab: await tabInfo(id), loading: !loaded, background: show !== true }; // says what it did: an older extension says nothing
 }
 async function close(tabId) { await chrome.tabs.remove(tabId); return {}; }
 // Until the tab has loaded and the page had no changes for quietMs (500 ms), the text (if any) is on it and the "gone"
