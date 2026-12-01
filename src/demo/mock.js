@@ -96,7 +96,7 @@
     theme: q.get('theme') || 'dark', readAloud: false, chrome: true, sideWidth: 300, sideHidden: state === 'hidden',
   };
   let collapsed = state === 'tucked' ? { __accounts: true } : {};
-  if (/^(dnd|dnd-test|reorder|reorder-test)$/.test(state)) { org.pinOrder = []; org.folders = []; } // a list with nothing pinned and no folders
+  if (/^(dnd|dnd-test|reorder|reorder-test|side-test|side-idle)$/.test(state)) { org.pinOrder = []; org.folders = []; } // a list with nothing pinned and no folders
 
   const tools = (list, from, step) => list.map(([name, detail], i) => ({ role: 'tool', name, detail, ts: iso(from - i * step) }));
   const md = [
@@ -268,6 +268,34 @@
       running: [{ name: 'mcp__tasmeer_multi__run_agent', detail: '3 tasks: Fix the failing upload test (test/upload.test.js) and say what caused it | Fix the failing avatar test (test/avatar.test.js) and say what caused it | Fix the failing promo banner test (test/banner.test.js) and say what caused it', id: 'run-h', at: now - 80e3 }] };
   }
   if (state === 'run-agent') Object.assign(lives['claude:desk'], { phase: 'tool', running: [{ name: 'Agent', detail: 'Check the 17 PRs for review comments nobody answered', id: 'run-1', at: now - 3 * MIN - 12e3 }], sub: { name: 'Grep', detail: '"changes requested" in reviews since Nov 20', id: 'sub-9' }, subSteps: 23 });
+  // helper agents Claude started in the background (Dec 1, 2026): 'agents' = a run going with three working and one
+  // just finished; 'agents-after' = the turn is over, two still working and one done a few seconds ago
+  const bgAgent = (id, desc, ago) => [{ role: 'tool', name: 'Agent', detail: desc, ts: iso(ago), id, agent: { desc, type: 'general-purpose', name: '', bg: false } },
+    { role: 'model', ts: iso(ago - 1e3), agentResult: { toolUseId: id, status: 'async_launched', agentId: 'aid-' + id, error: false } }]; // as Claude Code writes it: no run_in_background in the call
+  const bgDone = (id, status, ago) => ({ role: 'note', text: 'Agent finished', ts: iso(ago), task: true, toolUseId: id, taskId: 'aid-' + id, status });
+  // what the main process would say of each agent's log (agent-liveness): { procAlive, files: { agentId: ms | null } }
+  let agentLive = { procAlive: true, files: {} };
+  // what the chat's own process says each helper is doing (the 'agent-live' event, as main.js sends it): ag-3 has no live data on purpose
+  let agentTasks = null; let agentsOn = null;
+  const liveTask = (id, description, toolUses, tokens) => ({ id: 'aid-' + id, toolUseId: id, type: 'local_agent', description, lastTool: 'Bash', toolUses, tokens, ms: toolUses * 4000, status: '' });
+  if (state === 'agents') {
+    chats['claude:desk'].push(...bgAgent('ag-1', 'Review Task 9: upload retry', 2 * MIN), ...bgAgent('ag-2', 'Review Task 10: avatar crop and the banner', 100e3), ...bgAgent('ag-3', 'Check the 17 PRs for review comments nobody answered', 95e3), ...bgAgent('ag-4', 'Write the release notes draft', 90e3), bgDone('ag-4', 'failed', 15e3));
+    Object.assign(lives['claude:desk'], { startedAt: now - (2 * MIN + 14e3), steps: 7, phase: 'tool', running: [{ name: 'Bash', detail: 'npm test -- --runInBand', id: 'run-1', at: now - 47e3 }] });
+    agentsOn = { key: 'claude:desk', n: 3 };
+    agentTasks = { key: 'claude:desk', tasks: [liveTask('ag-1', 'Running npm test -- test/upload.test.js --repeat 20', 5, 31200), liveTask('ag-2', 'Editing src/avatar-crop.js and the banner stylesheet and then rerunning every one of the affected tests', 3, 22800)] };
+  }
+  if (state === 'agents-after') {
+    chats['claude:long'].push(...bgAgent('ag-1', 'Review Task 9: upload retry', 5 * MIN), ...bgAgent('ag-2', 'Review Task 10: avatar crop and the banner', 4 * MIN), ...bgAgent('ag-3', 'Check the 17 PRs for review comments nobody answered', 3 * MIN), bgDone('ag-3', 'completed', 12e3));
+    agentLive = { procAlive: false, files: { 'aid-ag-1': now - 4e3, 'aid-ag-2': now - 9e3 } };
+    agentsOn = { key: 'claude:long', n: 2 };
+    agentTasks = { key: 'claude:long', tasks: [liveTask('ag-1', 'Running Sleep for 30 seconds', 4, 18579), liveTask('ag-2', 'Reading test/banner.test.js', 1, 9200)] };
+  }
+  if (state === 'agents-quiet') { // one agent working, one that nobody has heard from for 25 minutes, one done
+    chats['claude:long'].push(...bgAgent('ag-1', 'Review Task 9: upload retry', 40 * MIN), ...bgAgent('ag-2', 'Review Task 10: avatar crop and the banner', 4 * MIN), ...bgAgent('ag-3', 'Check the 17 PRs for review comments nobody answered', 3 * MIN), bgDone('ag-3', 'completed', 12e3));
+    agentLive = { procAlive: false, files: { 'aid-ag-1': now - 25 * MIN, 'aid-ag-2': now - 3e3 } };
+    agentsOn = { key: 'claude:long', n: 1 };
+  }
+  if (agentsOn) Object.assign(sessions.find((x) => x.key === agentsOn.key), { agents: agentsOn.n });
   // messages waiting for a chat to be free (yours, and another chat's)
   const queues = state === 'chat-working' || state === 'now' || state === 'run-think' || state === 'run-agent' ? { 'claude:desk': [
     { id: 'q-you', text: 'also add the release date to the page', by: 'you', from: null, at: now - 2 * MIN },
@@ -319,7 +347,7 @@
 
   // ---------- what the app asks for ----------
   if (state === 'empty') { accounts = []; sessions = []; }
-  const START = { 'browser-chat': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice' }[state] || 'claude:long';
+  const START = { 'browser-chat': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice' }[state] || 'claude:long';
   let firstOpen = true; let view = null;
   function open(key) {
     if (firstOpen && key === 'new') key = START;
@@ -404,20 +432,21 @@
   window.multi = {
     onAccounts: on('accounts'), onSessions: on('sessions'), onView: on('view'), onAppend: on('append'), onPrepend: on('prepend'),
     onLive: on('live'), onPrefs: on('chat-prefs'), onAsk: on('ask'), onSelect: on('select'), onCollapsed: on('collapsed'),
-    onCommands: on('commands'), onUsageDone: on('usage-done'), onOrg: on('org'), onQueue: on('queue'),
+    onCommands: on('commands'), onUsageDone: on('usage-done'), onOrg: on('org'), onQueue: on('queue'), onAgentLive: on('agent-live'),
     sendNow: (k, t) => { const l = lives[k]; if (l && !l.done) { l.said = [...(l.said || []), { text: t, at: Date.now(), taken: false }]; (window.__sentNow ||= []).push(t); emit('live', { key: k, live: { ...l } }); return Promise.resolve('sent-now'); } return window.multi.send(k, t); },
     queueSendNow: (k, id) => { const q = queues[k] || []; const i = q.findIndex((x) => x.id === id); if (i < 0) return Promise.resolve(null); const [it] = q.splice(i, 1); emit('queue', { key: k, items: q.slice() }); return window.multi.sendNow(k, it.text); },
+    agentLiveness: (key, ids) => Promise.resolve({ procAlive: agentLive.procAlive, files: Object.fromEntries((ids || []).map((x) => [x, x in agentLive.files ? agentLive.files[x] + (Date.now() - now) : null])) }), // the demo's clock moves on with the page
     unqueue: (key, id) => { const q = queues[key] || []; const i = q.findIndex((x) => x.id === id); if (i < 0) return Promise.resolve(null); const [it] = q.splice(i, 1); emit('queue', { key, items: q.slice() }); (window.__unqueued ||= []).push(id); return Promise.resolve(it.by === 'you' ? it.text : ''); },
     refreshUsage: async () => { await wait(1200); for (const a of accounts) if (a.usage) a.usage = { ...a.usage, at: Date.now(), failedAt: undefined }; emit('accounts', { accounts }); emit('usage-done', true); },
     commands: () => Promise.resolve(commands),
     organise, chatMenu: () => {}, folderMenu: () => {}, markAllRead: () => {}, deleteChat: () => {},
     voiceType: () => {}, speakLast: () => {}, stopSpeaking: () => {}, exportChat: () => {},
-    init: () => { emit('accounts', { accounts }); emit('org', JSON.parse(JSON.stringify(org))); emit('sessions', sessions); emit('collapsed', collapsed); return Promise.resolve(true); },
+    init: () => { emit('accounts', { accounts }); emit('org', JSON.parse(JSON.stringify(org))); emit('sessions', sessions); emit('collapsed', collapsed); if (agentTasks) setTimeout(() => emit('agent-live', agentTasks), 250); return Promise.resolve(true); },
     open, more: () => { emit('prepend', { key: view.key, items: older, more: false }); return Promise.resolve(); },
     setPrefs: (k, patch) => { calls('setPrefs', [k, patch]); return setPrefs(k, patch); }, setCollapsed: (c) => { collapsed = c; return Promise.resolve(); },
     pickFolder: () => {}, reveal: () => {}, send: (k, t) => Promise.race([send(k, t), wait(20)]).then((x) => x || 'sent'),
     saveAttachment: (name) => Promise.resolve(HOME + '\\AppData\\Roaming\\Tasmeer Multi\\attachments\\' + Date.now() + '-3f9c2a-' + name),
-    pathOf: () => '', stop: () => {}, addAccount: () => {}, accountMenu: () => {}, renameAccount: () => {}, openExternal: () => {},
+    pathOf: () => '', stop: (k) => { (window.__stopped ||= []).push(k); }, addAccount: () => {}, accountMenu: () => {}, renameAccount: () => {}, openExternal: () => {},
     // your answer to what a run asked: recorded for the tests, and the card goes away like in the app
     answer: (key, id, reply) => {
       (window.__answers ||= []).push({ key, id, ...reply });
@@ -576,7 +605,7 @@
       const r = {}; const key = 'claude:long'; const shown = () => !!document.querySelector('#log .msg.user.pending');
       lives[key] = { user: '/release-desk run this end to end', text: '', account: 'main@example.com', startedAt: Date.now() - 1000, steps: 0, step: null, phase: 'starting', running: [] };
       emit('live', { key, live: { ...lives[key] } }); await wait(120);
-      r.bubbleAtSend = shown(); r.dotsAtSend = !!document.querySelector('#log .typing');
+      r.bubbleAtSend = shown(); r.dotsAtSend = !!document.querySelector('#log .activity .live-mark'); /* the working mark (it replaced the three dots) */
       emit('append', { key, items: [{ role: 'tool', name: 'Bash', detail: 'node scripts/orphan-sweep.cjs', ts: new Date().toISOString(), id: 'p1' }] }); await wait(120);
       const st = { name: 'Bash', detail: 'node scripts/orphan-sweep.cjs --prs 17', id: 'p1', at: Date.now() };
       lives[key] = { ...lives[key], startedAt: Date.now() - 31 * MIN - 1000, steps: 112, step: st, running: [st], phase: 'tool' }; emit('live', { key, live: { ...lives[key] } }); await wait(120);
@@ -885,6 +914,34 @@
       await wait(250);
       $('.dnd-target').dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
     },
+    // the chat list between updates (Dec 1, 2026): rows kept when nothing about them changed, a redraw held back while a button is down
+    'side-idle': () => { window.__sideBump = (key, on) => { sessions.find((x) => x.key === key).running = on; emit('sessions', sessions); }; }, // for tools/side-click-probe.cjs (real mouse input)
+    'side-test': async () => {
+      const r = {}; const rows = () => new Map([...document.querySelectorAll('#chats .chat')].map((x) => [x.dataset.key, x]));
+      const heads = () => [...document.querySelectorAll('#chats > *')];
+      STEPS['side-idle']();
+      const a = rows(); const ha = heads();
+      renderSide(); // a redraw with nothing changed
+      const b = rows(); r.sameRows = a.size > 5 && [...a].every(([k, n]) => b.get(k) === n);
+      r.sameChildren = ha.length === heads().length && ha.every((n, i) => heads()[i] === n);
+      window.__sideBump('claude:g5', true); await wait(80); // one chat starts working
+      const c = rows(); r.changedRowRebuilt = c.get('claude:g5') !== a.get('claude:g5') && c.get('claude:g5').classList.contains('working');
+      r.othersKept = [...a].filter(([k]) => k !== 'claude:g5').every(([k, n]) => c.get(k) === n);
+      const box = $('#chats'); box.scrollTop = 40; const sc = box.scrollTop; renderSide(); r.scrollKept = sc > 0 ? box.scrollTop === sc : null;
+      // one chat jumps to the top (its time changed): rows that did not move must stay attached the whole time (never detached and re-attached)
+      { const order0 = [...rows().keys()]; const last = sessions.find((x) => x.key === order0[order0.length - 1]); const removed = []; const mo = new MutationObserver((ms) => { for (const m of ms) for (const n of m.removedNodes) removed.push(n); }); mo.observe($('#chats'), { childList: true });
+        const before = rows(); sessions.splice(sessions.indexOf(last), 1); sessions.unshift(last); last.updated = Date.now() + 60000; emit('sessions', sessions); /* the newest chat is first, as in the real list */ await wait(80); mo.disconnect();
+        const after = rows(); const moved = [...after.keys()][0] === last.key;
+        r.movedToTop = moved; r.removedCount = removed.length; r.unmovedNotDetached = [...before].filter(([k]) => k !== last.key).every(([k, n]) => after.get(k) === n && !removed.includes(n)); }
+      // a button is down on a row while its chat changes: the row is not replaced until the button is up
+      const g3 = c.get('claude:g3'); g3.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
+      window.__sideBump('claude:g3', true); await wait(80);
+      r.heldWhileDown = c.get('claude:g3').isConnected && rows().get('claude:g3') === g3 && !g3.classList.contains('working');
+      g3.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1 })); await wait(80);
+      r.updatedAfterUp = rows().get('claude:g3') !== g3 && rows().get('claude:g3').classList.contains('working');
+      window.__sideBump('claude:g3', false); window.__sideBump('claude:g5', false); await wait(80);
+      window.__sideResult = r; console.log('SIDE ' + JSON.stringify(r));
+    },
     // the whole drag and drop story, checked step by step: results in window.__dndResult
     'dnd-test': async () => {
       const r = {}; const ev = (node, type, dt) => node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
@@ -900,7 +957,7 @@
       sessions.find((x) => x.key === 'claude:g5').running = true; emit('sessions', sessions); // a list update arrives mid-drag
       const dt2 = new DataTransfer(); const row2 = $('.chat[data-key="claude:g7"]'); ev(row2, 'dragstart', dt2); await wait(60);
       sessions.find((x) => x.key === 'claude:g5').running = false; emit('sessions', sessions);
-      r.rowSurvivedUpdate = row2.isConnected; ev(row2, 'dragend', dt2); await wait(80); r.redrawnAfter = !row2.isConnected;
+      r.rowSurvivedUpdate = row2.isConnected; ev(row2, 'dragend', dt2); await wait(80); r.redrawnAfter = row2.isConnected && !row2.classList.contains('dragging') && !$('#chats').classList.contains('dnd'); // the held-back redraw ran (the row is kept: nothing about it changed)
       const files = new DataTransfer(); files.items.add(new File(['hello'], 'notes.txt', { type: 'text/plain' }));
       ev($('#side'), 'dragover', files); ev($('#side'), 'drop', files); await wait(300); // a file let go over the sidebar
       r.attachedFromSidebar = [...document.querySelectorAll('.file-chip .file-name')].map((x) => x.textContent);

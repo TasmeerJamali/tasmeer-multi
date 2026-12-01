@@ -99,7 +99,13 @@ function toolItem(c, ts) {
   // the user's own browsers (Nov 30, 2026): what the step did, and on what
   const bt = /tasmeer_multi(?:__|\.)(browser_[a-z]+)$/.exec(String(c.name || ''));
   if (bt && BROWSER_STEP[bt[1]]) return { role: 'tool', name: BROWSER_STEP[bt[1]], detail: browserDetail(bt[1], inp), ts, id: c.id || '' };
-  return { role: 'tool', name: c.name, detail: toolDetail(inp), ts, id: c.id || '' };
+  const it = { role: 'tool', name: c.name, detail: toolDetail(inp), ts, id: c.id || '' };
+  // a helper agent Claude started (every Agent call: Claude Code 2.1 runs them in the background unless told not to,
+  // and the flag is often absent) or woke (SendMessage): kept so the chat can show which ones are working
+  // (src/agents.js). Whether it went to the background is in the call's result (agentResult, below).
+  if (c.name === 'Agent' || c.name === 'Task') it.agent = { desc: clip(String(inp.description || inp.subagent_type || 'Helper agent'), 120), type: String(inp.subagent_type || ''), name: inp.name ? String(inp.name) : '', bg: inp.run_in_background === true };
+  else if (c.name === 'SendMessage' && inp.to) it.agent = { send: true, to: String(inp.to) };
+  return it;
 }
 const BROWSER_STEP = { browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page', browser_find: 'Find on page', browser_hover: 'Hover', browser_drag: 'Drag', browser_select: 'Choose option', browser_upload: 'Upload file', browser_nav: 'Back, forward, reload', browser_dialog: 'Answer dialog', browser_console: 'Console messages', browser_network: 'Network requests', browser_js: 'Run JavaScript', browser_batch: 'Several steps' };
 function browserDetail(tool, inp) {
@@ -127,7 +133,7 @@ function taskNote(t, ts) {
   const sum = pick('summary'); const status = pick('status');
   let text = sum ? clip(sum.replace(/\s+/g, ' '), 200) : 'A background task finished and reported back';
   if (status && !/^completed$/i.test(status) && !text.toLowerCase().includes(status.toLowerCase())) text += ' (' + clip(status, 40) + ')';
-  return { role: 'note', text, ts, task: true };
+  return { role: 'note', text, ts, task: true, toolUseId: pick('tool-use-id'), taskId: pick('task-id'), status: status.toLowerCase() };
 }
 const resultText = (x) => (typeof x.content === 'string' ? x.content : Array.isArray(x.content) ? x.content.map((y) => y.text || '').join('') : '');
 // Your answer to AskUserQuestion comes back as its tool result: "...answered: "Q"="A", "Q2"="B"..."
@@ -144,6 +150,20 @@ function answeredItem(content, ts) {
     if (x.is_error && /^The user skipped this question/.test(t)) return { role: 'answered', pairs: [], skipped: true, ts };
   }
   return null;
+}
+// What came back for an Agent or SendMessage call: Claude Code saves it as a tool result with toolUseResult
+// { status: 'async_launched' | 'completed', agentId, ... } (is_error when the call did not start). Kept as a
+// role 'model' item, which the message list skips, so src/agents.js can pair it with its call by id.
+function agentResults(content, tur, ts) {
+  if (!Array.isArray(content)) return [];
+  const blocks = content.filter((x) => x && x.type === 'tool_result' && x.tool_use_id); const o = tur && typeof tur === 'object' && !Array.isArray(tur) ? tur : null; const out = [];
+  for (const x of blocks) {
+    const error = !!x.is_error; const text = resultText(x);
+    const agentId = (blocks.length === 1 && o && typeof o.agentId === 'string' ? o.agentId : '') || (/(?:^|\n)agentId:\s*([\w-]{4,64})/.exec(text) || [])[1] || '';
+    const status = blocks.length === 1 && o && typeof o.status === 'string' ? o.status : '';
+    if (error || agentId || status) out.push({ role: 'model', agentResult: { toolUseId: String(x.tool_use_id), status, agentId, error }, ts });
+  }
+  return out;
 }
 function normalize(engine, e) {
   const out = [];
@@ -170,11 +190,15 @@ function normalize(engine, e) {
     if (e.type === 'user' && e.message) {
       const c = e.message.content;
       const ans = answeredItem(c, ts); if (ans) { out.push(ans); return out; }
+      const ar = agentResults(c, e.toolUseResult, ts); if (ar.length) { out.push(...ar); return out; }
       const cu = stripCatchUp(claudeText(c)); const raw = cu.text; const cmd = commandText(raw); const t = cmd || raw;
       if (t && (cmd || !isNoise(t)) && !(Array.isArray(c) && c.some((x) => x.type === 'tool_result'))) out.push({ role: 'user', text: t, ts, via: VIA[e.entrypoint] || e.entrypoint || '', ...(cu.caughtUp ? { caughtUp: true } : {}) });
     } else if (e.type === 'assistant' && e.message) {
       for (const c of e.message.content || []) {
-        if (c.type === 'text' && c.text && c.text.trim()) out.push({ role: 'assistant', text: c.text, ts, model: e.message.model });
+        // Claude Code's own line when a turn is cut off ("No response requested.", model "<synthetic>") is not the chat's answer.
+        // Only that exact text is the stopped note: other <synthetic> entries (a rate limit, a spend limit) keep their words.
+        if (c.type === 'text' && c.text && c.text.trim() === 'No response requested.' && e.message.model === '<synthetic>') out.push({ role: 'stopped', ts });
+        else if (c.type === 'text' && c.text && c.text.trim()) out.push({ role: 'assistant', text: c.text, ts, model: e.message.model });
         else if (c.type === 'thinking' && c.thinking && c.thinking.trim()) out.push({ role: 'thinking', text: c.thinking.slice(0, 20000), ts }); // shown folded, like the Claude app
         else if (c.type === 'tool_use') out.push(toolItem(c, ts));
       }
@@ -440,4 +464,14 @@ function lastTalk(engine, file, mtime) {
   return at;
 }
 
-module.exports = { lastTalk, rename, readAll, claudeModelsSeen, list, readBefore, readAfter, findFile, loadCache, saveCache, toolItem };
+// When each helper agent's own log last grew (ms), or null when it has none: Claude Code writes it to
+// <folder of the chat file>/<session id>/subagents/agent-<agentId>.jsonl for as long as the agent works.
+function agentLogTimes(file, ids) {
+  const dir = path.join(path.dirname(file), path.basename(file, '.jsonl'), 'subagents'); const out = {};
+  for (const id of ids || []) {
+    if (!/^[\w-]{1,64}$/.test(String(id))) continue;
+    try { out[id] = fs.statSync(path.join(dir, 'agent-' + id + '.jsonl')).mtimeMs; } catch { out[id] = null; }
+  }
+  return out;
+}
+module.exports = { agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, readBefore, readAfter, findFile, loadCache, saveCache, toolItem, normalize };

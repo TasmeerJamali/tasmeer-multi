@@ -94,36 +94,46 @@ function endDrag() {
   if (!drag && !$('#chats').classList.contains('dnd')) return;
   drag = null; clearDrop(); $('#chats').classList.remove('dnd');
   document.querySelectorAll('.chat.dragging').forEach((x) => x.classList.remove('dragging'));
-  if (sideDirty) { sideDirty = false; renderSide(); }
+  if (sideDirty) renderSide();
 }
 document.addEventListener('dragend', endDrag, true);
 document.addEventListener('mousemove', (e) => { if (drag && !e.buttons) endDrag(); }); // a drag that ended without telling us
 
-function chatRow(s, where) {
+// Everything one chat row shows, as one string: the row is rebuilt only when this changes (Dec 1, 2026).
+function chatFacts(s, where) {
   const mt = metaOf(s.key);
   const working = !!(s.running || s.active);
   const done = !working && !!s.done;
   const draft = hasDraft(s.key); draftShown.set(s.key, draft); // something typed or attached here and not sent
+  const p = project(s.cwd);
+  const tip = [
+    titleOf(s),
+    `${ENGINE_NAME[s.engine] || s.engine} chat in ${p.name}${p.tree ? ' (worktree ' + p.tree + ')' : ''}`,
+    s.cwd,
+    s.agents > 0 ? `${s.agents} helper agent${s.agents === 1 ? '' : 's'} working in the background.` : '',
+    working ? 'Working right now.' : done ? 'Finished while you were away.' : 'Last message ' + when(s.updated) + '.',
+    draft ? 'Unsent message saved here.' : '',
+    s.archivedFile ? 'Its history file was moved to the archive folder.' : '',
+    'Right-click: pin, star, rename, folders, delete. Drag to move.',
+  ].filter(Boolean).join('\n');
+  const fresh = done && freshDone[s.key] && performance.now() - freshDone[s.key] < 1700 ? freshDone[s.key] : 0; // the done dot's one-time spring
+  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, !!mt.star, !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0]);
+  return { mt, working, done, draft, tip, sig };
+}
+function chatRow(s, where, facts = chatFacts(s, where)) {
+  const { mt, working, done, draft } = facts;
   const b = el('button', 'chat' + (cur && s.key === cur.key ? ' on' : '') + (working ? ' working' : '') + (done ? ' done' : ''));
   b.type = 'button'; b.draggable = true; b.dataset.key = s.key; b.dataset.where = where;
   b.append(el('span', 'emark ' + s.engine), el('span', 'tt', titleOf(s)));
   const right = el('span', 'right');
+  if (s.agents > 0) { const ag = el('span', 'ag-mark'); ag.append(el('i', 'ag-pulse'), el('span', null, `${s.agents} agent${s.agents === 1 ? '' : 's'}`)); right.append(ag); } // helper agents working in the background
   if (s.archivedFile) { const a = el('span', 'arch'); a.append(iconEl('archive', 13)); right.append(a); }
   if (mt.star) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
   if (s.asking) { const q = el('span', 'ask-dot', '?'); q.title = 'Waiting for your answer'; right.append(q); }
   else if (working) { const eq = el('span', 'eq'); for (const o of [-200, -500, -800]) eq.append(inPhase(el('i'), 900, o)); right.append(eq); }
   else { if (done) right.append(doneDot(s.key)); right.append(draft ? el('span', 'draft-mark', 'Draft') : el('span', 'when', ago(s.updated))); }
   b.append(right);
-  const p = project(s.cwd);
-  b.title = [
-    titleOf(s),
-    `${ENGINE_NAME[s.engine] || s.engine} chat in ${p.name}${p.tree ? ' (worktree ' + p.tree + ')' : ''}`,
-    s.cwd,
-    working ? 'Working right now.' : done ? 'Finished while you were away.' : 'Last message ' + when(s.updated) + '.',
-    draft ? 'Unsent message saved here.' : '',
-    s.archivedFile ? 'Its history file was moved to the archive folder.' : '',
-    'Right-click: pin, star, rename, folders, delete. Drag to move.',
-  ].filter(Boolean).join('\n');
+  b.title = facts.tip;
   b.onclick = () => select(s.key);
   b.oncontextmenu = (e) => { e.preventDefault(); M.chatMenu(s.key); };
   b.ondragstart = (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.key); startDrag(s.key, b); };
@@ -172,16 +182,42 @@ function newDraftMark() {
   if (on && !m) { m = el('span', 'draft-mark', 'Draft'); b.insertBefore(m, kb); } else if (!on && m) m.remove();
   if (kb) kb.hidden = on;
 }
+// The list is kept between updates (Dec 1, 2026). Updates arrive every few seconds while anything works, and
+// emptying the list replaced the row under the pointer: its hover flickered, its tooltip reset, and a click whose
+// press and release fell either side of the rebuild never fired. Now each row, group head and button is kept with
+// a signature of what it shows; an update reuses the element when the signature matches and builds a new one only
+// when it changed, and a redraw waits while a pointer button is down inside the list.
+const sideCache = new Map(); // id -> { sig, node }
+let sideNext = null; // the ids kept by the render in progress
+function kept(id, sig, build) {
+  let c = sideCache.get(id);
+  if (!c || c.sig !== sig) { c = { sig, node: build() }; sideCache.set(id, c); }
+  sideNext.add(id); return c.node;
+}
+let pointerDown = false; // a mouse button is down inside the list
+document.addEventListener('pointerdown', (e) => { if (e.target.closest && e.target.closest('#chats')) pointerDown = true; }, true);
+const pointerUp = () => { if (!pointerDown) return; pointerDown = false; if (sideDirty && !drag) setTimeout(() => { if (sideDirty && !pointerDown && !drag) renderSide(); }, 0); }; // after the click has fired
+document.addEventListener('pointerup', pointerUp, true);
+document.addEventListener('pointercancel', pointerUp, true);
+window.addEventListener('blur', () => pointerUp()); // the window lost focus with a button down: never leave the list frozen
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') pointerUp(); });
+document.addEventListener('mousemove', (e) => { if (pointerDown && !e.buttons) pointerUp(); }); // a release we never heard (outside the window)
 function renderSide() {
-  if (drag) { sideDirty = true; return; }
+  if (drag || pointerDown) { sideDirty = true; return; }
+  sideDirty = false;
   newDraftMark();
-  const box = $('#chats'); const keep = box.scrollTop; box.textContent = '';
+  const box = $('#chats'); const keep = box.scrollTop; sideNext = new Set(); const nodes = [];
+  const add = (n) => { nodes.push(n); return n; };
+  const rowFor = (s, where) => { const f = chatFacts(s, where); return kept('r:' + s.key, f.sig, () => chatRow(s, where, f)); };
+  const headFor = (id, name, count, opts) => kept('h:' + id, JSON.stringify([id, name, count, !!collapsed[id], opts.icon || '', opts.title || '', !!opts.menu]), () => groupHead(id, name, count, opts));
   // the drop targets a dragged chat needs, shown only while dragging (stays at the top as the list scrolls)
-  const bar = el('div', 'dnd-bar');
-  const pinT = el('div', 'dnd-target'); pinT.append(iconEl('pin', 14), el('span', null, 'Pin')); pinT.title = 'Drop a chat here to pin it';
-  const folderT = el('div', 'dnd-target'); folderT.append(iconEl('folder', 14), el('span', null, 'New folder')); folderT.title = 'Drop a chat here to start a new folder with it';
-  bar.append(dropTarget(pinT, (k) => M.organise({ kind: 'move', key: k, to: 'pinned' })), dropTarget(folderT, (k) => askFolder(k)));
-  box.append(bar);
+  add(kept('bar', '', () => {
+    const bar = el('div', 'dnd-bar');
+    const pinT = el('div', 'dnd-target'); pinT.append(iconEl('pin', 14), el('span', null, 'Pin')); pinT.title = 'Drop a chat here to pin it';
+    const folderT = el('div', 'dnd-target'); folderT.append(iconEl('folder', 14), el('span', null, 'New folder')); folderT.title = 'Drop a chat here to start a new folder with it';
+    bar.append(dropTarget(pinT, (k) => M.organise({ kind: 'move', key: k, to: 'pinned' })), dropTarget(folderT, (k) => askFolder(k)));
+    return bar;
+  }));
   const q = query.toLowerCase();
   const match = (s) => (filter === 'all' || filter === 'star' || filter === 'archived' || s.engine === filter || (s.engine === 'mixed' && (s.engines || []).includes(filter)))
     && (filter !== 'star' || metaOf(s.key).star)
@@ -194,29 +230,36 @@ function renderSide() {
   // Pinned (in your order)
   const pinned = org.pinOrder.map((k) => byKey.get(k)).filter(Boolean);
   if (pinned.length) {
-    box.append(groupHead('__pinned', 'Pinned', pinned.length, { icon: 'pin', dropTo: 'pinned', title: 'Drag chats here to pin them' }));
-    if (!collapsed.__pinned) for (const s of pinned) box.append(chatRow(s, 'pinned'));
+    add(headFor('__pinned', 'Pinned', pinned.length, { icon: 'pin', dropTo: 'pinned', title: 'Drag chats here to pin them' }));
+    if (!collapsed.__pinned) for (const s of pinned) add(rowFor(s, 'pinned'));
     for (const s of pinned) placed.add(s.key);
   }
   // Your folders (in your order)
   for (const f of org.folders) {
     const items = f.order.map((k) => byKey.get(k)).filter(Boolean).filter((s) => !placed.has(s.key));
-    box.append(groupHead('__f_' + f.id, f.name, items.length, { icon: 'folder', dropTo: f.id, menu: () => M.folderMenu(f.id), title: 'Your folder. Drag chats in; right-click to rename or delete.' }));
-    if (!collapsed['__f_' + f.id]) for (const s of items) box.append(chatRow(s, f.id));
+    add(headFor('__f_' + f.id, f.name, items.length, { icon: 'folder', dropTo: f.id, menu: () => M.folderMenu(f.id), title: 'Your folder. Drag chats in; right-click to rename or delete.' }));
+    if (!collapsed['__f_' + f.id]) for (const s of items) add(rowFor(s, f.id));
     for (const s of items) placed.add(s.key);
   }
   // Everything else: one flat list (no project groups), newest first or in your own order.
   const rest = orderFlat(list.filter((s) => !placed.has(s.key)));
   if ((pinned.length || org.folders.length || org.listOrder) && rest.length) {
-    const lab = el('div', 'list-label'); lab.append(el('span', null, 'Chats'));
-    if (org.listOrder) { const b = el('button', 'list-sort', 'Sort by newest'); b.type = 'button'; b.title = 'Put the chats in newest-first order once. After that they stay where they are: nothing moves unless you drag it.'; b.onclick = () => M.organise({ kind: 'sort', mode: 'recent' }); lab.append(b); }
-    box.append(lab);
+    add(kept('label', String(!!org.listOrder), () => {
+      const lab = el('div', 'list-label'); lab.append(el('span', null, 'Chats'));
+      if (org.listOrder) { const b = el('button', 'list-sort', 'Sort by newest'); b.type = 'button'; b.title = 'Put the chats in newest-first order once. After that they stay where they are: nothing moves unless you drag it.'; b.onclick = () => M.organise({ kind: 'sort', mode: 'recent' }); lab.append(b); }
+      return lab;
+    }));
   }
   const limit = flatLimit || (q || filter === 'star' ? 1e9 : 80);
-  for (const s of rest.slice(0, limit)) box.append(chatRow(s, 'project'));
-  if (rest.length > limit) { const m = el('button', 'more-in', `Show ${rest.length - limit} more`); m.type = 'button'; m.onclick = () => { flatLimit = limit + 200; renderSide(); }; box.append(m); }
-  if (!list.length) box.append(el('div', 'side-empty', sessions.length ? (filter === 'star' ? 'No starred chats yet. Right-click a chat to star it.' : filter === 'archived' ? 'Nothing archived.' : 'No chats match.') : 'Reading your chats...'));
-  const nf = el('button', 'more-in newf'); nf.type = 'button'; nf.append(iconEl('plus', 14), document.createTextNode('New folder')); nf.onclick = () => askFolder(); box.append(dropTarget(nf, (k) => askFolder(k)));
+  for (const s of rest.slice(0, limit)) add(rowFor(s, 'project'));
+  if (rest.length > limit) add(kept('more', rest.length + '|' + limit, () => { const m = el('button', 'more-in', `Show ${rest.length - limit} more`); m.type = 'button'; m.onclick = () => { flatLimit = limit + 200; renderSide(); }; return m; }));
+  if (!list.length) { const msg = sessions.length ? (filter === 'star' ? 'No starred chats yet. Right-click a chat to star it.' : filter === 'archived' ? 'Nothing archived.' : 'No chats match.') : 'Reading your chats...'; add(kept('empty', msg, () => el('div', 'side-empty', msg))); }
+  add(kept('newf', '', () => { const nf = el('button', 'more-in newf'); nf.type = 'button'; nf.append(iconEl('plus', 14), document.createTextNode('New folder')); nf.onclick = () => askFolder(); return dropTarget(nf, (k) => askFolder(k)); }));
+  for (const id of [...sideCache.keys()]) if (!sideNext.has(id)) sideCache.delete(id); // gone from the list
+  // reused rows are placed, not rebuilt; when nothing moved the list is left alone (moving a row restarts its animation)
+  // only nodes that are out of place are moved; the rest stay attached (detaching a row restarts its animation and drops focus)
+  nodes.forEach((n, i) => { if (box.children[i] !== n) box.insertBefore(n, box.children[i] || null); });
+  while (box.children.length > nodes.length) box.lastElementChild.remove();
   box.scrollTop = keep;
   renderAccounts();
   renderBrowsers();
@@ -287,38 +330,6 @@ function renderSeats() {
 
 // ---------- the chat ----------
 const fmtDur = (ms) => { const s = Math.round(ms / 1000); if (s < 60) return s + 's'; const m = Math.round(s / 60); return m < 60 ? m + 'm' : `${Math.floor(m / 60)}h ${m % 60}m`; };
-const tsOf = (it) => { const t = it && it.ts ? new Date(it.ts).getTime() : NaN; return Number.isFinite(t) ? t : null; };
-function groupItems(items) {
-  // user bubbles, and one assistant block for everything between two user messages
-  const out = []; let block = null; let lastT = null;
-  for (const it of items) {
-    if (it.role === 'model') continue;
-    const t = tsOf(it);
-    if (it.role === 'note') { block = null; out.push({ kind: 'note', text: it.text, ts: it.ts, voice: !!it.voice }); }
-    else if (it.role === 'user') { block = null; out.push({ kind: 'user', text: it.text, ts: it.ts, via: it.via, midRun: !!it.midRun, caughtUp: !!it.caughtUp }); }
-    else {
-      if (!block) { block = { kind: 'assistant', parts: [], who: it.who || null }; out.push(block); }
-      else if (it.who && block.who && it.who.engine !== block.who.engine) { block = { kind: 'assistant', parts: [], who: it.who }; out.push(block); } // the other engine took over
-      if (it.ts) block.ts = it.ts;
-      const last = block.parts[block.parts.length - 1];
-      if (it.role === 'tool' || it.role === 'thinking') { // thinking folds in with the steps around it
-        const x = it.role === 'thinking' ? { thinking: true, text: it.text, ts: it.ts } : it;
-        if (last && last.kind === 'tools') { last.list.push(x); if (t) last.end = t; }
-        else block.parts.push({ kind: 'tools', list: [x], start: lastT, end: t || lastT });
-      } else {
-        if (last && last.kind === 'tools' && t) last.end = t; // whatever comes after the steps closes them
-        if (it.role === 'relay') block.parts.push({ kind: 'relay', relay: it });
-        else if (it.role === 'files') block.parts.push({ kind: 'files', files: it.files, caption: it.caption });
-        else if (it.role === 'ask') block.parts.push({ kind: 'ask', questions: it.questions });
-        else if (it.role === 'answered') { const q = [...block.parts].reverse().find((p) => p.kind === 'ask' && !p.answered); if (q) q.answered = it; else block.parts.push({ kind: 'ask', questions: [], answered: it }); }
-        else if (it.role === 'plan') block.parts.push({ kind: 'plan', text: it.text });
-        else block.parts.push({ kind: 'text', text: it.text });
-      }
-    }
-    if (t) lastT = t;
-  }
-  return out;
-}
 // Tool names as people read them: the app's own chat tools by what they do, other MCP tools by name
 // and server ("navigate (Chrome)"), Claude Code's own tools as they are (Bash, Read, Edit).
 const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent',
@@ -616,6 +627,7 @@ function partNode(p) { // one piece of a reply: steps, files, a question, a plan
   if (p.kind === 'ask') return renderAsked(p);
   if (p.kind === 'plan') return renderPlan(p);
   if (p.kind === 'relay') return renderRelay(p);
+  if (p.kind === 'stopped') return el('div', 'stopped-note', 'Stopped here (a new message or Stop ended this turn)'); // Claude Code's "No response requested.", said quietly
   const d = el('div', 'body'); d.innerHTML = window.renderMarkdown(p.text); return d;
 }
 function blockNode(b) {
@@ -694,21 +706,22 @@ function turnNode(k, items, running) {
 }
 // "23s", "4m 05s", "1h 02m": a run's clock, ticking every second.
 const runClock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); if (s < 60) return s + 's'; const m = Math.floor(s / 60); if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`; return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
-const runMeta = (live) => runClock(Date.now() - live.startedAt) + (live.steps ? `, ${live.steps} step${live.steps === 1 ? '' : 's'}` : '');
+const runMeta = (live) => (live.steps ? `${live.steps} step${live.steps === 1 ? '' : 's'}` : '');
 const lastWords = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? '…' + s.slice(-n) : s; };
 // What it is doing right now, always shown while it works.
 function activityNodes(live) {
   const a = el('div', 'activity'); const out = [a];
-  const dots = el('span', 'typing'); for (const o of [0, 200, 400]) dots.append(inPhase(el('i'), 1200, o)); a.append(dots);
+  a.append(liveMark(live.engine || (cur && cur.engine)));
   const run = (live.running || []).filter(Boolean); const ph = live.phase || 'starting';
+  const hs = (live.helpers || []).filter(Boolean); const hsLive = hs.filter((h) => !h.done); // run_agent's helpers: one line each, below
+  const bg = cur ? agentView(cur.key).running.length : 0; // helper agents working in the background
   if (ph === 'tool' && run.length) {
-    const st = run[0];
-    a.append(el('span', 'act-verb', 'Running'), el('span', 'act-name', niceTool(st.name)));
-    const hs = (live.helpers || []).filter(Boolean); // run_agent's helpers: one line each, below
-    const det = hs.length > 1 ? `${hs.length} helpers side by side` : st.detail;
+    const st = run[0]; const say = toolSay(st);
+    if (hsLive.length) a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${hsLive.length} agent${hsLive.length === 1 ? '' : 's'}`));
+    else { a.append(el('span', 'act-verb', say.verb)); if (say.name) a.append(el('span', 'act-name', say.name)); }
+    const det = hsLive.length ? '' : say.detail;
     if (det) { const d = el('span', 'act-detail', midClip(det, 90)); d.title = st.detail || det; a.append(d); }
     if (run.length > 1) a.append(el('span', 'act-more', `+${run.length - 1} more`));
-    const tm = el('span', 'act-time'); tm.dataset.since = String(st.at || Date.now()); tm.textContent = Date.now() - st.at >= 3000 ? runClock(Date.now() - st.at) : ''; a.append(tm);
     for (const h of hs) { // a helper from run_agent: who, its task, and the step it is on (or done)
       const s = el('div', 'activity sub helper' + (h.done ? ' done' : ''));
       s.append(el('span', 'act-hook', '↳'), el('span', 'act-name', h.who));
@@ -724,14 +737,110 @@ function activityNodes(live) {
       if (live.subSteps > 1) s.append(el('span', 'act-more', `${live.subSteps} steps inside`));
       out.push(s);
     }
-  } else if (ph === 'preparing') { a.append(el('span', 'act-verb', 'Writing a step')); if (live.prep) a.append(el('span', 'act-name', niceTool(live.prep))); }
+  } else if (!run.length && bg && ph !== 'thinking' && ph !== 'writing' && ph !== 'preparing') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${bg} agent${bg === 1 ? '' : 's'}`));
+  else if (ph === 'preparing') { a.append(el('span', 'act-verb', 'Writing a step')); if (live.prep) a.append(el('span', 'act-name', niceTool(live.prep))); }
   else if (ph === 'writing') a.append(el('span', 'act-verb', 'Writing'));
   else if (ph === 'thinking') { // its newest words: up to two lines, cut at the start, never at the end
     a.append(el('span', 'act-verb', 'Thinking'));
     if (live.thinking) { a.classList.add('think'); const t = el('span', 'act-think', lastWords(live.thinking, 180)); t.title = 'What it is thinking (the last words so far)'; a.append(t); }
   }
   else a.append(el('span', 'act-verb', 'Starting'));
+  // the turn's own clock at the right edge: a fixed-width slot, so the words never move as it ticks
+  if (live.startedAt) { const tm = el('span', 'act-time', runClock(Date.now() - live.startedAt)); tm.dataset.since = String(live.startedAt); tm.title = 'How long this reply has been going'; a.append(tm); }
+  // a change of words fades in; the same words on the next redraw stay put
+  const sayKey = [...a.querySelectorAll('.act-verb, .act-name, .act-detail')].map((c) => c.textContent).join('|'); const ck = cur && cur.key;
+  if (actSaid[ck] !== sayKey) { actSaid[ck] = sayKey; for (const c of a.querySelectorAll('.act-verb, .act-name, .act-detail')) c.classList.add('swap'); }
+  for (const k of Object.keys(actSaid)) if (k !== ck && !(lives[k] && !lives[k].done)) delete actSaid[k]; // only chats still working keep their last words
   return out;
+}
+const actSaid = {}; // chat key -> the words last shown on its activity line
+const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
+// What a running step is, in plain words: "Reading app.js", "Running Bash: npm test", "Searching the web".
+function toolSay(st) {
+  const n = String(st.name || ''); const d = st.detail || '';
+  if (n === 'Read') return { verb: 'Reading', name: '', detail: baseName(d) };
+  if (n === 'Edit' || n === 'MultiEdit' || n === 'NotebookEdit') return { verb: 'Editing', name: '', detail: baseName(d) };
+  if (n === 'Write') return { verb: 'Writing', name: '', detail: baseName(d) };
+  if (n === 'Grep' || n === 'Glob') return { verb: 'Searching', name: '', detail: d };
+  if (n === 'WebSearch' || n === 'WebFetch') return { verb: 'Searching the web', name: '', detail: d };
+  if (n === 'Agent' || n === 'Task') return { verb: 'Running', name: 'a helper agent', detail: d };
+  return { verb: 'Running', name: niceTool(n), detail: d };
+}
+// The animated mark of a working chat: the engine's own colour, breathing, with a ring that spreads and
+// fades. One signature, every timing a number (core 1600 ms, ring 1600 ms); still when motion is reduced.
+function liveMark(engine) {
+  const m = el('span', 'live-mark ' + (engine === 'codex' || engine === 'antigravity' ? engine : 'claude'));
+  m.append(inPhase(el('i', 'lm-ring'), 1600), inPhase(el('i', 'lm-core'), 1600));
+  return m;
+}
+// The agents strip (Dec 1, 2026): "3 agents working", one line each. Drawn after the live box, so it is there
+// during the run and after it (background agents outlive the turn). A finished line fades out in its last 6 s.
+// What the main process saw of each agent (is the chat's process alive, when each agent's own log last grew), per chat.
+// Asked every 5 s while the open chat has an agent with no notice yet, and only while the window is visible.
+const agentLive = {}; let agentPolling = false;
+const agentTasks = {}; // what the chat's own process says each background helper is doing now (main.js, at most once a second)
+const EMPTY_VIEW = { running: [], quiet: [], finished: [] };
+function agentView(k) { // the chat's agents now; the scan is cached per items array, so this is cheap in a chat with none
+  if (!window.Agents || !cur || cur.key !== k) return EMPTY_VIEW;
+  const recs = Agents.scan(cur.items); if (!recs.length) return EMPTY_VIEW;
+  const lv = agentLive[k]; return Agents.classify(recs, Date.now(), { liveness: lv && Date.now() - lv.at < 30000 ? lv : null });
+}
+const agentsSig = (k) => { const r = agentView(k); return [...r.running, ...r.quiet, ...r.finished].map((a) => a.id + ':' + a.state).join(','); };
+const agentOpen = (k) => { const r = agentView(k); return [...r.running, ...r.quiet].filter((a) => a.agentId); }; // no notice yet: its log is worth asking about
+async function pollAgents() {
+  if (agentPolling || document.hidden || !cur || !M.agentLiveness) return;
+  const k = cur.key; const open = agentOpen(k); if (!open.length) return;
+  agentPolling = true;
+  try { const r = await M.agentLiveness(k, open.map((a) => a.agentId)); if (r) { const first = !agentLive[k]; agentLive[k] = { procAlive: !!r.procAlive, files: r.files || {}, at: Date.now() }; if (cur && cur.key === k && (first || agentSig !== agentsSig(k) || agentView(k).quiet.length)) renderLive(); } } // a quiet line says since when, so it is redrawn with each answer
+  catch { /* the next poll tries again */ } finally { agentPolling = false; }
+}
+setInterval(pollAgents, 5000);
+if (M.onAgentLive) M.onAgentLive((d) => { if (!d || !d.key) return; if (d.tasks && d.tasks.length) agentTasks[d.key] = d.tasks; else delete agentTasks[d.key]; if (cur && cur.key === d.key) renderLive(); });
+const plural1 = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// The live step of one running agent (null when the process told nothing about it)
+function stepOf(k, a) {
+  const t = (agentTasks[k] || []).find((x) => (a.agentId && x.id === a.agentId) || (x.toolUseId && x.toolUseId === a.id));
+  if (!t || (t.status && t.status !== 'running')) return null;
+  const words = [t.description || (t.lastTool ? 'Using ' + t.lastTool : '')].filter(Boolean);
+  if (t.toolUses) words.push(plural1(t.toolUses, 'tool use'));
+  return words.length ? words.join(', ') : null;
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAgents(); });
+let agentSig = '';
+function agentsNodes(k) {
+  agentSig = agentsSig(k); if (!agentSig) return [];
+  if (!agentLive[k]) setTimeout(pollAgents, 0); // first sight of this chat's agents: ask at once
+  const now = Date.now(); const { running, quiet, finished } = agentView(k);
+  const box = el('div', 'agents live-part'); box.setAttribute('role', 'status');
+  const head = el('div', 'ag-head');
+  const plural = (n) => `${n} agent${n === 1 ? '' : 's'}`;
+  const txt = running.length ? `${plural(running.length)} working` : finished.length ? `${plural(finished.length)} finished` : `${plural(quiet.length)} quiet`;
+  head.append(running.length ? liveMark(cur.engine) : finished.length ? iconEl('check', 13) : el('span', 'ag-qdot'), el('span', 'ag-count', txt));
+  if (running.length && quiet.length) head.append(el('span', 'ag-sub', `${quiet.length} quiet`));
+  if (!running.length && finished.length && quiet.length) head.append(el('span', 'ag-sub', `${quiet.length} quiet`));
+  const n = (st) => finished.filter((x) => x.state === st).length;
+  if (running.length && n('done')) head.append(el('span', 'ag-sub', `${n('done')} finished`));
+  if (n('failed')) head.append(el('span', 'ag-sub bad', `${n('failed')} failed`));
+  if (n('stopped')) head.append(el('span', 'ag-sub bad', `${n('stopped')} stopped`));
+  box.append(head);
+  for (const a of [...running, ...quiet, ...finished]) {
+    const row = el('div', 'ag-line ' + a.state);
+    const ic = el('span', 'ag-ic');
+    if (a.state === 'running') ic.append(inPhase(el('i', 'ag-spin'), 900)); else if (a.state === 'quiet') ic.append(el('i', 'ag-still')); else if (a.state === 'done') ic.append(iconEl('check', 12)); else ic.append(el('b', null, a.state === 'failed' ? '!' : '-'));
+    const d = el('span', 'ag-desc', a.desc); d.title = a.desc;
+    row.append(ic, d);
+    if (a.state === 'failed' || a.state === 'stopped') row.append(el('span', 'ag-state', a.state));
+    const t = el('span', 'ag-time');
+    if (a.state === 'quiet') { t.dataset.pre = 'no word for '; t.dataset.since = String(a.quietSince || now); t.title = 'Its log has not grown for a while and nothing says it is still going'; }
+    else if (a.startedAt) { t.dataset.since = String(a.startedAt); if (a.endedAt) t.dataset.until = String(a.endedAt); }
+    t.textContent = (t.dataset.pre || '') + runClock(a.state === 'quiet' ? now - (a.quietSince || now) : (a.endedAt || now) - (a.startedAt || now)); row.append(t);
+    if (a.endedAt) row.style.animation = `ag-out 6000ms linear ${Agents.KEEP_MS - 6000 - (now - a.endedAt)}ms both`;
+    if (!a.endedAt) enterOnce(row, 'ag:' + k + ':' + a.id, 'enter', 260);
+    box.append(row);
+    const step = a.state === 'running' ? stepOf(k, a) : null;
+    if (step) { const st = el('div', 'ag-step', step); st.title = step; box.append(st); }
+  }
+  return [box];
 }
 function queueNodes(k) { // your messages (and other chats') waiting for this chat to be free
   const out = [];
@@ -739,13 +848,13 @@ function queueNodes(k) { // your messages (and other chats') waiting for this ch
     const rel = relayOf(q.text);
     const w = el('div', 'user-wrap live-part queued');
     const row = el('div', 'q-label');
-    row.append(el('span', null, q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
+    row.append(el('span', null, q.note ? q.note : q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
     const x = el('button', 'icon-btn q-drop'); x.type = 'button'; x.append(iconEl('close', 12));
     x.title = q.by === 'you' ? 'Take it back: it goes back in the message box' : 'Remove it: that chat is not told';
     x.onclick = async () => { x.disabled = true; const t = await M.unqueue(k, q.id); if (t && cur && cur.key === k && !input.value.trim()) { input.value = t; grow(); saveDraft(); input.focus(); } };
     if (M.queueSendNow) { // or send it now, into the reply that is running
       const now = el('button', 'q-now', 'Send now'); now.type = 'button';
-      now.title = runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude reads it after the step it is on' : 'Stop this reply and send it now';
+      now.title = q.note ? 'Stop the helpers and send it now' : runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude reads it after the step it is on' : 'Stop this reply and send it now';
       now.onclick = async () => { now.disabled = true; x.disabled = true; await M.queueSendNow(k, q.id); };
       row.append(now);
     }
@@ -799,8 +908,8 @@ function liveNodes() {
   const seat = seatName(live.account || '', live.engine);
   who.append(tok, el('span', 'who-text' + (asking ? ' asking' : ''), asking ? `${seat} ${live.ask.kind === 'question' ? 'is asking you' : 'needs your OK'}` : working ? `${seat} is working` : seat));
   // how long it has been going and how many steps it took, so a long run reads as alive, not stuck
-  if (busy && live.startedAt) {
-    const m = el('span', 'who-meta', runMeta(live)); m.dataset.since = String(live.startedAt); m.dataset.steps = String(live.steps || 0);
+  if (busy && live.startedAt && live.steps) {
+    const m = el('span', 'who-meta', runMeta(live));
     m.title = 'Running since ' + new Date(live.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     who.append(m);
   }
@@ -828,7 +937,7 @@ function liveNodes() {
 const atBottom = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 160;
 function finishLog(log, stick) {
   log.querySelectorAll(':scope > .live-part, :scope > .empty-note').forEach((n) => n.remove());
-  const ln = cur ? [...liveNodes(), ...saidNodes(cur.key), ...queueNodes(cur.key)] : []; for (const n of ln) log.append(n);
+  const ln = cur ? [...liveNodes(), ...agentsNodes(cur.key), ...saidNodes(cur.key), ...queueNodes(cur.key)] : []; for (const n of ln) log.append(n);
   if (cur && !cur.items.length && !ln.length && cur.key !== 'new') log.append(el('div', 'empty-note', cur.error ? 'Could not read this chat: ' + cur.error : 'No messages to show in this chat.'));
   if (stick || (cur && cur.justOpened)) { log.scrollTop = log.scrollHeight; if (cur) cur.justOpened = false; }
 }
@@ -874,9 +983,10 @@ function redraw(what) {
 }
 // The run's clock and each step's clock tick every second without redrawing anything else.
 setInterval(() => {
+  if (document.hidden) return; // nobody is looking: no clocks to move
   const now = Date.now();
-  document.querySelectorAll('#log .who-meta[data-since]').forEach((m) => { const s = Number(m.dataset.since); const n = Number(m.dataset.steps || 0); m.textContent = runClock(now - s) + (n ? `, ${n} step${n === 1 ? '' : 's'}` : ''); });
-  document.querySelectorAll('#log .act-time[data-since]').forEach((m) => { const s = Number(m.dataset.since); m.textContent = now - s >= 3000 ? runClock(now - s) : ''; });
+  document.querySelectorAll('#log .act-time[data-since], #log .ag-time[data-since]').forEach((m) => { const s = Number(m.dataset.since); const e = Number(m.dataset.until || 0); m.textContent = (m.dataset.pre || '') + runClock((e || now) - s); });
+  if (cur && (agentSig || (window.Agents && Agents.scan(cur.items).length)) && agentSig !== agentsSig(cur.key)) renderLive(); // an agent finished or went quiet, or its minute is up
 }, 1000);
 // Keep the newest message in view when the message box grows (attachments, a long draft, a notice).
 let logStuck = true;
@@ -955,12 +1065,14 @@ function renderPicker() {
 // While a reply is being written, the button stops it; once you type, it queues your message instead
 // (it goes the moment the reply finishes, like the Claude app's queue).
 const isRunning = () => !!(cur && lives[cur.key] && !lives[cur.key].done && !lives[cur.key].error);
+// Helper agents still working in this chat's process with no reply running: the button stops them (Dec 2, 2026).
+const idleAgents = () => { if (!cur || cur.key === 'new' || isRunning()) return 0; const s = sessions.find((x) => x.key === cur.key); return s && s.agents > 0 ? s.agents : 0; };
 function renderSend() {
   const running = isRunning(); const typed = !!($('#input').value.trim() || attachments.length);
-  const stop = running && !typed;
+  const helpers = idleAgents(); const stop = (running || helpers > 0) && !typed;
   const go = $('#go'); const want = stop ? 'stop' : 'send';
   go.classList.toggle('stop', stop);
-  go.title = stop ? 'Stop' : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? 'Stop' : running ? 'Queue' : 'Send');
+  go.title = stop ? (running ? 'Stop' : `Stop the ${helpers} helper agent${helpers === 1 ? '' : 's'}`) : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? (running ? 'Stop' : 'Stop the helper agents') : running ? 'Queue' : 'Send');
   // Send now, next to it while a reply runs: into that reply (Claude), or stop it and send (Codex, Gemini)
   const now = $('#go-now');
   if (now) {
@@ -970,7 +1082,7 @@ function renderSend() {
     now.title = claude ? 'Claude reads it after the step it is on, without waiting for this reply to finish (Ctrl+Enter)' : 'Stops this reply and sends yours right away (Ctrl+Enter)';
   }
   if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); }
-  go.disabled = !running && !typed;
+  go.disabled = !running && !typed && !helpers;
   const ph = running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
   if (ph && input.placeholder !== ph && !/^Switched account/.test(input.placeholder)) input.placeholder = ph;
 }
@@ -999,7 +1111,7 @@ input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey 
 $('#go-now').addEventListener('click', () => { submit({ now: true }); input.focus(); });
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (isRunning() && !input.value.trim() && !attachments.length) M.stop(cur.key); else submit();
+  if ((isRunning() || idleAgents()) && !input.value.trim() && !attachments.length) M.stop(cur.key); else submit();
 });
 function submit(opts = {}) { // opts.now: while a reply runs, send into it instead of queueing
   const text = input.value.trim(); if (!text && !attachments.length) return;
@@ -1091,11 +1203,11 @@ M.onSessions((list) => {
   const doneNow = new Set(list.filter((s) => s.done && !(s.running || s.active)).map((s) => s.key));
   if (seenSessions) for (const k of doneNow) if (!wasDone.has(k)) freshDone[k] = performance.now();
   wasDone = doneNow; seenSessions = true;
-  const sig = JSON.stringify(list.map((s) => [s.key, s.title, s.running, s.active, s.done, Math.floor((Date.now() - s.updated) / 60000)]));
+  const sig = JSON.stringify(list.map((s) => [s.key, s.title, s.running, s.active, s.done, s.agents || 0, Math.floor((Date.now() - s.updated) / 60000)]));
   if (sig === lastSessions) { sessions = list; return; }
   lastSessions = sig; sessions = list;
   if (cur && cur.key !== 'new') { const s = list.find((x) => x.key === cur.key); if (s && titleOf(s) !== cur.title) { cur.title = titleOf(s); renderHead(); } }
-  renderSide(); renderPicker();
+  renderSide(); renderPicker(); renderSend();
 });
 M.onCollapsed((c) => { collapsed = c || {}; renderSide(); });
 // Drafts are kept per chat, and survive a restart: switching chats never loses what you typed, nor the files
