@@ -225,13 +225,14 @@ function run(root, opts, on) {
   return outer;
 }
 function runOnce(root, { acct, chat, prompt }, on) {
+  let emit = on; // swappable: a next message or a wake turn is reported to whoever is listening now
   if (acct.engine === 'antigravity') return require('./agy').run({ chat, prompt }, on);
   prepare(root, acct);
   const env = envFor(root, acct);
   const cwd = chat.cwd && fs.existsSync(chat.cwd) ? chat.cwd : HOME;
   let args; let exe;
   if (acct.engine === 'claude') {
-    exe = 'claude';
+    exe = process.env.TM_CLAUDE_EXE || 'claude'; // tests: a fake Claude Code (test/fixtures/fake-claude.cjs)
     // --replay-user-messages: Claude Code echoes each message from this app the moment it takes it, which is
     // how a message sent into a running reply ("Send now") is known to have reached Claude.
     args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--input-format', 'stream-json', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...MODES.claude[chat.mode || 'edit']];
@@ -259,10 +260,21 @@ function runOnce(root, { acct, chat, prompt }, on) {
     args = codexArgs(root, acct, chat);
   }
   const child = spawn(exe, args, { cwd, env, shell: true, windowsHide: true });
+  child.stdin.on('error', () => {}); // a write to a process that just ended (EPIPE) must not become an unhandled stream error: idle processes live long now
   const twoWay = acct.engine === 'claude';
   const write = (m) => { try { if (child.stdin.writable) { child.stdin.write(JSON.stringify(m) + '\n'); return true; } } catch { /* closed */ } return false; };
   let inputEnded = false;
-  const endInput = () => { inputEnded = true; try { child.stdin.end(); } catch { /* closed */ } };
+  const endInput = () => { inputEnded = true; clearTimeout(graceTimer); try { child.stdin.end(); } catch { /* closed */ } };
+  // A Claude process outlives its turn while background helpers work (Dec 2, 2026; real runs of Claude Code
+  // 2.1.331 are in .superpowers/sdd/bug5-spike). After a good result input stays OPEN (idle): a message written
+  // then is answered by the same process while the helpers keep going, and a helper's notice starts a turn on
+  // its own. Input closes once the background list has been empty for GRACE_MS and nothing started a turn.
+  const GRACE_MS = Number(process.env.TM_BG_GRACE_MS) || 4000;
+  let idle = false; let bg = []; let graceTimer = null; let stopping = false;
+  const startGrace = () => {
+    clearTimeout(graceTimer);
+    graceTimer = setTimeout(() => { if (idle && !bg.length && !inputEnded) endInput(); }, GRACE_MS);
+  };
   if (twoWay) write({ type: 'user', session_id: '', message: { role: 'user', content: prompt }, parent_tool_use_id: null });
   else child.stdin.end(prompt);
 
@@ -273,11 +285,22 @@ function runOnce(root, { acct, chat, prompt }, on) {
   // words waits, and Claude answers it as a next turn in the same process. So the run ends only when
   // every message sent into it has been taken and answered.
   let says = 0; let taken = 0; let echoes = 0;
+  const taskEvent = (m) => {
+    const ev = { kind: 'task', id: m.task_id };
+    if (m.tool_use_id != null) ev.toolUseId = m.tool_use_id;
+    if (m.task_type != null) ev.type = m.task_type;
+    if (m.description != null) ev.description = m.description;
+    if (m.last_tool_name != null) ev.lastTool = m.last_tool_name;
+    if (m.usage) { if (m.usage.tool_uses != null) ev.toolUses = m.usage.tool_uses; if (m.usage.total_tokens != null) ev.tokens = m.usage.total_tokens; if (m.usage.duration_ms != null) ev.ms = m.usage.duration_ms; }
+    const status = m.subtype === 'task_updated' ? m.patch && m.patch.status : m.subtype === 'task_notification' ? m.status : null;
+    if (status != null) ev.status = status;
+    return ev;
+  };
   const finish = (e) => {
     if (finished) return; finished = true;
     if (e && e.error && /unknown option.*thinking-display/i.test(e.error + errText)) { thinkingDisplayOk = false; e.error = `This Claude Code is older than Tasmeer Multi expects (it does not know --thinking-display), so ${NOT_SENT}. Send again: the next run goes without thinking words.`; }
     if (e && e.error) { e.detail = e.detail || e.error; e.error = friendlyError(e.error); }
-    on({ kind: 'done', ...e });
+    emit({ kind: 'done', ...e });
   };
 
   // What the window shows while a run works comes from here, so every gap is covered: thinking (its
@@ -285,46 +308,61 @@ function runOnce(root, { acct, chat, prompt }, on) {
   // a step running, a step finished (it is thinking about the result). Before Nov 24, 2026 only the
   // start of a step was reported, so "is working" kept showing a finished step, or nothing at all.
   const handleClaude = (m) => {
-    if (m.type === 'system' && m.subtype === 'init') on({ kind: 'session', id: m.session_id });
-    else if (m.type === 'stream_event') {
+    if (m.type === 'system' && m.subtype === 'init') {
+      emit({ kind: 'session', id: m.session_id });
+      if (idle) { // a turn Claude started by itself (a helper's notice): init only ever comes for the main conversation
+        idle = false; finished = false; clearTimeout(graceTimer);
+        partial = ''; thinking = ''; says = 0; taken = 0; echoes = 1; // no message of ours opens this turn
+        emit({ kind: 'wake' });
+      }
+    } else if (m.type === 'system' && m.subtype === 'background_tasks_changed') {
+      bg = (m.tasks || []).map((t) => ({ id: t.task_id, type: t.task_type, description: t.description, parent: t.parent_task_id }));
+      emit({ kind: 'bg', tasks: bg });
+      if (idle && !inputEnded) { if (bg.length) clearTimeout(graceTimer); else startGrace(); }
+    } else if (m.type === 'system' && /^task_(started|progress|updated|notification)$/.test(m.subtype) && m.task_id) {
+      emit(taskEvent(m));
+    }    else if (m.type === 'stream_event') {
       if (m.parent_tool_use_id) return; // a helper agent's own words never stand in for the reply
       const ev = m.event || {};
       const block = ev.content_block || {};
       if (ev.type === 'message_start') { partial = ''; thinking = ''; }
-      else if (ev.type === 'content_block_start' && block.type === 'thinking') { thinking = ''; on({ kind: 'thinking', text: '' }); }
-      else if (ev.type === 'content_block_start' && block.type === 'tool_use') on({ kind: 'tool-start', name: block.name, id: block.id });
-      else if (ev.type === 'content_block_delta' && ev.delta?.type === 'thinking_delta') { thinking += ev.delta.thinking || ''; on({ kind: 'thinking', text: thinking.slice(-1200) }); }
-      else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') { partial += ev.delta.text; on({ kind: 'text', text: partial, partial: true }); }
+      else if (ev.type === 'content_block_start' && block.type === 'thinking') { thinking = ''; emit({ kind: 'thinking', text: '' }); }
+      else if (ev.type === 'content_block_start' && block.type === 'tool_use') emit({ kind: 'tool-start', name: block.name, id: block.id });
+      else if (ev.type === 'content_block_delta' && ev.delta?.type === 'thinking_delta') { thinking += ev.delta.thinking || ''; emit({ kind: 'thinking', text: thinking.slice(-1200) }); }
+      else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') { partial += ev.delta.text; emit({ kind: 'text', text: partial, partial: true }); }
     } else if (m.type === 'assistant') {
       const sub = m.parent_tool_use_id || null;
       for (const c of m.message?.content || []) {
-        if (c.type === 'thinking' && c.thinking && !sub && !thinking) on({ kind: 'thinking', text: c.thinking.slice(-1200) }); // words that came only with the finished block
+        if (c.type === 'thinking' && c.thinking && !sub && !thinking) emit({ kind: 'thinking', text: c.thinking.slice(-1200) }); // words that came only with the finished block
         // Claude Code's own cut-off line is not the chat's answer (history shows it as "Stopped here"); other <synthetic> text (an error) stays visible
-        if (c.type === 'text' && c.text && !sub && !(m.message?.model === '<synthetic>' && c.text.trim() === 'No response requested.')) { on({ kind: 'text', text: c.text }); partial = ''; }
-        if (c.type === 'tool_use') on({ kind: 'tool', name: c.name, detail: toolDetail(c.input), id: c.id || '', sub });
+        if (c.type === 'text' && c.text && !sub && !(m.message?.model === '<synthetic>' && c.text.trim() === 'No response requested.')) { emit({ kind: 'text', text: c.text }); partial = ''; }
+        if (c.type === 'tool_use') emit({ kind: 'tool', name: c.name, detail: toolDetail(c.input), id: c.id || '', sub });
       }
     } else if (m.type === 'user' && m.isReplay) { // Claude took a message from this app
-      echoes += 1; if (echoes > 1) { taken += 1; on({ kind: 'said' }); }
+      echoes += 1; if (echoes > 1) { taken += 1; emit({ kind: 'said' }); }
     } else if (m.type === 'user') { // results coming back: a step finished
       const sub = m.parent_tool_use_id || null; const content = m.message?.content;
-      if (Array.isArray(content)) for (const c of content) if (c && c.type === 'tool_result') on({ kind: 'tool-done', id: c.tool_use_id || '', sub });
+      if (Array.isArray(content)) for (const c of content) if (c && c.type === 'tool_result') emit({ kind: 'tool-done', id: c.tool_use_id || '', sub });
     } else if (m.type === 'rate_limit_event' && m.rate_limit_info) {
-      on({ kind: 'usage', usage: claudeUsage(m.rate_limit_info) });
+      emit({ kind: 'usage', usage: claudeUsage(m.rate_limit_info) });
     } else if (m.type === 'control_request') { // Claude Code asks this app something
       const r = m.request || {};
-      if (r.subtype === 'can_use_tool') on({ kind: 'ask', id: m.request_id, tool: r.tool_name, input: r.input || {}, detail: toolDetail(r.input || {}) });
+      if (r.subtype === 'can_use_tool') emit({ kind: 'ask', id: m.request_id, tool: r.tool_name, input: r.input || {}, detail: toolDetail(r.input || {}) });
       else write({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: `Tasmeer Multi does not handle "${r.subtype}" requests.` } });
     } else if (m.type === 'control_cancel_request') {
-      on({ kind: 'ask-cancel', id: m.request_id });
+      emit({ kind: 'ask-cancel', id: m.request_id });
     } else if (m.type === 'result') {
-      if (taken < says && !m.is_error) { on({ kind: 'turn-end' }); return; } // a message sent late is answered next, in this same run
+      if (taken < says && !m.is_error) { emit({ kind: 'turn-end' }); return; } // a message sent late is answered next, in this same run
+      const keepOpen = !m.is_error && !stopping; // keep input open: helpers may still work, or a follow-up may come
+      idle = keepOpen; // set before `done` goes out, so the app sees canTake() when it handles the end of the turn
       finish({ error: m.is_error ? (m.result || m.subtype) : null, cost: m.total_cost_usd });
-      endInput(); // the turn is over: closing input lets Claude Code exit
+      if (!keepOpen) endInput(); // the turn failed or was stopped: closing input lets Claude Code exit
+      else if (!bg.length) startGrace();
     }
   };
   const handleCodex = (m) => {
-    if (m.type === 'thread.started') on({ kind: 'session', id: m.thread_id });
-    else if (m.type === 'item.completed' || m.type === 'item.started') { const ev = codexItemEvent(m); if (ev) on(ev); }
+    if (m.type === 'thread.started') emit({ kind: 'session', id: m.thread_id });
+    else if (m.type === 'item.completed' || m.type === 'item.started') { const ev = codexItemEvent(m); if (ev) emit(ev); }
     else if (m.type === 'turn.failed') finish({ error: cleanErr(m.error?.message) });
     else if (m.type === 'error') errText = cleanErr(m.message);
     else if (m.type === 'turn.completed') finish({});
@@ -342,7 +380,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
   });
   child.stderr.on('data', (d) => { errText += d.toString('utf8'); if (errText.length > 4000) errText = errText.slice(-4000); });
   child.on('error', (e) => finish({ error: `Could not start ${exe}: ${e.message}` }));
-  child.on('close', (code) => finish(code ? { error: lastLines(errText) || `${exe} stopped (code ${code}).` } : {}));
+  child.on('close', (code) => { clearTimeout(graceTimer); idle = false; finish(code ? { error: lastLines(errText) || `${exe} stopped (code ${code}).` } : {}); if (twoWay) emit({ kind: 'exit', code }); });
 
   return {
     pid: child.pid,
@@ -352,7 +390,21 @@ function runOnce(root, { acct, chat, prompt }, on) {
     answer: (id, response) => twoWay && write({ type: 'control_response', response: { subtype: 'success', request_id: id, response } }),
     // A message into the reply that is running now (Claude only): false when it can no longer take one.
     say: twoWay ? (text) => { if (finished || inputEnded) return false; const ok = write({ type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null }); if (ok) says += 1; return ok; } : undefined,
+    // Claude only: can the next message go into this live process (input open, waiting between turns)?
+    canTake: () => twoWay && child.exitCode === null && child.signalCode === null && !inputEnded && idle && child.stdin.writable,
+    next: twoWay ? (text, on2) => {
+      if (!(child.exitCode === null && child.signalCode === null && !inputEnded && idle)) return false;
+      // write first: only when the process took the message does the turn state and the listener change
+      if (!write({ type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null })) return false;
+      emit = on2; idle = false; finished = false; clearTimeout(graceTimer);
+      partial = ''; thinking = ''; says = 0; taken = 0; echoes = 0;
+      return true;
+    } : undefined,
+    _stdin: child.stdin, // tests only: break the pipe
+    rebind: (on2) => { emit = on2; },
+    bgTasks: () => bg.slice(),
     stop() {
+      stopping = true; idle = false; clearTimeout(graceTimer);
       // Claude: ask it to stop the turn (it records the interruption), then close input; force only if it lingers.
       if (twoWay && child.exitCode === null && write({ type: 'control_request', request_id: 'stop-' + Date.now(), request: { subtype: 'interrupt' } })) {
         endInput();

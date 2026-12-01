@@ -110,13 +110,14 @@ function chatFacts(s, where) {
     titleOf(s),
     `${ENGINE_NAME[s.engine] || s.engine} chat in ${p.name}${p.tree ? ' (worktree ' + p.tree + ')' : ''}`,
     s.cwd,
+    s.agents > 0 ? `${s.agents} helper agent${s.agents === 1 ? '' : 's'} working in the background.` : '',
     working ? 'Working right now.' : done ? 'Finished while you were away.' : 'Last message ' + when(s.updated) + '.',
     draft ? 'Unsent message saved here.' : '',
     s.archivedFile ? 'Its history file was moved to the archive folder.' : '',
     'Right-click: pin, star, rename, folders, delete. Drag to move.',
   ].filter(Boolean).join('\n');
   const fresh = done && freshDone[s.key] && performance.now() - freshDone[s.key] < 1700 ? freshDone[s.key] : 0; // the done dot's one-time spring
-  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, !!mt.star, !!s.archivedFile, draft, ago(s.updated), where, tip, fresh]);
+  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, !!mt.star, !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0]);
   return { mt, working, done, draft, tip, sig };
 }
 function chatRow(s, where, facts = chatFacts(s, where)) {
@@ -125,6 +126,7 @@ function chatRow(s, where, facts = chatFacts(s, where)) {
   b.type = 'button'; b.draggable = true; b.dataset.key = s.key; b.dataset.where = where;
   b.append(el('span', 'emark ' + s.engine), el('span', 'tt', titleOf(s)));
   const right = el('span', 'right');
+  if (s.agents > 0) { const ag = el('span', 'ag-mark'); ag.append(el('i', 'ag-pulse'), el('span', null, `${s.agents} agent${s.agents === 1 ? '' : 's'}`)); right.append(ag); } // helper agents working in the background
   if (s.archivedFile) { const a = el('span', 'arch'); a.append(iconEl('archive', 13)); right.append(a); }
   if (mt.star) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
   if (s.asking) { const q = el('span', 'ask-dot', '?'); q.title = 'Waiting for your answer'; right.append(q); }
@@ -757,6 +759,7 @@ function liveMark(engine) {
 // What the main process saw of each agent (is the chat's process alive, when each agent's own log last grew), per chat.
 // Asked every 5 s while the open chat has an agent with no notice yet, and only while the window is visible.
 const agentLive = {}; let agentPolling = false;
+const agentTasks = {}; // what the chat's own process says each background helper is doing now (main.js, at most once a second)
 const EMPTY_VIEW = { running: [], quiet: [], finished: [] };
 function agentView(k) { // the chat's agents now; the scan is cached per items array, so this is cheap in a chat with none
   if (!window.Agents || !cur || cur.key !== k) return EMPTY_VIEW;
@@ -773,6 +776,16 @@ async function pollAgents() {
   catch { /* the next poll tries again */ } finally { agentPolling = false; }
 }
 setInterval(pollAgents, 5000);
+if (M.onAgentLive) M.onAgentLive((d) => { if (!d || !d.key) return; if (d.tasks && d.tasks.length) agentTasks[d.key] = d.tasks; else delete agentTasks[d.key]; if (cur && cur.key === d.key) renderLive(); });
+const plural1 = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// The live step of one running agent (null when the process told nothing about it)
+function stepOf(k, a) {
+  const t = (agentTasks[k] || []).find((x) => (a.agentId && x.id === a.agentId) || (x.toolUseId && x.toolUseId === a.id));
+  if (!t || (t.status && t.status !== 'running')) return null;
+  const words = [t.description || (t.lastTool ? 'Using ' + t.lastTool : '')].filter(Boolean);
+  if (t.toolUses) words.push(plural1(t.toolUses, 'tool use'));
+  return words.length ? words.join(', ') : null;
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pollAgents(); });
 let agentSig = '';
 function agentsNodes(k) {
@@ -805,6 +818,8 @@ function agentsNodes(k) {
     if (a.endedAt) row.style.animation = `ag-out 6000ms linear ${Agents.KEEP_MS - 6000 - (now - a.endedAt)}ms both`;
     if (!a.endedAt) enterOnce(row, 'ag:' + k + ':' + a.id, 'enter', 260);
     box.append(row);
+    const step = a.state === 'running' ? stepOf(k, a) : null;
+    if (step) { const st = el('div', 'ag-step', step); st.title = step; box.append(st); }
   }
   return [box];
 }
@@ -814,13 +829,13 @@ function queueNodes(k) { // your messages (and other chats') waiting for this ch
     const rel = relayOf(q.text);
     const w = el('div', 'user-wrap live-part queued');
     const row = el('div', 'q-label');
-    row.append(el('span', null, q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
+    row.append(el('span', null, q.note ? q.note : q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
     const x = el('button', 'icon-btn q-drop'); x.type = 'button'; x.append(iconEl('close', 12));
     x.title = q.by === 'you' ? 'Take it back: it goes back in the message box' : 'Remove it: that chat is not told';
     x.onclick = async () => { x.disabled = true; const t = await M.unqueue(k, q.id); if (t && cur && cur.key === k && !input.value.trim()) { input.value = t; grow(); saveDraft(); input.focus(); } };
     if (M.queueSendNow) { // or send it now, into the reply that is running
       const now = el('button', 'q-now', 'Send now'); now.type = 'button';
-      now.title = runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude reads it after the step it is on' : 'Stop this reply and send it now';
+      now.title = q.note ? 'Stop the helpers and send it now' : runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude reads it after the step it is on' : 'Stop this reply and send it now';
       now.onclick = async () => { now.disabled = true; x.disabled = true; await M.queueSendNow(k, q.id); };
       row.append(now);
     }
@@ -1031,12 +1046,14 @@ function renderPicker() {
 // While a reply is being written, the button stops it; once you type, it queues your message instead
 // (it goes the moment the reply finishes, like the Claude app's queue).
 const isRunning = () => !!(cur && lives[cur.key] && !lives[cur.key].done && !lives[cur.key].error);
+// Helper agents still working in this chat's process with no reply running: the button stops them (Dec 2, 2026).
+const idleAgents = () => { if (!cur || cur.key === 'new' || isRunning()) return 0; const s = sessions.find((x) => x.key === cur.key); return s && s.agents > 0 ? s.agents : 0; };
 function renderSend() {
   const running = isRunning(); const typed = !!($('#input').value.trim() || attachments.length);
-  const stop = running && !typed;
+  const helpers = idleAgents(); const stop = (running || helpers > 0) && !typed;
   const go = $('#go'); const want = stop ? 'stop' : 'send';
   go.classList.toggle('stop', stop);
-  go.title = stop ? 'Stop' : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? 'Stop' : running ? 'Queue' : 'Send');
+  go.title = stop ? (running ? 'Stop' : `Stop the ${helpers} helper agent${helpers === 1 ? '' : 's'}`) : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? (running ? 'Stop' : 'Stop the helper agents') : running ? 'Queue' : 'Send');
   // Send now, next to it while a reply runs: into that reply (Claude), or stop it and send (Codex, Gemini)
   const now = $('#go-now');
   if (now) {
@@ -1046,7 +1063,7 @@ function renderSend() {
     now.title = claude ? 'Claude reads it after the step it is on, without waiting for this reply to finish (Ctrl+Enter)' : 'Stops this reply and sends yours right away (Ctrl+Enter)';
   }
   if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); }
-  go.disabled = !running && !typed;
+  go.disabled = !running && !typed && !helpers;
   const ph = running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
   if (ph && input.placeholder !== ph && !/^Switched account/.test(input.placeholder)) input.placeholder = ph;
 }
@@ -1075,7 +1092,7 @@ input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey 
 $('#go-now').addEventListener('click', () => { submit({ now: true }); input.focus(); });
 $('#composer').addEventListener('submit', (e) => {
   e.preventDefault();
-  if (isRunning() && !input.value.trim() && !attachments.length) M.stop(cur.key); else submit();
+  if ((isRunning() || idleAgents()) && !input.value.trim() && !attachments.length) M.stop(cur.key); else submit();
 });
 function submit(opts = {}) { // opts.now: while a reply runs, send into it instead of queueing
   const text = input.value.trim(); if (!text && !attachments.length) return;
@@ -1167,11 +1184,11 @@ M.onSessions((list) => {
   const doneNow = new Set(list.filter((s) => s.done && !(s.running || s.active)).map((s) => s.key));
   if (seenSessions) for (const k of doneNow) if (!wasDone.has(k)) freshDone[k] = performance.now();
   wasDone = doneNow; seenSessions = true;
-  const sig = JSON.stringify(list.map((s) => [s.key, s.title, s.running, s.active, s.done, Math.floor((Date.now() - s.updated) / 60000)]));
+  const sig = JSON.stringify(list.map((s) => [s.key, s.title, s.running, s.active, s.done, s.agents || 0, Math.floor((Date.now() - s.updated) / 60000)]));
   if (sig === lastSessions) { sessions = list; return; }
   lastSessions = sig; sessions = list;
   if (cur && cur.key !== 'new') { const s = list.find((x) => x.key === cur.key); if (s && titleOf(s) !== cur.title) { cur.title = titleOf(s); renderHead(); } }
-  renderSide(); renderPicker();
+  renderSide(); renderPicker(); renderSend();
 });
 M.onCollapsed((c) => { collapsed = c || {}; renderSide(); });
 // Drafts are kept per chat, and survive a restart: switching chats never loses what you typed, nor the files
