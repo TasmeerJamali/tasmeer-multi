@@ -145,7 +145,7 @@ async function typeText(tabId, text, { checkEvery = 20 } = {}) {
     let replaced = 0; let out = chars;
     if (chars.includes('\n') && !(await focusMultiline(tabId))) out = chars.map((c) => { if (c !== '\n') return c; replaced += 1; return ' '; });
     await cdp(tabId, 'Input.insertText', { text: out.join('') });
-    return { typed: chars.length, skipped: replaced, replaced }; // (skipped: the app's answer says how many new lines a one-line box did not take)
+    return { typed: chars.length, skipped, replaced }; // nothing was left out: the new lines went in as spaces (replaced says how many)
   }
   for (let i = 0; i < chars.length; i += 1) {
     if (i < TYPE_FIRST_CHECKS || i % checkEvery === 0) await check();

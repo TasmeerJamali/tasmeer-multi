@@ -37,6 +37,8 @@ const STOP_SENTENCE = 'The user pressed Stop on the page.';
 // The last tabs opened by another tab: { id, opener, at }. A tab is attributed to an action by its opener and the time, not by
 // cause: a tab the user (or an unrelated page script) opens from the same tab while the action runs is reported as opened by it.
 const born = [];
+const LATE_MAX_MS = 30000; // a late tab is told about by the next command only within this long
+const lateUntold = (tabId) => born.filter((b) => b.opener === tabId && b.late && !b.told && Date.now() - b.at < LATE_MAX_MS);
 // Never takes the screen when a page opens a tab: a tab that the extension's own input opened (a link with target=_blank, a
 // script's window.open) is claimed by the tab that received that input, and the tab that was in front is given back at once,
 // when the new tab is created, not after it loads. Chrome names the tab in front as the opener when the click came in a
@@ -54,9 +56,12 @@ const personAt = new Map(); // tab id -> { win, tab, focused, at }: what the per
 const claimedWins = new Set(); // windows our input opened: they never count as the person's own focus
 chrome.tabs.query({ active: true }).then((ts) => { for (const t of ts) if (!fronts.has(t.windowId)) fronts.set(t.windowId, t.id); }).catch(() => {});
 chrome.windows.getLastFocused().then((w) => { if (focusedWin === undefined) { focusedWin = w.id; chromeFocused = !!w.focused; } }).catch(() => {});
+let focusedPrev; // the window that had the person's focus before the last change (a popup's focus event can come before its tab is claimed)
+const frontsPrev = new Map(); // window id -> the tab that was in front before the last change (the same, for a new tab's activation)
 chrome.windows.onFocusChanged.addListener((id) => {
   if (id === chrome.windows.WINDOW_ID_NONE) { chromeFocused = false; return; }
   if (claimedWins.has(id)) return; // a window our input opened took it: that is not the person's choice
+  if (id !== focusedWin) focusedPrev = focusedWin;
   focusedWin = id; chromeFocused = true;
 });
 const recentInput = (id, ms = OPEN_MS) => Date.now() - (lastInput.get(id) || 0) < ms;
@@ -66,27 +71,23 @@ function notePerson(tabId) { // called just before each of our inputs (input.js 
   personAt.set(tabId, { win: focusedWin, tab: focusedWin === undefined ? undefined : fronts.get(focusedWin), focused: chromeFocused, at: Date.now() });
   if (personAt.size > 50) personAt.delete(personAt.keys().next().value);
 }
+// Gives back what the person has NOW: the window they last focused and its front tab, read live at this moment (the snapshot in
+// personAt only says which window was theirs). A tab or window they chose after our input is theirs to keep; nothing is forced
+// back to where they were before.
 function giveBack(id) {
-  const c = claimed.get(id);
-  if (!c) return;
-  if (c.front !== undefined && c.front !== id) chrome.tabs.update(c.front, { active: true }).catch(() => {});
-  if (c.win !== undefined && c.focused) chrome.windows.update(c.win, { focused: true }).catch(() => {}); // only when this browser had the focus: never takes the screen from another program
+  if (!claimed.has(id)) return;
+  const win = focusedWin; const tab = win === undefined ? undefined : fronts.get(win);
+  if (tab !== undefined && tab !== id) chrome.tabs.update(tab, { active: true }).catch(() => {});
+  if (win !== undefined && chromeFocused) chrome.windows.update(win, { focused: true }).catch(() => {}); // only when this browser has the focus: never takes the screen from another program
 }
 const giveBackTwice = (id) => { giveBack(id); setTimeout(() => giveBack(id), 400); }; // the new window may take the focus a moment after it is created
-chrome.windows.onCreated.addListener((w) => {
-  if (w.type && w.type !== 'normal' && w.type !== 'popup') return;
-  let owner = null; let best = 0;
-  for (const [id, at] of lastInput) if (Date.now() - at < OPEN_MS && at > best) { owner = id; best = at; }
-  const p = owner === null ? null : personAt.get(owner);
-  if (!p || p.win === undefined || p.win === w.id) return;
-  claimedWins.add(w.id); if (claimedWins.size > 50) claimedWins.delete(claimedWins.keys().next().value);
-  claimed.set(`w${w.id}`, { front: p.tab, win: p.win, focused: p.focused, at: Date.now() });
-  giveBackTwice(`w${w.id}`);
-});
+// (No windows.onCreated claim: it cannot tell who opened a window, so the person's own Ctrl+N would be taken as ours. A window is
+// claimed only through its tab: openerTabId is our input's tab, within OPEN_MS of that input, below.)
 chrome.windows.onRemoved.addListener((id) => { claimedWins.delete(id); });
 chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
   const c = claimed.get(tabId);
   if (c && Date.now() - c.at < 2000) { giveBack(tabId); return; } // the front stays where it was
+  if (fronts.get(windowId) !== tabId) frontsPrev.set(windowId, fronts.get(windowId));
   fronts.set(windowId, tabId);
 });
 chrome.tabs.onCreated.addListener(async (t) => {
@@ -107,6 +108,11 @@ chrome.tabs.onCreated.addListener(async (t) => {
     const p = personAt.get(owner); // what the person had in front when our input went in (the popup's own window is no "front")
     claimed.set(t.id, { front: p && p.tab !== undefined ? p.tab : front, win: p ? p.win : undefined, focused: p ? p.focused : false, at: Date.now() });
     if (claimed.size > 50) claimed.delete(claimed.keys().next().value);
+    if (p && p.win !== undefined && t.windowId !== p.win) { // a window of its own (a popup): it never counts as the person's focus
+      claimedWins.add(t.windowId); if (claimedWins.size > 50) claimedWins.delete(claimedWins.keys().next().value);
+      if (focusedWin === t.windowId) focusedWin = focusedPrev !== undefined ? focusedPrev : p.win; // its focus event may have come first: back to what the person had
+    }
+    if (fronts.get(t.windowId) === t.id && frontsPrev.get(t.windowId) !== undefined) fronts.set(t.windowId, frontsPrev.get(t.windowId)); // its activation may have come first
     if (t.active || (p && p.win !== undefined && t.windowId !== p.win)) giveBackTwice(t.id);
   }
   const running = (stopWaits.get(owner === null ? opener : owner) || new Set()).size > 0; // a tab that comes after the command ended is told by the next one
@@ -206,17 +212,17 @@ function adopt(s) {
 }
 // Disconnect (and a link that dropped) stops all work the way Stop on the page does, for every tab with work or a debugger on it:
 // running and queued commands end at once and the debugging bar goes. The app is not told per tab (the link is going down).
+const stopTargets = () => [...new Set([...attached.keys(), ...[...stopWaits].filter(([, w]) => w.size > 0).map(([id]) => id)])]; // tabs with a debugger on them or a command running or waiting
 async function stopAll() {
-  const ids = new Set([...attached.keys(), ...queues.keys(), ...stopWaits.keys()]);
-  await Promise.all([...ids].map((id) => userStop(id, { notify: false }).catch(() => {})));
+  await Promise.all(stopTargets().map((id) => userStop(id, { notify: false }).catch(() => {})));
 }
 async function pause() {
   await chrome.storage.local.set({ paused: true });
   clearTimeout(retryTimer);
-  await stopAll();
-  const s = ws;
+  const s = ws; // the socket closes first, so no new command can start while the work is being stopped
   if (s) { send({ t: 'bye', reason: 'paused' }); ws = null; connected = false; clearInterval(pingTimer); try { s.close(); } catch { /* gone */ } }
   badge();
+  await stopAll();
 }
 async function resume() { await chrome.storage.local.remove('paused'); tries = 0; await connect(); }
 
@@ -340,7 +346,7 @@ async function settleAfter(tabId, before) {
   const w = dialogOpens(tabId); // a dialog ends the watch at once: the page is held up by it
   try { await Promise.race([new Promise((r) => setTimeout(r, 120)), w.promise]); } finally { chrome.tabs.onUpdated.removeListener(onUpd); w.stop(); }
   const opened = [];
-  for (const b of born.filter((b) => b.opener === tabId && (b.at >= since || (b.late && !b.told)))) { b.told = true; await waitLoad(b.id, 1500); try { opened.push(await tabInfo(b.id)); } catch { /* closed again */ } }
+  for (const b of born.filter((b) => b.opener === tabId && (b.at >= since || lateUntold(tabId).includes(b)))) { b.told = true; await waitLoad(b.id, 1500); try { opened.push(await tabInfo(b.id)); } catch { /* closed again */ } }
   const extra = () => ({ ...(opened.length ? { opened } : {}), ...(openDialog(tabId) ? { dialog: dialogWords(openDialog(tabId)) } : {}) });
   if (openDialog(tabId)) return { navigated: false, ...extra() };
   let t; try { t = await chrome.tabs.get(tabId); } catch { return { navigated: false, ...extra() }; }
