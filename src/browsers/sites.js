@@ -1,6 +1,6 @@
 // Which site a page belongs to, and whether a chat may use it yet (Dec 2, 2026). A site is the host without "www.".
 // Local pages (localhost, 127.0.0.1, [::1]), files and the browser's own pages never ask: siteOf says null for them.
-// The extension has the same rule in background.js (siteOf); keep the two alike.
+// The extension has the same rule in background.js (hostSite; frames.js has its own siteOf); keep the two alike.
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 function siteOf(url) {

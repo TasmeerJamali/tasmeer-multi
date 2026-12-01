@@ -166,7 +166,7 @@ async function runCommand(cmd, args) {
     if (onPage) await ready(tabId);
     // the app asked the user about the site this tab was on; if the tab is on another one by now, do nothing (it asks again)
     if (args.expectSite !== undefined && args.expectSite !== null && cmd !== 'open' && cmd !== 'close' && cmd !== 'where') {
-      const site = siteOf((await tabInfo(tabId)).url);
+      const site = hostSite((await tabInfo(tabId)).url);
       if (site !== args.expectSite) throw new Error(`The page moved to ${site || 'a page that never asks'}; try again.`);
     }
     return fn(tabId, args);
@@ -249,8 +249,8 @@ async function list() {
   return { tabs };
 }
 // Which site a page is: its host without "www."; '' for a local page, a file or a browser page (the app never asks
-// about those). The same rule as src/browsers/sites.js (siteOf); the app sends expectSite in this form.
-function siteOf(url) {
+// about those). The same rule as src/browsers/sites.js (hostSite); the app sends expectSite in this form.
+function hostSite(url) {
   let s = String(url || '').trim();
   if (!s) return '';
   if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
