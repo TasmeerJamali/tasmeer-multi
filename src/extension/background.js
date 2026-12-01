@@ -442,6 +442,7 @@ async function keepAlive(tabId) {
   const focus = cdp(tabId, 'Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
   const cast = cdp(tabId, 'Page.startScreencast', { format: 'jpeg', quality: 10, maxWidth: 64, maxHeight: 64, everyNthFrame: 30 }).catch(() => {});
   await Promise.race([Promise.all([focus, cast]), sleep(1000)]); // a dialog that holds the page up does not hold this up
+  for (let i = 0; i < 3 && keepAlives.get(tabId) && keepAlives.get(tabId).frames === 0; i += 1) await sleep(100); // a moment for the first frame: a wheel turn right after a fresh attach to a background tab is lost without it
 }
 function stopKeepAlive(tabId) { keepAlives.delete(tabId); } // the debugger's own end stops the screencast and the emulation
 chrome.debugger.onEvent.addListener((src, method, params) => {
