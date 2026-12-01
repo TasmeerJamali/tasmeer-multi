@@ -100,10 +100,11 @@ function toolItem(c, ts) {
   const bt = /tasmeer_multi(?:__|\.)(browser_[a-z]+)$/.exec(String(c.name || ''));
   if (bt && BROWSER_STEP[bt[1]]) return { role: 'tool', name: BROWSER_STEP[bt[1]], detail: browserDetail(bt[1], inp), ts, id: c.id || '' };
   const it = { role: 'tool', name: c.name, detail: toolDetail(inp), ts, id: c.id || '' };
-  // a helper agent Claude started (Agent in the background) or woke (SendMessage): kept so the chat can show
-  // which ones are working (src/agents.js); the matching task notification names this call's id
-  if ((c.name === 'Agent' || c.name === 'Task') && inp.run_in_background === true) it.agent = { desc: clip(String(inp.description || inp.subagent_type || 'Helper agent').replace(/\s+/g, ' '), 120), type: String(inp.subagent_type || ''), bg: true };
-  else if (c.name === 'SendMessage' && inp.to) it.agent = { desc: 'Message to ' + clip(String(inp.to), 60) + (inp.message ? ': ' + clip(String(inp.message).replace(/\s+/g, ' '), 80) : ''), to: String(inp.to), bg: true, send: true };
+  // a helper agent Claude started (every Agent call: Claude Code 2.1 runs them in the background unless told not to,
+  // and the flag is often absent) or woke (SendMessage): kept so the chat can show which ones are working
+  // (src/agents.js). Whether it went to the background is in the call's result (agentResult, below).
+  if (c.name === 'Agent' || c.name === 'Task') it.agent = { desc: clip(String(inp.description || inp.subagent_type || 'Helper agent'), 120), type: String(inp.subagent_type || ''), name: inp.name ? String(inp.name) : '', bg: inp.run_in_background === true };
+  else if (c.name === 'SendMessage' && inp.to) it.agent = { send: true, to: String(inp.to) };
   return it;
 }
 const BROWSER_STEP = { browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page' };
@@ -142,6 +143,20 @@ function answeredItem(content, ts) {
   }
   return null;
 }
+// What came back for an Agent or SendMessage call: Claude Code saves it as a tool result with toolUseResult
+// { status: 'async_launched' | 'completed', agentId, ... } (is_error when the call did not start). Kept as a
+// role 'model' item, which the message list skips, so src/agents.js can pair it with its call by id.
+function agentResults(content, tur, ts) {
+  if (!Array.isArray(content)) return [];
+  const blocks = content.filter((x) => x && x.type === 'tool_result' && x.tool_use_id); const o = tur && typeof tur === 'object' && !Array.isArray(tur) ? tur : null; const out = [];
+  for (const x of blocks) {
+    const error = !!x.is_error; const text = resultText(x);
+    const agentId = (blocks.length === 1 && o && typeof o.agentId === 'string' ? o.agentId : '') || (/(?:^|\n)agentId:\s*([\w-]{4,64})/.exec(text) || [])[1] || '';
+    const status = blocks.length === 1 && o && typeof o.status === 'string' ? o.status : '';
+    if (error || agentId || status) out.push({ role: 'model', agentResult: { toolUseId: String(x.tool_use_id), status, agentId, error }, ts });
+  }
+  return out;
+}
 function normalize(engine, e) {
   const out = [];
   const ts = e.timestamp;
@@ -167,6 +182,7 @@ function normalize(engine, e) {
     if (e.type === 'user' && e.message) {
       const c = e.message.content;
       const ans = answeredItem(c, ts); if (ans) { out.push(ans); return out; }
+      const ar = agentResults(c, e.toolUseResult, ts); if (ar.length) { out.push(...ar); return out; }
       const cu = stripCatchUp(claudeText(c)); const raw = cu.text; const cmd = commandText(raw); const t = cmd || raw;
       if (t && (cmd || !isNoise(t)) && !(Array.isArray(c) && c.some((x) => x.type === 'tool_result'))) out.push({ role: 'user', text: t, ts, via: VIA[e.entrypoint] || e.entrypoint || '', ...(cu.caughtUp ? { caughtUp: true } : {}) });
     } else if (e.type === 'assistant' && e.message) {
