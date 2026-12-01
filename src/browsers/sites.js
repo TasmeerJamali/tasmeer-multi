@@ -30,4 +30,10 @@ function rememberForChat(run, rowId, site) {
   if (!run.sites[rowId].includes(site)) run.sites[rowId].push(site);
 }
 
-module.exports = { siteOf, mayUse, rememberForChat };
+// Taking a site off a browser's list also takes it from what any chat remembered for that browser.
+function forgetForChat(run, rowId, site) {
+  const l = run && run.sites && run.sites[rowId];
+  if (Array.isArray(l)) run.sites[rowId] = l.filter((x) => x !== site);
+}
+
+module.exports = { siteOf, mayUse, rememberForChat, forgetForChat };

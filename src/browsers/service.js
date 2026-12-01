@@ -7,6 +7,7 @@ const path = require('path');
 const { createHub } = require('./hub');
 const setup = require('./setup');
 const { runTool, cleanShots } = require('./tools');
+const { forgetForChat } = require('./sites.js');
 const { labelOf } = require('./profiles');
 const { CODEX_BROWSER_TOOLS } = require('./policy');
 
@@ -30,6 +31,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
   let hub = null;
   let note = '';
   const lastChat = new Map(); // `${browser id}:${tab id}` -> the chat that last used that tab (Stop on the page stops its run)
+  const runs = new Set(); // every chat's browser memory seen so far (its "allow for this chat" sites live there)
   const stopped = new Set(); // browsers the user stopped with Cancel on the bar: the next tool error says so
 
   const rescan = () => { try { profiles = findProfiles() || []; } catch (e) { log('browsers: could not list profiles: ' + e.message); profiles = []; } };
@@ -106,6 +108,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     const e = store.profiles[id];
     if (!e || !Array.isArray(e.sites)) return;
     e.sites = e.sites.filter((x) => x !== site);
+    for (const run of runs) forgetForChat(run, id, site); // a chat that already used it asks again too
     save(); changed();
   }
 
@@ -113,6 +116,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
   // chatKey: that chat, so that Stop on a page stops its run (onStop(chatKey))
   async function tool(run, name, args, who, { ask, chatKey } = {}) {
     if (note) return { error: note };
+    if (run && typeof run === 'object') runs.add(run);
     const mark = (id, tabId) => { if (chatKey && tabId !== undefined && tabId !== null) lastChat.set(`${id}:${tabId}`, chatKey); };
     // every command a chat sends to a tab (and the tab it answers with) makes that chat the tab's last user
     const seen = hub && chatKey ? { command: async (id, cmd, a, o) => { if (a) mark(id, a.tab); const d = await hub.command(id, cmd, a, o); if (d && d.tab) mark(id, d.tab.id); return d; }, isConnected: (id) => hub.isConnected(id), versionOf: (id) => hub.versionOf(id) } : hub;

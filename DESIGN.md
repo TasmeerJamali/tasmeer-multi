@@ -463,8 +463,8 @@ step left to you, once per profile.
 **The link.** The extension finds the app on 127.0.0.1 (47835, then 47836-47839). The key never travels: the
 address names it by an id, then each side signs the other's random challenge with it, naming the port in use,
 and the extension acts on nothing until the app has proven itself (added after the final review: the first
-version sent the key to whoever answered first on the port). Each command has its own time limit (25 s, open
-40 s), so a stuck page answers and the tab's next command is not stuck behind it.
+version sent the key to whoever answered first on the port). Each command has its own time limit (30 s; open 50 s;
+JavaScript 20 s; wait is its seconds plus 5), so a stuck page answers and the tab's next command is not stuck behind it.
 
 **In a chat.** Once a profile is plugged in and switched on, the globe in the message box is this chat's switch
 for the browser tools, in Claude and GPT chats alike, and Claude runs start with `--no-chrome`. The browser
@@ -484,9 +484,9 @@ and it fades after 6 s without commands. Chats also wait with `browser_wait` (lo
 or some text present; a time-out is an answer) instead of sleeping in a shell, and `browser_scroll` scrolls the
 pane under an element, a point or the pointer, and says when nothing moved.
 
-Checked by the window test `browsers-test` (16 checks), the gallery states `browsers` and `browser-setup`, the
+Checked by the window test `browsers-test` (27 checks), the gallery states `browsers` and `browser-setup`, the
 unit tests `test/browser-*.test.cjs`, and the end-to-end run in Playwright's own headless Chromium
-(`TM_E2E=1 node --test test/browser-page.test.cjs test/browser-e2e.test.cjs`, 17 checks).
+(`TM_E2E=1 node --test --test-concurrency=1 --test-timeout=120000 test/browser-page.test.cjs test/browser-e2e*.test.cjs`, about 150 checks).
 
 ## Browsers 1.2 (Dec 1-2, 2026)
 
@@ -514,8 +514,9 @@ console, network, js, and batch.
   scroll stops when the page stops, and the screenshot is JPEG taken with the scale set in the browser.
 
 **Safety.**
-- Secret boxes are never typed into and never read: password, one-time code (autocomplete or name or label saying
-  OTP, 2FA, verification code), card number, expiry and security code. Keys other than Tab, Shift+Tab and Escape are
+- Secret boxes the app recognises are never typed into and never read: password, one-time code (autocomplete or name
+  or label saying OTP, 2FA, verification code), card number, expiry and security code. It is a heuristic: a box
+  named otpcode or cardcvv with no autocomplete hint can be missed. Keys other than Tab, Shift+Tab and Escape are
   refused there; typing checks the focus before each of the first 8 characters and then every 20.
 - A chat asks before it uses a site for the first time (Allow for this chat, Always allow for this browser, Don't
   allow); localhost, local files and browser pages never ask. A batch waits for the answer at the next step.
@@ -527,12 +528,13 @@ console, network, js, and batch.
   addresses are hidden; no headers, no bodies.
 
 **Background work.** Tabs a chat opens do not take the screen (opened without focus, in the group); the tab the
-chat works in keeps drawing and running while it is covered or minimized (focus emulation plus a small keep-alive
-screencast), and screenshots are taken without bringing anything to the front. `browser_open` with `show: true`
+chat works in keeps drawing and running while it is covered or in the background (focus emulation plus a small
+keep-alive screencast). A minimized window is not safe: its screenshot can hit the 8 s limit (seen in about 2 of 6
+real runs). Screenshots are taken without bringing anything to the front. `browser_open` with `show: true`
 brings the tab forward when the user wants to watch.
 
-**The bench.** `node tools/browser-bench.cjs 8`: 8 runs per tool, headless Chromium, through the same path a chat
-uses; medians. "Before" is Dec 1 on extension 1.1.0; "after" is Dec 1 on 1.2.0 (bench run before the final commit).
+**The bench.** `node tools/browser-bench.cjs 8`: 8 runs per tool, headless Chromium, through the same tool code a chat
+uses, but the bench has no ask (no site gate, so no extra where round trip a chat pays); medians. "Before" is Dec 1 on extension 1.1.0; "after" is Dec 1 on 1.2.0 (bench run before the final commit).
 
 | Tool | Before (1.1.0) | After (1.2.0) |
 |---|---|---|
@@ -578,7 +580,7 @@ your message goes first.
 ## Open
 
 - Account hues inside each engine family are tuned by eye.
-- Codex and Gemini runs do not get the chat tools yet (they can be messaged, but cannot message).
+- Codex runs get the browser tools only, and Gemini runs get no tools: neither can message other chats (they can be messaged).
 - Thumbs up / down from the inspiration were left out: there is nothing for them to send.
 - The motion was filmed in dark only; light was checked in still frames.
 - A chat row no longer shows its project and worktree under the title (one line, as in the

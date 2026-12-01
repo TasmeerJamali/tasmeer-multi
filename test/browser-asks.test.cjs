@@ -116,3 +116,30 @@ test('an app ask that arrives while a Claude ask shows waits under it', async ()
   q.settle(id, 'deny'); assert.equal(await a, 'deny');
   assert.equal(slot.current(), null);
 });
+
+test('parallel JavaScript asks on one site get their own card and their own answer', async () => {
+  const { q, shown } = queue();
+  const a = q.ask({ kind: 'js', site: 'a.example', rowId: 'chrome:Default', code: 'document.title' });
+  const b = q.ask({ kind: 'js', site: 'a.example', rowId: 'chrome:Default', code: 'fetch("/api/secrets")' });
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].code, 'document.title');
+  q.settle(shown[0].id, { answer: 'allow' });
+  assert.deepEqual(await a, { answer: 'allow' });
+  assert.equal(shown.length, 2, 'the second code gets its own card');
+  assert.equal(shown[1].code, 'fetch("/api/secrets")');
+  q.settle(shown[1].id, { answer: 'deny' });
+  assert.deepEqual(await b, { answer: 'deny' });
+});
+
+test('the same site on two browsers gets two cards', async () => {
+  const { q, shown } = queue();
+  const a = q.ask({ kind: 'site', site: 'a.example', rowId: 'chrome:Default' });
+  const b = q.ask({ kind: 'site', site: 'a.example', rowId: 'edge:Default' });
+  const c = q.ask({ kind: 'site', site: 'a.example', rowId: 'chrome:Default' });
+  q.settle(shown[0].id, 'always');
+  assert.deepEqual(await Promise.all([a, c]), ['always', 'always'], 'same browser still shares');
+  assert.equal(shown.length, 2);
+  assert.equal(shown[1].rowId, 'edge:Default');
+  q.settle(shown[1].id, 'deny');
+  assert.equal(await b, 'deny');
+});
