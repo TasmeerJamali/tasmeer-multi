@@ -46,4 +46,22 @@ function createAskQueue({ show, clear, timeoutMs = TIMEOUT_MS }) {
   return { ask, settle, cancelAll };
 }
 
-module.exports = { createAskQueue, TIMEOUT_MS };
+// What the run's one ask slot shows (live.ask): a Claude ask (question, plan, permission) and the app's own ask (the
+// queue's shown one) can both be waiting. A Claude ask is shown over an app ask; when it is answered or cancelled the app
+// ask comes back, unless it was settled meanwhile. render(ask | null) puts the result in the window. Which is which is
+// the slot's own bookkeeping, never a guess from an ask's id.
+function createAskSlot({ render }) {
+  let claude = null; let app = null; let last;
+  const refresh = () => { const now = claude || app || null; if (now !== last) { last = now; render(now); } };
+  return {
+    claude(ask) { claude = ask; refresh(); },
+    claudeDone(id) { if (claude && (id === undefined || claude.id === id)) { claude = null; refresh(); } },
+    appShow(ask) { app = ask; refresh(); },
+    appClear(ask) { if (app && app.id === ask.id) { app = null; refresh(); } },
+    clearAll() { claude = null; app = null; refresh(); },
+    current: () => claude || app || null,
+    hasClaude: () => !!claude,
+  };
+}
+
+module.exports = { createAskQueue, createAskSlot, TIMEOUT_MS };

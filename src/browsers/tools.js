@@ -127,15 +127,27 @@ async function runTool(c, tool, args = {}) {
   if (!after) return out;
   delete out._after;
   if (!out.text) return out;
-  if (after.gate) { // the action may have taken the tab to a site this chat may not use yet: no read before the OK
-    const no = await clearSite(c, after.row, after.site);
-    if (no) return { ...out, text: out.text + '\n\n' + no.error + ' The page was not read.' };
+  // The click's reply can still show the old address (a slow or redirecting navigation): the wait and the read carry the
+  // site that was cleared (expectSite); if the extension says the page moved, ask about the new site, then read.
+  let site = after.site;
+  for (let tries = 0; ; tries += 1) {
+    if (after.gate) {
+      const no = await clearSite(c, after.row, site);
+      if (no) return { ...out, text: out.text + '\n\n' + no.error + ' The page was not read.' };
+    }
+    const watch = after.gate ? { expectSite: site || '' } : {};
+    try {
+      await after.hub.command(after.id, 'wait', { tab: after.tab, quietMs: 300, seconds: 2, ...watch }, { timeoutMs: 7000 });
+      const data = await after.hub.command(after.id, 'read', { tab: after.tab, ...watch }, { timeoutMs: 30000 });
+      return { ...out, text: out.text + '\n\n' + formatRead(after.label, data || {}) };
+    } catch (e) {
+      const msg = String(e && e.message || e);
+      if (after.gate && tries < 2 && /^The page moved to /.test(msg)) {
+        try { const w = await after.hub.command(after.id, 'where', { tab: after.tab }, { timeoutMs: 15000 }); site = siteOf(w && w.tab && w.tab.url); continue; } catch { /* the note below says it */ }
+      }
+      return { ...out, text: out.text + `\n\n(The fresh page could not be read: ${msg})` };
+    }
   }
-  try {
-    await after.hub.command(after.id, 'wait', { tab: after.tab, quietMs: 300, seconds: 2 }, { timeoutMs: 7000 });
-    const data = await after.hub.command(after.id, 'read', { tab: after.tab }, { timeoutMs: 30000 });
-    return { ...out, text: out.text + '\n\n' + formatRead(after.label, data || {}) };
-  } catch (e) { return { ...out, text: out.text + `\n\n(The fresh page could not be read: ${String(e && e.message || e)})` }; }
 }
 const openedNote = (data) => (Array.isArray(data.opened) ? data.opened.map((o) => `; it opened tab ${o.id}: "${clip(o.title, 120)}" ${clip(o.url, 300)}`).join('') : '');
 

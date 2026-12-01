@@ -2,7 +2,7 @@
 // no answer in 10 minutes is a no, and a run that ends says no to what still waits.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createAskQueue } = require('../src/browsers/asks.js');
+const { createAskQueue, createAskSlot } = require('../src/browsers/asks.js');
 
 function queue(extra = {}) {
   const shown = []; const cleared = [];
@@ -64,4 +64,55 @@ test('a run that ends answers its waiting asks no', async () => {
   assert.equal(await b, 'deny');
   assert.equal(cleared.length, 1);
   assert.equal(shown.length, 1, 'the waiting one never showed');
+});
+
+// the run's one ask slot: a Claude ask and the app's own ask never bury each other
+function slotWithQueue(extra = {}) {
+  const shown = [];
+  const slot = createAskSlot({ render: (a) => shown.push(a && a.id) });
+  const q = createAskQueue({ show: (a) => slot.appShow(a), clear: (a) => slot.appClear(a), ...extra });
+  return { slot, q, shown };
+}
+const CLAUDE = { id: 'toolu_1', kind: 'permission' };
+
+test('a Claude ask over a site ask shows first; answered, the site ask comes back', async () => {
+  const { slot, q, shown } = slotWithQueue();
+  const a = q.ask({ kind: 'site', site: 'a.example' });
+  const id = shown[0];
+  slot.claude(CLAUDE);
+  assert.equal(slot.current().id, 'toolu_1');
+  slot.claudeDone('toolu_1');
+  assert.equal(slot.current().id, id, 'the site ask is back');
+  q.settle(id, 'chat'); assert.equal(await a, 'chat');
+  assert.equal(slot.current(), null);
+});
+
+test('ask-cancel of the Claude ask brings the site ask back too', async () => {
+  const { slot, q, shown } = slotWithQueue();
+  const a = q.ask({ kind: 'site', site: 'a.example' }); const id = shown[0];
+  slot.claude(CLAUDE); slot.claudeDone(CLAUDE.id);
+  assert.equal(slot.current().id, id);
+  q.cancelAll('deny'); assert.equal(await a, 'deny');
+});
+
+test('a site ask that times out while a Claude ask shows never comes back', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { slot, q } = slotWithQueue();
+  const a = q.ask({ kind: 'site', site: 'a.example' });
+  slot.claude(CLAUDE);
+  t.mock.timers.tick(600000);
+  assert.equal((await a).reason, 'no answer');
+  slot.claudeDone('toolu_1');
+  assert.equal(slot.current(), null, 'nothing dead is shown');
+});
+
+test('an app ask that arrives while a Claude ask shows waits under it', async () => {
+  const { slot, q, shown } = slotWithQueue();
+  slot.claude(CLAUDE);
+  const a = q.ask({ kind: 'site', site: 'a.example' });
+  assert.equal(slot.current().id, 'toolu_1');
+  slot.claudeDone('toolu_1');
+  const id = slot.current().id; assert.match(id, /^ask-/);
+  q.settle(id, 'deny'); assert.equal(await a, 'deny');
+  assert.equal(slot.current(), null);
 });

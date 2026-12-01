@@ -541,3 +541,27 @@ test('after a click moves to a new site, the read it brings waits for the OK', a
   const ok = await runTool(ctx([askRow({ sites: ['app.example.com'] })], hub, b), 'browser_click', { name: 'Go', read: true });
   assert.ok(ok.text.includes('Other site text'));
 });
+
+test('a late navigation after the click: the read meets "page moved", asks for the new site, then reads', async () => {
+  const OTHER = { id: 5, title: 'Other', url: 'https://other.example/y' };
+  let wheres = 0;
+  const moved = (a) => { if (a.expectSite !== (wheres > 1 ? 'other.example' : 'app.example.com')) throw new Error('The page moved to other.example; try again.'); };
+  const hub = fakeHub({
+    where: () => { wheres += 1; return { tab: wheres > 1 ? OTHER : NEWTAB }; },
+    click: () => ({ tab: NEWTAB, target: 'link "Go"' }), // the click's reply is still on the old address
+    wait: () => ({ tab: OTHER, ready: true }),
+    read: () => ({ tab: OTHER, text: 'Other site text', cut: false, elements: [] }),
+  });
+  const base = hub.command;
+  hub.command = async (id, cmd, args, opts) => { if ((cmd === 'wait' || cmd === 'read') && wheres <= 1 && args.expectSite === 'app.example.com') { hub.calls.push({ id, cmd, args }); throw new Error('The page moved to other.example; try again.'); } return base(id, cmd, args, opts); };
+  const a = asker('deny');
+  const r = await runTool(ctx([askRow({ sites: ['app.example.com'] })], hub, a), 'browser_click', { name: 'Go', read: true });
+  assert.equal(a.asked.length, 1);
+  assert.equal(a.asked[0].site, 'other.example');
+  assert.ok(!r.text.includes('Other site text'), 'not read without the OK');
+  assert.ok(r.text.includes('The user did not allow other.example for this chat.'));
+  const b = asker('chat'); wheres = 0;
+  const ok = await runTool(ctx([askRow({ sites: ['app.example.com'] })], hub, b), 'browser_click', { name: 'Go', read: true });
+  assert.ok(ok.text.includes('Other site text'), ok.text);
+  assert.equal(hub.calls.filter((x) => x.cmd === 'read').pop().args.expectSite, 'other.example');
+});

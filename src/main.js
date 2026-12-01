@@ -14,7 +14,7 @@ const agy = require('./agy');
 const mixed = require('./mixed');
 const { createBrowsers } = require('./browsers/service'); // loads `ws` only when it starts: a missing package never stops the app
 const { runBrowserSetup } = require('./browsers/policy');
-const { createAskQueue } = require('./browsers/asks');
+const { createAskQueue, createAskSlot } = require('./browsers/asks');
 const { findProfiles } = require('./browsers/profiles');
 const { renameMeta, staleRenames } = require('./titles');
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
@@ -751,10 +751,10 @@ function onRunEvent(entry, ev) {
   if (ev.kind === 'model') { if (entry.turn) { entry.turn.model = ev.model; const m = mixed.get(entry.mixed.id); if (m) mixed.save(m); } return; }
   if (ev.kind === 'usage') { mergeRunUsage(acct.id, ev.usage); return; } // the limits this run reports, folded in live
   if (ev.kind === 'ask') { // Claude Code asks you something (a question, a permission, a plan): show it, ping you if you are elsewhere
-    live.ask = { id: ev.id, tool: ev.tool, input: ev.input, detail: ev.detail, kind: ev.tool === 'AskUserQuestion' ? 'question' : ev.tool === 'ExitPlanMode' ? 'plan' : 'permission' };
-    pushLive(entry.key); pushSessions(); askNotify(entry.key, live); return;
+    askSlot(entry).claude({ id: ev.id, tool: ev.tool, input: ev.input, detail: ev.detail, kind: ev.tool === 'AskUserQuestion' ? 'question' : ev.tool === 'ExitPlanMode' ? 'plan' : 'permission' });
+    askNotify(entry.key, live); return;
   }
-  if (ev.kind === 'ask-cancel') { if (live.ask && live.ask.id === ev.id) { live.ask = null; pushLive(entry.key); pushSessions(); } return; }
+  if (ev.kind === 'ask-cancel') { askSlot(entry).claudeDone(ev.id); return; }
   if (ev.kind === 'done') { finishRun(entry, ev); return; }
   if (ev.kind === 'said') { const m = (live.said || []).find((x) => !x.taken); if (m) m.taken = true; pushLive(entry.key); return; } // Claude took a message sent into this reply
   if (ev.kind === 'turn-end') { live.phase = 'thinking'; pushLive(entry.key); return; } // it answered; a message sent late comes next
@@ -815,6 +815,7 @@ function finishRun(entry, ev) {
   }
   const live = entry.live; const acct = entry.acct; const key = entry.key;
   if (entry.asks) entry.asks.cancelAll('deny'); // what still waits for an answer is a no
+  if (entry.slot) entry.slot.clearAll();
   live.ask = null;
   if (runs.get(key) === entry) runs.delete(key);
   if (entry.token) { runTokens.delete(entry.token); try { fs.unlinkSync(entry.mcpFile); } catch { /* gone */ } }
@@ -873,18 +874,21 @@ ipcMain.handle('browser-allow', (_e, id, on) => { if (browsers) browsers.allow(S
 ipcMain.handle('browser-ask-sites', (_e, id, on) => { if (browsers) browsers.setAskSites(String(id), !!on); });
 ipcMain.handle('browser-forget-site', (_e, id, site) => { if (browsers) browsers.forgetSite(String(id), String(site)); });
 // The app's own asks to the user (a new site; JavaScript later): one queue per run, shown in that chat's ask slot
-// (live.ask, kinds 'site' and 'js'). A Claude ask already on screen is never covered: the next one waits for it.
+// (live.ask, kinds 'site' and 'js').
+// The slot shows a Claude ask over an app ask and brings the app ask back when the Claude ask is gone (asks.js).
+function askSlot(entry) {
+  if (!entry.slot) entry.slot = createAskSlot({ render: (a) => { entry.live.ask = a; pushLive(entry.key); pushSessions(); } });
+  return entry.slot;
+}
 function askInRun(entry, req) {
   if (entry.done) return Promise.resolve('deny');
   if (!entry.asks) {
     entry.asks = createAskQueue({
-      show: function showAsk(a) {
-        if (entry.done) return;
-        if (entry.live.ask && !/^ask-/.test(String(entry.live.ask.id))) { setTimeout(() => showAsk(a), 500); return; }
-        entry.live.ask = { id: a.id, kind: a.kind, tool: a.kind === 'js' ? 'JavaScript' : 'Site', input: {}, detail: a.code || '', site: a.site || '', label: a.label || '', who: a.who || 'Claude' };
-        pushLive(entry.key); pushSessions(); askNotify(entry.key, entry.live);
+      show: (a) => {
+        askSlot(entry).appShow({ id: a.id, kind: a.kind, tool: a.kind === 'js' ? 'JavaScript' : 'Site', input: {}, detail: a.code || '', site: a.site || '', label: a.label || '', who: a.who || 'Claude' });
+        askNotify(entry.key, entry.live);
       },
-      clear: (a) => { if (entry.live.ask && entry.live.ask.id === a.id) { entry.live.ask = null; pushLive(entry.key); pushSessions(); } },
+      clear: (a) => askSlot(entry).appClear(a),
     });
   }
   return entry.asks.ask(req);
@@ -1213,7 +1217,7 @@ ipcMain.handle('answer', (_e, key, id, reply = {}) => {
     response = { behavior: 'deny', message: a.kind === 'question' ? 'The user skipped this question' + (why ? ': ' + why : '. Go on with your best judgment and say what you assumed.') : a.kind === 'plan' ? 'The user wants to keep planning' + (why ? ': ' + why : '.') : 'The user said no to this' + (why ? ': ' + why : '.') };
   }
   const ok = r.handle.answer(id, response);
-  if (ok) { r.live.ask = null; pushLive(k); pushSessions(); }
+  if (ok) askSlot(r).claudeDone(id);
   return !!ok;
 });
 function askNotify(key, live) {
