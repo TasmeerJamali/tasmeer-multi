@@ -228,3 +228,17 @@ test('Stop names the chat that last used that tab', async () => {
   h.made[0].emit('stop', { id: 'edge:Default', tabId: 1 });
   assert.equal(stops.length, 2, 'a tab no chat used, or another browser, stops nothing');
 });
+
+test('removing an allowed site also takes it from chats that already used it', async () => {
+  const { s, h } = service({ hub: { answer: () => ({ tab: { id: 1, title: 'App', url: 'https://app.example.com/' }, text: 'Hi', cut: false, elements: [] }) } });
+  await s.start(); await s.connect('chrome:Default'); h.made[0].hello('chrome:Default');
+  const runA = {}; const runB = {};
+  await s.tool(runB, 'browser_read', { browser: 'chrome:Default' }, { name: 'Claude' }, { ask: async () => ({ answer: 'chat' }) });
+  await s.tool(runA, 'browser_read', { browser: 'chrome:Default' }, { name: 'Claude' }, { ask: async () => ({ answer: 'always' }) });
+  assert.ok(runB.sites['chrome:Default'].includes('app.example.com'), 'a chat that said "this chat" remembered it');
+  assert.deepEqual(rowOf(s, 'chrome:Default').sites, ['app.example.com']);
+  assert.ok(runA.sites && runA.sites['chrome:Default'].includes('app.example.com'), 'the chat remembered it');
+  s.forgetSite('chrome:Default', 'app.example.com');
+  assert.deepEqual(runA.sites['chrome:Default'], []);
+  assert.deepEqual(runB.sites['chrome:Default'], []);
+});

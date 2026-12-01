@@ -1,5 +1,5 @@
 // The app's own asks to the user (Dec 2, 2026): may this chat use a new site (kind 'site'), and later may it run
-// JavaScript (kind 'js'). One is shown at a time; an ask for a site that is already waiting shares that one's answer;
+// JavaScript (kind 'js'). One is shown at a time; an ask for a site that is already waiting on the same browser shares that one's answer (a JavaScript ask never does);
 // no answer in 10 minutes is a no. show(ask) puts the card in the window, clear(ask) takes it away.
 const TIMEOUT_MS = 600000;
 let counter = 0;
@@ -22,7 +22,8 @@ function createAskQueue({ show, clear, timeoutMs = TIMEOUT_MS }) {
     try { show(item.ask); } catch { /* the window is gone; the timer answers */ }
   }
   function ask(req) {
-    const same = req.site ? waiting.find((w) => w.ask.kind === req.kind && w.ask.site === req.site) : null;
+    // only a site ask shares an answer, and only on the same browser; a JavaScript ask always has its own card (its code differs)
+    const same = req.kind === 'site' && req.site ? waiting.find((w) => w.ask.kind === 'site' && w.ask.site === req.site && w.ask.rowId === req.rowId) : null;
     return new Promise((resolve) => {
       if (same) { same.resolvers.push(resolve); return; }
       waiting.push({ ask: { ...req, id: `ask-${++counter}` }, resolvers: [resolve], timer: null });

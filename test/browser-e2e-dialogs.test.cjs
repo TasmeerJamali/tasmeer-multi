@@ -67,9 +67,9 @@ test('a prompt gets the text', { skip: SKIP }, async () => {
   const { tab, page } = await dialogsPage('prompt');
   const c = await tool('browser_click', { name: 'Ask a question' });
   assert.match(c.text, /a prompt opened: "Who is this for\?"/);
-  const a = await tool('browser_dialog', { accept: true, text: 'Rick' });
+  const a = await tool('browser_dialog', { accept: true, text: 'Sam' });
   assert.match(a.text, /accepted the prompt "Who is this for\?"/);
-  await until(async () => (await page.textContent('#out')) === 'Rick', 3000, 'the answer');
+  await until(async () => (await page.textContent('#out')) === 'Sam', 3000, 'the answer');
   await tool('browser_close', { tab });
 });
 
