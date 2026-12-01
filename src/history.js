@@ -99,7 +99,12 @@ function toolItem(c, ts) {
   // the user's own browsers (Nov 30, 2026): what the step did, and on what
   const bt = /tasmeer_multi(?:__|\.)(browser_[a-z]+)$/.exec(String(c.name || ''));
   if (bt && BROWSER_STEP[bt[1]]) return { role: 'tool', name: BROWSER_STEP[bt[1]], detail: browserDetail(bt[1], inp), ts, id: c.id || '' };
-  return { role: 'tool', name: c.name, detail: toolDetail(inp), ts, id: c.id || '' };
+  const it = { role: 'tool', name: c.name, detail: toolDetail(inp), ts, id: c.id || '' };
+  // a helper agent Claude started (Agent in the background) or woke (SendMessage): kept so the chat can show
+  // which ones are working (src/agents.js); the matching task notification names this call's id
+  if ((c.name === 'Agent' || c.name === 'Task') && inp.run_in_background === true) it.agent = { desc: clip(String(inp.description || inp.subagent_type || 'Helper agent').replace(/\s+/g, ' '), 120), type: String(inp.subagent_type || ''), bg: true };
+  else if (c.name === 'SendMessage' && inp.to) it.agent = { desc: 'Message to ' + clip(String(inp.to), 60) + (inp.message ? ': ' + clip(String(inp.message).replace(/\s+/g, ' '), 80) : ''), to: String(inp.to), bg: true, send: true };
+  return it;
 }
 const BROWSER_STEP = { browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page' };
 function browserDetail(tool, inp) {
@@ -119,7 +124,7 @@ function taskNote(t, ts) {
   const sum = pick('summary'); const status = pick('status');
   let text = sum ? clip(sum.replace(/\s+/g, ' '), 200) : 'A background task finished and reported back';
   if (status && !/^completed$/i.test(status) && !text.toLowerCase().includes(status.toLowerCase())) text += ' (' + clip(status, 40) + ')';
-  return { role: 'note', text, ts, task: true };
+  return { role: 'note', text, ts, task: true, toolUseId: pick('tool-use-id'), taskId: pick('task-id'), status: status.toLowerCase() };
 }
 const resultText = (x) => (typeof x.content === 'string' ? x.content : Array.isArray(x.content) ? x.content.map((y) => y.text || '').join('') : '');
 // Your answer to AskUserQuestion comes back as its tool result: "...answered: "Q"="A", "Q2"="B"..."
