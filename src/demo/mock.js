@@ -521,7 +521,8 @@
         const block = card && card.querySelector('.ask-code');
         const cs = block ? getComputedStyle(block) : null;
         r.jsCard = !!card && card.querySelector('.ask-text').textContent === "Claude wants to run JavaScript on portal.example.org in Chrome 'Personal'" && JSON.stringify(btns) === JSON.stringify(["Don't allow", 'Allow']);
-        r.jsCardCode = !!block && block.textContent.length <= 1504 && block.textContent.startsWith('document.title;') && cs.fontFamily.toLowerCase().includes('mono') && block.scrollHeight > block.clientHeight && block.getBoundingClientRect().right <= card.getBoundingClientRect().right;
+        const note = card && card.querySelector('.ask-q .ask-desc'); r.jsCardNote = !!note && note.textContent === code.length + ' characters; scroll to read it all';
+        r.jsCardCode = !!block && block.textContent === code && code.length > 1500 && block.textContent.startsWith('document.title;') && cs.fontFamily.toLowerCase().includes('mono') && block.scrollHeight > block.clientHeight && block.getBoundingClientRect().right <= card.getBoundingClientRect().right;
         if (card) { [...card.querySelectorAll('.ask-actions button')][1].click(); await wait(150); }
         const ans = (window.__answers || []).pop();
         r.jsCardAnswers = !!ans && ans.id === 'ask-2' && ans.decision === 'allow' && !ans.answer;

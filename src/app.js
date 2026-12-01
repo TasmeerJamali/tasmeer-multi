@@ -579,7 +579,8 @@ function buildSite(card, a, reply) { // the app asks: may this chat use a site i
 }
 function buildJs(card, a, reply) { // the app asks before every JavaScript run: the code is shown first (Dec 2, 2026)
   const box = el('div', 'ask-q'); box.append(el('div', 'ask-text', `${a.who || 'Claude'} wants to run JavaScript on ${a.site || 'this page'} in ${a.label}`));
-  const code = String(a.detail || ''); const d = el('div', 'ask-detail ask-code', code.length > 1500 ? code.slice(0, 1500) + '\n...' : code); box.append(d);
+  const code = String(a.detail || ''); box.append(el('div', 'ask-detail ask-code', code)); // all of it: the person reads what runs; the block scrolls
+  if (code.length > 1500) box.append(el('div', 'ask-desc', `${code.length} characters; scroll to read it all`));
   const row = el('div', 'ask-actions');
   const no = el('button', 'ghost-btn', "Don't allow"); no.type = 'button'; no.onclick = () => reply({ decision: 'deny' });
   const yes = el('button', 'primary', 'Allow'); yes.type = 'button'; yes.title = 'Runs this code once. The next run asks again.'; yes.onclick = () => reply({ decision: 'allow' });
