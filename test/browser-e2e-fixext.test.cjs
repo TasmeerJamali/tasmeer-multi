@@ -31,7 +31,8 @@ test('long text with new lines in a one-line box does not submit the form, and t
   assert.ok(r.text, JSON.stringify(r));
   assert.equal(await page.inputValue('#one'), 'x'.repeat(250) + ' second line third');
   assert.equal(await page.textContent('#log'), '', 'the form was not submitted');
-  assert.match(r.text, /2 new lines/, r.text);
+  assert.match(r.text, /2 new lines became spaces: a one-line box/, r.text);
+  assert.doesNotMatch(r.text, /left out/, r.text);
   await tool('browser_close', { tab });
 });
 
@@ -121,4 +122,59 @@ test('Disconnect during a command stops it, lets go of the debugger and drops th
   const next = await tool('browser_read'); // works again after Connect
   assert.ok(next.text, JSON.stringify(next));
   await tool('browser_close', { tab });
+});
+
+// ---------- round 2: never take the screen from what the person chose after our input ----------
+test('the person switching tabs after our input is not pulled back by a late tab', { skip: SKIP }, async () => {
+  const a = await personFront('switch-a');
+  const b = await personFront('switch-b');
+  await a.front.bringToFront();
+  await until(async () => (await activeTab()) === a.id, 5000, 'tab A in front');
+  const { tab } = await e2e.openFixture('browser-fixext.html', 'switch-bg');
+  await tool('browser_click', { tab, name: 'Open later' }); // the tab comes 1.5 s later
+  await sleep(400);
+  await e2e.sw.evaluate((id) => chrome.tabs.update(id, { active: true }), b.id); // the person picks tab B
+  const late = await until(async () => (await e2e.sw.evaluate(async () => (await chrome.tabs.query({})).filter((t) => t.url.includes('/second?t=late')).map((t) => t.id)))[0], 5000, 'the late tab');
+  await sleep(1000);
+  assert.equal(await activeTab(), b.id, 'the person stays on the tab they chose');
+  await tool('browser_close', { tab: late });
+  await tool('browser_close', { tab });
+  await a.front.close(); await b.front.close();
+});
+
+test('a window the person opens right after our input is not claimed or refocused away', { skip: SKIP }, async () => {
+  const { front } = await personFront('own-win-front');
+  const { tab } = await e2e.openFixture('browser-fixext.html', 'own-win-bg');
+  await tool('browser_click', { tab, name: 'One line box' }); // our input: fresh within 5 s
+  await e2e.sw.evaluate(() => { globalThis.__asked = []; const orig = chrome.windows.update; globalThis.__origUpdate = orig; chrome.windows.update = (id, info) => { globalThis.__asked.push([id, info]); return orig.call(chrome.windows, id, info); }; });
+  const wid = await e2e.sw.evaluate(async () => (await chrome.windows.create({ url: 'about:blank' })).id); // like the person's Ctrl+N: no opener tab
+  await sleep(1000);
+  const out = await e2e.sw.evaluate((w) => { chrome.windows.update = globalThis.__origUpdate; return { asked: globalThis.__asked, claimed: claimedWins.has(w) }; }, wid);
+  assert.deepEqual(out.asked, [], 'nothing asked Chrome to move the focus');
+  assert.equal(out.claimed, false);
+  await e2e.sw.evaluate((w) => chrome.windows.remove(w), wid);
+  await tool('browser_close', { tab });
+  await front.close();
+});
+
+test('a late tab that was told about is not told again, and one older than 30 s is dropped', { skip: SKIP }, async () => {
+  const { tab } = await e2e.openFixture('browser-fixext.html', 'born-age');
+  const kept = await e2e.sw.evaluate((t) => {
+    born.length = 0;
+    born.push({ id: 999991, opener: t, at: Date.now() - 31000, late: true, told: false });
+    born.push({ id: 999992, opener: t, at: Date.now() - 1000, late: true, told: false });
+    return lateUntold(t).map((b) => b.id);
+  }, tab);
+  assert.deepEqual(kept, [999992]);
+  await tool('browser_close', { tab });
+});
+
+test('stopAll only touches tabs with work or a debugger on them', { skip: SKIP }, async () => {
+  const ids = await e2e.sw.evaluate(async () => {
+    stopWaits.set(777771, new Set()); queues.set(777772, Promise.resolve()); stopWaits.set(777773, new Set([() => {}]));
+    const got = stopTargets();
+    stopWaits.delete(777771); queues.delete(777772); stopWaits.delete(777773);
+    return got;
+  });
+  assert.deepEqual(ids.filter((i) => i > 777000), [777773], 'only the tab with a waiting command');
 });

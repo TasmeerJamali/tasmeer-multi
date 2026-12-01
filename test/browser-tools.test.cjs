@@ -362,6 +362,11 @@ test('a click is worded from what the extension says it did, and an old extensio
 test('typed counts come from the extension; an old extension keeps the length of the text; repeat is 1 to 50', async () => {
   const counted = await runTool(ctx([personal], fakeHub({ type: () => ({ tab: TAB, typed: 3, skipped: 1 }) })), 'browser_type', { text: 'a👍\nb' });
   assert.match(counted.text, /typed 3 characters \(left out 1 new line: a one-line box\)\./);
+  const spaced = await runTool(ctx([personal], fakeHub({ type: () => ({ tab: TAB, typed: 300, skipped: 0, replaced: 2 }) })), 'browser_type', { text: 'x'.repeat(300) });
+  assert.match(spaced.text, /typed 300 characters \(2 new lines became spaces: a one-line box\)\./);
+  assert.doesNotMatch(spaced.text, /left out/);
+  const one = await runTool(ctx([personal], fakeHub({ type: () => ({ tab: TAB, typed: 300, skipped: 0, replaced: 1 }) })), 'browser_type', { text: 'x'.repeat(300) });
+  assert.match(one.text, /\(1 new line became a space: a one-line box\)/);
   const old = await runTool(ctx([personal], fakeHub({ type: () => ({ tab: TAB }) })), 'browser_type', { text: 'abcd' });
   assert.match(old.text, /typed 4 characters\./);
   assert.deepEqual(await runTool(ctx([personal], fakeHub()), 'browser_keys', { keys: 'Enter', repeat: 51 }), { error: '"repeat" is a whole number from 1 to 50.' });
