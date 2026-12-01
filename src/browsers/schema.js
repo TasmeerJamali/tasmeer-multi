@@ -4,6 +4,7 @@
 const BROWSER = { type: 'string', description: "Which browser, when more than one is connected: a name from browser_list, like Chrome 'Personal'." };
 const TAB = { type: 'number', description: 'Tab id from browser_list or browser_open. Default: the tab this chat used last in that browser, else its active tab.' };
 const NAME = { type: 'string', description: 'Or the name of the thing, as browser_read shows it ("Save"): exact (case and spaces ignored), else the one that contains it. If several fit, the answer lists them with numbers.' };
+const READ = { type: 'boolean', description: 'true: wait for the page to settle after this and answer with the fresh page as browser_read would (saves a call).' };
 const obj = (properties, required) => ({ type: 'object', properties, ...(required ? { required } : {}) });
 
 const BROWSER_TOOLS = [{
@@ -46,6 +47,7 @@ const BROWSER_TOOLS = [{
     button: { type: 'string', enum: ['left', 'right', 'middle'], description: 'Which button. Default: left.' },
     count: { type: 'number', description: '1, 2 (double click) or 3 (triple click). Default: 1.' },
     modifiers: { type: 'string', description: 'Keys held during the click: "ctrl", "shift", "alt", "meta", or several like "ctrl+shift".' },
+    read: READ,
     tab: TAB, browser: BROWSER,
   }),
 }, {
@@ -56,6 +58,7 @@ const BROWSER_TOOLS = [{
     name: NAME,
     x: { type: 'number', description: 'Or a point: pixels from the left of the last screenshot.' },
     y: { type: 'number', description: 'Pixels from the top of the last screenshot.' },
+    read: READ,
     tab: TAB, browser: BROWSER,
   }),
 }, {
@@ -74,6 +77,7 @@ const BROWSER_TOOLS = [{
       x: { type: 'number', description: 'Or a point: pixels from the left of the last screenshot.' },
       y: { type: 'number', description: 'Pixels from the top of the last screenshot.' },
     }),
+    read: READ,
     tab: TAB, browser: BROWSER,
   }, ['from', 'to']),
 }, {
@@ -85,6 +89,7 @@ const BROWSER_TOOLS = [{
     name: NAME,
     clear: { type: 'boolean', description: 'true: replace what the box holds. Default: add to it.' },
     submit: { type: 'boolean', description: 'true: press Enter after typing.' },
+    read: READ,
     tab: TAB, browser: BROWSER,
   }, ['text']),
 }, {
@@ -93,6 +98,7 @@ const BROWSER_TOOLS = [{
   inputSchema: obj({
     keys: { type: 'string', description: 'Keys to press, one after another, separated by spaces, like "Enter", "ctrl+a" or "Tab Tab Enter".' },
     repeat: { type: 'number', description: 'Press the whole sequence this many times, 1 to 50 (like "ArrowDown" 3 times). Default: 1.' },
+    read: READ,
     tab: TAB, browser: BROWSER,
   }, ['keys']),
 }, {
@@ -109,9 +115,10 @@ const BROWSER_TOOLS = [{
   }, ['direction']),
 }, {
   name: 'browser_wait',
-  description: 'Waits until the page has loaded and stopped changing for half a second and, if you give text, until that text is on it, up to a number of seconds (default 10, at most 30). Give the text you expect when you know it. Use this instead of waiting in a shell.',
+  description: 'Waits until the page has loaded and stopped changing for half a second and, if you give text, until that text is on it (or, with gone, until it is not), up to a number of seconds (default 10, at most 30). Give the text you expect when you know it. Use this instead of waiting in a shell.',
   inputSchema: obj({
     text: { type: 'string', description: 'Wait until this text is on the page.' },
+    gone: { type: 'string', description: 'Or wait until this text is no longer on the page (a "Loading..." note).' },
     seconds: { type: 'number', description: 'Longest wait, in seconds (default 10, at most 30).' },
     tab: TAB, browser: BROWSER,
   }),
@@ -123,6 +130,33 @@ const BROWSER_TOOLS = [{
     kind: { type: 'string', description: 'Only this kind of thing: button, link, text box, text area, select, checkbox, radio, tab, menu item, summary, clickable, editable.' },
     tab: TAB, browser: BROWSER,
   }, ['text']),
+}, {
+  name: 'browser_select',
+  description: 'Chooses from a native dropdown (a select box, also one that lets you pick several) by the words an option shows. A dropdown the page draws itself is not native: click it, then click the option.',
+  inputSchema: obj({
+    options: { type: 'array', items: { type: 'string' }, description: 'The option to choose, as it reads (several only for a box that takes several). Exact words, else the one option that contains them, else its value.' },
+    element: { type: 'number', description: 'The number of the dropdown, from browser_read or browser_find.' },
+    name: NAME,
+    read: READ,
+    tab: TAB, browser: BROWSER,
+  }, ['options']),
+}, {
+  name: 'browser_upload',
+  description: "Attaches files through the page's own upload button, like a person choosing them in the file window. Whole paths to real files only (each up to 100 MB; secrets files such as .env or keys are refused).",
+  inputSchema: obj({
+    files: { type: 'array', items: { type: 'string' }, description: 'Whole paths, like C:\\Users\\you\\file.pdf.' },
+    element: { type: 'number', description: "The number of the page's upload button, from browser_read or browser_find." },
+    name: NAME,
+    tab: TAB, browser: BROWSER,
+  }, ['files']),
+}, {
+  name: 'browser_nav',
+  description: "The browser's own back, forward and reload for a tab; the answer says which page it landed on.",
+  inputSchema: obj({
+    go: { type: 'string', enum: ['back', 'forward', 'reload'], description: 'back, forward or reload.' },
+    read: READ,
+    tab: TAB, browser: BROWSER,
+  }, ['go']),
 }, {
   name: 'browser_close',
   description: 'Closes a tab.',

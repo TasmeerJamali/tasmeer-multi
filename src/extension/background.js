@@ -23,6 +23,9 @@ let tries = 0; let retryTimer = null; let pingTimer = null; let busy = 0;
 const queues = new Map();   // tab id -> the promise of its last command
 const attached = new Map(); // tab id -> the timer that lets the debugger go
 const scales = new Map();   // tab id -> picture pixels per CSS pixel, from its last screenshot
+const started = new Map();  // tab id -> when its running command began (for the tabs that command opened)
+const born = [];            // the last tabs opened by another tab: { id, opener, at }
+chrome.tabs.onCreated.addListener((t) => { if (t.openerTabId !== undefined && t.openerTabId !== null) { born.push({ id: t.id, opener: t.openerTabId, at: Date.now() }); if (born.length > 50) born.shift(); } });
 
 // ---------- the link ----------
 async function loadPairing() { const r = await fetch(chrome.runtime.getURL('pairing.json'), { cache: 'no-store' }); return r.json(); }
@@ -134,7 +137,7 @@ async function onMessage(sock, data) {
 }
 
 // ---------- tabs ----------
-const COMMANDS = { list, open, read, find, shot, click, hover, drag: dragCmd, type, keys, scroll, close, wait };
+const COMMANDS = { list, open, read, find, shot, click, hover, drag: dragCmd, type, keys, scroll, close, wait, select, upload, nav };
 // Every command gets a time limit of its own (pairing.cmdMs, 25 s; open 40 s), below the app's, so a stuck page
 // (an endless loop, a dialog) gives a clear answer, and the tab's next commands are not stuck behind it.
 const cmdMs = () => (pairing && pairing.cmdMs) || 25000;
@@ -158,7 +161,7 @@ async function runCommand(cmd, args) {
   if (cmd === 'open' && (args.tab === undefined || args.tab === null)) return withLimit(null, cmd, () => open(null, args));
   const tabId = await resolveTab(args.tab);
   const onPage = cmd !== 'open' && cmd !== 'close' && cmd !== 'wait';
-  return enqueue(tabId, () => withLimit(tabId, cmd, async () => { if (onPage) await ready(tabId); return fn(tabId, args); }, args));
+  return enqueue(tabId, () => withLimit(tabId, cmd, async () => { started.set(tabId, Date.now()); if (onPage) await ready(tabId); return fn(tabId, args); }, args));
 }
 async function resolveTab(tab) {
   if (tab === 'active' || tab === undefined || tab === null) {
@@ -197,15 +200,20 @@ function waitLoad(tabId, ms) {
   });
 }
 // After a click or a key: watch the tab for 120 ms; a page that started to load (or a new address) is waited for,
-// up to 15 s; otherwise it returns at once (it was 300 ms flat before).
+// up to 15 s; otherwise it returns at once (it was 300 ms flat before). Tabs the action opened (this tab as their
+// opener) are reported with their title and address once they have had a moment to load; never switched to.
 async function settleAfter(tabId, before) {
-  let started = false;
-  const onUpd = (id, info) => { if (id === tabId && (info.status === 'loading' || (info.url && info.url !== before))) started = true; };
+  let began = false;
+  const since = started.get(tabId) || Date.now(); // tabs this tab opened since its command began (the click that opened one is over by now)
+  const onUpd = (id, info) => { if (id === tabId && (info.status === 'loading' || (info.url && info.url !== before))) began = true; };
   chrome.tabs.onUpdated.addListener(onUpd);
   try { await new Promise((r) => setTimeout(r, 120)); } finally { chrome.tabs.onUpdated.removeListener(onUpd); }
-  let t; try { t = await chrome.tabs.get(tabId); } catch { return { navigated: false }; }
-  if (started || t.status === 'loading' || (t.url || '') !== before) { await waitLoad(tabId, 15000); return { navigated: true }; }
-  return { navigated: false };
+  const opened = [];
+  for (const { id } of born.filter((b) => b.opener === tabId && b.at >= since)) { await waitLoad(id, 1500); try { opened.push(await tabInfo(id)); } catch { /* closed again */ } }
+  const extra = opened.length ? { opened } : {};
+  let t; try { t = await chrome.tabs.get(tabId); } catch { return { navigated: false, ...extra }; }
+  if (began || t.status === 'loading' || (t.url || '') !== before) { await waitLoad(tabId, 15000); return { navigated: true, ...extra }; }
+  return { navigated: false, ...extra };
 }
 // A tab that is still loading: wait for it (up to 10 s) before a page command reads or acts on it.
 const ready = (tabId) => waitLoad(tabId, 10000);
@@ -244,17 +252,18 @@ async function open(tabId, { url }) {
   return { tab: await tabInfo(id), loading: !loaded };
 }
 async function close(tabId) { await chrome.tabs.remove(tabId); return {}; }
-// Until the tab has loaded and the page had no changes for 500 ms, and the text (if any) is on it; a time-out is an
-// answer (ready: false), so a chat waits with this instead of sleeping in a shell.
-async function wait(tabId, { text, seconds }) {
+// Until the tab has loaded and the page had no changes for quietMs (500 ms), the text (if any) is on it and the "gone"
+// text (if any) is not; a time-out is an answer (ready: false), so a chat waits with this instead of sleeping in a shell.
+async function wait(tabId, { text, gone, seconds, quietMs }) {
   await guard(tabId);
   const limit = waitSeconds({ seconds }) * 1000; const t0 = Date.now();
+  const quiet = quietMs !== undefined && quietMs !== null && Number(quietMs) >= 0 ? Math.min(2000, Number(quietMs)) : 500;
   for (;;) {
     let t; try { t = await chrome.tabs.get(tabId); } catch { throw new Error(`Tab ${tabId} is not open any more.`); }
     let q = null;
-    if (t.status === 'complete') { try { q = await inPage(tabId, 'quiet', [text || '']); } catch { q = null; } } // mid-navigation: try again
-    if (q && q.quietMs >= 500 && Date.now() - t0 >= 500 && q.found) return { tab: await tabInfo(tabId), ready: true, waitedMs: Date.now() - t0 };
-    if (Date.now() - t0 >= limit) return { tab: await tabInfo(tabId), ready: false, waitedMs: limit, found: !!(q && q.found), quiet: !!(q && q.quietMs >= 500) };
+    if (t.status === 'complete') { try { q = await inPage(tabId, 'quiet', [text || '', gone || '']); } catch { q = null; } } // mid-navigation: try again
+    if (q && q.quietMs >= quiet && Date.now() - t0 >= quiet && q.found && !q.still) return { tab: await tabInfo(tabId), ready: true, waitedMs: Date.now() - t0 };
+    if (Date.now() - t0 >= limit) return { tab: await tabInfo(tabId), ready: false, waitedMs: limit, found: !!(q && q.found), still: !!(q && q.still), quiet: !!(q && q.quietMs >= quiet) };
     await new Promise((r) => setTimeout(r, 250));
   }
 }
@@ -376,9 +385,9 @@ async function click(tabId, { n, name, x, y, button, count, modifiers, who }) {
     const m = await inPage(tabId, 'lastMenu', [], at.frameId || 0).catch(() => null);
     menu = m && m.at >= t0 - 50 && m.prevented ? 'page' : 'none';
   }
-  await settleAfter(tabId, before);
+  const after = await settleAfter(tabId, before);
   touch(tabId);
-  return { tab: await tabInfo(tabId), target: at.desc, done: { button: kind, count: times, modifiers: mask }, ...(menu ? { menu } : {}) }; // done: what was really performed (an older extension does not say)
+  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}), target: at.desc, done: { button: kind, count: times, modifiers: mask }, ...(menu ? { menu } : {}) }; // done: what was really performed (an older extension does not say)
 }
 async function hover(tabId, { n, name, x, y, who }) {
   await guard(tabId);
@@ -399,9 +408,76 @@ async function dragCmd(tabId, { from, to, who }) {
   if (!b) throw new Error(noTarget('drag to'));
   await pointerCall(tabId, 'press');
   const { html5 } = await drag(tabId, a, b, who);
-  await settleAfter(tabId, before);
+  const after = await settleAfter(tabId, before);
   touch(tabId);
-  return { tab: await tabInfo(tabId), from: a.desc, to: b.desc, html5 };
+  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}), from: a.desc, to: b.desc, html5 };
+}
+
+// A native dropdown: the page script chooses the option(s); the pointer glides to it like for a click.
+async function select(tabId, { n, name, options, who }) {
+  const before = (await guard(tabId)).url;
+  const num = await numberFor(tabId, { n, name });
+  if (num === null) throw new Error('Say which dropdown: "element" (a number from browser_read), or "name" (what it says).');
+  const list = (Array.isArray(options) ? options : [options]).map((o) => String(o == null ? '' : o)).filter((o) => o.trim());
+  if (!list.length) throw new Error('Say which option to choose ("options": the words an option shows).');
+  const spot = await locateGlobal(tabId, num, true); // where it is (also inside a frame), for the pointer
+  await glide(tabId, spot.x, spot.y, who);
+  const { r } = await inElement(tabId, num, 'selectOption', [list]);
+  if (!r || !r.ok) throw new Error(!r || !r.error ? CHANGED : r.error.startsWith('There is no element') ? CHANGED : r.error);
+  const after = await settleAfter(tabId, before);
+  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}), target: spot.desc, chosen: r.chosen };
+}
+const CHOOSER_MS = 3000; // how long the page gets to open its file chooser after the click
+// Attaches files through the page's own upload button: the chooser the click opens is caught by the debugger (the
+// native dialog never shows) and answered with the files, so the page's own handlers run as for a person.
+async function upload(tabId, { n, name, files, who }) {
+  const allowed = await new Promise((resolve) => { try { const p = chrome.extension.isAllowedFileSchemeAccess((v) => resolve(!!v)); if (p && p.then) p.then((v) => resolve(!!v), () => resolve(false)); } catch { resolve(false); } });
+  if (!allowed) throw new Error('file-access');
+  const before = (await guard(tabId)).url;
+  const list = (Array.isArray(files) ? files : [files]).map(String).filter(Boolean);
+  if (!list.length) throw new Error('Say which files to upload ("files").');
+  if (await attach(tabId)) await new Promise((r) => setTimeout(r, 150));
+  const at = await pointAt(tabId, { n, name }, 'click to upload', who);
+  let onEvent; let timer;
+  const chooser = new Promise((resolve, reject) => {
+    onEvent = (src, method, params) => { if (src.tabId === tabId && method === 'Page.fileChooserOpened') resolve(params); };
+    chrome.debugger.onEvent.addListener(onEvent);
+    timer = setTimeout(() => reject(new Error("The page did not open a file chooser; click the page's own upload button (browser_read lists it).")), CHOOSER_MS);
+  });
+  chooser.catch(() => {}); // the failure is reported where the chooser is awaited
+  let intercepting = false;
+  try {
+    await cdp(tabId, 'Page.enable');
+    await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: true }); intercepting = true;
+    await pointerCall(tabId, 'press');
+    await mouse(tabId, { x: at.x, y: at.y, button: 'left', count: 1, modifiers: 0 });
+    const c = await chooser;
+    if (c.mode === 'selectSingle' && list.length > 1) throw new Error('That upload button takes one file; give one path.');
+    if (!c.backendNodeId) throw new Error('This browser did not say which file box the page opened, so the upload cannot go in; update the browser.');
+    await cdp(tabId, 'DOM.setFileInputFiles', { files: list, backendNodeId: c.backendNodeId });
+  } finally {
+    clearTimeout(timer); chrome.debugger.onEvent.removeListener(onEvent);
+    if (intercepting) { try { await cdp(tabId, 'Page.setInterceptFileChooserDialog', { enabled: false }); } catch { /* the tab went away */ } }
+  }
+  const after = await settleAfter(tabId, before);
+  touch(tabId);
+  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}), target: at.desc, count: list.length };
+}
+// Back, forward and reload, the browser's own.
+async function nav(tabId, { go }) {
+  const before = (await guard(tabId)).url;
+  if (!['back', 'forward', 'reload'].includes(go)) throw new Error('"go" is back, forward or reload.');
+  try {
+    if (go === 'back') await chrome.tabs.goBack(tabId);
+    else if (go === 'forward') await chrome.tabs.goForward(tabId);
+    else await chrome.tabs.reload(tabId);
+  } catch (e) {
+    if (go !== 'reload') throw new Error(`There is no ${go === 'back' ? 'earlier' : 'later'} page in this tab's history.`);
+    throw e;
+  }
+  await settleAfter(tabId, before);
+  const t = await chrome.tabs.get(tabId);
+  return { tab: await tabInfo(tabId), loading: t.status !== 'complete' };
 }
 
 const SAFE_IN_SECRET = new Set(['tab', 'shift+tab', 'escape', 'esc']);
@@ -419,9 +495,9 @@ async function keys(tabId, { keys: list, repeat, who }) {
       await pressKey(tabId, k);
     }
   }
-  await settleAfter(tabId, before);
+  const after = await settleAfter(tabId, before);
   touch(tabId);
-  return { tab: await tabInfo(tabId) };
+  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}) };
 }
 async function type(tabId, { n, name, text, clear, submit, who }) {
   const before = (await guard(tabId)).url;
@@ -436,9 +512,10 @@ async function type(tabId, { n, name, text, clear, submit, who }) {
   await pointerCall(tabId, 'typing', true);
   let counted = null;
   try { if (String(text == null ? '' : text)) counted = await typeText(tabId, text); else await typeNow(tabId, { text, clear }); } finally { await pointerCall(tabId, 'typing', false); }
-  if (submit) { await pressKey(tabId, { ...NAMED.enter, modifiers: 0 }); await settleAfter(tabId, before); }
+  let after = {};
+  if (submit) { await pressKey(tabId, { ...NAMED.enter, modifiers: 0 }); after = await settleAfter(tabId, before); }
   touch(tabId);
-  return { tab: await tabInfo(tabId), ...(counted || {}) };
+  return { tab: await tabInfo(tabId), ...(after.opened ? { opened: after.opened } : {}), ...(counted || {}) };
 }
 async function typeNow(tabId, { text, clear }) {
   const words = String(text == null ? '' : text);

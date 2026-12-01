@@ -59,6 +59,26 @@
 <div class="row">
   <div id="lb" role="listbox" tabindex="0" aria-label="Pick one" style="border: 1px solid #999; width: 160px"><div role="option" aria-selected="true">Item 1</div><div role="option">Item 2</div><div role="option">Item 3</div><div role="option">Item 4</div><div role="option">Item 5</div></div>
 </div>
+<!-- Dropdowns, uploads, new tabs and a page that changes: native selects, a custom combobox, a hidden file input behind a button. -->
+<div class="row">
+  <label>Size <select id="size" aria-label="Size"><option>Small</option><option>Medium</option><option>Large</option></select></label><span id="sizeout"></span>
+  <select id="top" multiple size="3" aria-label="Toppings"><option>Cheese</option><option>Olives</option><option>Basil</option></select>
+  <div id="fancy" role="combobox" tabindex="0" aria-label="Fancy" aria-expanded="false">Pick a flavor</div>
+</div>
+<div class="row">
+  <button id="up" type="button" onclick="document.getElementById('file').click()">Upload a file</button>
+  <input id="file" type="file" multiple style="display: none"><span id="files"></span>
+  <a href="/second" target="_blank">Open in new tab</a>
+  <a href="/second">Go to the second page</a>
+  <button id="cnt" type="button">Clicked 0</button>
+  <button id="load" type="button">Start loading</button><span id="loadout"></span>
+</div>
+<script>
+  document.getElementById('size').addEventListener('change', (e) => { const o = document.getElementById('sizeout'); o.dataset.n = (+o.dataset.n || 0) + 1; o.textContent = e.target.value + ' changed ' + o.dataset.n; });
+  document.getElementById('file').addEventListener('change', (e) => { document.getElementById('files').textContent = [...e.target.files].map((f) => f.name).join(','); });
+  document.getElementById('cnt').addEventListener('click', (e) => { const n = (+e.target.dataset.n || 0) + 1; e.target.dataset.n = n; e.target.textContent = 'Clicked ' + n; });
+  document.getElementById('load').addEventListener('click', () => { const o = document.getElementById('loadout'); o.textContent = 'Loading...'; setTimeout(() => { o.textContent = ''; }, 1000); });
+</script>
 <script>
   document.getElementById('keyin').addEventListener('keydown', (e) => { const l = document.getElementById('keylog'); l.textContent = l.textContent ? l.textContent + ',' + e.key : e.key; });
   for (const id of ['d1', 'd2', 'd3']) document.getElementById(id).addEventListener('input', (e) => { const next = e.target.nextElementSibling; if (next && e.target.value) next.focus(); });

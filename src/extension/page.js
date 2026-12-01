@@ -360,6 +360,37 @@
       }
       return { ok: true };
     },
+    // A native dropdown: the wanted options by exact text, else the one that contains it, else by value; then the page hears
+    // input and change like from a person. A card-expiry dropdown is a secret box: never chosen from.
+    selectOption(n, wanted) {
+      const r = resolve(n);
+      if (r.error) return { ok: false, error: r.error };
+      const el = r.el;
+      if (el.tagName !== 'SELECT') return { ok: false, error: 'That is not a native dropdown: click it (browser_click), then click the option.' };
+      const s = secretOf(el);
+      if (s) return { ok: false, error: SECRET[s] };
+      const words = (Array.isArray(wanted) ? wanted : [wanted]).map((w) => clean(w)).filter(Boolean);
+      if (!words.length) return { ok: false, error: 'Say which option to choose ("options": the words an option shows).' };
+      if (words.length > 1 && !el.multiple) return { ok: false, error: 'That dropdown takes one choice; give one option.' };
+      const opts = [...el.options];
+      const low = (t) => clean(t).toLowerCase();
+      const picked = new Set();
+      for (const w of words) {
+        const lw = w.toLowerCase();
+        let hit = opts.filter((o) => low(o.text) === lw);
+        if (!hit.length) hit = opts.filter((o) => low(o.text).includes(lw));
+        if (hit.length > 1) return { ok: false, error: `Several options fit "${w}": ${hit.slice(0, 8).map((o) => `"${clean(o.text).slice(0, 40)}"`).join(', ')}. Say which with more of its words.` };
+        if (!hit.length) hit = opts.filter((o) => o.value === w);
+        if (!hit.length) return { ok: false, error: `No option "${w.slice(0, 60)}" in this dropdown; it has: ${opts.slice(0, 20).map((o) => `"${clean(o.text).slice(0, 40)}"`).join(', ')}.` };
+        if (hit[0].disabled) return { ok: false, error: `The option "${clean(hit[0].text).slice(0, 40)}" is disabled.` };
+        picked.add(hit[0]);
+      }
+      if (el.multiple) for (const o of opts) o.selected = picked.has(o);
+      else el.value = [...picked][0].value;
+      el.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      return { ok: true, chosen: [...el.selectedOptions].map((o) => clean(o.text).slice(0, 60)) };
+    },
     focusInfo() { return { sensitive: secretOf(deepActive()) }; },
     focusMultiline() { const a = deepActive(); return !!a && (a.tagName === 'TEXTAREA' || a.isContentEditable); }, // a box that takes several lines
     focusedFrame() { const a = deepActive(); return !!a && /^(IFRAME|FRAME)$/.test(a.tagName); }, // the focus is on a frame: the frame's own page script says what is in it
@@ -388,7 +419,7 @@
     offsetFor(nonce) { const o = offsets.get(String(nonce)); return o ? { ...o, token: TOKEN, w: innerWidth, h: innerHeight } : null; },
     scrollFrameIntoView(idx) { const el = framesHere()[idx]; if (!el) return false; el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); return true; },
     viewport() { return { w: innerWidth, h: innerHeight }; },
-    quiet(text) { return { quietMs: Math.round(performance.now() - lastChange), found: !text || (document.body ? document.body.innerText : '').includes(String(text)) }; },
+    quiet(text, gone) { const body = document.body ? document.body.innerText : ''; return { quietMs: Math.round(performance.now() - lastChange), found: !text || body.includes(String(text)), still: !!gone && body.includes(String(gone)) }; },
     // where the focused box is, for the pointer (null when nothing visible has the focus)
     focusPoint() {
       const a = deepActive();

@@ -4,9 +4,11 @@
 const fs = require('fs');
 const path = require('path');
 const { formatRead, formatFind, clip, where } = require('./answers.js');
+const { checkUploadFiles } = require('./uploads.js');
 
-const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find', browser_hover: 'hover', browser_drag: 'drag' };
-const ACTING = new Set(['click', 'hover', 'drag', 'type', 'keys', 'scroll']); // these move the pointer, tagged with who is acting
+const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find', browser_hover: 'hover', browser_drag: 'drag', browser_select: 'select', browser_upload: 'upload', browser_nav: 'nav' };
+const ACTING = new Set(['click', 'hover', 'drag', 'type', 'keys', 'scroll', 'select', 'upload']); // these move the pointer, tagged with who is acting
+const FRESH = new Set(['click', 'hover', 'drag', 'type', 'keys', 'select', 'nav']); // the commands that take read: true
 const secs = (ms) => String(Math.round((Number(ms) || 0) / 100) / 10);
 const NONE = 'No browser is plugged into Tasmeer Multi yet. The user can plug one in from the Browsers panel.';
 const STATE_WORDS = { closed: 'closed', paused: 'disconnected in the browser', new: 'not plugged in' };
@@ -88,7 +90,23 @@ function shotFile(dir, at, tabId) {
 }
 
 // ---------- one tool call ----------
-async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, args = {}) {
+// read: true (click, hover, drag, type, keys, select, nav): after the action the page settles (a started load, else 300 ms
+// without changes, at most 2 s) and the answer carries the fresh page as browser_read gives it. The one place for it.
+async function runTool(c, tool, args = {}) {
+  const out = await runStep(c, tool, args);
+  const after = out._after;
+  if (!after) return out;
+  delete out._after;
+  if (!out.text) return out;
+  try {
+    await after.hub.command(after.id, 'wait', { tab: after.tab, quietMs: 300, seconds: 2 }, { timeoutMs: 7000 });
+    const data = await after.hub.command(after.id, 'read', { tab: after.tab }, { timeoutMs: 30000 });
+    return { ...out, text: out.text + '\n\n' + formatRead(after.label, data || {}) };
+  } catch (e) { return { ...out, text: out.text + `\n\n(The fresh page could not be read: ${String(e && e.message || e)})` }; }
+}
+const openedNote = (data) => (Array.isArray(data.opened) ? data.opened.map((o) => `; it opened tab ${o.id}: "${clip(o.title, 120)}" ${clip(o.url, 300)}`).join('') : '');
+
+async function runStep({ hub, rows, run, shotsDir, now = Date.now, who }, tool, args = {}) {
   const cmd = COMMAND[tool];
   if (!cmd) return { error: `Unknown browser tool: ${tool}` };
   args = args || {};
@@ -113,7 +131,7 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   if (pick.error) return { error: pick.error };
   const r = pick.row;
   const sent = {};
-  for (const [k, v] of Object.entries(args)) if (k !== 'browser' && k !== 'element' && k !== 'tab' && v !== undefined) sent[k] = v;
+  for (const [k, v] of Object.entries(args)) if (k !== 'browser' && k !== 'element' && k !== 'tab' && k !== 'read' && v !== undefined) sent[k] = v;
   if (cmd === 'drag') for (const k of ['from', 'to']) sent[k] = pointOf(args[k]);
   if (args.element !== undefined && args.element !== null) sent.n = args.element;
   if (cmd === 'open') { if (!args.url) return { error: 'Say which page to open ("url").' }; if (args.tab !== undefined) sent.tab = args.tab; } // a new tab unless one is named
@@ -126,6 +144,19 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
     if (sent.modifiers !== undefined && !/^(alt|ctrl|control|meta|cmd|win|shift)(\+(alt|ctrl|control|meta|cmd|win|shift))*$/i.test(String(sent.modifiers).trim())) return { error: '"modifiers" are keys like "ctrl", "shift" or "ctrl+shift".' };
     if (sent.count !== undefined) sent.count = Number(sent.count);
   }
+  if (cmd === 'select') {
+    if (sent.n === undefined && !String(sent.name || '').trim()) return { error: 'Say which dropdown: "element" (a number from browser_read), or "name" (what it says).' };
+    const list = (Array.isArray(sent.options) ? sent.options : [sent.options]).filter((o) => o !== undefined && o !== null && String(o).trim()).map(String);
+    if (!list.length) return { error: 'Say which option to choose ("options": the words an option shows).' };
+    sent.options = list;
+  }
+  if (cmd === 'upload') {
+    const checked = checkUploadFiles(Array.isArray(sent.files) ? sent.files : sent.files ? [sent.files] : []);
+    if (checked.error) return { error: checked.error };
+    if (sent.n === undefined && !String(sent.name || '').trim()) return { error: 'Say which upload button: "element" (a number from browser_read), or "name" (what it says).' };
+    sent.files = checked.files;
+  }
+  if (cmd === 'nav' && !['back', 'forward', 'reload'].includes(sent.go)) return { error: '"go" is back, forward or reload.' };
   if (cmd === 'drag' && !(hasTarget(sent.from) && hasTarget(sent.to))) return { error: 'Say where to drag from and to ("from" and "to", each an element, a name or x and y).' };
   if (cmd === 'find' && !String(sent.text || '').trim()) return { error: 'Say what to find ("text").' };
   if (cmd === 'type' && (sent.text === undefined || sent.text === null)) return { error: 'Say what to type ("text").' };
@@ -151,6 +182,7 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
       run.browserTabs.delete(r.id);
       try { data = await ask({ ...sent, tab: 'active' }); msg = null; } catch (e2) { msg = String(e2 && e2.message || e2); }
     }
+    if (msg === 'file-access') return { error: `Uploading needs "Allow access to file URLs" for Tasmeer Multi in ${r.label}: open its extensions page, click Details on Tasmeer Multi and turn it on (once).` };
     if (msg !== null) return { error: r.update ? `${msg} (${r.label} has an older Tasmeer Multi extension; the user must click Reload on its extensions page.)` : msg };
   }
   data = data || {};
@@ -171,6 +203,8 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
     return { text: `Screenshot of tab ${t.id} "${clip(t.title, 120)}" (${data.width}x${data.height}), saved at ${file}. browser_click x and y are pixels in this picture.`, image: file };
   }
   const head = `${r.label}, tab ${t.id}:`;
+  const reply = (text) => ({ text, ...(args.read === true && FRESH.has(cmd) ? { _after: { hub, id: r.id, label: r.label, tab: t.id } } : {}) });
+  const opened = openedNote(data);
   if (cmd === 'click') {
     const asked = (sent.button && sent.button !== 'left') || Number(sent.count) > 1 || !!sent.modifiers;
     const done = data.done && typeof data.done === 'object' ? data.done : null;
@@ -181,12 +215,15 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
     const held = done ? [[1, 'alt'], [2, 'ctrl'], [4, 'meta'], [8, 'shift']].filter(([bit]) => Number(done.modifiers) & bit).map(([, n]) => n).join('+') : '';
     const keys = held ? ` with ${held} held` : '';
     const note = data.menu === 'none' ? " The page showed no menu of its own here (the browser's own menu is not visible to a chat)." : '';
-    return { text: `${head} ${verb} ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}${keys}.${note} Now: ${where(t)}` };
+    return reply(`${head} ${verb} ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}${keys}.${note} Now: ${where(t)}${opened}`);
   }
-  if (cmd === 'hover') return { text: `${head} moved the pointer over ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}; menus that open on hover are showing now (browser_read or browser_screenshot to see them). Now: ${where(t)}` };
-  if (cmd === 'drag') return { text: `${head} dragged ${data.from || 'the start'} to ${data.to || 'the end'} (${data.html5 ? 'drag and drop' : 'mouse drag'}). Now: ${where(t)}` };
-  if (cmd === 'type') return { text: `${head} typed ${Number.isInteger(data.typed) ? data.typed : String(sent.text).length} characters${data.skipped > 0 ? ` (left out ${data.skipped} new line${data.skipped > 1 ? 's' : ''}: a one-line box)` : ''}${sent.submit ? ' and pressed Enter' : ''}. Now: ${where(t)}` };
-  if (cmd === 'keys') return { text: `${head} pressed ${sent.keys}${sent.repeat > 1 ? ` ${sent.repeat} times` : ''}. Now: ${where(t)}` };
+  if (cmd === 'hover') return reply(`${head} moved the pointer over ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}; menus that open on hover are showing now (browser_read or browser_screenshot to see them). Now: ${where(t)}`);
+  if (cmd === 'drag') return reply(`${head} dragged ${data.from || 'the start'} to ${data.to || 'the end'} (${data.html5 ? 'drag and drop' : 'mouse drag'}). Now: ${where(t)}${opened}`);
+  if (cmd === 'type') return reply(`${head} typed ${Number.isInteger(data.typed) ? data.typed : String(sent.text).length} characters${data.skipped > 0 ? ` (left out ${data.skipped} new line${data.skipped > 1 ? 's' : ''}: a one-line box)` : ''}${sent.submit ? ' and pressed Enter' : ''}. Now: ${where(t)}${opened}`);
+  if (cmd === 'keys') return reply(`${head} pressed ${sent.keys}${sent.repeat > 1 ? ` ${sent.repeat} times` : ''}. Now: ${where(t)}${opened}`);
+  if (cmd === 'select') return reply(`${head} chose ${(Array.isArray(data.chosen) ? data.chosen : []).map((c) => `"${clip(c, 60)}"`).join(', ') || 'the option'} in ${data.target || (sent.n !== undefined ? 'element ' + sent.n : 'the dropdown')}. Now: ${where(t)}${opened}`);
+  if (cmd === 'upload') return { text: `${head} attached ${data.count || sent.files.length} file${(data.count || sent.files.length) === 1 ? '' : 's'} through ${data.target || 'the upload button'}. Now: ${where(t)}${opened}` };
+  if (cmd === 'nav') return reply(`${head} ${{ back: 'went back', forward: 'went forward', reload: 'reloaded the page' }[sent.go]}${data.loading ? ' (the page is still loading)' : ''}. Now: ${where(t)}`);
   if (cmd === 'scroll') {
     const there = data.where || 'the page';
     if (data.moved === null) return { text: `${head} scrolled ${sent.direction} over a frame; it cannot see inside to tell whether anything moved.` };
@@ -197,7 +234,7 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   if (cmd === 'wait') {
     if (data.ready) return { text: `${head} ready after ${secs(data.waitedMs)} s. Now: ${where(t)}` };
     const quoted = `"${clip(sent.text, 80)}"`;
-    const why = sent.text ? (data.found ? `${quoted} is on the page, but the page is still changing` : `no ${quoted} on the page yet`) : 'the page is still loading or changing';
+    const why = sent.gone && data.still ? `${`"${clip(sent.gone, 80)}"`} is still on the page` : sent.text ? (data.found ? `${quoted} is on the page, but the page is still changing` : `no ${quoted} on the page yet`) : 'the page is still loading or changing';
     return { text: `${head} still not ready after ${secs(data.waitedMs)} s (${why}).` };
   }
   return { text: `${head} done.` };

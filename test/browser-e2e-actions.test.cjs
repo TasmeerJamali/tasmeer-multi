@@ -2,6 +2,9 @@
 // drag and drop) and sideways scroll. Runs only with TM_E2E=1.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { startE2E } = require('./helpers/e2e.cjs');
 
 const SKIP = !process.env.TM_E2E;
@@ -198,5 +201,144 @@ test('a Windows line break is one break in a text area', { skip: SKIP }, async (
   const { tab, page } = await e2e.openFixture('browser-actions.html', 'typecrlf');
   await tool('browser_type', { name: 'Note area', text: 'a\r\nb' });
   assert.equal(await page.inputValue('#note'), 'a\nb');
+  await tool('browser_close', { tab });
+});
+
+// Turns the extension's "Allow access to file URLs" on from Chrome's own extensions page (the test's stand-in for the user's
+// click); false when the page cannot do it. Already on (a command-line extension has it on here): nothing to do. Switching it
+// OFF this way leaves a command-line extension disabled, so the missing-access test fakes the answer inside the worker instead.
+async function setFileAccess(on) {
+  const id = new URL(e2e.sw.url()).host;
+  const hello = new Promise((r) => e2e.hub.once('hello', r)); // a changed setting reloads the extension, which says hello again
+  const ext = await e2e.ctx.newPage();
+  let done = false;
+  try {
+    await ext.goto('chrome://extensions', { timeout: 10000 });
+    done = await ext.evaluate(async (a) => {
+      if (!(globalThis.chrome && chrome.developerPrivate && chrome.developerPrivate.updateExtensionConfiguration)) return false;
+      const info = await chrome.developerPrivate.getExtensionInfo(a.id);
+      if (info.fileAccess && info.fileAccess.isActive === a.on) return 'same';
+      await chrome.developerPrivate.updateExtensionConfiguration({ extensionId: a.id, fileAccess: a.on });
+      return true;
+    }, { id, on }).catch(() => false);
+  } catch { done = false; }
+  await ext.close().catch(() => {});
+  if (!done) return false;
+  if (done === 'same') return true;
+  await Promise.race([hello, new Promise((r) => setTimeout(r, 6000))]); // no hello: the setting was already as asked
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline && !e2e.hub.isConnected('test:Default')) await new Promise((r) => setTimeout(r, 200));
+  await new Promise((r) => setTimeout(r, 1000)); // the reloaded extension is ready
+  return true;
+}
+
+// Dropdowns, back and forward, new tabs, the fresh page after an action, waits for text to go (Dec 2, 2026).
+test('choosing an option in a native dropdown fires change', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'select');
+  const r = await tool('browser_select', { name: 'Size', options: ['Large'] });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.match(r.text, /chose "Large"/);
+  assert.equal(await page.inputValue('#size'), 'Large');
+  assert.equal(await page.textContent('#sizeout'), 'Large changed 1', 'change fired once');
+  await tool('browser_close', { tab });
+});
+
+test('several options in a multi-select', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'multi');
+  const r = await tool('browser_select', { name: 'Toppings', options: ['Olives', 'Basil'] });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.deepEqual(await page.evaluate(() => [...document.querySelector('#top').selectedOptions].map((o) => o.text)), ['Olives', 'Basil']);
+  const bad = await tool('browser_select', { name: 'Size', options: ['Small', 'Large'] });
+  assert.ok(bad.error, 'two options in a single dropdown is refused');
+  const nope = await tool('browser_select', { name: 'Size', options: ['Huge'] });
+  assert.match(nope.error || '', /No option "Huge"/);
+  await tool('browser_close', { tab });
+});
+
+test('a custom dropdown says to click it', { skip: SKIP }, async () => {
+  const { tab } = await e2e.openFixture('browser-actions.html', 'fancy');
+  const r = await tool('browser_select', { name: 'Fancy', options: ['Vanilla'] });
+  assert.equal(r.error, 'That is not a native dropdown: click it (browser_click), then click the option.');
+  await tool('browser_close', { tab });
+});
+
+test('without file access the upload says how to turn it on', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'nofileaccess');
+  const f = path.join(os.tmpdir(), 'tm-e2e-upload-' + process.pid + '.txt');
+  fs.writeFileSync(f, 'hello');
+  // the worker is told file access is off, as Chrome does until the user turns it on (restored after)
+  await e2e.sw.evaluate(() => { globalThis.__orig = chrome.extension.isAllowedFileSchemeAccess; chrome.extension.isAllowedFileSchemeAccess = (cb) => { if (cb) cb(false); return Promise.resolve(false); }; });
+  try {
+    const r = await tool('browser_upload', { name: 'Upload a file', files: [f] });
+    assert.equal(r.error, `Uploading needs "Allow access to file URLs" for Tasmeer Multi in ${e2e.LABEL}: open its extensions page, click Details on Tasmeer Multi and turn it on (once).`);
+    assert.equal(await page.textContent('#files'), '');
+  } finally { await e2e.sw.evaluate(() => { chrome.extension.isAllowedFileSchemeAccess = globalThis.__orig; }); fs.rmSync(f, { force: true }); }
+  await tool('browser_close', { tab });
+});
+
+test('back and forward move through history and say where they landed', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'nav');
+  const o = await tool('browser_click', { name: 'Go to the second page' }); // a click, not browser_open: the browser's back skips a page nobody clicked in
+  assert.ok(o.text, JSON.stringify(o));
+  assert.ok(page.url().includes('/second'));
+  const b = await tool('browser_nav', { go: 'back' });
+  assert.ok(b.text, JSON.stringify(b));
+  assert.match(b.text, /went back/);
+  assert.match(b.text, /Actions/);
+  assert.ok(page.url().includes('browser-actions.html'));
+  const f = await tool('browser_nav', { go: 'forward' });
+  assert.match(f.text, /went forward/);
+  assert.match(f.text, /Second/);
+  const r = await tool('browser_nav', { go: 'reload' });
+  assert.match(r.text, /reloaded/);
+  assert.ok(page.url().includes('/second'));
+  const none = await tool('browser_nav', { go: 'forward' });
+  assert.ok(none.error, 'nothing after the last page: ' + JSON.stringify(none));
+  await tool('browser_close', { tab });
+});
+
+test('a click that opens a new tab says which tab', { skip: SKIP }, async () => {
+  const { tab } = await e2e.openFixture('browser-actions.html', 'newtab');
+  const r = await tool('browser_click', { name: 'Open in new tab' });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.match(r.text, /it opened tab \d+: "/);
+  assert.equal(e2e.run.browserTabs.get('test:Default'), tab, 'the chat stays on its own tab');
+  const id = Number(/it opened tab (\d+)/.exec(r.text)[1]);
+  await tool('browser_close', { tab: id });
+  await tool('browser_close', { tab });
+});
+
+test('read: true brings the fresh page in the same answer', { skip: SKIP }, async () => {
+  const { tab } = await e2e.openFixture('browser-actions.html', 'readtrue');
+  const r = await tool('browser_click', { name: 'Clicked 0', read: true });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.ok(r.text.includes('"Clicked 1"'), r.text);
+  await tool('browser_close', { tab });
+});
+
+test('a wait for text to go ends when it is gone', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'gone');
+  await tool('browser_click', { name: 'Start loading' });
+  assert.equal(await page.textContent('#loadout'), 'Loading...');
+  const r = await tool('browser_wait', { gone: 'Loading...', seconds: 5 });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.match(r.text, /ready after/);
+  assert.equal(await page.textContent('#loadout'), '');
+  await tool('browser_close', { tab });
+});
+
+// Last: turning file access on reloads the extension.
+test('a file goes in through the page\'s own upload button', { skip: SKIP }, async (t) => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'upload');
+  const granted = await setFileAccess(true);
+  if (!granted) { t.skip('chrome.developerPrivate is not available here; the file-access sentence is asserted by the test above'); await tool('browser_close', { tab }); return; }
+  const f = path.join(os.tmpdir(), 'tm-e2e-upload-ok-' + process.pid + '.txt');
+  fs.writeFileSync(f, 'hello');
+  try {
+    const r = await tool('browser_upload', { name: 'Upload a file', files: [f] });
+    assert.ok(r.text, JSON.stringify(r));
+    assert.match(r.text, /attached 1 file/);
+    assert.equal(await page.textContent('#files'), path.basename(f));
+  } finally { fs.rmSync(f, { force: true }); }
   await tool('browser_close', { tab });
 });

@@ -368,3 +368,73 @@ test('typed counts come from the extension; an old extension keeps the length of
   const rep = await runTool(ctx([personal], fakeHub()), 'browser_keys', { keys: 'Down', repeat: 3 });
   assert.match(rep.text, /pressed Down 3 times\./);
 });
+
+test('select, upload and nav arguments are checked and sent', async () => {
+  const run = (tool, args, answers) => runTool(ctx([personal], fakeHub(answers)), tool, args);
+  assert.deepEqual(await run('browser_select', { options: ['Large'] }), { error: 'Say which dropdown: "element" (a number from browser_read), or "name" (what it says).' });
+  assert.deepEqual(await run('browser_select', { name: 'Size' }), { error: 'Say which option to choose ("options": the words an option shows).' });
+  assert.deepEqual(await run('browser_nav', { go: 'sideways' }), { error: '"go" is back, forward or reload.' });
+  const hub = fakeHub({ select: () => ({ tab: TAB, target: 'select "Size"', chosen: ['Large'] }), nav: () => ({ tab: TAB, loading: false }) });
+  const s = await runTool(ctx([personal], hub, { who: { name: 'Claude' } }), 'browser_select', { name: 'Size', options: 'Large' });
+  assert.deepEqual(hub.calls[0].args, { tab: 'active', name: 'Size', options: ['Large'], who: { name: 'Claude' } });
+  assert.equal(s.text, "Chrome 'Personal', tab 5: chose \"Large\" in select \"Size\". Now: \"Orders\" https://example.com/orders");
+  const n = await runTool(ctx([personal], hub), 'browser_nav', { go: 'back' });
+  assert.deepEqual(hub.calls[1].args, { tab: 'active', go: 'back' });
+  assert.match(n.text, /^Chrome 'Personal', tab 5: went back\. Now: "Orders"/);
+  const f = await runTool(ctx([personal], hub), 'browser_nav', { go: 'forward' });
+  assert.match(f.text, /went forward\./);
+  const rl = await runTool(ctx([personal], hub), 'browser_nav', { go: 'reload' });
+  assert.match(rl.text, /reloaded the page\./);
+});
+
+test('an upload is checked in the app first, then sent with the checked files', async () => {
+  const f = path.join(os.tmpdir(), 'tm-upload-test-' + process.pid + '.txt');
+  fs.writeFileSync(f, 'hello');
+  try {
+    assert.deepEqual(await runTool(ctx([personal], fakeHub()), 'browser_upload', { name: 'Upload a file', files: ['nope.txt'] }), { error: 'Give whole paths, like C:\\Users\\you\\file.pdf: "nope.txt" is not one.' });
+    assert.deepEqual(await runTool(ctx([personal], fakeHub()), 'browser_upload', { files: [f] }), { error: 'Say which upload button: "element" (a number from browser_read), or "name" (what it says).' });
+    const hub = fakeHub({ upload: () => ({ tab: TAB, target: 'button "Upload a file"', count: 1 }) });
+    const r = await runTool(ctx([personal], hub), 'browser_upload', { name: 'Upload a file', files: [f] });
+    assert.deepEqual(hub.calls[0].args, { tab: 'active', name: 'Upload a file', files: [f] });
+    assert.match(r.text, /attached 1 file through button "Upload a file"\. Now: /);
+    const no = await runTool(ctx([personal], fakeHub({ upload: () => new Error('file-access') })), 'browser_upload', { name: 'Upload a file', files: [f] });
+    assert.deepEqual(no, { error: 'Uploading needs "Allow access to file URLs" for Tasmeer Multi in Chrome \'Personal\': open its extensions page, click Details on Tasmeer Multi and turn it on (once).' });
+  } finally { fs.rmSync(f, { force: true }); }
+});
+
+test('a tab that an action opened is reported, and read: true brings the fresh page in the same answer', async () => {
+  const opened = [{ id: 9, title: 'Second', url: 'https://example.com/second' }];
+  const hub = fakeHub({
+    click: () => ({ tab: TAB, target: 'link "Open"', opened }),
+    wait: () => ({ tab: TAB, ready: true, waitedMs: 300 }),
+    read: () => ({ tab: TAB, text: 'Fresh words', elements: [] }),
+  });
+  const a = await runTool(ctx([personal], hub), 'browser_click', { name: 'Open' });
+  assert.match(a.text, /Now: "Orders" https:\/\/example\.com\/orders; it opened tab 9: "Second" https:\/\/example\.com\/second$/);
+  assert.equal(hub.calls.length, 1, 'no read without read: true');
+  const b = await runTool(ctx([personal], hub), 'browser_click', { name: 'Open', read: true });
+  assert.deepEqual(hub.calls.slice(1).map((c) => c.cmd), ['click', 'wait', 'read']);
+  assert.ok(!('read' in hub.calls[1].args), 'read: true stays in the app');
+  assert.deepEqual(hub.calls[2].args, { tab: 5, quietMs: 300, seconds: 2 });
+  assert.match(b.text, /it opened tab 9[^\n]*\n\nChrome 'Personal', tab 5: "Orders" https:\/\/example\.com\/orders\n\nFresh words/);
+});
+
+test('read: true is accepted by click, hover, drag, type, keys, select and nav only', async () => {
+  const cases = [['browser_click', { name: 'A' }], ['browser_hover', { name: 'A' }], ['browser_drag', { from: { name: 'A' }, to: { name: 'B' } }], ['browser_type', { text: 'x' }], ['browser_keys', { keys: 'Enter' }], ['browser_select', { name: 'A', options: ['B'] }], ['browser_nav', { go: 'reload' }]];
+  for (const [tool, args] of cases) {
+    const hub = fakeHub({ read: () => ({ tab: TAB, text: 'Fresh', elements: [] }) });
+    const r = await runTool(ctx([personal], hub), tool, { ...args, read: true });
+    assert.deepEqual(hub.calls.map((c) => c.cmd).slice(-2), ['wait', 'read'], tool);
+    assert.match(r.text, /Fresh/, tool);
+  }
+  const { BROWSER_TOOLS } = require('../src/browsers/schema.js');
+  const withRead = BROWSER_TOOLS.filter((t) => t.inputSchema.properties.read).map((t) => t.name).sort();
+  assert.deepEqual(withRead, ['browser_click', 'browser_drag', 'browser_hover', 'browser_keys', 'browser_nav', 'browser_select', 'browser_type']);
+});
+
+test('a wait for text to go says what is still there', async () => {
+  const hub = fakeHub({ wait: () => ({ tab: TAB, ready: false, waitedMs: 2000, found: true, still: true, quiet: true }) });
+  const r = await runTool(ctx([personal], hub), 'browser_wait', { gone: 'Loading...', seconds: 2 });
+  assert.deepEqual(hub.calls[0].args, { tab: 'active', gone: 'Loading...', seconds: 2 });
+  assert.match(r.text, /"Loading\.\.\." is still on the page/);
+});
