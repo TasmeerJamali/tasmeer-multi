@@ -554,7 +554,7 @@
       const r = {}; const key = 'claude:long'; const shown = () => !!document.querySelector('#log .msg.user.pending');
       lives[key] = { user: '/release-desk run this end to end', text: '', account: 'main@example.com', startedAt: Date.now() - 1000, steps: 0, step: null, phase: 'starting', running: [] };
       emit('live', { key, live: { ...lives[key] } }); await wait(120);
-      r.bubbleAtSend = shown(); r.dotsAtSend = !!document.querySelector('#log .typing');
+      r.bubbleAtSend = shown(); r.dotsAtSend = !!document.querySelector('#log .activity .live-mark'); /* the working mark (it replaced the three dots) */
       emit('append', { key, items: [{ role: 'tool', name: 'Bash', detail: 'node scripts/orphan-sweep.cjs', ts: new Date().toISOString(), id: 'p1' }] }); await wait(120);
       const st = { name: 'Bash', detail: 'node scripts/orphan-sweep.cjs --prs 17', id: 'p1', at: Date.now() };
       lives[key] = { ...lives[key], startedAt: Date.now() - 31 * MIN - 1000, steps: 112, step: st, running: [st], phase: 'tool' }; emit('live', { key, live: { ...lives[key] } }); await wait(120);
