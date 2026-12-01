@@ -175,3 +175,26 @@ test('a command that would attach again after Stop cannot act', { skip: SKIP }, 
   assert.ok(next.text, JSON.stringify(next));
   await tool('browser_close', { tab });
 });
+
+test('a stopped command cannot scroll the page afterwards (locate and box scroll an element into view)', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-stop.html', 'scroll');
+  const n = Number(/\[(\d+)\] button "Far down"/.exec((await tool('browser_read')).text)[1]);
+  // a slow command of the worker's own, like a click whose pointer glides and then follows its element: it waits, then
+  // finds the element again (which scrolls it into view), by number, in a frame's document, and for a zoomed picture
+  await e2e.sw.evaluate(({ t, n }) => {
+    globalThis.__slow = enqueue(t, () => withLimit(t, 'click', async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      await locateGlobal(t, n, false);
+      await inElement(t, n, 'box');
+      return 'scrolled';
+    })).then((v) => String(v), (e) => String(e && e.message || e));
+  }, { t: tab, n });
+  await sleep(300);
+  const b = await stopButton(page);
+  await page.mouse.click(b.x, b.y);
+  assert.equal(await e2e.sw.evaluate(() => globalThis.__slow), REASON);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await sleep(2500); // well past the moment the old work would have scrolled it
+  assert.equal(await page.evaluate(() => window.scrollY), 0, 'the page was not scrolled after Stop');
+  await tool('browser_close', { tab });
+});

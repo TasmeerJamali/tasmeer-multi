@@ -327,7 +327,7 @@ async function wait(tabId, { text, gone, seconds, quietMs }) {
 // this extension (the version stamp), so a command is one executeScript, not two (Dec 2, 2026).
 // ---------- the pointer (cursor.js): glides to each spot before the real input lands there ----------
 async function pointerCall(tabId, method, ...args) {
-  if (method !== 'off' && halted.has(tabId)) return undefined; // stopped work draws nothing more
+  if (method !== 'off' && method !== 'unhide' && method !== 'inputBusy' && halted.has(tabId)) return undefined; // stopped work draws nothing more
   try { return await callIn(tabId, 0, 'cursor.js', '__tmCursor', method, args); }
   catch { return undefined; } // the pointer is a courtesy: the action itself still happens
 }
