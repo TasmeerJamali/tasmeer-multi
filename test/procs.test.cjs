@@ -65,3 +65,11 @@ test('task activity is merged per task and dropped when the task leaves the list
   P.setBg(rec, []);
   assert.equal(rec.tasks.size, 0);
 });
+
+test('liveOf(key) lists the tasks of every record of that chat, so one record ending does not blank the other', () => {
+  const P = createProcs(); const a = P.add({ key: 'claude:X', handle: handle() }); const b = P.add({ key: 'claude:X', handle: handle() });
+  P.setBg(a, agents(1)); P.setTask(a, { kind: 'task', id: 'a0', description: 'old' });
+  P.setBg(b, agents(1)); P.setTask(b, { kind: 'task', id: 'a0', description: 'new' });
+  P.exit(a);
+  assert.deepEqual(P.liveOf('claude:X').map((t) => t.description), ['new']);
+});

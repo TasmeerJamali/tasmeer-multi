@@ -128,3 +128,16 @@ test('bg and task events carry their fields', async () => {
   await until(() => later.some((e) => e.kind === 'task' && e.status === 'completed'), 4000);
   r.h.stop(); await until(() => later.some((e) => e.kind === 'exit'));
 });
+
+test('next() that cannot write leaves the listener and the turn state as they were, and returns false', async () => {
+  const r = start('[BG] start a helper');
+  await until(() => r.has('done'));
+  h_destroyStdin(r.h);
+  const second = [];
+  assert.equal(r.h.next('lost', (e) => second.push(e)), false);
+  assert.equal(r.h.canTake(), false);
+  r.h.stop(); await until(() => r.has('exit'), 6000);
+  assert.equal(second.length, 0, 'the new listener got nothing: ' + JSON.stringify(second));
+  assert.equal(r.count('done'), 1, 'no "Stopped" done was sent to anyone');
+});
+function h_destroyStdin(h) { h._stdin.destroy(); } // the pipe to the process breaks

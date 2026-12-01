@@ -19,11 +19,10 @@ function sameSettings(a, b) {
 }
 const WORDS = { accountId: 'the account', mode: 'the mode', model: 'the model', effort: 'the effort', chrome: 'the browser tools', browserTools: 'the browser tools', cwd: 'the folder' };
 // Why a message waits, in the queue row.
-function queueNote(n, changed) {
+function queueNote(changed) {
   const what = [...new Set(changed.map((k) => WORDS[k] || k))];
   const list = what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'the settings';
-  const who = n === 0 ? 'the background work' : n === 1 ? 'the helper' : `the ${n} helpers`;
-  return `Waits for ${who} to finish (you changed ${list}). Send now stops ${n === 1 ? 'it' : n === 0 ? 'it' : 'them'}.`;
+  return `Waits for the helpers to finish (you changed ${list}). Send now stops them.`;
 }
 // -> 'reuse' | 'queue' | 'new'
 function decideStart({ canTake, held, want, force }) {

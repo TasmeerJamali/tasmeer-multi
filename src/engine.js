@@ -391,13 +391,16 @@ function runOnce(root, { acct, chat, prompt }, on) {
     // A message into the reply that is running now (Claude only): false when it can no longer take one.
     say: twoWay ? (text) => { if (finished || inputEnded) return false; const ok = write({ type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null }); if (ok) says += 1; return ok; } : undefined,
     // Claude only: can the next message go into this live process (input open, waiting between turns)?
-    canTake: () => twoWay && child.exitCode === null && child.signalCode === null && !inputEnded && idle,
+    canTake: () => twoWay && child.exitCode === null && child.signalCode === null && !inputEnded && idle && child.stdin.writable,
     next: twoWay ? (text, on2) => {
       if (!(child.exitCode === null && child.signalCode === null && !inputEnded && idle)) return false;
+      // write first: only when the process took the message does the turn state and the listener change
+      if (!write({ type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null })) return false;
       emit = on2; idle = false; finished = false; clearTimeout(graceTimer);
       partial = ''; thinking = ''; says = 0; taken = 0; echoes = 0;
-      return write({ type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null });
+      return true;
     } : undefined,
+    _stdin: child.stdin, // tests only: break the pipe
     rebind: (on2) => { emit = on2; },
     bgTasks: () => bg.slice(),
     stop() {

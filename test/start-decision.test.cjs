@@ -41,7 +41,6 @@ test('the same folder written two ways is the same folder (draft vs the chat fil
 test('changedKeys names what changed, and queueNote says why a message waits', () => {
   const { changedKeys, queueNote } = require('../src/reuse.js');
   assert.deepEqual(changedKeys(S, { ...S, model: 'x', cwd: 'C:/y' }), ['model', 'cwd']);
-  assert.equal(queueNote(2, ['model']), 'Waits for the 2 helpers to finish (you changed the model). Send now stops them.');
-  assert.equal(queueNote(1, ['mode', 'accountId']), 'Waits for the helper to finish (you changed the mode and the account). Send now stops it.');
-  assert.equal(queueNote(0, ['model']), 'Waits for the background work to finish (you changed the model). Send now stops it.');
+  assert.equal(queueNote(['model']), 'Waits for the helpers to finish (you changed the model). Send now stops them.');
+  assert.equal(queueNote(['mode', 'accountId']), 'Waits for the helpers to finish (you changed the mode and the account). Send now stops them.');
 });

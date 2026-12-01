@@ -30,6 +30,8 @@ function createProcs() {
       rec.bg = tasks || [];
       for (const id of [...rec.tasks.keys()]) if (!rec.bg.some((t) => t.id === id)) rec.tasks.delete(id); // a finished task's activity goes with it
     },
+    // what each helper of this chat is doing, over every live record of it
+    liveOf(key) { const out = []; for (const r of recs.values()) if (r.key === key) for (const t of r.tasks.values()) out.push(t); return out; },
     setTask(rec, ev) { const { kind, ...rest } = ev; rec.tasks.set(ev.id, { ...(rec.tasks.get(ev.id) || {}), ...rest }); },
     // the process ended: forget it and free its chat's queue
     exit(rec) {

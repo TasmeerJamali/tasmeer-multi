@@ -639,6 +639,10 @@ const procs = new Map(); // chat key -> the last process started for it (may out
 // Stop a live process (the user pressed Stop, or the app is closing): its bridge key stops working at once.
 function stopProc(rec) { if (rec.entry) rec.entry.keepToken = false; try { rec.handle.stop(); } catch { /* gone */ } }
 function stopAllProcs() { for (const rec of P.all()) stopProc(rec); }
+// The app is going away: the polite stop's 4 s kill timer would die with it, so end every live process tree now.
+function killProcsNow() {
+  for (const rec of P.all()) { const pid = rec.handle && rec.handle.pid; if (!pid) continue; try { require('child_process').execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 }); } catch { /* already gone */ } }
+}
 // You typed a message: it goes now, or, while the chat is still working, it waits its turn (the Claude
 // app's queue) and goes the moment the chat is free.
 function promptOf(text, files) { // your words, plus the paths of anything you attached
@@ -736,7 +740,7 @@ function startRun(key, prompt, opts = {}) {
   if (decision === 'queue') {
     P.block(key);
     if (opts.id) return { error: 'busy' }; // a message already waiting: it stays where it is
-    const note = queueNote(P.helpersOf(pinfo.key), changedKeys(pinfo.settings, settings));
+    const note = queueNote(changedKeys(pinfo.settings, settings));
     const q = enqueue(key, { prompt, by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note });
     return q.error ? { error: q.error } : { queued: true };
   }
@@ -846,7 +850,7 @@ function adoptNewChat(entry, id) {
     if (runs.get(temp) === entry) runs.delete(temp);
     entry.key = found.key;
     if (!entry.done) runs.set(found.key, entry);
-    P.adopt(temp, found.key);
+    P.adopt(temp, found.key); send('agent-live', { key: temp, tasks: [] }); // the window forgets what it kept under the temporary key
     const woke = entry.proc && entry.proc.entry; // a turn the process started by itself before the chat had its name
     if (woke && woke !== entry && woke.key === temp) { woke.key = found.key; if (runs.get(temp) === woke) runs.delete(temp); if (!woke.done) runs.set(found.key, woke); }
     send('live', { key: temp, live: null });
@@ -902,7 +906,7 @@ function procEvent(entry, ev) {
 function restartIfIdle() { if (restartWhenIdle && !runs.size && !P.busy()) setTimeout(() => { if (!runs.size && !P.busy()) restartApp(); }, 3000); } // the update you asked for
 // What each background helper is doing, for the window's agents strip (at most once a second per chat).
 const agentLiveTimers = new Map();
-function agentLiveOf(info) { return [...info.tasks.values()].map((t) => ({ id: t.id, toolUseId: t.toolUseId || '', type: t.type || '', description: t.description || '', lastTool: t.lastTool || '', toolUses: t.toolUses || 0, tokens: t.tokens || 0, ms: t.ms || 0, status: t.status || '' })); }
+function agentLiveOf(info) { return P.liveOf(info.key).map((t) => ({ id: t.id, toolUseId: t.toolUseId || '', type: t.type || '', description: t.description || '', lastTool: t.lastTool || '', toolUses: t.toolUses || 0, tokens: t.tokens || 0, ms: t.ms || 0, status: t.status || '' })); }
 function pushAgentLive(info) { clearTimeout(agentLiveTimers.get(info)); agentLiveTimers.delete(info); send('agent-live', { key: info.key, tasks: agentLiveOf(info) }); }
 function pushAgentLiveSoon(info) { if (agentLiveTimers.has(info)) return; agentLiveTimers.set(info, setTimeout(() => pushAgentLive(info), 1000)); }
 function finishRun(entry, ev) {
@@ -1273,7 +1277,7 @@ function restartApp() {
 ipcMain.handle('restart', (_e, whenIdle) => {
   if ((runs.size || P.busy()) && whenIdle !== false) { restartWhenIdle = true; send('update', { ready: true, waiting: true }); return 'waiting'; }
   for (const r of runs.values()) r.handle?.stop();
-  stopAllProcs();
+  stopAllProcs(); killProcsNow();
   restartApp(); return 'now';
 });
 // Your answer to what a run asked. The reply sent to Claude Code is built here from the stored request,
@@ -1415,4 +1419,4 @@ app.whenReady().then(() => {
   createWindow();
 });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { stopAllProcs(); if (browsers) browsers.stop(); });
+app.on('will-quit', () => { stopAllProcs(); killProcsNow(); if (browsers) browsers.stop(); });
