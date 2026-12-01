@@ -60,8 +60,34 @@ const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.fl
     const shot = await time('screenshot', async () => tool('browser_screenshot'));
     const shotBytes = fs.statSync(shot.image).size;
     const list = await time('list', async () => tool('browser_list'));
+    // the turn saving: the same form, the old way (a tool call per step) and the new way (one read, then one batch)
+    const steps = [
+      { tool: 'browser_type', args: { name: 'Search orders', text: 'order 1042', clear: true } },
+      { tool: 'browser_type', args: { name: 'Note', text: 'Please call before delivery' } },
+      { tool: 'browser_click', args: { name: 'Save' } },
+      { tool: 'browser_wait', args: { seconds: 5 } },
+      { tool: 'browser_read' },
+    ];
+    const flow = { old: [], batch: [] }; let oldCalls = 0; let batchCalls = 0;
+    for (let i = 0; i < RUNS; i += 1) {
+      for (const way of ['old', 'batch']) {
+        await tool('browser_open', { url: `${site.url}/browser-page.html?f=${way}${i}` });
+        const t0 = performance.now(); let calls = 0; let r;
+        r = await tool('browser_read'); calls += 1; if (r.error) throw new Error(`form flow: ${r.error}`);
+        if (way === 'old') {
+          for (const st of steps) { r = await tool(st.tool, st.args); calls += 1; if (r.error) throw new Error(`form flow (old): ${r.error}`); }
+          oldCalls = calls;
+        } else {
+          r = await tool('browser_batch', { steps }); calls += 1; if (r.error) throw new Error(`form flow (batch): ${r.error}`);
+          batchCalls = calls;
+        }
+        flow[way].push(performance.now() - t0);
+      }
+    }
     console.log(`\nTasmeer Multi browser tools, ${RUNS} runs each, headless Chromium, extension ${manifest.version}, ${new Date().toISOString()}`);
     for (const r of results) console.log(`${r.label.padEnd(34)} median ${String(r.median).padStart(5)} ms   slowest ${String(r.max).padStart(5)} ms`);
+    console.log(`form flow, old way (read, type, type, click, wait, read)   ${oldCalls} tool calls  median ${Math.round(median(flow.old))} ms`);
+    console.log(`form flow, new way (read, then one batch ending in a read)  ${batchCalls} tool calls  median ${Math.round(median(flow.batch))} ms`);
     console.log(`read size: ${read.text.length} characters (${fresh.text.split('\n').filter((l) => /^\[\d+\]/.test(l)).length} elements)`);
     console.log(`screenshot: ${shotBytes} bytes, ${/\((\d+x\d+)\)/.exec(shot.text)[1]}`);
     console.log(`list size: ${list.text.length} characters`);
