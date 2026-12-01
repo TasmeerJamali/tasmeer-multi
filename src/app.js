@@ -197,6 +197,8 @@ document.addEventListener('pointerdown', (e) => { if (e.target.closest && e.targ
 const pointerUp = () => { if (!pointerDown) return; pointerDown = false; if (sideDirty && !drag) setTimeout(() => { if (sideDirty && !pointerDown && !drag) renderSide(); }, 0); }; // after the click has fired
 document.addEventListener('pointerup', pointerUp, true);
 document.addEventListener('pointercancel', pointerUp, true);
+window.addEventListener('blur', () => pointerUp()); // the window lost focus with a button down: never leave the list frozen
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') pointerUp(); });
 document.addEventListener('mousemove', (e) => { if (pointerDown && !e.buttons) pointerUp(); }); // a release we never heard (outside the window)
 function renderSide() {
   if (drag || pointerDown) { sideDirty = true; return; }
@@ -253,7 +255,9 @@ function renderSide() {
   add(kept('newf', '', () => { const nf = el('button', 'more-in newf'); nf.type = 'button'; nf.append(iconEl('plus', 14), document.createTextNode('New folder')); nf.onclick = () => askFolder(); return dropTarget(nf, (k) => askFolder(k)); }));
   for (const id of [...sideCache.keys()]) if (!sideNext.has(id)) sideCache.delete(id); // gone from the list
   // reused rows are placed, not rebuilt; when nothing moved the list is left alone (moving a row restarts its animation)
-  if (box.children.length !== nodes.length || nodes.some((n, i) => box.children[i] !== n)) box.replaceChildren(...nodes);
+  // only nodes that are out of place are moved; the rest stay attached (detaching a row restarts its animation and drops focus)
+  nodes.forEach((n, i) => { if (box.children[i] !== n) box.insertBefore(n, box.children[i] || null); });
+  while (box.children.length > nodes.length) box.lastElementChild.remove();
   box.scrollTop = keep;
   renderAccounts();
   renderBrowsers();

@@ -857,6 +857,11 @@
       const c = rows(); r.changedRowRebuilt = c.get('claude:g5') !== a.get('claude:g5') && c.get('claude:g5').classList.contains('working');
       r.othersKept = [...a].filter(([k]) => k !== 'claude:g5').every(([k, n]) => c.get(k) === n);
       const box = $('#chats'); box.scrollTop = 40; const sc = box.scrollTop; renderSide(); r.scrollKept = sc > 0 ? box.scrollTop === sc : null;
+      // one chat jumps to the top (its time changed): rows that did not move must stay attached the whole time (never detached and re-attached)
+      { const order0 = [...rows().keys()]; const last = sessions.find((x) => x.key === order0[order0.length - 1]); const removed = []; const mo = new MutationObserver((ms) => { for (const m of ms) for (const n of m.removedNodes) removed.push(n); }); mo.observe($('#chats'), { childList: true });
+        const before = rows(); sessions.splice(sessions.indexOf(last), 1); sessions.unshift(last); last.updated = Date.now() + 60000; emit('sessions', sessions); /* the newest chat is first, as in the real list */ await wait(80); mo.disconnect();
+        const after = rows(); const moved = [...after.keys()][0] === last.key;
+        r.movedToTop = moved; r.removedCount = removed.length; r.unmovedNotDetached = [...before].filter(([k]) => k !== last.key).every(([k, n]) => after.get(k) === n && !removed.includes(n)); }
       // a button is down on a row while its chat changes: the row is not replaced until the button is up
       const g3 = c.get('claude:g3'); g3.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }));
       window.__sideBump('claude:g3', true); await wait(80);
