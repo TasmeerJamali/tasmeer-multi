@@ -38,3 +38,10 @@ test('ordinary text is untouched', () => {
   assert.equal(cleanText(undefined), '');
   assert.equal(cleanUrl('https://x.test/orders?page=2'), 'https://x.test/orders?page=2');
 });
+
+test('camelCase and joined query keys are hidden, ordinary ones kept', () => {
+  const hid = (k) => cleanUrl(`/a?${k}=v1&page=2`) === `/a?${k}=[hidden]&page=2`;
+  for (const k of ['apiKey', 'accessToken', 'clientSecret', 'authToken', 'sessionKey', 'apikey', 'sessionkey', 'API_KEY', 'X-Auth-Token', 'userPassword', 'smsCode', 'Sig']) assert.ok(hid(k), k);
+  assert.equal(cleanUrl('/a?page=2&keyword=shoes&sort=name&q=1'), '/a?page=2&keyword=shoes&sort=name&q=1');
+  assert.equal(cleanUrl('/a?apiKey=x'), '/a?apiKey=[hidden]', 'whatever the value\'s length');
+});

@@ -2,8 +2,15 @@
 // answers) goes through here first, so a token that a page logs or puts in an address never reaches a chat.
 // Loaded by background.js with importScripts, and by the tests with require. Never sent anywhere: it only hides.
 const CLEAN_HIDDEN = '[hidden]';
-const CLEAN_QUERY_NAME = '(?:[\\w.-]*[_.-])?(?:token|key|secret|password|passwd|auth|code|sig|signature)'; // token, access_token, api-key ...
-const CLEAN_QUERY_VALUE = new RegExp(`([?&#])(${CLEAN_QUERY_NAME})=([^&#\\s"'<>]*)`, 'gi');
+const CLEAN_QUERY_VALUE = /([?&#])([^=&#\s"'<>]+)=([^&#\s"'<>]*)/g;
+const CLEAN_SECRET_WORDS = new Set(['token', 'key', 'secret', 'password', 'passwd', 'auth', 'code', 'sig', 'signature']);
+const CLEAN_SECRET_ENDS = /(token|key|secret|password|passwd|auth|code|sig|signature)$/;
+// A query name that holds a secret: a word part is one of the words (token, access_token, apiKey, client-secret), or the
+// joined name ends in one (apikey, sessionkey); "page" and "keyword" are not.
+function cleanSecretName(name) {
+  const parts = String(name).replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(/[^A-Za-z0-9]+/).map((w) => w.toLowerCase());
+  return parts.some((w) => CLEAN_SECRET_WORDS.has(w)) || CLEAN_SECRET_ENDS.test(String(name).toLowerCase());
+}
 const CLEAN_USER_INFO = /(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@"'?#]+@/gi;
 const CLEAN_PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 const CLEAN_BEARER = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}/gi;
@@ -20,7 +27,7 @@ const CLEAN_AFTER_WORD = /\b([\w-]*(?:token|secret|password|passwd|api[_-]?key|a
 const cleanEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 function cleanUrlParts(text) {
-  return text.replace(CLEAN_USER_INFO, `$1${CLEAN_HIDDEN}@`).replace(CLEAN_QUERY_VALUE, `$1$2=${CLEAN_HIDDEN}`);
+  return text.replace(CLEAN_USER_INFO, `$1${CLEAN_HIDDEN}@`).replace(CLEAN_QUERY_VALUE, (m, sep, name) => (cleanSecretName(name) ? `${sep}${name}=${CLEAN_HIDDEN}` : m));
 }
 function cleanShapes(text) {
   let out = text.replace(CLEAN_PRIVATE_KEY, CLEAN_HIDDEN).replace(CLEAN_BEARER, `$1${CLEAN_HIDDEN}`).replace(CLEAN_JWT, CLEAN_HIDDEN);

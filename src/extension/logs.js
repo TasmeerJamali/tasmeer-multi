@@ -11,6 +11,9 @@ const capturing = (tabId) => captures.has(tabId);
 const forgetCapture = (tabId) => { captures.delete(tabId); };
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
 
+// Text as kept: cleaned first (shapes, and every secret value seen so far in this capture), then cut, so a secret never
+// straddles the cut.
+const logKeep = (st, text) => cleanText(text, [...st.secrets]).slice(0, LOG_RAW);
 function logPush(list, entry) { list.push(entry); if (list.length > LOG_RING) return list.shift(); return null; }
 function logArg(a) {
   if (!a) return '';
@@ -28,14 +31,14 @@ function onCaptureEvent(src, method, p) {
   if (c && c.live) {
     if (method === 'Runtime.consoleAPICalled') {
       const top = p.stackTrace && p.stackTrace.callFrames && p.stackTrace.callFrames[0];
-      logPush(c.entries, { t: Date.now(), level: LOG_LEVELS[p.type] || 'log', text: (p.args || []).map(logArg).join(' ').slice(0, LOG_RAW), source: top ? logPlace(top.url, top.lineNumber) : 'console' });
+      logPush(c.entries, { t: Date.now(), level: LOG_LEVELS[p.type] || 'log', text: logKeep(st, (p.args || []).map(logArg).join(' ')), source: top ? cleanUrl(logPlace(top.url, top.lineNumber)) : 'console' });
     } else if (method === 'Runtime.exceptionThrown') {
       const d = p.exceptionDetails || {};
       const said = (d.exception && (d.exception.description || d.exception.value)) || d.text || 'error';
-      logPush(c.entries, { t: Date.now(), level: 'error', text: ('Uncaught ' + said).slice(0, LOG_RAW), source: logPlace(d.url, d.lineNumber) || 'exception' });
+      logPush(c.entries, { t: Date.now(), level: 'error', text: logKeep(st, 'Uncaught ' + said), source: cleanUrl(logPlace(d.url, d.lineNumber)) || 'exception' });
     } else if (method === 'Log.entryAdded' && p.entry) {
       const e = p.entry;
-      logPush(c.entries, { t: Date.now(), level: LOG_LEVELS[e.level] || 'info', text: String(e.text || '').slice(0, LOG_RAW), source: logPlace(e.url, e.lineNumber) || e.source || 'browser' });
+      logPush(c.entries, { t: Date.now(), level: LOG_LEVELS[e.level] || 'info', text: logKeep(st, String(e.text || '')), source: cleanUrl(logPlace(e.url, e.lineNumber)) || e.source || 'browser' });
     }
   }
   const n = st.network;
@@ -43,7 +46,7 @@ function onCaptureEvent(src, method, p) {
     if (method === 'Network.requestWillBeSent') {
       const old = n.byId.get(p.requestId);
       if (old && p.redirectResponse) { old.status = p.redirectResponse.status; old.ms = Math.round((p.timestamp - old.ts) * 1000); old.failed = old.status >= 400; }
-      const e = { t: Date.now(), ts: p.timestamp, method: String((p.request && p.request.method) || 'GET'), url: String((p.request && p.request.url) || '').slice(0, LOG_RAW), type: String(p.type || '').toLowerCase() || 'other', id: p.requestId, status: undefined, size: undefined, ms: undefined, failed: false, reason: '' };
+      const e = { t: Date.now(), ts: p.timestamp, method: String((p.request && p.request.method) || 'GET'), url: logKeep(st, String((p.request && p.request.url) || '')), type: String(p.type || '').toLowerCase() || 'other', id: p.requestId, status: undefined, size: undefined, ms: undefined, failed: false, reason: '' };
       const gone = logPush(n.entries, e);
       if (gone && n.byId.get(gone.id) === gone) n.byId.delete(gone.id);
       n.byId.set(p.requestId, e);
@@ -58,10 +61,15 @@ function onCaptureEvent(src, method, p) {
 }
 chrome.debugger.onEvent.addListener(onCaptureEvent);
 
-// The values of the page's password, one-time code and card boxes, from every frame (for the cleaner only).
-async function secretValues(tabId) {
-  try { return (await inFrames(tabId, 'sensitiveValues')).flatMap((f) => (Array.isArray(f.result) ? f.result : [])); }
-  catch { return []; }
+// The values of the page's password, one-time code and card boxes, from every frame (for the cleaner only). They are
+// remembered in the capture (this worker only, dropped with it), so a value the page logged and then cleared from its
+// box stays hidden. When the boxes cannot be read, nothing is shown: { ok: false, why }.
+const LOG_SECRETS_MAX = 200;
+async function secretValues(tabId, st) {
+  try {
+    for (const f of await inFrames(tabId, 'sensitiveValues')) for (const v of Array.isArray(f.result) ? f.result : []) if (typeof v === 'string' && v && st.secrets.size < LOG_SECRETS_MAX) st.secrets.add(v);
+    return { ok: true };
+  } catch (e) { return { ok: false, why: String((e && e.message) || e) }; }
 }
 
 // kind: 'console' | 'network'. The first ask for a tab starts the capture (and answers with nothing yet).
@@ -69,7 +77,7 @@ async function askLogs(tabId, kind, { match, clear, only }) {
   await guard(tabId);
   await attach(tabId);
   let st = captures.get(tabId);
-  if (!st) { st = {}; captures.set(tabId, st); }
+  if (!st) { st = { secrets: new Set() }; captures.set(tabId, st); }
   let fresh = false;
   if (!st[kind]) {
     fresh = true;
@@ -77,11 +85,13 @@ async function askLogs(tabId, kind, { match, clear, only }) {
     try {
       if (kind === 'console') { await cdp(tabId, 'Runtime.enable'); await cdp(tabId, 'Log.enable'); }
       else await cdp(tabId, 'Network.enable');
-    } catch (e) { delete st[kind]; throw e; }
+    } catch (e) { delete st[kind]; if (!st.console && !st.network) captures.delete(tabId); throw e; } // nothing left to capture: the debugger is not held for it
     st[kind].live = true; // what the browser replays while enabling (older messages) is not kept: capture is from now
   }
   touch(tabId); // the longer let-go now applies
-  const secrets = await secretValues(tabId);
+  const seen = await secretValues(tabId, st);
+  if (!seen.ok && !fresh) throw new Error(`The ${kind} text cannot be shown safely right now: the page's password and code boxes could not be read to hide their values (${seen.why}). Try again in a moment.`);
+  const secrets = [...st.secrets];
   const want = String(match || '').toLowerCase();
   const out = [];
   for (const e of st[kind].entries) {

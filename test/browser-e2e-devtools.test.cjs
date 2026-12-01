@@ -63,3 +63,32 @@ test("the page's own password value is hidden in the console", { skip: SKIP }, a
   assert.doesNotMatch(r.text, /hunter2pw/);
   await tool('browser_close', { tab });
 });
+
+test('a password the page logged, then cleared from its box, is still hidden on a later ask', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-devtools.html', 'pwgone');
+  await tool('browser_console', {}); // starts the capture; the box holds hunter2pw
+  await tool('browser_click', { name: 'Log the password' });
+  await page.fill('#pw', ''); // the page empties the box
+  const r = await tool('browser_console', {});
+  assert.match(r.text, /pw is \[hidden\]/);
+  assert.doesNotMatch(r.text, /hunter2pw/);
+  await tool('browser_close', { tab });
+});
+
+test('when the secret boxes cannot be read, the text is refused with a reason', { skip: SKIP }, async () => {
+  const { tab } = await e2e.openFixture('browser-devtools.html', 'refuse');
+  await tool('browser_console', {});
+  await tool('browser_click', { name: 'Log the password' });
+  await e2e.sw.evaluate(() => { globalThis.__realInFrames = globalThis.inFrames; globalThis.inFrames = async () => { throw new Error('forced: frame not readable'); }; });
+  try {
+    const r = await tool('browser_console', {});
+    assert.ok(r.error, JSON.stringify(r));
+    assert.match(r.error, /console text cannot be shown safely right now.*password and code boxes could not be read.*forced: frame not readable/);
+    assert.ok(!r.text);
+    const n = await tool('browser_network', {});
+    assert.ok(n.text, 'the first network ask only starts capturing, and shows no text');
+  } finally { await e2e.sw.evaluate(() => { globalThis.inFrames = globalThis.__realInFrames; }); }
+  const ok = await tool('browser_console', {});
+  assert.match(ok.text, /pw is \[hidden\]/);
+  await tool('browser_close', { tab });
+});
