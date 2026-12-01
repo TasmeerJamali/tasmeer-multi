@@ -172,3 +172,31 @@ test('Enter typed in the Tags box adds a tag', { skip: SKIP }, async () => {
   assert.equal(await page.textContent('#tags li'), 'land');
   await tool('browser_close', { tab });
 });
+
+test('typed counts are what went in: a dropped new line is not counted, an emoji counts as one', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'typecount');
+  const r = await tool('browser_type', { name: 'Search orders', text: 'a\nb' });
+  assert.equal(await page.inputValue('#orders'), 'ab');
+  assert.match(r.text, /typed 2 characters \(left out 1 new line: a one-line box\)/);
+  const e = await tool('browser_type', { name: 'Note area', text: '👍' });
+  assert.match(e.text, /typed 1 characters\b/);
+  await tool('browser_close', { tab });
+});
+
+test('punctuation is typed as real keys: no Delete, arrow, Home or End reaches the page', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'typepunct');
+  const text = 'user@example.com, a.b-c(d)!?';
+  const r = await tool('browser_type', { name: 'Key log box', text });
+  assert.ok(r.text, JSON.stringify(r));
+  assert.equal(await page.inputValue('#keyin'), text);
+  const log = (await page.textContent('#keylog')).split(',');
+  for (const bad of ['Delete', 'Insert', 'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown']) assert.ok(!log.includes(bad), bad);
+  await tool('browser_close', { tab });
+});
+
+test('a Windows line break is one break in a text area', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-actions.html', 'typecrlf');
+  await tool('browser_type', { name: 'Note area', text: 'a\r\nb' });
+  assert.equal(await page.inputValue('#note'), 'a\nb');
+  await tool('browser_close', { tab });
+});

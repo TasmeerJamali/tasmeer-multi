@@ -434,10 +434,11 @@ async function type(tabId, { n, name, text, clear, submit, who }) {
   const spot = num === null ? await inPage(tabId, 'focusPoint') : await locateGlobal(tabId, num, true).catch(() => null); // a numbered box: where it is (also inside a frame)
   if (spot) await glide(tabId, spot.x, spot.y, who);
   await pointerCall(tabId, 'typing', true);
-  try { if (String(text == null ? '' : text)) await typeText(tabId, text); else await typeNow(tabId, { text, clear }); } finally { await pointerCall(tabId, 'typing', false); }
+  let counted = null;
+  try { if (String(text == null ? '' : text)) counted = await typeText(tabId, text); else await typeNow(tabId, { text, clear }); } finally { await pointerCall(tabId, 'typing', false); }
   if (submit) { await pressKey(tabId, { ...NAMED.enter, modifiers: 0 }); await settleAfter(tabId, before); }
   touch(tabId);
-  return { tab: await tabInfo(tabId) };
+  return { tab: await tabInfo(tabId), ...(counted || {}) };
 }
 async function typeNow(tabId, { text, clear }) {
   const words = String(text == null ? '' : text);

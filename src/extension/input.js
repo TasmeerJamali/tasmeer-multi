@@ -116,16 +116,24 @@ async function drag(tabId, from, to, who) {
 // stops the typing there. Text over 200 characters goes in with one insertText after the first check.
 const TYPE_KEYS_MAX = 200;
 const TYPE_FIRST_CHECKS = 8;
+// A US keyboard: the printable ASCII keys with their real codes and virtual key codes (the shifted ones with Shift held),
+// so key listeners see real keys. Anything else is typed with insertText.
+const PUNCT = {};
+for (const [lo, hi, code, vk] of [['`', '~', 'Backquote', 192], ['-', '_', 'Minus', 189], ['=', '+', 'Equal', 187], ['[', '{', 'BracketLeft', 219], [']', '}', 'BracketRight', 221],
+  ["\\", '|', 'Backslash', 220], [';', ':', 'Semicolon', 186], ["'", '"', 'Quote', 222], [',', '<', 'Comma', 188], ['.', '>', 'Period', 190], ['/', '?', 'Slash', 191]]) {
+  PUNCT[lo] = { key: lo, code, keyCode: vk, text: lo, modifiers: 0 }; PUNCT[hi] = { key: hi, code, keyCode: vk, text: hi, modifiers: 8 };
+}
+'!@#$%^&*('.split('').forEach((ch, i) => { PUNCT[ch] = { key: ch, code: 'Digit' + (i + 1), keyCode: 49 + i, text: ch, modifiers: 8 }; });
+PUNCT[')'] = { key: ')', code: 'Digit0', keyCode: 48, text: ')', modifiers: 8 };
 function keyFor(ch) {
   if (ch === ' ') return { ...NAMED.space, modifiers: 0 };
   if (/^[a-z0-9]$/.test(ch)) return parseKey(ch);
   if (/^[A-Z]$/.test(ch)) return parseKey('shift+' + ch);
-  if (ch.length === 1 && ch.charCodeAt(0) > 32 && ch.charCodeAt(0) < 127) return { key: ch, code: '', keyCode: ch.toUpperCase().charCodeAt(0), text: ch, modifiers: 0 };
-  return null;
+  return PUNCT[ch] ? { ...PUNCT[ch] } : null;
 }
 async function typeText(tabId, text, { checkEvery = 20 } = {}) {
-  const chars = Array.from(String(text == null ? '' : text));
-  let typed = 0;
+  const chars = Array.from(String(text == null ? '' : text).replace(/\r\n?/g, '\n')); // a Windows line break is one break
+  let typed = 0; let skipped = 0;
   const check = async () => {
     const s = await focusSensitive(tabId);
     if (s) throw new Error(`${SECRET[s]} (typed ${typed} characters before it)`);
@@ -133,14 +141,15 @@ async function typeText(tabId, text, { checkEvery = 20 } = {}) {
   if (chars.length > TYPE_KEYS_MAX) {
     await check();
     await cdp(tabId, 'Input.insertText', { text: chars.join('') });
-    return { typed: chars.length };
+    return { typed: chars.length, skipped };
   }
   for (let i = 0; i < chars.length; i += 1) {
     if (i < TYPE_FIRST_CHECKS || i % checkEvery === 0) await check();
     const k = keyFor(chars[i]);
     if (k) await pressKey(tabId, k);
-    else if (/^[\r\n]$/.test(chars[i]) && !(await focusMultiline(tabId))) { /* a one-line box has no new line */ } else await cdp(tabId, 'Input.insertText', { text: chars[i] });
+    else if (chars[i] === '\n' && !(await focusMultiline(tabId))) { skipped += 1; continue; } // a one-line box has no new line
+    else await cdp(tabId, 'Input.insertText', { text: chars[i] });
     typed += 1;
   }
-  return { typed };
+  return { typed, skipped };
 }

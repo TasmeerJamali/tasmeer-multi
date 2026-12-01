@@ -185,7 +185,7 @@ async function runTool({ hub, rows, run, shotsDir, now = Date.now, who }, tool, 
   }
   if (cmd === 'hover') return { text: `${head} moved the pointer over ${data.target || (sent.n !== undefined ? 'element ' + sent.n : `${sent.x}, ${sent.y}`)}; menus that open on hover are showing now (browser_read or browser_screenshot to see them). Now: ${where(t)}` };
   if (cmd === 'drag') return { text: `${head} dragged ${data.from || 'the start'} to ${data.to || 'the end'} (${data.html5 ? 'drag and drop' : 'mouse drag'}). Now: ${where(t)}` };
-  if (cmd === 'type') return { text: `${head} typed ${String(sent.text).length} characters${sent.submit ? ' and pressed Enter' : ''}. Now: ${where(t)}` };
+  if (cmd === 'type') return { text: `${head} typed ${Number.isInteger(data.typed) ? data.typed : String(sent.text).length} characters${data.skipped > 0 ? ` (left out ${data.skipped} new line${data.skipped > 1 ? 's' : ''}: a one-line box)` : ''}${sent.submit ? ' and pressed Enter' : ''}. Now: ${where(t)}` };
   if (cmd === 'keys') return { text: `${head} pressed ${sent.keys}${sent.repeat > 1 ? ` ${sent.repeat} times` : ''}. Now: ${where(t)}` };
   if (cmd === 'scroll') {
     const there = data.where || 'the page';
