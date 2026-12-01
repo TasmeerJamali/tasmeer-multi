@@ -299,7 +299,8 @@ function runOnce(root, { acct, chat, prompt }, on) {
       const sub = m.parent_tool_use_id || null;
       for (const c of m.message?.content || []) {
         if (c.type === 'thinking' && c.thinking && !sub && !thinking) on({ kind: 'thinking', text: c.thinking.slice(-1200) }); // words that came only with the finished block
-        if (c.type === 'text' && c.text && !sub) { on({ kind: 'text', text: c.text }); partial = ''; }
+        // Claude Code's own cut-off line is not the chat's answer (history shows it as "Stopped here"); other <synthetic> text (an error) stays visible
+        if (c.type === 'text' && c.text && !sub && !(m.message?.model === '<synthetic>' && c.text.trim() === 'No response requested.')) { on({ kind: 'text', text: c.text }); partial = ''; }
         if (c.type === 'tool_use') on({ kind: 'tool', name: c.name, detail: toolDetail(c.input), id: c.id || '', sub });
       }
     } else if (m.type === 'user' && m.isReplay) { // Claude took a message from this app

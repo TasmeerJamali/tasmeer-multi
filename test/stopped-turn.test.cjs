@@ -55,3 +55,22 @@ test('a stopped marker alone (no steps) still makes a turn with just the note', 
   const g = groupItems([{ role: 'user', text: 'go', ts: 1 }, { role: 'stopped', ts: 2 }]);
   assert.deepEqual(g[1].parts.map((p) => p.kind), ['stopped']);
 });
+
+test('a synthetic error entry (rate limit) keeps its words visible and is not a stopped marker', () => {
+  const txt = "You've hit your org's monthly spend limit. Ask an admin to raise it.";
+  const e = { type: 'assistant', timestamp: '2026-12-01T10:00:00.000Z', isApiErrorMessage: true, error: 'rate_limit', message: { model: '<synthetic>', content: [{ type: 'text', text: txt }] } };
+  const out = normalize('claude', e);
+  assert.ok(!out.some((i) => i.role === 'stopped'));
+  assert.equal(out.length, 1);
+  assert.ok(out[0].text.includes('monthly spend limit'));
+});
+
+test('the exact text with spaces around it still becomes the stopped marker', () => {
+  const out = normalize('claude', entry('<synthetic>', '  No response requested.\n'));
+  assert.deepEqual(out.map((i) => i.role), ['stopped']);
+});
+
+test('a normal model turn never gets the stopped item', () => {
+  const out = normalize('claude', entry('claude-opus-5-5', 'Here is the answer.'));
+  assert.ok(!out.some((i) => i.role === 'stopped'));
+});

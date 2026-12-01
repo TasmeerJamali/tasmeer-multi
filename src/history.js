@@ -166,8 +166,9 @@ function normalize(engine, e) {
       if (t && (cmd || !isNoise(t)) && !(Array.isArray(c) && c.some((x) => x.type === 'tool_result'))) out.push({ role: 'user', text: t, ts, via: VIA[e.entrypoint] || e.entrypoint || '', ...(cu.caughtUp ? { caughtUp: true } : {}) });
     } else if (e.type === 'assistant' && e.message) {
       for (const c of e.message.content || []) {
-        // Claude Code's own line when a turn is cut off ("No response requested.", model "<synthetic>") is not the chat's answer
-        if (c.type === 'text' && c.text && c.text.trim() && e.message.model === '<synthetic>') out.push({ role: 'stopped', ts });
+        // Claude Code's own line when a turn is cut off ("No response requested.", model "<synthetic>") is not the chat's answer.
+        // Only that exact text is the stopped note: other <synthetic> entries (a rate limit, a spend limit) keep their words.
+        if (c.type === 'text' && c.text && c.text.trim() === 'No response requested.' && e.message.model === '<synthetic>') out.push({ role: 'stopped', ts });
         else if (c.type === 'text' && c.text && c.text.trim()) out.push({ role: 'assistant', text: c.text, ts, model: e.message.model });
         else if (c.type === 'thinking' && c.thinking && c.thinking.trim()) out.push({ role: 'thinking', text: c.thinking.slice(0, 20000), ts }); // shown folded, like the Claude app
         else if (c.type === 'tool_use') out.push(toolItem(c, ts));
