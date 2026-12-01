@@ -322,7 +322,7 @@ function groupItems(items) {
 // Tool names as people read them: the app's own chat tools by what they do, other MCP tools by name
 // and server ("navigate (Chrome)"), Claude Code's own tools as they are (Bash, Read, Edit).
 const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent',
-  browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page', browser_find: 'Find on page', browser_hover: 'Hover', browser_drag: 'Drag', browser_select: 'Choose option', browser_upload: 'Upload file', browser_nav: 'Back, forward, reload', browser_console: 'Console messages', browser_network: 'Network requests' };
+  browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page', browser_find: 'Find on page', browser_hover: 'Hover', browser_drag: 'Drag', browser_select: 'Choose option', browser_upload: 'Upload file', browser_nav: 'Back, forward, reload', browser_console: 'Console messages', browser_network: 'Network requests', browser_js: 'Run JavaScript' };
 function niceTool(name) {
   const n = String(name || 'step');
   const dotted = /^tasmeer_multi\.(\w+)$/.exec(n); // how some Codex versions name an MCP tool
@@ -522,6 +522,7 @@ function askCard(key, live) {
   if (a.kind === 'question') buildQuestions(card, a, reply);
   else if (a.kind === 'plan') buildChoice(card, a, reply, 'Plan ready for your OK', 'Keep planning', 'Approve plan');
   else if (a.kind === 'site') buildSite(card, a, reply);
+  else if (a.kind === 'js') buildJs(card, a, reply);
   else buildChoice(card, a, reply, `Wants to use ${a.tool}`, 'Deny', 'Allow');
   card.append(err);
   askCards.set(a.id, card); if (askCards.size > 30) askCards.delete(askCards.keys().next().value);
@@ -575,6 +576,14 @@ function buildSite(card, a, reply) { // the app asks: may this chat use a site i
   const chat = el('button', 'ghost-btn', 'Allow for this chat'); chat.type = 'button'; chat.title = 'This chat may use the site until Tasmeer Multi restarts.'; chat.onclick = () => reply({ decision: 'allow', answer: 'chat' });
   const always = el('button', 'primary', 'Always allow'); always.type = 'button'; always.title = `Every chat may use ${a.site} in ${a.label}. Remove it later in the Browsers panel.`; always.onclick = () => reply({ decision: 'allow', answer: 'always' });
   row.append(no, chat, always); card.append(box, row);
+}
+function buildJs(card, a, reply) { // the app asks before every JavaScript run: the code is shown first (Dec 2, 2026)
+  const box = el('div', 'ask-q'); box.append(el('div', 'ask-text', `${a.who || 'Claude'} wants to run JavaScript on ${a.site || 'this page'} in ${a.label}`));
+  const code = String(a.detail || ''); const d = el('div', 'ask-detail ask-code', code.length > 1500 ? code.slice(0, 1500) + '\n...' : code); box.append(d);
+  const row = el('div', 'ask-actions');
+  const no = el('button', 'ghost-btn', "Don't allow"); no.type = 'button'; no.onclick = () => reply({ decision: 'deny' });
+  const yes = el('button', 'primary', 'Allow'); yes.type = 'button'; yes.title = 'Runs this code once. The next run asks again.'; yes.onclick = () => reply({ decision: 'allow' });
+  row.append(no, yes); card.append(box, row);
 }
 function buildChoice(card, a, reply, title, noLabel, yesLabel) { // a permission prompt or a plan approval
   const box = el('div', 'ask-q'); box.append(el('div', 'ask-text', title));

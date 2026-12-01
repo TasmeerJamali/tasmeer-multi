@@ -4,11 +4,12 @@
 const fs = require('fs');
 const path = require('path');
 const { formatRead, formatFind, formatLogs, clip, where } = require('./answers.js');
+const { cleanText } = require('../extension/clean.js');
 const { checkUploadFiles } = require('./uploads.js');
 const { runBatch } = require('./batch.js');
 const { siteOf, mayUse, rememberForChat } = require('./sites.js');
 
-const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find', browser_hover: 'hover', browser_drag: 'drag', browser_select: 'select', browser_upload: 'upload', browser_nav: 'nav', browser_console: 'console', browser_network: 'network' };
+const COMMAND = { browser_list: 'list', browser_open: 'open', browser_read: 'read', browser_screenshot: 'shot', browser_click: 'click', browser_type: 'type', browser_keys: 'keys', browser_scroll: 'scroll', browser_close: 'close', browser_wait: 'wait', browser_find: 'find', browser_hover: 'hover', browser_drag: 'drag', browser_select: 'select', browser_upload: 'upload', browser_nav: 'nav', browser_console: 'console', browser_network: 'network', browser_js: 'js' };
 const ACTING = new Set(['click', 'hover', 'drag', 'type', 'keys', 'scroll', 'select', 'upload']); // these move the pointer, tagged with who is acting
 const FRESH = new Set(['click', 'hover', 'drag', 'type', 'keys', 'select', 'nav']); // the commands that take read: true
 const secs = (ms) => String(Math.round((Number(ms) || 0) / 100) / 10);
@@ -114,6 +115,16 @@ async function clearSite(c, r, site) {
   if (a && typeof a === 'object' && a.reason === 'no answer') return { error: `The user did not answer whether this chat may use ${site} (asked for 10 minutes), so it is not allowed.` };
   return noSite(site);
 }
+// JavaScript is asked about every run, in place of the site ask; the OK covers this one run and never adds the site.
+const noJs = () => ({ error: 'The user did not allow this JavaScript.' });
+async function askJs(c, r, code, site, whoName) {
+  if (typeof c.ask !== 'function') return false;
+  const clock = c.now || Date.now; const t0 = clock();
+  let a;
+  try { a = await c.ask({ kind: 'js', code, site: site || '', rowId: r.id, label: r.label, who: whoName }); }
+  finally { c.pausedMs = (c.pausedMs || 0) + Math.max(0, clock() - t0); }
+  return (a && typeof a === 'object' ? a.answer : a) === 'allow';
+}
 const watching = (c, r) => typeof c.ask === 'function' && r.askSites !== false;
 
 // ---------- one tool call ----------
@@ -207,6 +218,10 @@ async function runStep(c, tool, args = {}) {
     if (sent.clear !== undefined) sent.clear = sent.clear === true;
     if (sent.match !== undefined) sent.match = String(sent.match);
   }
+  if (cmd === 'js') {
+    if (!String(sent.code || '').trim()) return { error: 'Say what JavaScript to run ("code").' };
+    sent.code = String(sent.code);
+  }
   if (cmd === 'nav' && !['back', 'forward', 'reload'].includes(sent.go)) return { error: '"go" is back, forward or reload.' };
   if (cmd === 'drag' && !(hasTarget(sent.from) && hasTarget(sent.to))) return { error: 'Say where to drag from and to ("from" and "to", each an element, a name or x and y).' };
   if (cmd === 'find' && !String(sent.text || '').trim()) return { error: 'Say what to find ("text").' };
@@ -224,7 +239,7 @@ async function runStep(c, tool, args = {}) {
   let data;
   let fromMemory = cmd !== 'open' && cmd !== 'close' && (args.tab === undefined || args.tab === null) && run.browserTabs.has(r.id);
   const fail = (msg) => ({ error: r.update ? `${msg} (${r.label} has an older Tasmeer Multi extension; the user must click Reload on its extensions page.)` : msg });
-  const gate = watching(c, r);
+  const gate = cmd === 'js' ? false : watching(c, r);
   if (gate && cmd === 'open') { const no = await clearSite(c, r, siteOf(sent.url)); if (no) return no; }
   if (gate && cmd !== 'open' && cmd !== 'close') { // which site is the tab on now? ask first; the extension refuses if it moves meanwhile
     const whereIs = (tab) => hub.command(r.id, 'where', { tab }, { timeoutMs: 15000 });
@@ -244,7 +259,24 @@ async function runStep(c, tool, args = {}) {
     if (no) return no;
     sent.expectSite = site || '';
   }
-  const timeoutMs = cmd === 'open' ? 50000 : cmd === 'wait' ? (sent.seconds + 5) * 1000 : 30000; // a page gets up to 30 s to load
+  if (cmd === 'js') { // its own ask every run, shown with the code; which site the tab is on is checked first and pinned
+    if (typeof c.ask !== 'function') return noJs();
+    let w;
+    try { w = await hub.command(r.id, 'where', { tab: sent.tab }, { timeoutMs: 15000 }); }
+    catch (e) {
+      const msg = String(e && e.message || e);
+      if (!(fromMemory && msg === `Tab ${sent.tab} is not open any more.`)) return fail(msg);
+      run.browserTabs.delete(r.id);
+      try { w = await hub.command(r.id, 'where', { tab: 'active' }, { timeoutMs: 15000 }); } catch (e2) { return fail(String(e2 && e2.message || e2)); }
+    }
+    const wt = (w && w.tab) || {};
+    if (wt.id !== undefined && wt.id !== null) sent.tab = wt.id;
+    fromMemory = false;
+    const site = siteOf(wt.url);
+    if (!(await askJs(c, r, sent.code, site || (() => { try { return new URL(wt.url).host; } catch { return ''; } })(), c.who && c.who.name))) return noJs();
+    sent.expectSite = site || '';
+  }
+  const timeoutMs = cmd === 'js' ? 20000 : cmd === 'open' ? 50000 : cmd === 'wait' ? (sent.seconds + 5) * 1000 : 30000; // a page gets up to 30 s to load
   const ask = (a) => hub.command(r.id, cmd, a, { timeoutMs });
   try { data = await ask(sent); }
   catch (e) {
@@ -296,6 +328,11 @@ async function runStep(c, tool, args = {}) {
   if (cmd === 'select') return reply(`${head} chose ${(Array.isArray(data.chosen) ? data.chosen : []).map((c) => `"${clip(c, 60)}"`).join(', ') || 'the option'} in ${data.target || (sent.n !== undefined ? 'element ' + sent.n : 'the dropdown')}. Now: ${where(t)}${opened}`);
   if (cmd === 'upload') return { text: `${head} attached ${data.count || sent.files.length} file${(data.count || sent.files.length) === 1 ? '' : 's'} through ${data.target || 'the upload button'}. Now: ${where(t)}${opened}` };
   if (cmd === 'console' || cmd === 'network') return { text: formatLogs(cmd, r.label, data, { filtered: !!(sent.match || sent.errorsOnly || sent.failedOnly), cleared: sent.clear === true }) };
+  if (cmd === 'js') {
+    if (data.timedOut) return { text: `${head} the code ran past 10 s and was stopped.` };
+    if (data.error !== undefined && data.error !== null) return { text: `${head} the code threw: ${clip(cleanText(String(data.error)), 2000)}` };
+    return { text: `${head} the code returned: ${data.value === undefined || data.value === null ? 'undefined' : clip(cleanText(String(data.value)), 10000)}` };
+  }
   if (cmd === 'nav') return reply(`${head} ${{ back: 'went back', forward: 'went forward', reload: 'reloaded the page' }[sent.go]}${data.loading ? ' (the page is still loading)' : ''}. Now: ${where(t)}`);
   if (cmd === 'scroll') {
     const there = data.where || 'the page';
