@@ -418,22 +418,51 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 /* a run, as one unit: its steps and words so far, then what it is doing right now (always shown) */
 .turn { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .activity { display: flex; align-items: center; gap: 7px; min-width: 0; height: 22px; font-size: 12.5px; color: var(--fg-3); }
-.activity .typing { flex: none; padding: 0; margin-right: 2px; }
+/* the working mark (Dec 1, 2026): the engine's own colour; a 7 px core breathes (.82 to 1, 1600 ms) and a ring spreads from it
+   (1 to 2.4, fading, 1600 ms). Reduced motion: the core, still. */
+.live-mark { --mk: var(--eng-claude); position: relative; flex: none; width: 16px; height: 16px; display: grid; place-items: center; margin-right: 1px; }
+.live-mark.codex { --mk: var(--eng-codex); } .live-mark.antigravity { --mk: var(--eng-gemini); }
+.live-mark .lm-core { width: 7px; height: 7px; border-radius: 2.5px; background: var(--mk); animation: lm-breathe 1600ms ease-in-out infinite; }
+.live-mark.codex .lm-core { background: transparent; border: 1.5px solid var(--mk); }
+.live-mark.antigravity .lm-core { border-radius: 1.5px; transform: rotate(45deg); animation-name: lm-breathe-d; }
+.live-mark .lm-ring { position: absolute; width: 7px; height: 7px; border-radius: 2.5px; border: 1.5px solid var(--mk); opacity: 0; animation: lm-ring 1600ms var(--ease-out) infinite; }
+.live-mark.antigravity .lm-ring { border-radius: 1.5px; }
+@keyframes lm-breathe { 0%, 100% { transform: scale(.82); } 50% { transform: scale(1); } }
+@keyframes lm-breathe-d { 0%, 100% { transform: rotate(45deg) scale(.78); } 50% { transform: rotate(45deg) scale(.96); } }
+@keyframes lm-ring { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(2.4); opacity: 0; } }
+.activity .swap { animation: swap-in 180ms var(--ease-out) both; }
+@keyframes swap-in { from { opacity: 0; transform: translateY(2px); } }
 .activity .act-verb { flex: none; color: var(--fg-2); }
 .activity .act-name { flex: none; color: var(--fg-2); font-weight: 500; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity .act-detail { min-width: 0; font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .activity .act-think { min-width: 0; font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .activity.think { height: auto; min-height: 22px; align-items: flex-start; }
-.activity.think .typing, .activity.think .act-verb { margin-top: 2px; }
+.activity.think .live-mark, .activity.think .act-verb { margin-top: 2px; }
 .activity.think .act-think { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.5; padding-top: 1px; }
-.activity.think .typing { padding-top: 6px; }
 .activity .act-more { flex: none; opacity: .85; white-space: nowrap; }
-.activity .act-time { flex: none; margin-left: auto; padding-left: 6px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.activity .act-time { flex: none; margin-left: auto; padding-left: 6px; min-width: 5.2em; text-align: right; font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .activity.sub { margin-top: -6px; padding-left: 26px; height: 20px; font-size: 12px; }
 .activity .act-hook { flex: none; opacity: .7; }
 /* run_agent's helpers, one line each: the task takes what room there is, the step after it */
 .activity.helper .act-task { min-width: 0; flex: 0 1 auto; max-width: 48%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-2); }
 .activity.helper.done { opacity: .7; }
+/* the agents a chat has working: one compact strip, a line each (Dec 1, 2026) */
+.agents { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px 8px; border: 1px solid var(--line); border-radius: 10px; background: color-mix(in srgb, var(--fg) 3%, transparent); font-size: 12.5px; color: var(--fg-3); min-width: 0; }
+.ag-head { display: flex; align-items: center; gap: 8px; height: 22px; min-width: 0; color: var(--fg-2); }
+.ag-head .ic { color: var(--done); flex: none; }
+.ag-count { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
+.ag-sub { flex: none; color: var(--fg-3); } .ag-sub.bad { color: var(--warn); }
+.ag-line { display: flex; align-items: center; gap: 8px; min-width: 0; height: 22px; }
+.ag-ic { flex: none; width: 16px; height: 16px; display: grid; place-items: center; }
+.ag-spin { display: block; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--fg-3) 35%, transparent); border-top-color: var(--eng-claude); animation: spin 900ms linear infinite; }
+.ag-line.done .ag-ic { color: var(--done); }
+.ag-line.failed .ag-ic, .ag-line.stopped .ag-ic { color: var(--warn); font-size: 12px; }
+.ag-line.failed .ag-ic { color: var(--err); }
+.ag-desc { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); }
+.ag-line.done .ag-desc { color: var(--fg-3); }
+.ag-state { flex: none; font-size: 11.5px; color: var(--warn); } .ag-line.failed .ag-state { color: var(--err); }
+.ag-time { flex: none; min-width: 4.6em; text-align: right; font-size: 11.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@keyframes ag-out { to { opacity: 0; } }
 /* thinking, folded in with the steps */
 .thought { min-width: 0; padding: 2px 0 6px; }
 .thought-text { font-size: 12.5px; line-height: 1.6; color: var(--fg-3); font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -575,6 +604,10 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 100ms !important; animation-iteration-count: 1 !important; transition-duration: 100ms !important; }
   .enter, .arrive { filter: none !important; }
+  .live-mark .lm-ring { display: none; }
+  .live-mark .lm-core { animation: none !important; transform: none; } .live-mark.antigravity .lm-core { transform: rotate(45deg); }
+  .ag-spin { animation: none !important; border-top-color: var(--eng-claude); border-right-color: var(--eng-claude); }
+  .activity .swap { animation: none !important; }
 }
 @media (max-width: 980px) { .ran { display: none; } .folder-btn { max-width: 170px; } }
 @media (max-width: 760px) { .folder-btn { display: none; } }

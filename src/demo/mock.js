@@ -268,6 +268,17 @@
       running: [{ name: 'mcp__tasmeer_multi__run_agent', detail: '3 tasks: Fix the failing upload test (test/upload.test.js) and say what caused it | Fix the failing avatar test (test/avatar.test.js) and say what caused it | Fix the failing promo banner test (test/banner.test.js) and say what caused it', id: 'run-h', at: now - 80e3 }] };
   }
   if (state === 'run-agent') Object.assign(lives['claude:desk'], { phase: 'tool', running: [{ name: 'Agent', detail: 'Check the 17 PRs for review comments nobody answered', id: 'run-1', at: now - 3 * MIN - 12e3 }], sub: { name: 'Grep', detail: '"changes requested" in reviews since Nov 20', id: 'sub-9' }, subSteps: 23 });
+  // helper agents Claude started in the background (Dec 1, 2026): 'agents' = a run going with three working and one
+  // just finished; 'agents-after' = the turn is over, two still working and one done a few seconds ago
+  const bgAgent = (id, desc, ago) => ({ role: 'tool', name: 'Agent', detail: desc, ts: iso(ago), id, agent: { desc, type: 'general-purpose', bg: true } });
+  const bgDone = (id, status, ago) => ({ role: 'note', text: 'Agent finished', ts: iso(ago), task: true, toolUseId: id, status });
+  if (state === 'agents') {
+    chats['claude:desk'].push(bgAgent('ag-1', 'Review Task 9: upload retry', 2 * MIN), bgAgent('ag-2', 'Review Task 10: avatar crop and the banner', 100e3), bgAgent('ag-3', 'Check the 17 PRs for review comments nobody answered', 95e3), bgAgent('ag-4', 'Write the release notes draft', 90e3), bgDone('ag-4', 'failed', 15e3));
+    Object.assign(lives['claude:desk'], { startedAt: now - (2 * MIN + 14e3), steps: 7, phase: 'tool', running: [{ name: 'Bash', detail: 'npm test -- --runInBand', id: 'run-1', at: now - 47e3 }] });
+  }
+  if (state === 'agents-after') {
+    chats['claude:long'].push(bgAgent('ag-1', 'Review Task 9: upload retry', 5 * MIN), bgAgent('ag-2', 'Review Task 10: avatar crop and the banner', 4 * MIN), bgAgent('ag-3', 'Check the 17 PRs for review comments nobody answered', 3 * MIN), bgDone('ag-3', 'completed', 12e3));
+  }
   // messages waiting for a chat to be free (yours, and another chat's)
   const queues = state === 'chat-working' || state === 'now' || state === 'run-think' || state === 'run-agent' ? { 'claude:desk': [
     { id: 'q-you', text: 'also add the release date to the page', by: 'you', from: null, at: now - 2 * MIN },
@@ -319,7 +330,7 @@
 
   // ---------- what the app asks for ----------
   if (state === 'empty') { accounts = []; sessions = []; }
-  const START = { 'browser-chat': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice' }[state] || 'claude:long';
+  const START = { 'browser-chat': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice' }[state] || 'claude:long';
   let firstOpen = true; let view = null;
   function open(key) {
     if (firstOpen && key === 'new') key = START;

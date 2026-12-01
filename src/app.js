@@ -675,21 +675,22 @@ function turnNode(k, items, running) {
 }
 // "23s", "4m 05s", "1h 02m": a run's clock, ticking every second.
 const runClock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); if (s < 60) return s + 's'; const m = Math.floor(s / 60); if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`; return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
-const runMeta = (live) => runClock(Date.now() - live.startedAt) + (live.steps ? `, ${live.steps} step${live.steps === 1 ? '' : 's'}` : '');
+const runMeta = (live) => (live.steps ? `${live.steps} step${live.steps === 1 ? '' : 's'}` : '');
 const lastWords = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? '…' + s.slice(-n) : s; };
 // What it is doing right now, always shown while it works.
 function activityNodes(live) {
   const a = el('div', 'activity'); const out = [a];
-  const dots = el('span', 'typing'); for (const o of [0, 200, 400]) dots.append(inPhase(el('i'), 1200, o)); a.append(dots);
+  a.append(liveMark(live.engine || (cur && cur.engine)));
   const run = (live.running || []).filter(Boolean); const ph = live.phase || 'starting';
+  const hs = (live.helpers || []).filter(Boolean); const hsLive = hs.filter((h) => !h.done); // run_agent's helpers: one line each, below
+  const bg = window.Agents && cur ? Agents.trackAgents(cur.items).running.length : 0; // helper agents started in the background
   if (ph === 'tool' && run.length) {
-    const st = run[0];
-    a.append(el('span', 'act-verb', 'Running'), el('span', 'act-name', niceTool(st.name)));
-    const hs = (live.helpers || []).filter(Boolean); // run_agent's helpers: one line each, below
-    const det = hs.length > 1 ? `${hs.length} helpers side by side` : st.detail;
+    const st = run[0]; const say = toolSay(st);
+    if (hsLive.length) a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${hsLive.length} agent${hsLive.length === 1 ? '' : 's'}`));
+    else { a.append(el('span', 'act-verb', say.verb)); if (say.name) a.append(el('span', 'act-name', say.name)); }
+    const det = hsLive.length ? '' : say.detail;
     if (det) { const d = el('span', 'act-detail', midClip(det, 90)); d.title = st.detail || det; a.append(d); }
     if (run.length > 1) a.append(el('span', 'act-more', `+${run.length - 1} more`));
-    const tm = el('span', 'act-time'); tm.dataset.since = String(st.at || Date.now()); tm.textContent = Date.now() - st.at >= 3000 ? runClock(Date.now() - st.at) : ''; a.append(tm);
     for (const h of hs) { // a helper from run_agent: who, its task, and the step it is on (or done)
       const s = el('div', 'activity sub helper' + (h.done ? ' done' : ''));
       s.append(el('span', 'act-hook', '↳'), el('span', 'act-name', h.who));
@@ -705,14 +706,70 @@ function activityNodes(live) {
       if (live.subSteps > 1) s.append(el('span', 'act-more', `${live.subSteps} steps inside`));
       out.push(s);
     }
-  } else if (ph === 'preparing') { a.append(el('span', 'act-verb', 'Writing a step')); if (live.prep) a.append(el('span', 'act-name', niceTool(live.prep))); }
+  } else if (!run.length && bg && ph !== 'thinking' && ph !== 'writing' && ph !== 'preparing') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${bg} agent${bg === 1 ? '' : 's'}`));
+  else if (ph === 'preparing') { a.append(el('span', 'act-verb', 'Writing a step')); if (live.prep) a.append(el('span', 'act-name', niceTool(live.prep))); }
   else if (ph === 'writing') a.append(el('span', 'act-verb', 'Writing'));
   else if (ph === 'thinking') { // its newest words: up to two lines, cut at the start, never at the end
     a.append(el('span', 'act-verb', 'Thinking'));
     if (live.thinking) { a.classList.add('think'); const t = el('span', 'act-think', lastWords(live.thinking, 180)); t.title = 'What it is thinking (the last words so far)'; a.append(t); }
   }
   else a.append(el('span', 'act-verb', 'Starting'));
+  // the turn's own clock at the right edge: a fixed-width slot, so the words never move as it ticks
+  if (live.startedAt) { const tm = el('span', 'act-time', runClock(Date.now() - live.startedAt)); tm.dataset.since = String(live.startedAt); tm.title = 'How long this reply has been going'; a.append(tm); }
+  // a change of words fades in; the same words on the next redraw stay put
+  const sayKey = [...a.querySelectorAll('.act-verb, .act-name, .act-detail')].map((c) => c.textContent).join('|'); const ck = cur && cur.key;
+  if (actSaid[ck] !== sayKey) { actSaid[ck] = sayKey; for (const c of a.querySelectorAll('.act-verb, .act-name, .act-detail')) c.classList.add('swap'); }
   return out;
+}
+const actSaid = {}; // chat key -> the words last shown on its activity line
+const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
+// What a running step is, in plain words: "Reading app.js", "Running Bash: npm test", "Searching the web".
+function toolSay(st) {
+  const n = String(st.name || ''); const d = st.detail || '';
+  if (n === 'Read') return { verb: 'Reading', name: '', detail: baseName(d) };
+  if (n === 'Edit' || n === 'MultiEdit' || n === 'NotebookEdit') return { verb: 'Editing', name: '', detail: baseName(d) };
+  if (n === 'Write') return { verb: 'Writing', name: '', detail: baseName(d) };
+  if (n === 'Grep' || n === 'Glob') return { verb: 'Searching', name: '', detail: d };
+  if (n === 'WebSearch' || n === 'WebFetch') return { verb: 'Searching the web', name: '', detail: d };
+  if (n === 'Agent' || n === 'Task') return { verb: 'Running', name: 'a helper agent', detail: d };
+  return { verb: 'Running', name: niceTool(n), detail: d };
+}
+// The animated mark of a working chat: the engine's own colour, breathing, with a ring that spreads and
+// fades. One signature, every timing a number (core 1600 ms, ring 1600 ms); still when motion is reduced.
+function liveMark(engine) {
+  const m = el('span', 'live-mark ' + (engine === 'codex' || engine === 'antigravity' ? engine : 'claude'));
+  m.append(inPhase(el('i', 'lm-ring'), 1600), inPhase(el('i', 'lm-core'), 1600));
+  return m;
+}
+// The agents strip (Dec 1, 2026): "3 agents working", one line each. Drawn after the live box, so it is there
+// during the run and after it (background agents outlive the turn). A finished line fades out in its last 6 s.
+let agentSig = '';
+const agentsSig = (k) => { if (!window.Agents || !cur || cur.key !== k) return ''; const r = Agents.trackAgents(cur.items, Date.now()); return [...r.running, ...r.finished].map((a) => a.id + ':' + a.state).join(','); };
+function agentsNodes(k) {
+  agentSig = agentsSig(k); if (!agentSig) return [];
+  const now = Date.now(); const { running, finished } = Agents.trackAgents(cur.items, now);
+  const box = el('div', 'agents live-part'); box.setAttribute('role', 'status');
+  const head = el('div', 'ag-head');
+  const txt = running.length ? `${running.length} agent${running.length === 1 ? '' : 's'} working` : `${finished.length} agent${finished.length === 1 ? '' : 's'} finished`;
+  head.append(running.length ? liveMark(cur.engine) : iconEl('check', 13), el('span', 'ag-count', txt));
+  const n = (st) => finished.filter((x) => x.state === st).length;
+  if (running.length && n('done')) head.append(el('span', 'ag-sub', `${n('done')} finished`));
+  if (n('failed')) head.append(el('span', 'ag-sub bad', `${n('failed')} failed`));
+  if (n('stopped')) head.append(el('span', 'ag-sub bad', `${n('stopped')} stopped`));
+  box.append(head);
+  for (const a of [...running, ...finished]) {
+    const row = el('div', 'ag-line ' + a.state);
+    const ic = el('span', 'ag-ic');
+    if (a.state === 'running') ic.append(inPhase(el('i', 'ag-spin'), 900)); else if (a.state === 'done') ic.append(iconEl('check', 12)); else ic.append(el('b', null, a.state === 'failed' ? '!' : '-'));
+    const d = el('span', 'ag-desc', a.desc); d.title = a.desc;
+    row.append(ic, d);
+    if (a.state === 'failed' || a.state === 'stopped') row.append(el('span', 'ag-state', a.state));
+    const t = el('span', 'ag-time', runClock((a.endedAt || now) - (a.startedAt || now))); if (a.startedAt) { t.dataset.since = String(a.startedAt); if (a.endedAt) t.dataset.until = String(a.endedAt); } row.append(t);
+    if (a.endedAt) row.style.animation = `ag-out 6000ms linear ${Agents.KEEP_MS - 6000 - (now - a.endedAt)}ms both`;
+    if (!a.endedAt) enterOnce(row, 'ag:' + k + ':' + a.id, 'enter', 260);
+    box.append(row);
+  }
+  return [box];
 }
 function queueNodes(k) { // your messages (and other chats') waiting for this chat to be free
   const out = [];
@@ -780,8 +837,8 @@ function liveNodes() {
   const seat = seatName(live.account || '', live.engine);
   who.append(tok, el('span', 'who-text' + (asking ? ' asking' : ''), asking ? `${seat} ${live.ask.kind === 'question' ? 'is asking you' : 'needs your OK'}` : working ? `${seat} is working` : seat));
   // how long it has been going and how many steps it took, so a long run reads as alive, not stuck
-  if (busy && live.startedAt) {
-    const m = el('span', 'who-meta', runMeta(live)); m.dataset.since = String(live.startedAt); m.dataset.steps = String(live.steps || 0);
+  if (busy && live.startedAt && live.steps) {
+    const m = el('span', 'who-meta', runMeta(live));
     m.title = 'Running since ' + new Date(live.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     who.append(m);
   }
@@ -809,7 +866,7 @@ function liveNodes() {
 const atBottom = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 160;
 function finishLog(log, stick) {
   log.querySelectorAll(':scope > .live-part, :scope > .empty-note').forEach((n) => n.remove());
-  const ln = cur ? [...liveNodes(), ...saidNodes(cur.key), ...queueNodes(cur.key)] : []; for (const n of ln) log.append(n);
+  const ln = cur ? [...liveNodes(), ...agentsNodes(cur.key), ...saidNodes(cur.key), ...queueNodes(cur.key)] : []; for (const n of ln) log.append(n);
   if (cur && !cur.items.length && !ln.length && cur.key !== 'new') log.append(el('div', 'empty-note', cur.error ? 'Could not read this chat: ' + cur.error : 'No messages to show in this chat.'));
   if (stick || (cur && cur.justOpened)) { log.scrollTop = log.scrollHeight; if (cur) cur.justOpened = false; }
 }
@@ -856,8 +913,8 @@ function redraw(what) {
 // The run's clock and each step's clock tick every second without redrawing anything else.
 setInterval(() => {
   const now = Date.now();
-  document.querySelectorAll('#log .who-meta[data-since]').forEach((m) => { const s = Number(m.dataset.since); const n = Number(m.dataset.steps || 0); m.textContent = runClock(now - s) + (n ? `, ${n} step${n === 1 ? '' : 's'}` : ''); });
-  document.querySelectorAll('#log .act-time[data-since]').forEach((m) => { const s = Number(m.dataset.since); m.textContent = now - s >= 3000 ? runClock(now - s) : ''; });
+  document.querySelectorAll('#log .act-time[data-since], #log .ag-time[data-since]').forEach((m) => { const s = Number(m.dataset.since); const e = Number(m.dataset.until || 0); m.textContent = runClock((e || now) - s); });
+  if (cur && agentSig !== agentsSig(cur.key)) renderLive(); // an agent finished, or its minute is up
 }, 1000);
 // Keep the newest message in view when the message box grows (attachments, a long draft, a notice).
 let logStuck = true;
