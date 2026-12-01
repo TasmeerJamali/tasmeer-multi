@@ -12,6 +12,22 @@
 const CHANGED = 'The page changed since it was read; read it again (browser_read) for new numbers.';
 const missingNumber = (n) => `There is no element ${n} on this page; read it again (browser_read).`;
 const NO_PICK = 'not clickable by number; use a screenshot point';
+const NO_SCALE = 'Take a screenshot of this tab first (browser_screenshot): a point (x, y) is measured on the last picture, and this browser does not have one for this tab.';
+// The picture scale of a tab (picture pixels per CSS pixel), from its last whole-screen screenshot. Kept in memory and in
+// chrome.storage.session, so a worker that restarted still knows it; null when there never was one (never guessed as 1).
+const scaleKey = (tabId) => `tmScale${tabId}`;
+async function scaleOf(tabId) {
+  const known = scales.get(tabId);
+  if (known) return known;
+  try {
+    const s = await chrome.storage.session.get(scaleKey(tabId));
+    const v = Number(s[scaleKey(tabId)]);
+    if (v > 0) { scales.set(tabId, v); return v; }
+  } catch { /* no session storage: only what this worker saw */ }
+  return null;
+}
+const saveScale = (tabId, k) => { scales.set(tabId, k); chrome.storage.session.set({ [scaleKey(tabId)]: k }).catch(() => {}); };
+const forgetScale = (tabId) => { scales.delete(tabId); chrome.storage.session.remove(scaleKey(tabId)).catch(() => {}); };
 // Only a document or frame that is no longer there means "changed"; a page method that threw, or anything else, is
 // reported as it is.
 const vanished = (e) => /No (document|frame) with id|was removed|tab .*(closed|No tab)|No tab with id/i.test(String((e && e.message) || e));
@@ -58,7 +74,7 @@ async function callFull(tabId, where, file, global, method, args) {
     await watchdog(chrome.scripting.executeScript({ target, files: [file] }));
     [res] = await watchdog(run());
   }
-  if (!res || !res.result) return { r: undefined, documentId: res && res.documentId };
+  if (!res || !res.result) throw new Error(CHANGED); // the document went away mid-call (a navigation): never hand callers an undefined to trip on
   if (res.result.missing) throw new Error(`The page script ${file} did not start in this page.`);
   if (res.result.__tmError) throw new Error(`The page could not do "${method}": ${res.result.__tmError}`);
   return { r: res.result.r, documentId: res.documentId };
@@ -281,7 +297,8 @@ async function locateTarget(tabId, { n, name, x, y }, { gently = false } = {}) {
     return { x: l.x, y: l.y, desc: l.desc, frameId: l.frameId, n: num };
   }
   if (x === undefined || x === null || y === undefined || y === null) return null; // no target: the caller decides
-  const s = scales.get(tabId) || 1;
+  const s = await scaleOf(tabId);
+  if (!s) throw new Error(NO_SCALE);
   return { x: Number(x) / s, y: Number(y) / s, desc: `the point ${x}, ${y}`, frameId: 0 };
 }
 // A numbered element's box in top-window pixels, scrolled into view in its own frame first (for a zoomed screenshot).

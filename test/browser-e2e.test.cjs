@@ -219,6 +219,8 @@ test('a screenshot is a JPEG no wider than 1568 px', { skip: SKIP }, async () =>
   await tool('browser_close', { tab });
 });
 
+// a point (x, y) is measured on the last screenshot, and the extension refuses one with no picture to measure it on: take one first
+const pictureScale = async (page) => Number(/\((\d+)x\d+\)/.exec((await tool('browser_screenshot')).text)[1]) / (await page.evaluate(() => innerWidth));
 const boxOf = (page, sel) => page.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left, y: b.top, width: b.width, height: b.height }; }, sel);
 
 test('a zoomed screenshot shows the region bigger and leaves click points alone', { skip: SKIP }, async () => {
@@ -347,7 +349,8 @@ test('a target that moves while the pointer glides is still the one clicked', { 
 test('a pane inside a web component scrolls, and says so', { skip: SKIP }, async () => {
   const { tab, page } = await openFixture('shadowpane');
   const at = await page.evaluate(() => { document.getElementById('logbox').scrollIntoView({ block: 'center' }); const b = document.getElementById('logbox').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
-  const r = await tool('browser_scroll', { x: at.x, y: at.y, direction: 'down' });
+  const k = await pictureScale(page);
+  const r = await tool('browser_scroll', { x: Math.round(at.x * k), y: Math.round(at.y * k), direction: 'down' });
   assert.match(r.text || '', /: scrolled down inside the "#inner" pane;/, JSON.stringify(r));
   await tool('browser_close', { tab });
 });
@@ -364,7 +367,8 @@ test('a page whose body scrolls is not "nothing scrolled"', { skip: SKIP }, asyn
 test('scrolling over a frame says what moved inside it', { skip: SKIP }, async () => {
   const { tab, page } = await openFixture('overframe');
   const at = await page.evaluate(() => { document.getElementById('login').scrollIntoView({ block: 'center' }); const b = document.getElementById('login').getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) }; });
-  const r = await tool('browser_scroll', { x: at.x, y: at.y, direction: 'down' });
+  const k = await pictureScale(page);
+  const r = await tool('browser_scroll', { x: Math.round(at.x * k), y: Math.round(at.y * k), direction: 'down' });
   assert.match(r.text || '', new RegExp(`^${LABEL}, tab ${tab}: scrolled down inside the frame; the page is [1-9]\\d* pixels down of [1-9]\\d*\\.$`), JSON.stringify(r));
   assert.ok(await page.frames().find((f) => f.url().includes('browser-frame.html')).evaluate(() => scrollY) > 0, 'the frame itself scrolled');
   await tool('browser_close', { tab });

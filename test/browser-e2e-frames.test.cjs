@@ -55,7 +55,8 @@ test('a pane inside a frame scrolls and says so', { skip: SKIP }, async () => {
   const { tab, page } = await e2e.openFixture('browser-frames.html', 'pane');
   await page.evaluate(() => document.getElementById('other').scrollIntoView({ block: 'center' }));
   const b = await frameOf(page, 'other').locator('#log').boundingBox();
-  const r = await tool('browser_scroll', { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2), direction: 'down' });
+  const k = Number(/\((\d+)x\d+\)/.exec((await tool('browser_screenshot')).text)[1]) / (await page.evaluate(() => innerWidth)); // a point is measured on the last screenshot
+  const r = await tool('browser_scroll', { x: Math.round((b.x + b.width / 2) * k), y: Math.round((b.y + b.height / 2) * k), direction: 'down' });
   assert.match(r.text || '', /scrolled down inside the "Frame log \(other\)" pane/, JSON.stringify(r));
   assert.ok(await frameOf(page, 'other').evaluate(() => document.getElementById('log').scrollTop) > 0);
   await tool('browser_close', { tab });
