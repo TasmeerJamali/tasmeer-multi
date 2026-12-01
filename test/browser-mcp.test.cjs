@@ -120,3 +120,18 @@ test('browser calls may wait 15 minutes and carry several pictures', async () =>
     assert.match(fs.readFileSync(SCRIPT, 'utf8'), /isBrowserTool\(tool\) \? 900000/);
   } finally { b.close(); }
 });
+
+test('a failed batch gives the pictures to Claude with the error text', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-shot-'));
+  const a = path.join(dir, 'a.jpg'); fs.writeFileSync(a, Buffer.from([0xff, 0xd8, 1]));
+  const b = await bridge({ error: '1. shot\nStep 2 (browser_click) failed: Nope.', images: [a] });
+  try {
+    const s = server({ TM_BROWSERS: '1', TM_BRIDGE_PORT: String(b.port), TM_BRIDGE_TOKEN: 'k1', TM_ENGINE: 'claude' });
+    try {
+      const r = (await s.ask('tools/call', { name: 'browser_batch', arguments: { steps: [] } })).result;
+      assert.equal(r.isError, true);
+      assert.match(r.content[0].text, /failed: Nope/);
+      assert.equal(r.content[1].type, 'image');
+    } finally { s.close(); }
+  } finally { b.close(); }
+});

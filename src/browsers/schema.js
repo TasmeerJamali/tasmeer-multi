@@ -164,6 +164,7 @@ const BROWSER_TOOLS = [{
 }];
 // browser_batch comes last so the tools it may run (every one but browser_list and itself) are all listed before it
 const STEP_NAMES = BROWSER_TOOLS.map((t) => t.name).filter((n) => n !== 'browser_list');
+const STEP_ENUM = [...STEP_NAMES, ...STEP_NAMES.map((n) => n.slice('browser_'.length))]; // the browser_ prefix is optional
 BROWSER_TOOLS.push({
   name: 'browser_batch',
   description: 'Runs several browser steps in one call, in order, and answers one line per step; it stops at the first step that fails and says which were not run. Use it whenever you know the next steps (click, type, press keys, scroll, wait), and end with browser_read or a screenshot to see the result. At most 25 steps and 120 s; no browser_list.',
@@ -172,7 +173,7 @@ BROWSER_TOOLS.push({
       type: 'array',
       description: 'The steps, in order: each { tool, args } with the arguments that tool takes, like { "tool": "browser_click", "args": { "name": "Save" } }.',
       items: obj({
-        tool: { type: 'string', enum: STEP_NAMES, description: 'Which browser tool to run.' },
+        tool: { type: 'string', enum: STEP_ENUM, description: 'Which browser tool to run, with or without the browser_ prefix.' },
         args: { type: 'object', description: "That tool's arguments (a step's browser is the batch's unless it names its own)." },
       }, ['tool']),
     },

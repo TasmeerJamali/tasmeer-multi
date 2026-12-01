@@ -108,7 +108,8 @@ test('a batch refuses browser_list, nested batches and more than 25 steps', asyn
 test('the steps a batch may run come from the schema', () => {
   const batch = BROWSER_TOOLS.find((t) => t.name === 'browser_batch');
   const allowed = batch.inputSchema.properties.steps.items.properties.tool.enum;
-  assert.deepEqual(allowed, BROWSER_TOOLS.map((t) => t.name).filter((n) => n !== 'browser_list' && n !== 'browser_batch'));
+  const names = BROWSER_TOOLS.map((t) => t.name).filter((n) => n !== 'browser_list' && n !== 'browser_batch');
+  assert.deepEqual(allowed, [...names, ...names.map((n) => n.slice('browser_'.length))]);
 });
 
 test('a batch that runs out of time stops', async () => {
@@ -130,4 +131,35 @@ test('screenshots in a batch come back as pictures', async () => {
   assert.equal(r.images.length, 2, JSON.stringify(r));
   for (const f of r.images) assert.ok(fs.existsSync(f));
   assert.notEqual(r.images[0], r.images[1]);
+});
+
+test('a step may leave off the browser_ prefix, and the refusals see through it', async () => {
+  const hub = fakeHub({ scroll: () => scroll, click: () => ({ tab: TAB, target: 'button "Save"' }) });
+  const c = ctx(hub);
+  const r = await runTool(c, 'browser_batch', { steps: [{ tool: 'scroll', args: { direction: 'down' } }, { tool: 'click', args: { name: 'Save' } }] });
+  assert.deepEqual(hub.calls.map((x) => x.cmd), ['scroll', 'click']);
+  assert.ok(!r.error, r.error);
+  const sentence = 'browser_batch cannot run browser_list or another browser_batch.';
+  assert.deepEqual(await runTool(c, 'browser_batch', { steps: [{ tool: 'list' }] }), { error: sentence });
+  assert.deepEqual(await runTool(c, 'browser_batch', { steps: [{ tool: 'batch', args: { steps: [] } }] }), { error: sentence });
+  assert.deepEqual(await runTool(c, 'browser_batch', { steps: [{ tool: 'nope' }] }), { error: 'Step 1: "nope" is not a browser tool.' });
+  const failed = await runTool(ctx(fakeHub({ click: () => new Error('Nope') })), 'browser_batch', { steps: [{ tool: 'click', args: { element: 1 } }] });
+  assert.equal(failed.error, 'Step 1 (browser_click) failed: Nope.');
+  const enumNames = BROWSER_TOOLS.find((t) => t.name === 'browser_batch').inputSchema.properties.steps.items.properties.tool.enum;
+  assert.ok(enumNames.includes('click') && enumNames.includes('browser_click') && !enumNames.includes('list') && !enumNames.includes('batch'));
+});
+
+test('a failed batch still carries the pictures of its earlier screenshot steps', async () => {
+  const hub = fakeHub({ shot: () => ({ tab: TAB, jpeg: JPEG, width: 10, height: 10, scale: 1 }), click: () => new Error('No element 9 on the page.') });
+  const r = await runTool(ctx(hub), 'browser_batch', { steps: [{ tool: 'browser_screenshot' }, { tool: 'browser_click', args: { element: 9 } }] });
+  assert.equal(r.images.length, 1);
+  assert.ok(fs.existsSync(r.images[0]));
+  assert.ok(r.error.endsWith('Step 2 (browser_click) failed: No element 9 on the page.'), r.error);
+  assert.ok(!r.error.includes('..'));
+  let now = 5000000;
+  const hub2 = fakeHub({ shot: () => ({ tab: TAB, jpeg: JPEG, width: 1, height: 1, scale: 1 }) });
+  const orig = hub2.command; hub2.command = async (...a) => { const x = await orig(...a); now += 121000; return x; };
+  const t = await runTool(ctx(hub2, { now: () => now }), 'browser_batch', { steps: [{ tool: 'browser_screenshot' }, { tool: 'browser_read' }] });
+  assert.equal(t.images.length, 1);
+  assert.match(t.error, /ran out of time after step 1/);
 });
