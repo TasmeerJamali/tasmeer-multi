@@ -57,6 +57,7 @@ async function protect(tabId, e) {
   throw e;
 }
 async function inPage(tabId, method, args = [], frameId = 0) {
+  haltCheck(tabId); // work the person stopped does nothing more in the page
   try { return await callIn(tabId, frameId, 'page.js', '__tmPage', method, args); }
   catch (e) { return protect(tabId, e); }
 }

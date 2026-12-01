@@ -27,6 +27,7 @@ const started = new Map();  // tab id -> when its running command began (for the
 const stopGens = new Map(); // tab id -> how many times the person pressed Stop on its page (a queued command checks it)
 const stopWaits = new Map(); // tab id -> reject functions of its queued and running commands
 const whoOf = new Map();    // tab id -> the chat that last acted there (the pill names it)
+const halted = new Map();   // tab id -> how many Stops still have work to finish (that work may not touch the tab any more)
 const STOP_SENTENCE = 'The user pressed Stop on the page.';
 const born = [];            // the last tabs opened by another tab: { id, opener, at }
 chrome.tabs.onCreated.addListener((t) => { if (t.openerTabId !== undefined && t.openerTabId !== null) { born.push({ id: t.id, opener: t.openerTabId, at: Date.now() }); if (born.length > 50) born.shift(); } });
@@ -190,6 +191,7 @@ async function resolveTab(tab) {
 }
 // Stop on the page (userStop) rejects the commands of this tab that are queued or running, at once; a queued one
 // never starts, and the running one fails at its next debugger call (the debugger is let go of).
+function haltCheck(tabId) { if (halted.has(tabId)) throw new Error(STOP_SENTENCE); }
 function enqueue(tabId, fn) {
   const gen = stopGens.get(tabId) || 0;
   const prev = queues.get(tabId) || Promise.resolve();
@@ -204,7 +206,11 @@ async function userStop(tabId) {
   stopGens.set(tabId, (stopGens.get(tabId) || 0) + 1);
   for (const giveUp of [...(stopWaits.get(tabId) || [])]) giveUp(new Error(STOP_SENTENCE));
   send({ t: 'stop', tabId }); // the app stops the chat's run without waiting for the rest
-  queues.delete(tabId); // what comes next does not wait for work that was given up on; it has no debugger to use
+  // Work that was running when Stop came is given up on, but it is still executing: until it has ended, every attach,
+  // debugger call and page call of this tab refuses (haltCheck), so nothing it does can land after Stop. Commands
+  // sent afterwards queue behind it and start once it has ended (fast: its next step throws).
+  halted.set(tabId, (halted.get(tabId) || 0) + 1);
+  (queues.get(tabId) || Promise.resolve()).then(() => { const n = (halted.get(tabId) || 1) - 1; if (n > 0) halted.set(tabId, n); else halted.delete(tabId); });
   await detach(tabId);
   await pointerCall(tabId, 'off');
 }
@@ -306,6 +312,7 @@ async function wait(tabId, { text, gone, seconds, quietMs }) {
   const limit = waitSeconds({ seconds }) * 1000; const t0 = Date.now();
   const quiet = quietMs !== undefined && quietMs !== null && Number(quietMs) >= 0 ? Math.min(2000, Number(quietMs)) : 500;
   for (;;) {
+    haltCheck(tabId);
     let t; try { t = await chrome.tabs.get(tabId); } catch { throw new Error(`Tab ${tabId} is not open any more.`); }
     let q = null;
     if (t.status === 'complete') { try { q = await inPage(tabId, 'quiet', [text || '', gone || '']); } catch { q = null; } } // mid-navigation: try again
@@ -320,6 +327,7 @@ async function wait(tabId, { text, gone, seconds, quietMs }) {
 // this extension (the version stamp), so a command is one executeScript, not two (Dec 2, 2026).
 // ---------- the pointer (cursor.js): glides to each spot before the real input lands there ----------
 async function pointerCall(tabId, method, ...args) {
+  if (method !== 'off' && halted.has(tabId)) return undefined; // stopped work draws nothing more
   try { return await callIn(tabId, 0, 'cursor.js', '__tmCursor', method, args); }
   catch { return undefined; } // the pointer is a courtesy: the action itself still happens
 }
@@ -381,6 +389,7 @@ async function find(tabId, { text, kind }) {
 // ---------- acting: the debugger (Chrome shows its bar while attached) ----------
 // Returns true when it attached just now (Chrome's bar may have just appeared and moved the page).
 async function attach(tabId) {
+  haltCheck(tabId);
   let fresh = false;
   if (!attached.has(tabId)) {
     const DEVTOOLS = 'Another debugger (DevTools) is open on this tab; close it there and try again.';

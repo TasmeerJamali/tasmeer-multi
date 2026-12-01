@@ -117,3 +117,61 @@ test('a script on the page cannot press Stop', { skip: SKIP }, async () => {
   assert.equal((await pill(page)).shown, true, 'the pill is still there');
   await tool('browser_close', { tab });
 });
+
+test('keys never press Stop: Tab to the end of the page, then Enter and Space', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-stop.html', 'keys');
+  await tool('browser_read');
+  for (let i = 0; i < 8; i += 1) await tool('browser_keys', { keys: 'Tab' });
+  await tool('browser_keys', { keys: 'Enter' });
+  await tool('browser_keys', { keys: 'space' });
+  // and with the focus put on the Stop button itself
+  await page.evaluate(() => document.querySelector('tm-pointer').shadowRoot.querySelector('.stop').focus());
+  await tool('browser_keys', { keys: 'Enter' });
+  await tool('browser_keys', { keys: 'space' });
+  await sleep(500);
+  assert.deepEqual(stops, [], 'no Stop from the keyboard');
+  assert.equal((await pill(page)).shown, true, 'the pill is still there');
+  assert.equal(await page.evaluate(() => document.querySelector('tm-pointer').shadowRoot.querySelector('.stop').tabIndex), -1, 'out of the tab order');
+  await tool('browser_close', { tab });
+});
+
+test('nothing a stopped command does lands after Stop', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-stop.html', 'midway');
+  await tool('browser_click', { name: 'Slow box' });
+  const running = tool('browser_keys', { keys: 'x', repeat: 50 }); // about 50 x (40 ms + the extension's own steps)
+  await until(() => page.evaluate(() => (window.__keys || 0) >= 3), 5000, 'the keys to start');
+  const b = await stopButton(page);
+  await page.mouse.click(b.x, b.y);
+  assert.equal((await running).error, REASON);
+  const at = await page.evaluate(() => window.__keys);
+  assert.ok(at < 50, 'stopped midway: ' + at);
+  await sleep(1500);
+  assert.equal(await page.evaluate(() => window.__keys), at, 'not one key more after Stop');
+  assert.equal(await page.evaluate(() => document.getElementById('box').value.length), at, 'and the box holds what was typed before it');
+  const next = await tool('browser_keys', { keys: 'y' }); // a new command works afterwards
+  assert.ok(next.text, JSON.stringify(next));
+  await tool('browser_close', { tab });
+});
+
+test('a command that would attach again after Stop cannot act', { skip: SKIP }, async () => {
+  const { tab, page } = await e2e.openFixture('browser-stop.html', 'reattach');
+  await tool('browser_read');
+  // a slow command of the worker's own: it waits, then attaches the debugger and acts (what a multi-step action does)
+  await e2e.sw.evaluate((t) => {
+    globalThis.__slow = enqueue(t, () => withLimit(t, 'click', async () => {
+      await new Promise((r) => setTimeout(r, 1500));
+      await attach(t);
+      await cdp(t, 'Runtime.evaluate', { expression: 'window.__late = 1' });
+      return 'acted';
+    })).then((v) => String(v), (e) => String(e && e.message || e));
+  }, tab);
+  await sleep(300);
+  const b = await stopButton(page);
+  await page.mouse.click(b.x, b.y);
+  assert.equal(await e2e.sw.evaluate(() => globalThis.__slow), REASON, 'the caller was told it was stopped');
+  await sleep(2500); // well past the moment the old work would have attached and acted
+  assert.equal(await page.evaluate(() => window.__late), undefined, 'it did not act after Stop');
+  const next = await tool('browser_keys', { keys: 'Tab' }); // and the tab works for the next command
+  assert.ok(next.text, JSON.stringify(next));
+  await tool('browser_close', { tab });
+});

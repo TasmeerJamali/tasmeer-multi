@@ -45,12 +45,12 @@
       @keyframes blink { 50% { opacity: 0; } }
     </style>
     <div class="glow" hidden></div>
-    <div class="pill" hidden><span class="say"></span><button class="stop" type="button">Stop</button></div>
+    <div class="pill" hidden><span class="say"></span><button class="stop" type="button" tabindex="-1">Stop</button></div>
     <div class="p"><div class="ring"></div>
       <svg class="arrow" viewBox="0 0 22 26" aria-hidden="true"><path d="M2 2 L2 21 L7 16.5 L10.5 24 L14 22.5 L10.5 15 L17 15 Z" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
       <div class="tag"><span class="name"></span><span class="caret" hidden></span></div></div>`;
     root.querySelector('.stop').addEventListener('click', (e) => {
-      if (!e.isTrusted) return; // a script on the page can click it, but not as the person
+      if (!e.isTrusted || e.detail === 0) return; // not a script on the page, and not a key press (Tab, then Enter or Space, from a chat's keys): only a real mouse click
       try { chrome.runtime.sendMessage({ type: 'tm-stop' }); } catch { /* the extension was reloaded */ }
       off();
     });
