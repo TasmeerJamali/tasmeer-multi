@@ -358,6 +358,9 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .reply-meta time { padding: 0 4px; }
 .reply-meta .icon-btn { width: 24px; height: 24px; }
 
+/* a turn that was cut off: one muted line inside the turn */
+.stopped-note { color: var(--fg-3); font-size: 12px; line-height: 1.45; }
+
 /* notes: one centred line between two rules */
 .note-row { display: flex; align-items: center; gap: 12px; color: var(--fg-3); font-size: 12px; }
 .note-row::before, .note-row::after { content: ""; flex: 1; height: 1px; background: var(--line-2); min-width: 24px; }
