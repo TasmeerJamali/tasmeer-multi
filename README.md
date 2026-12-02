@@ -118,6 +118,7 @@ attachments by paste or drop, voice typing, read-aloud, and dark and light theme
   Gemini chats need Google's Antigravity installed and signed in once. It does not have to be open: when
   it is not running, the app starts Antigravity's local service on its own, hidden (no Antigravity window),
   and stops it after 10 minutes with nothing at work. Gemini usage shows while that service or Antigravity runs.
+  The Gemini model picker is Antigravity's own list, with its names; a Gemini chat keeps the model it started with.
 
 ## Install and run
 

@@ -289,7 +289,7 @@ setInterval(() => {
   } catch { /* file busy */ }
 }, 800);
 setInterval(refreshSessions, 3000);
-if (agy.installed()) { agy.refreshModels().then(() => pushAccounts()).catch(() => {}); agy.init(); } // init: stop a hidden Antigravity service left idle
+if (agy.installed()) { agy.init({ dataDir: root() }); agy.refreshModels().then(() => pushAccounts()).catch(() => {}); } // init: the saved model list, and a hidden service left idle
 
 // Slash commands and skills, as Claude Code reports them. Cached, refreshed in the background.
 let commands = [];

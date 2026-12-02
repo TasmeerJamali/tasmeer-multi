@@ -28,7 +28,13 @@
     { value: 'gpt-5.5-codex', label: 'GPT-5.5 Codex', efforts: codexEfforts },
     { value: 'gpt-5.5', label: 'GPT-5.5', efforts: codexEfforts },
   ] };
-  const geminiModels = { default: 'gemini-4-pro', defaultLabel: 'Gemini 4 Pro', options: [{ value: 'gemini-4-pro', label: 'Gemini 4 Pro' }, { value: 'gemini-4-flash', label: 'Gemini 4 Flash' }] };
+  // Antigravity's own list and default, as its GetUserStatus named them on Dec 2, 2026 (cut to five)
+  const geminiModels = { default: 'gemini-4-neon-high', defaultLabel: 'Gemini 4 Neon (High)', options: [
+    { value: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', desc: 'For most deep reasoning and complex problems' },
+    { value: 'gemini-4-carbon-high', label: 'Gemini 4 Carbon (High)', desc: 'For your hardest, long-horizon tasks' },
+    { value: 'gemini-4-hydrogen-high', label: 'Gemini 4 Hydrogen (High)', desc: 'For speed and efficiency in execution tasks' },
+    { value: 'claude-opus-5-5-high', label: 'Claude Opus 5.5 (High)', desc: '' },
+    { value: 'claude-sonnet-5-5-medium', label: 'Claude Sonnet 5.5 (Medium)', desc: '' }] };
   const usage = (five, week, extra = {}) => ({ at: now - 3 * MIN, windows: [
     { label: '5-hour', used: five, resetsAt: now + 2.2 * HOUR },
     { label: 'Weekly', used: week, resetsAt: now + 3.9 * DAY },
@@ -228,7 +234,7 @@
       { role: 'tool', name: 'view_file', detail: HOME + '\\.gemini\\antigravity\\conversations\\conversation_summaries.db' },
       { role: 'tool', name: 'grep_search', detail: 'title: in annotations\\*.pbtxt' },
       { role: 'tool', name: 'run_command', detail: 'node agy-read.cjs --list' },
-      { role: 'assistant', text: 'The titles come from **conversation_summaries.db**; renames are kept in `annotations/<id>.pbtxt`, so the app reads both.', ts: iso(90 * MIN) },
+      { role: 'assistant', text: 'The titles come from **conversation_summaries.db**; renames are kept in `annotations/<id>.pbtxt`, so the app reads both.', ts: iso(90 * MIN), model: 'Gemini 4 Carbon (High)' },
       { role: 'note', text: 'Stopped voice chat, 47m 23s', ts: iso(47 * MIN) },
     ],
   };

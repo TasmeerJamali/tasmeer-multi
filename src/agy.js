@@ -107,7 +107,9 @@ function rename(id, title) {
 }
 async function items(file) {
   if (file.endsWith('.pb')) return { items: [{ role: 'note', text: 'This is an older Antigravity chat. Antigravity stores it in a format only Antigravity can open, so read and continue it in Antigravity.' }], legacy: true };
-  const r = await reader(['items', file]); return r.error ? { items: [], error: r.error } : r;
+  const r = await reader(['items', file]); if (r.error) return { items: [], error: r.error };
+  if (r.model) r.items = nameLastReply(r.items, r.model);
+  return r;
 }
 
 // ---------- the Antigravity service ----------
@@ -294,7 +296,8 @@ async function startOwn(d) {
   }
   d.kill(child.pid); d.clearOwn(); return null;
 }
-async function ensureService(onWait, d = deps()) {
+// noApp: never open the Antigravity window (reading the model list in the background); null when it cannot.
+async function ensureService(onWait, d = deps(), { noApp = false } = {}) {
   let s = await d.find(); if (s) return s;
   let why = 'Opening Antigravity (it has to be running for Gemini)...';
   if (d.exists(LS_EXE)) {
@@ -303,6 +306,7 @@ async function ensureService(onWait, d = deps()) {
     if (own && !own.signIn) { svc = own; return own; }
     if (own && own.signIn) why = 'Antigravity has no saved Google sign-in, so it is opening: sign in there, then send again.';
   }
+  if (noApp) return null;
   if (!d.exists(APP_EXE)) throw new Error('Antigravity is not installed on this PC.');
   onWait && onWait(why);
   d.openApp();
@@ -334,7 +338,11 @@ function scheduleIdleStop(ms = IDLE_MS) {
   }, ms);
   if (idleTimer.unref) idleTimer.unref();
 }
-function init() { if (readOwn()) scheduleIdleStop(); } // a service an earlier run of this app left behind
+function init({ dataDir: dir } = {}) { // at start-up: the saved model list, and a service an earlier run left behind
+  if (dir) dataDir = dir;
+  try { loadCatalog(JSON.parse(fs.readFileSync(catalogFile(), 'utf8'))); } catch { /* none saved yet */ }
+  if (readOwn()) scheduleIdleStop();
+}
 function quit() { // at quit: stop it now if nothing of Gemini is at work (else the next start stops it when idle)
   const own = readOwn();
   if (!own || !idleStop({ ownPid: own.pid, active, running: busyNow(sumCache.map) })) return;
@@ -352,11 +360,6 @@ function agentapi(s, args) {
 }
 
 // ---------- a turn ----------
-const MODELS = [
-  { value: 'pro', label: 'Gemini Pro', desc: 'Most capable Gemini model in Antigravity' },
-  { value: 'flash', label: 'Gemini Flash', desc: 'Fast' },
-  { value: 'flash_lite', label: 'Gemini Flash Lite', desc: 'Fastest, lightest' },
-];
 function run({ chat, prompt }, on) {
   let stopped = false; let done = false;
   active += 1; clearTimeout(idleTimer);
@@ -368,6 +371,7 @@ function run({ chat, prompt }, on) {
   (async () => {
     try {
       const s = await ensureService((msg) => on({ kind: 'text', text: msg, partial: true }));
+      if (stale()) fetchModels(s).catch(() => false); // the service is up: refresh the model list on the side
       if (stopped) return;
       let id = chat.sessionId;
       let before = 0;
@@ -409,24 +413,55 @@ function run({ chat, prompt }, on) {
   return { stop() { stopped = true; finish({ error: 'Stopped. (Antigravity may keep working in the background; check it in Antigravity.)' }); } };
 }
 
-let seen = [];
-const pretty = (id) => id.replace(/^gemini-/, 'Gemini ').replace(/-/g, ' ').replace(/\b[a-z]/g, (c) => c.toUpperCase());
-async function refreshModels() {
-  if (!fs.existsSync(CONV_DIR)) return;
-  const files = fs.readdirSync(CONV_DIR).filter((f) => f.endsWith('.db')).map((f) => path.join(CONV_DIR, f));
-  const count = await reader(['models', ...files]);
-  if (!count || count.error) return;
-  const ids = Object.keys(count).filter((id) => count[id] >= 15);
-  // drop ids that are another id plus a few stray letters picked up from the file
-  seen = ids.filter((id) => !ids.some((o) => o !== id && id.startsWith(o + '-') && id.length - o.length <= 3)).sort((a, b) => count[b] - count[a]);
+// ---------- the models: Antigravity's own list ----------
+// GetUserStatus names every model Antigravity offers this login: its name as Antigravity shows it, the exact id
+// agentapi takes (--model=<id>; an id it does not offer silently runs on the flash tier), a description, and the
+// code its chat files record for each reply. Kept on disk, so the picker is right while Antigravity is closed.
+// (Dec 2, 2026: the picker used to offer made-up tiers and raw ids picked out of old chat files.)
+let dataDir = '';
+let catalog = { at: 0, list: [], def: null, codes: {} };
+const catalogFile = () => path.join(dataDir || os.tmpdir(), 'antigravity-models.json');
+function modelsFromStatus(u) {
+  const cd = (u && u.cascadeModelConfigData) || {};
+  const all = (cd.clientModelConfigs || []).filter((c) => c && c.modelId && c.label)
+    .map((c) => ({ value: String(c.modelId), label: String(c.label), desc: String(c.tagDescription || ''), code: String((c.modelOrAlias && c.modelOrAlias.model) || '') }));
+  const order = []; // Antigravity's "Recommended" order
+  for (const s of (cd.clientModelSorts || []).slice(0, 1)) for (const g of s.groups || []) for (const l of g.modelLabels || []) order.push(l);
+  const rank = (m) => { const i = order.indexOf(m.label); return i < 0 ? order.length + all.indexOf(m) : i; };
+  const list = all.slice().sort((a, b) => rank(a) - rank(b));
+  const dc = cd.defaultOverrideModelConfig && cd.defaultOverrideModelConfig.modelOrAlias && cd.defaultOverrideModelConfig.modelOrAlias.model;
+  const d = list.find((m) => m.code && m.code === dc);
+  const codes = {}; for (const m of list) if (m.code) codes[m.code] = m.label;
+  return { at: Date.now(), list, def: d ? { value: d.value, label: d.label } : null, codes };
 }
-function models() {
-  return [
-    { value: 'pro', label: 'Gemini Pro (newest your plan allows)', desc: 'Antigravity picks the newest Pro model on your plan' },
-    { value: 'flash', label: 'Gemini Flash (newest)', desc: 'Antigravity picks the newest Flash model' },
-    { value: 'flash_lite', label: 'Gemini Flash Lite (newest)', desc: 'Fastest, lightest' },
-    ...seen.map((id) => ({ value: id, label: pretty(id), desc: id + ' (answered in your Antigravity chats)' })),
-  ];
+function loadCatalog(c, { save = false } = {}) {
+  if (!c || !Array.isArray(c.list)) return;
+  // names of models Antigravity no longer offers stay known, for the replies they wrote
+  catalog = { at: c.at || 0, list: c.list, def: c.def || null, codes: { ...catalog.codes, ...(c.codes || {}) } };
+  if (save) { try { fs.mkdirSync(path.dirname(catalogFile()), { recursive: true }); fs.writeFileSync(catalogFile(), JSON.stringify(catalog)); } catch { /* not writable: kept in memory */ } }
+}
+async function fetchModels(s) { // from a running service; true when the list was read
+  for (const port of s.ports || [s.port]) for (const proto of ['https', 'http']) {
+    const j = await lsCall({ port, proto, csrf: s.csrf }, 'GetUserStatus');
+    if (j && j.userStatus) { const c = modelsFromStatus(j.userStatus); if (!c.list.length) return false; loadCatalog(c, { save: true }); return true; }
+  }
+  return false;
+}
+const stale = () => !catalog.list.length || Date.now() - catalog.at > 6 * 3600 * 1000;
+// At start-up: from Antigravity's service when it runs. With no list yet, the service is started hidden just to
+// read it (never the Antigravity window); it stops by itself when idle.
+async function refreshModels() {
+  let s = await findService();
+  if (!s && !catalog.list.length) s = await ensureService(null, deps(), { noApp: true }).catch(() => null);
+  if (s) await fetchModels(s).catch(() => false);
+  if (readOwn() && !active) scheduleIdleStop();
+}
+function models() { return catalog.list.map(({ value, label, desc }) => ({ value, label, desc })); }
+function defaultModel() { return catalog.def; }
+function nameLastReply(items, code) { // the chat file records which model wrote the latest reply
+  const label = (code && catalog.codes[code]) || ''; if (!label) return items;
+  for (let i = items.length - 1; i >= 0; i--) if (items[i].role === 'assistant') { items[i] = { ...items[i], model: label }; break; }
+  return items;
 }
 
-module.exports = { installed, list, items, run, rename, MODELS, models, refreshModels, quota, serviceKey, ensureService, pickService, idleStop, stillOwn, init, quit, CONV_DIR, APP_EXE, LS_EXE };
+module.exports = { installed, list, items, run, rename, models, defaultModel, refreshModels, modelsFromStatus, loadCatalog, nameLastReply, quota, serviceKey, ensureService, pickService, idleStop, stillOwn, init, quit, CONV_DIR, APP_EXE, LS_EXE };
