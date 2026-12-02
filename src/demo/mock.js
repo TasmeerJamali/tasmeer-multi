@@ -87,11 +87,11 @@
     S('claude:g1', 'Onboarding flow, three real users', 9 * HOUR, HOME + '\\code\\mailer'),
     S('codex:g2', 'Status checks: no job dropped since Nov 9', 30 * HOUR, HOME + '\\code\\web-app'),
     S('claude:g3', 'Android build: run it on the phone', 2 * DAY + HOUR, HOME + '\\code\\android-app'),
-    S('antigravity:g4', 'Cache warmer, 55 entries written and read back', 3 * DAY + 5 * HOUR, HOME + '\\code\\ops'),
+    S('antigravity:g4', 'Cache warmer, 55 entries written and read back', 3 * DAY + 5 * HOUR, HOME + '\\code\\ops', { archived: true }), // archived in Antigravity
     S('claude:g5', 'Approval hole on live', 5 * DAY, HOME + '\\code\\maps'),
     S('codex:g6', 'Slow database investigation', 7 * DAY, HOME + '\\code\\web-app'),
-    S('claude:g7', 'Row menu and old account cleanup', 8 * DAY, HOME + '\\code\\web-app'),
-    S('claude:g8', 'Notes hand-off, verified on one record', 11 * DAY, HOME + '\\code\\web-app'),
+    S('claude:g7', 'Row menu and old account cleanup', 8 * DAY, HOME + '\\code\\web-app', { starred: true, record: true }), // starred in the Claude app
+    S('claude:g8', 'Notes hand-off, verified on one record', 11 * DAY, HOME + '\\code\\web-app', { archived: true, record: true }), // archived in the Claude app
     S('codex:g9', 'Model retirement check across every app', 19 * DAY, HOME + '\\code\\ops'),
     S('claude:g10', 'Disk space on C: and the bad blocks warning', 26 * DAY, HOME),
   ];

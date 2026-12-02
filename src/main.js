@@ -19,7 +19,7 @@ const { createBrowsers } = require('./browsers/service'); // loads `ws` only whe
 const { runBrowserSetup } = require('./browsers/policy');
 const { createAskQueue, createAskSlot } = require('./browsers/asks');
 const { findProfiles } = require('./browsers/profiles');
-const { renameMeta, staleRenames } = require('./titles');
+const originals = require('./originals'); // changes go to the chats' own homes
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
 const mixedOf = (k) => (isMixed(k) ? mixed.get(k.slice(6)) : null);
 
@@ -117,11 +117,11 @@ function pushSessions() {
     const active = runs.has(s.key) || (s.engine === 'mixed' ? false : s.engine === 'antigravity' ? !!s.agyRunning : (recent && Date.now() - history.lastTalk(s.engine, s.file, s.mtime || s.updated) < 40000));
     if (active) nowActive.add(s.key);
     const asking = !!(runs.get(s.key) && runs.get(s.key).live && runs.get(s.key).live.ask); // waiting for your answer
-    return { key: s.key, engine: s.engine, title: s.title, cwd: s.cwd, updated: s.updated, running: runs.has(s.key), active, asking, done: !!prefs.unread[s.key], archivedFile: !!s.archivedFile, agents: P.agentsOf(s.key), ...(s.engines ? { engines: s.engines } : {}) };
+    return { key: s.key, engine: s.engine, title: s.title, cwd: s.cwd, updated: s.updated, running: runs.has(s.key), active, asking, done: !!prefs.unread[s.key], archivedFile: !!s.archivedFile, archived: !!s.archived, starred: !!s.starred, record: !!s.record, agents: P.agentsOf(s.key), ...(s.engines ? { engines: s.engines } : {}) };
   });
   wasActive = nowActive;
   if (changed) savePrefs();
-  const sig = JSON.stringify(out.map((s) => [s.key, s.title, s.running, s.active, s.asking, s.done, s.updated, s.agents]));
+  const sig = JSON.stringify(out.map((s) => [s.key, s.title, s.running, s.active, s.asking, s.done, s.updated, s.agents, s.archived, s.starred]));
   if (sig !== lastPushed) { lastPushed = sig; send('sessions', out); }
   const n = out.filter((s) => s.done).length; const q = out.filter((s) => s.asking).length;
   if (win && !win.isDestroyed()) win.setTitle(q ? `Tasmeer Multi (${q} waiting for you)` : n ? `Tasmeer Multi (${n} done)` : 'Tasmeer Multi');
@@ -199,16 +199,22 @@ function newMixedChat(prompt) {
   refreshSessions();
   return mk;
 }
-function dropStaleRenames() { // a chat renamed in the Claude app after it was renamed here: the newer name wins
-  const stale = staleRenames(sessions, prefs.meta);
-  for (const k of stale) { const m = prefs.meta[k]; if (m) { m.title = null; m.appTitle = null; cleanMeta(k); } }
-  if (stale.length) { savePrefs(); pushOrg(); }
+// Changes written to the Claude app's records while it runs: it may write its old copy back over them, so each
+// is looked at again now and then and written again if so (originals.js checkPending).
+let pendingAt = 0;
+async function checkOriginPending() {
+  if (!prefs.originPending || !prefs.originPending.length || Date.now() - pendingAt < 20000) return;
+  pendingAt = Date.now();
+  const r = originals.checkPending(prefs.originPending, { appRunning: await originals.claudeAppRunning() });
+  const changed = r.rewritten > 0 || r.keep.length !== prefs.originPending.length;
+  prefs.originPending = r.keep;
+  if (changed) { savePrefs(); history.forgetAppChats(); }
 }
 function refreshSessions() {
   let base = [];
   try { base = history.list(); } catch (e) { console.error('list failed', e); }
   sessions = withMixed([...base, ...agySessions]);
-  dropStaleRenames();
+  checkOriginPending().catch(() => {});
   if (keepListOrder()) pushOrg();
   pushSessions();
   if (!agyBusy && agy.installed()) {
@@ -473,22 +479,56 @@ function setFolder(key, folderId, index) {
   if (f) { f.order.splice(index == null ? f.order.length : Math.max(0, index), 0, key); setPin(key, false); }
   metaOf(key).folder = f ? f.id : null; cleanMeta(key);
 }
+// A rename, an archive or a star goes to the chat's own home (originals.js), so the Claude app, Claude Code, Codex
+// and Antigravity show it too and nothing is kept here as a copy (Dec 2, 2026, Tasmeer: "any change here is
+// original ... and also sync with others no copy"). Only what no app keeps stays in this app's list: a mixed chat
+// (this app's own), the archive or star of a chat only Claude Code has, a star on a Codex or Gemini chat.
+async function noteClaudeWrite(w) { // the Claude app is open: look at this change again later (checkOriginPending)
+  if (!w || !(await originals.claudeAppRunning())) return;
+  let writtenAt = 0; try { writtenAt = fs.statSync(w.file).mtimeMs; } catch { /* gone */ }
+  if (!prefs.originPending) prefs.originPending = [];
+  const old = prefs.originPending.find((p) => p.file === w.file);
+  // a second change of the same chat: the value to watch for is still the one the Claude app holds (the first before)
+  const entry = { file: w.file, dir: w.dir, sessionId: w.sessionId, at: Date.now(), writtenAt, after: { ...(old ? old.after : {}), ...w.after }, before: { ...w.before, ...(old ? old.before : {}) } };
+  prefs.originPending = prefs.originPending.filter((p) => p !== old).concat(entry);
+}
+async function changeChat(op) {
+  const s = sessions.find((x) => x.key === op.key); if (!s) return;
+  const mt = metaOf(op.key);
+  try {
+    if (op.kind === 'rename') {
+      const title = String(op.title || '').trim().slice(0, 120); if (!title) return;
+      if (s.engine === 'claude') { history.rename('claude', s.id, s.file, title); await noteClaudeWrite(originals.renameClaudeRecord(s.id, title)); mt.title = null; }
+      else if (s.engine === 'codex') { const r = await originals.renameCodex(s.id, title); if (r.error) history.rename('codex', s.id, s.file, title); mt.title = null; }
+      else if (s.engine === 'antigravity') { agy.rename(s.id, title); mt.title = null; }
+      else mt.title = title;
+      mt.appTitle = null;
+    } else if (op.kind === 'archive') {
+      const on = !!op.on;
+      if (s.engine === 'claude') {
+        let original = false;
+        if (!on && s.archivedFile) { originals.restoreMovedTranscript({ id: s.id, file: s.file, cwd: s.cwd }); original = true; }
+        const w = originals.archiveClaudeRecord(s.id, on);
+        if (w) { await noteClaudeWrite(w); original = true; }
+        mt.archived = original ? false : on; // a chat only Claude Code has: Claude Code keeps no archive, so here
+      } else if (s.engine === 'codex') { const r = await originals.archiveCodex(s.id, on); if (r.error) throw new Error(r.error); mt.archived = false; }
+      else if (s.engine === 'antigravity') { agy.setArchived(s.id, on); mt.archived = false; }
+      else mt.archived = on;
+      if (on) { setPin(op.key, false); setFolder(op.key, null); }
+    } else if (op.kind === 'star') {
+      const w = s.engine === 'claude' ? originals.starClaudeRecord(s.id, !!op.on) : null;
+      if (w) { await noteClaudeWrite(w); mt.star = false; } else mt.star = !!op.on;
+    }
+  } catch (e) { dialog.showMessageBox(win, { type: 'error', message: 'Could not change it.', detail: e.message }); }
+  cleanMeta(op.key); savePrefs(); history.forgetAppChats();
+  refreshSessions(); pushOrg();
+  if (op.kind === 'rename' && view?.key === op.key) openChat(op.key);
+}
 // One place for every sidebar change, from the right-click menu or from drag and drop.
 function organise(op) {
   const { key } = op;
+  if (op.kind === 'rename' || op.kind === 'archive' || op.kind === 'star') return changeChat(op);
   if (op.kind === 'pin') setPin(key, op.on, op.index);
-  else if (op.kind === 'star') { metaOf(key).star = !!op.on; cleanMeta(key); }
-  else if (op.kind === 'archive') { metaOf(key).archived = !!op.on; if (op.on) { setPin(key, false); setFolder(key, null); } cleanMeta(key); }
-  else if (op.kind === 'rename') {
-    const title = String(op.title || '').trim().slice(0, 120);
-    const s = sessions.find((x) => x.key === key);
-    let synced = false;
-    if (title && s) { try { synced = s.engine === 'antigravity' ? agy.rename(s.id, title) : history.rename(s.engine, s.id, s.file, title); } catch (e) { console.error('rename failed', e); } }
-    // Gemini chats keep the name in this app only; chats the Claude app also names keep it here too (titles.js)
-    const m = renameMeta({ title, synced, appTitle: s ? s.appTitle : undefined });
-    metaOf(key).title = m.title; metaOf(key).appTitle = m.appTitle; cleanMeta(key);
-    if (synced) refreshSessions();
-  }
   else if (op.kind === 'move') { // drop target: 'pinned', a folder id, or 'project' (back to its folder group)
     if (op.to === 'pinned') setPin(key, true, op.index);
     else if (op.to === 'project') { setPin(key, false); setFolder(key, null); }
@@ -519,19 +559,20 @@ ipcMain.handle('organise', (_e, op) => organise(op || {}));
 ipcMain.handle('chat-menu', (_e, key) => {
   const s = sessions.find((x) => x.key === key); if (!s) return;
   const mt = prefs.meta[key] || {};
+  const archived = !!(s.archived || mt.archived); const starred = !!(s.starred || mt.star); // the chat's own app says, or this list
   const folderItems = prefs.folders.map((f) => ({ label: f.name, type: 'radio', checked: mt.folder === f.id, click: () => organise({ kind: 'move', key, to: f.id }) }));
   Menu.buildFromTemplate([
     { label: 'Open', click: () => { openChat(key); send('select', key); } },
     { type: 'separator' },
     { label: mt.pin ? 'Unpin' : 'Pin to top', click: () => organise({ kind: 'pin', key, on: !mt.pin }) },
-    { label: mt.star ? 'Remove star' : 'Star', click: () => organise({ kind: 'star', key, on: !mt.star }) },
-    { label: 'Rename...', click: () => send('ask', { kind: 'rename-chat', key, name: mt.title || s.title }) },
+    { label: starred ? 'Remove star' : 'Star', click: () => organise({ kind: 'star', key, on: !starred }) },
+    { label: 'Rename...', click: () => send('ask', { kind: 'rename-chat', key, name: (s.engine === 'mixed' && mt.title) || s.title }) },
     { label: 'Move to folder', submenu: [
       ...folderItems, ...(folderItems.length ? [{ type: 'separator' }] : []),
       { label: 'New folder...', click: () => send('ask', { kind: 'new-folder', key }) },
       { label: 'Back to its project', enabled: !!(mt.folder || mt.pin), click: () => organise({ kind: 'move', key, to: 'project' }) },
     ] },
-    { label: mt.archived ? 'Unarchive' : 'Archive (hide)', click: () => organise({ kind: 'archive', key, on: !mt.archived }) },
+    { label: archived ? 'Unarchive' : s.engine === 'claude' && !s.record ? 'Archive (only here: Claude Code keeps no archive)' : 'Archive', click: () => organise({ kind: 'archive', key, on: !archived }) },
     { type: 'separator' },
     { label: 'Export as Markdown...', click: () => exportChat(key) },
     { label: 'Copy chat id', click: () => require('electron').clipboard.writeText(s.id) },
@@ -549,16 +590,21 @@ async function deleteChat(key) {
   if (runs.has(key)) { dialog.showMessageBox(win, { type: 'info', message: 'This chat is running right now.', detail: 'Stop it first, then delete it.' }); return; }
   const recent = Date.now() - (s.mtime || s.updated) < 2 * 60 * 1000; // any write, even bookkeeping, means it may be open elsewhere
   const side = s.engine === 'claude' ? path.join(path.dirname(s.file), s.id) : null;
+  const appOpen = s.engine === 'claude' && s.record && await originals.claudeAppRunning(); // it would write its copy of the chat back
   const r = process.env.CLAUDE_MULTI_TEST_CONFIRM ? { response: 1 } : await dialog.showMessageBox(win, { // test runs only
     type: 'warning', buttons: ['Cancel', 'Delete permanently'], defaultId: 0, cancelId: 0, noLink: true,
     message: `Delete "${name}" permanently?`,
     detail: (recent ? 'Careful: this chat was written to in the last 2 minutes, so it may be open in another window (Orca, a terminal, the Claude app).\n\n' : '')
-      + `This erases its history from your PC. It cannot be undone, and it disappears from Orca, the terminal and the Claude app too.\n\nFile: ${s.file}`,
+      + (appOpen ? 'The Claude app is open: close it first, or it may keep listing this chat.\n\n' : '')
+      + `This erases its history from your PC. It cannot be undone, and it disappears from ${s.engine === 'codex' ? 'the Codex app and the terminal' : s.engine === 'antigravity' ? 'Antigravity' : 'Orca, the terminal and the Claude app'} too.\n\nFile: ${s.file}`,
   });
   if (r.response !== 1) return;
   try {
+    // Codex deletes its own chat (its file and its records); the file is removed here only if Codex cannot
+    const cx = s.engine === 'codex' ? await originals.deleteCodex(s.id) : null;
     // deleted in the background: a multi-GB chat file must not freeze the window
-    await fs.promises.rm(s.file, { force: true });
+    if (!cx || cx.error) await fs.promises.rm(s.file, { force: true });
+    if (s.engine === 'claude') originals.deleteClaudeRecords(s.id); // and the Claude app's record of it
     if (s.engine === 'antigravity') for (const x of ['-wal', '-shm']) await fs.promises.rm(s.file + x, { force: true });
     if (side && fs.existsSync(side) && !fs.lstatSync(side).isSymbolicLink()) await fs.promises.rm(side, { recursive: true, force: true });
   } catch (e) { dialog.showMessageBox(win, { type: 'error', message: 'Could not delete it.', detail: e.message }); return; }
@@ -1082,7 +1128,7 @@ function resolveChat(ref) {
 function listChatsText(entry, args) {
   const q = String(args.query || '').toLowerCase().trim();
   const limit = Math.max(1, Math.min(100, Number(args.limit) || 25));
-  let list = sessions.filter((s) => !s.archivedFile);
+  let list = sessions.filter((s) => !s.archivedFile && !s.archived && !(prefs.meta[s.key] && prefs.meta[s.key].archived));
   if (q) list = list.filter((s) => (titleFor(s.key) + ' ' + s.cwd + ' ' + s.key).toLowerCase().includes(q));
   const me = renamed.get(entry.key) || entry.key;
   const lines = list.slice(0, limit).map((s) => `- "${titleFor(s.key)}" | key ${s.key} | ${ENGINE_LABEL[s.engine] || s.engine} | ${chatState(s)}${queueOf(s.key).length ? ` (${queueOf(s.key).length} waiting)` : ''} | last message ${usDate(s.updated)} | folder ${s.cwd || 'unknown'}${s.key === me ? ' | THIS CHAT' : ''}`);

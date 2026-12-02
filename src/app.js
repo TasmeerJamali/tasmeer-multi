@@ -70,6 +70,9 @@ function tokenFor(map, a, size) { let t = map.get(a.id); if (!t) { t = T.make(a,
 let org = { meta: {}, folders: [], pinOrder: [], theme: 'dark' };
 const metaOf = (k) => org.meta[k] || {};
 const titleOf = (s) => metaOf(s.key).title || s.title;
+// Archived and starred as the chat's own app keeps them (the Claude app, Codex, Antigravity), or this list for the rest.
+const isArchived = (s) => !!(s.archived || s.archivedFile || metaOf(s.key).archived);
+const isStarred = (s) => !!(s.starred || metaOf(s.key).star);
 let drag = null; // key being dragged
 let sideDirty = false; // a list redraw that waited for a drag to end (redrawing mid-drag throws the drag away)
 let flatLimit = 0;
@@ -113,11 +116,11 @@ function chatFacts(s, where) {
     s.agents > 0 ? `${s.agents} helper agent${s.agents === 1 ? '' : 's'} working in the background.` : '',
     working ? 'Working right now.' : done ? 'Finished while you were away.' : 'Last message ' + when(s.updated) + '.',
     draft ? 'Unsent message saved here.' : '',
-    s.archivedFile ? 'Its history file was moved to the archive folder.' : '',
+    s.archivedFile ? 'Archived: its history file was moved out of its project.' : isArchived(s) ? 'Archived in ' + ({ claude: 'the Claude app', codex: 'Codex', antigravity: 'Antigravity' }[s.engine] || 'this app') + '.' : '',
     'Right-click: pin, star, rename, folders, delete. Drag to move.',
   ].filter(Boolean).join('\n');
   const fresh = done && freshDone[s.key] && performance.now() - freshDone[s.key] < 1700 ? freshDone[s.key] : 0; // the done dot's one-time spring
-  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, !!mt.star, !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0]);
+  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0]);
   return { mt, working, done, draft, tip, sig };
 }
 function chatRow(s, where, facts = chatFacts(s, where)) {
@@ -128,7 +131,7 @@ function chatRow(s, where, facts = chatFacts(s, where)) {
   const right = el('span', 'right');
   if (s.agents > 0) { const ag = el('span', 'ag-mark'); ag.append(el('i', 'ag-pulse'), el('span', null, `${s.agents} agent${s.agents === 1 ? '' : 's'}`)); right.append(ag); } // helper agents working in the background
   if (s.archivedFile) { const a = el('span', 'arch'); a.append(iconEl('archive', 13)); right.append(a); }
-  if (mt.star) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
+  if (isStarred(s)) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
   if (s.asking) { const q = el('span', 'ask-dot', '?'); q.title = 'Waiting for your answer'; right.append(q); }
   else if (working) { const eq = el('span', 'eq'); for (const o of [-200, -500, -800]) eq.append(inPhase(el('i'), 900, o)); right.append(eq); }
   else { if (done) right.append(doneDot(s.key)); right.append(draft ? el('span', 'draft-mark', 'Draft') : el('span', 'when', ago(s.updated))); }
@@ -220,8 +223,8 @@ function renderSide() {
   }));
   const q = query.toLowerCase();
   const match = (s) => (filter === 'all' || filter === 'star' || filter === 'archived' || s.engine === filter || (s.engine === 'mixed' && (s.engines || []).includes(filter)))
-    && (filter !== 'star' || metaOf(s.key).star)
-    && (filter === 'archived' ? metaOf(s.key).archived : !metaOf(s.key).archived)
+    && (filter !== 'star' || isStarred(s))
+    && (filter === 'archived' ? isArchived(s) : !isArchived(s))
     && (!q || titleOf(s).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
   const list = sessions.filter(match);
   const byKey = new Map(list.map((s) => [s.key, s]));
@@ -1058,9 +1061,9 @@ function renderPicker() {
   // A chat that something else is writing to right now (Orca, a terminal, the desktop app).
   const s = cur && sessions.find((x) => x.key === cur.key);
   const busyElsewhere = s && !s.running && Date.now() - s.updated < 45000 && !(Date.now() - (ranHere[s.key] || 0) < 90000);
-  const arch = s && s.archivedFile;
+  const arch = s && (s.archivedFile || isArchived(s));
   $('#notice').hidden = !busyElsewhere && !arch;
-  $('#notice').textContent = arch ? 'This chat\'s history file was moved to the archive folder, so you can read it here but a reply will fail until the file is restored.' : busyElsewhere ? 'This chat was written to in the last minute, maybe from another window. Sending here runs next to it.' : '';
+  $('#notice').textContent = arch ? (s.archivedFile ? 'This chat is archived: its history file was moved out of its project, so a reply will fail. Right-click it and choose Unarchive to bring it back.' : 'This chat is archived in ' + ({ claude: 'the Claude app', codex: 'Codex', antigravity: 'Antigravity' }[s.engine] || 'this app') + '. Right-click it and choose Unarchive to bring it back.') : busyElsewhere ? 'This chat was written to in the last minute, maybe from another window. Sending here runs next to it.' : '';
   if (!$('#welcome').hidden) renderSeats();
 }
 // While a reply is being written, the button stops it; once you type, it queues your message instead
