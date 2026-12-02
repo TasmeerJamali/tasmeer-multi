@@ -9,8 +9,24 @@
 //   [ERR]      an error result.
 // Any other message: init, echo, "ANSWER <text>", result. Every message taken is echoed (isReplay).
 // Reads an interrupt control request as "stop now". Exits when stdin ends and no task is left.
+// TM_FAKE_ARGV_FILE: each start adds one line { argv, pid } to that file (how the app started it, and its pid).
+if (process.env.TM_FAKE_ARGV_FILE) require('fs').appendFileSync(process.env.TM_FAKE_ARGV_FILE, JSON.stringify({ argv: process.argv.slice(2), pid: process.pid }) + '\n');
 const HELPER_MS = Number(process.env.TM_FAKE_HELPER_MS) || 1200;
-const SID = 'fake-session-1';
+// TM_FAKE_HOME_WRITE=1: like the real Claude Code, keep the chat in <config dir>/projects/<folder>/<session>.jsonl
+// (a session id of its own, or the one it resumes), so the app lists the chat and reads the answer back.
+const WRITE = process.env.TM_FAKE_HOME_WRITE === '1';
+const resumeAt = process.argv.indexOf('--resume');
+const SID = resumeAt > 0 ? process.argv[resumeAt + 1] : WRITE ? require('crypto').randomUUID() : 'fake-session-1';
+let lastUuid = null;
+function keep(type, message) {
+  if (!WRITE) return;
+  const fs = require('fs'); const path = require('path'); const os = require('os');
+  const dir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'));
+  const uuid = require('crypto').randomUUID();
+  fs.mkdirSync(dir, { recursive: true });
+  fs.appendFileSync(path.join(dir, SID + '.jsonl'), JSON.stringify({ type, message, uuid, parentUuid: lastUuid, timestamp: new Date().toISOString(), sessionId: SID, cwd: process.cwd(), isSidechain: false, userType: 'external', version: '2.1.331' }) + '\n');
+  lastUuid = uuid;
+}
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const sys = (subtype, rest) => out({ type: 'system', subtype, session_id: SID, uuid: 'u' + Math.random(), ...rest });
 const T1 = { task_id: 'agent1', run_id: 'r1', task_type: 'local_agent', subagent_type: 'general-purpose', description: 'sleeper' };
@@ -23,13 +39,16 @@ function say(text) {
   msgStart();
   out({ type: 'stream_event', session_id: SID, parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
   out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'text', text }] } });
+  keep('assistant', { role: 'assistant', model: 'fake', content: [{ type: 'text', text }] });
 }
 const result = (text, err) => out({ type: 'result', subtype: err ? 'error_during_execution' : 'success', is_error: !!err, result: text, num_turns: ++turns, total_cost_usd: 0, session_id: SID });
-const echo = (text) => out({ type: 'user', isReplay: true, session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: text } });
+const echo = (text) => { out({ type: 'user', isReplay: true, session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: text } }); keep('user', { role: 'user', content: text }); };
 
 function onUser(text) {
   sys('init', { cwd: process.cwd(), model: 'fake' });
   echo(text);
+  // [ARGV]: first says how it was started (its arguments and its own pid), then carries on with the rest of the tags
+  if (text.includes('[ARGV]')) say('ARGV ' + JSON.stringify(process.argv.slice(2)) + ' PID ' + process.pid);
   if (text.includes('[ERR]')) { say('boom'); result('boom', true); return; }
   if (text.includes('[BG]') || text.includes('[FLICKER]')) {
     msgStart();
