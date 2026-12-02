@@ -569,7 +569,11 @@
       b.dispatchEvent(new PointerEvent('pointerdown', o)); await wait(560); b.dispatchEvent(new PointerEvent('pointerup', o));
       r.longPressMenu = window.__menuCalls.includes('claude:long');
       window.tmUI.closeAll(); await wait(350);
-      row().click(); await wait(450);
+      // a real tap next (finger down, up, click): the long press's own click never came, as when the sheet took
+      // the finger, and must not swallow this one
+      const tap = (n) => { const q = n.getBoundingClientRect(); const p = { ...o, clientX: q.left + 30, clientY: q.top + 12 }; n.dispatchEvent(new PointerEvent('pointerdown', p)); n.dispatchEvent(new PointerEvent('pointerup', p)); n.click(); };
+      tap(row()); await wait(450);
+      r.tapAfterLongPress = d.dataset.screen === 'chat';
       const c = $('#composer').getBoundingClientRect();
       r.composerAboveBottom = c.bottom <= innerHeight && c.bottom >= innerHeight - 120;
       r.hiddenDesktopOnly = ['#reveal', '#mic', '#speaker', '#attach-btn'].every((s) => getComputedStyle($(s)).display === 'none');

@@ -105,24 +105,47 @@
     me.onclose = (e) => { if (me === ws) closed(e.code); };
     me.onerror = () => {};
   }
+  // Close codes (server/rpc.js): only 4401 (the key is no good) and 4403 (this device was removed) end the pairing.
+  // 4408 (too slow), 4429 (too many failed proofs on the server: try later) and any other drop just reconnect.
   function closed(code) {
     ready = false; active = false; ws = null;
     for (const [id, item] of written) { written.delete(id); item.reject(err('The connection dropped before the server answered', 'lost')); }
-    if (ui()) ui().closeAll(); // a question still open belongs to the old link: the server took it as Cancel
-    if (code === 4401 || code === 4403) { forget(); return; } // this device's key is no longer valid
+    // a question still open belongs to the old link (the server took it as Cancel); the sign-in, settings and
+    // other sheets stay: leaving the app for the sign-in page often drops the link on a phone
+    if (ui()) ui().closeAll({ hostOnly: true });
+    if (code === 4401 || code === 4403) { forget(); return; }
     clearTimeout(offlineTimer); offlineTimer = setTimeout(() => { if (!ready) ui().offline(true); }, 800);
     const wait = [500, 1000, 2000, 4000][attempt] || 8000; attempt += 1;
     retryTimer = setTimeout(connect, wait);
   }
+  // stop waiting for a dead link's own close (it can take a minute) and connect again at once
+  function drop(me) {
+    if (!me || me !== ws) return;
+    closed(4000);
+    try { me.close(); } catch { /* gone */ }
+    attempt = 0; connect();
+  }
+  // A link that looks open may be dead: the phone slept, or moved from Wi-Fi to mobile data. Coming back online or
+  // into view, ask the server; nothing back within 3 s means the link is dead.
+  let probing = null;
+  function probe() {
+    if (!ws) { attempt = 0; connect(); return; }
+    if (!ready || probing) return;
+    const me = ws; const asked = Date.now();
+    try { me.send(JSON.stringify({ t: 'ping', at: asked })); } catch { /* the check below drops it */ }
+    probing = setTimeout(() => { probing = null; if (lastHeard < asked) drop(me); }, 3000);
+  }
   async function forget() {
     device = null; try { await idb('readwrite', (s) => s.delete('device')); } catch { /* gone */ }
+    // a removed device keeps nothing of the server's: no chat titles, accounts or folders for the next open
+    clearTimeout(snapTimer); snap = {}; try { localStorage.removeItem(SNAP); } catch { /* storage off */ }
     if (ui()) { ui().offline(false); ui().inactive(false); }
     pairing();
   }
   function becameActive(isActive) {
     active = isActive;
     if (isActive) { ui().inactive(false); flush(); }
-    else { ui().closeAll(); ui().inactive(true).then(() => { if (ws && ready) ws.send(JSON.stringify({ t: 'focus', view })); }); }
+    else ui().inactive(true).then(() => { if (ws && ready) ws.send(JSON.stringify({ t: 'focus', view })); }); // it closes the open questions
   }
   async function heard(m) {
     lastHeard = Date.now();
@@ -145,9 +168,9 @@
   async function host(m) {
     const d = m.d || {};
     switch (m.kind) {
-      case 'menu': reply(m.id, await ui().sheet(d.items || [])); break;
-      case 'dialog': reply(m.id, await ui().dialog(d)); break;
-      case 'pick-folder': { let list = { items: [] }; try { list = await call('folders', []); } catch { /* shown empty */ } reply(m.id, await ui().folders(list)); break; }
+      case 'menu': reply(m.id, await ui().sheet(d.items || [], { host: true })); break;
+      case 'dialog': reply(m.id, await ui().dialog(d, { host: true })); break;
+      case 'pick-folder': { let list = { items: [] }; try { list = await call('folders', []); } catch { /* shown empty */ } reply(m.id, await ui().folders(list, { host: true })); break; }
       case 'download': ui().toast('Export ready: ' + d.name, { action: 'Save', onAction: () => save(d.name, d.text) }); break;
       case 'notify': ui().toast((d.title ? d.title + ': ' : '') + (d.body || ''), { action: 'Open', onAction: () => { reply(m.id, true); window.dispatchEvent(new Event('tm-show-chat')); } }); break;
       case 'attention': {
@@ -183,13 +206,12 @@
 
   // ---------- staying connected ----------
   setInterval(() => {
-    if (ws && ready) { if (Date.now() - lastHeard > 60e3) { try { ws.close(); } catch { /* gone */ } return; } ws.send(JSON.stringify({ t: 'ping', at: Date.now() })); }
+    if (ws && ready) { if (Date.now() - lastHeard > 60e3) { drop(ws); return; } ws.send(JSON.stringify({ t: 'ping', at: Date.now() })); }
   }, 25e3);
-  const now = () => { if (!ws) { attempt = 0; connect(); } };
-  window.addEventListener('online', now);
+  window.addEventListener('online', probe);
   document.addEventListener('visibilitychange', () => {
-    if (ws && ready) ws.send(JSON.stringify({ t: 'vis', visible: document.visibilityState === 'visible' }));
-    if (document.visibilityState === 'visible') now();
+    if (ws && ready) { try { ws.send(JSON.stringify({ t: 'vis', visible: document.visibilityState === 'visible' })); } catch { /* the probe finds it */ } }
+    if (document.visibilityState === 'visible') probe();
   });
 
   const multi = { where: 'server', rttMs: null };

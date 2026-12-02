@@ -98,4 +98,4 @@ async function client(port, { device, visible = true, view = null, origin, badKe
 // a port nothing listens on now (for a server that must come back at the same address)
 function freePort() { return new Promise((r) => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); }); }
 
-module.exports = { startTestServer, post, sleep, freePort };
+module.exports = { startTestServer, post, sleep, freePort, client };

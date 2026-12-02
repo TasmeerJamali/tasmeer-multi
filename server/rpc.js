@@ -3,7 +3,9 @@
 //
 // Messages (JSON):
 //   server -> device  { t: 'hello', nonce, build, now }         device -> server  { t: 'auth', device, sig, visible, view }
-//   server -> device  { t: 'ready', active } | { t: 'denied' } (then close 4401)
+//   server -> device  { t: 'ready', active } | { t: 'denied', why } and a close: 4401 the key is no good (unknown device, wrong
+//                     key), 4429 too many failed proofs (try later), 4408 too slow or the challenge ran out (try again),
+//                     4403 the device was removed. Only 4401 and 4403 mean the device must pair again.
 //   device -> server  { t: 'call', id, m, a }                   server -> device  { t: 'ret', id, ok, v | e }
 //   server -> device  { t: 'ev', ch, d }                        (events: only to the device in charge)
 //   server -> device  { t: 'host', id, kind, d }                device -> server  { t: 'host-ret', id, v }
@@ -17,7 +19,12 @@ const { goodHost } = require('./static');
 
 // window calls the phone may not make: the browsers panel (no Chrome of yours on a server), Explorer, local files,
 // and opening links (the phone opens them itself)
-const EXCLUDED = new Set(['browsers', 'browser-connect', 'browser-allow', 'browser-ask-sites', 'browser-forget-site', 'reveal', 'reveal-file', 'open-file', 'save-attachment', 'open-external']);
+// The window calls a phone may make: a fixed list (the spec's phase 1: every call but the browsers panel, Explorer,
+// local files and opening links), so a hub handler added later is not reachable until it is put here on purpose.
+const ALLOWED = new Set(['refresh-usage', 'commands', 'init', 'open', 'agent-liveness', 'mark-all-read', 'more', 'set-prefs', 'set-collapsed',
+  'organise', 'chat-menu', 'delete-chat', 'export-chat', 'folder-menu', 'pick-folder', 'send', 'send-now', 'queue-send-now', 'unqueue', 'stop',
+  'stop-step', 'answer', 'restart', 'add-account', 'account-menu', 'rename-account']);
+const PROOF_MS = Number(process.env.TM_PROOF_MS) || 15e3; // a device that has not proved its key by then is asked to try again
 const PING_MS = 25e3;
 const HOST_MS = 5 * 60e3; // a question nobody answers ends as Cancel after 5 minutes
 
@@ -68,10 +75,16 @@ function createRpc({ auth, build, now = Date.now, log = () => {} }) {
     const c = { ws, deviceId: null, authed: false, visible: false, alive: true, nonce: auth.challenge() };
     clients.add(c);
     send(c, { t: 'hello', nonce: c.nonce, build, now: now() });
-    const proofTimer = setTimeout(() => { if (!c.authed) ws.close(4401, 'no proof'); }, 15e3);
+    const proofTimer = setTimeout(() => { if (!c.authed) ws.close(4408, 'too slow'); }, PROOF_MS); // slow is not wrong: the device keeps its key
     ws.on('pong', () => { c.alive = true; });
     ws.on('message', (data) => { onMessage(c, data).catch((e) => log('message failed: ' + (e && e.stack || e))); });
-    ws.on('close', () => { clearTimeout(proofTimer); clients.delete(c); cancelFor(c); if (active === c) active = null; });
+    ws.on('close', () => {
+      clearTimeout(proofTimer); clients.delete(c); cancelFor(c);
+      if (active !== c) return;
+      active = null; // the person may be on another device that is in view: it takes over
+      const next = [...clients].reverse().find((x) => x.authed && x.visible);
+      if (next) makeActive(next, next.view);
+    });
     ws.on('error', () => {});
   }
 
@@ -81,16 +94,23 @@ function createRpc({ auth, build, now = Date.now, log = () => {} }) {
     if (!m || typeof m !== 'object') return;
     if (!c.authed) {
       if (m.t !== 'auth') return;
-      if (!auth.verify(String(m.device || ''), c.nonce, String(m.sig || ''))) { send(c, { t: 'denied' }); c.ws.close(4401, 'denied'); return; }
-      c.authed = true; c.deviceId = String(m.device); c.visible = m.visible !== false;
+      const why = auth.check(String(m.device || ''), c.nonce, String(m.sig || ''));
+      if (why === 'locked') { send(c, { t: 'denied', why }); c.ws.close(4429, 'try later'); return; } // too many failed proofs: wait
+      if (why === 'stale') { c.ws.close(4408, 'try again'); return; } // the challenge ran out: a new connection gets a new one
+      if (why !== 'ok') { send(c, { t: 'denied', why }); c.ws.close(4401, 'denied'); return; } // a key that is no good
+      c.authed = true; c.deviceId = String(m.device); c.visible = m.visible !== false; c.view = m.view;
       auth.touch(c.deviceId);
-      if (c.visible || !active) makeActive(c, m.view); else send(c, { t: 'ready', active: false });
+      // in view, nobody in charge, or the same device back on a new link (its old socket is stale): it takes over
+      if (c.visible || !active || active.deviceId === c.deviceId) makeActive(c, m.view); else send(c, { t: 'ready', active: false });
       return;
     }
     switch (m.t) {
       case 'ping': send(c, { t: 'pong', at: m.at }); return;
-      case 'vis': c.visible = !!m.visible; return;
-      case 'focus': makeActive(c, m.view); return;
+      case 'vis': // back in view: in charge again when nobody else is, or when the one in charge is this device's old socket
+        c.visible = !!m.visible; if (m.view !== undefined) c.view = m.view;
+        if (c.visible && active !== c && (!active || active.deviceId === c.deviceId)) makeActive(c, c.view);
+        return;
+      case 'focus': c.view = m.view; makeActive(c, m.view); return;
       case 'host-ret': { const p = pending.get(m.id); if (p && p.client === c) finish(m.id, m.v); return; }
       case 'call': break;
       default: return;
@@ -98,7 +118,7 @@ function createRpc({ auth, build, now = Date.now, log = () => {} }) {
     const id = m.id; const name = String(m.m || ''); const args = Array.isArray(m.a) ? m.a : [];
     if (c !== active) { send(c, { t: 'ret', id, ok: false, e: 'inactive' }); return; }
     const mine = Object.prototype.hasOwnProperty.call(own, name) ? own[name] : null;
-    const fn = mine || (hub && Object.prototype.hasOwnProperty.call(hub.handlers, name) && !EXCLUDED.has(name) ? hub.handlers[name] : null);
+    const fn = mine || (hub && ALLOWED.has(name) && Object.prototype.hasOwnProperty.call(hub.handlers, name) ? hub.handlers[name] : null);
     if (!fn) { send(c, { t: 'ret', id, ok: false, e: 'unknown call' }); return; }
     try {
       const v = mine ? await fn(c, ...args) : await fn(null, ...args);
@@ -135,4 +155,4 @@ function createRpc({ auth, build, now = Date.now, log = () => {} }) {
   return { attach: (h) => { hub = h; }, listen, emit, ask, tell, activeVisible, method, onActive: (fn) => { activeFns.push(fn); }, clients: () => clients.size };
 }
 
-module.exports = { createRpc, EXCLUDED };
+module.exports = { createRpc, ALLOWED };

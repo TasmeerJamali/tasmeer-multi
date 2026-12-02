@@ -1145,12 +1145,22 @@ function submit(opts = {}) { // opts.now: while a reply runs, send into it inste
   const go = running && opts.now && M.sendNow ? M.sendNow : M.send;
   const giveBack = () => { if (cur && cur.key === k && !input.value.trim()) { input.value = text; grow(); saveDraft(); } filesBack(k, sent); };
   go(k, text, files).then((r) => { if (r === 'refused') giveBack(); }, (e) => {
-    // the phone's link (the desktop never fails here): never sent -> the words come back to the box; sent but the
+    // the phone's link (the desktop never fails here): never sent -> the words come back (wordsBack); sent but the
     // link dropped before the answer -> it may have arrived, so it is not sent again and the box stays empty
     if (e && e.code === 'lost') { if (window.tmUI) window.tmUI.toast('The connection dropped while sending. Check the chat before you send it again.'); return; }
-    giveBack();
-    if (window.tmUI) window.tmUI.toast(e && e.code === 'offline' ? 'Not connected. Your message is back in the box.' : 'Could not send: ' + String(e && e.message || e));
+    if (lastSent[k] === text) { delete lastSent[k]; delete lastFiles[k]; } // given back here, never a second time
+    filesBack(k, sent);
+    const where = wordsBack(k, text) === 'box' ? 'Your message is back in the box.' : 'Your message is saved as a draft in its chat.';
+    if (window.tmUI) window.tmUI.toast(e && e.code === 'offline' ? 'Not connected. ' + where : 'Could not send: ' + String(e && e.message || e) + '. ' + where);
   });
+}
+// Words that did not go: back in the box when their chat is open (above anything typed since), else kept as that
+// chat's draft (above its draft). Never dropped. Returns 'box' or 'draft'.
+function wordsBack(k, text) {
+  const join = (have) => (have && have.trim() ? text + '\n\n' + have : text);
+  if (cur && cur.key === k) { input.value = join(input.value); grow(); saveDraft(); return 'box'; }
+  try { localStorage.setItem(draftKey(k), join(localStorage.getItem(draftKey(k)))); } catch { /* storage off */ }
+  markDraft(k); return 'draft';
 }
 // A send refused before it started gives your files back to the chat they were for, open or not, in front of
 // anything you attached since (never twice: both ways back can fire for one send).
@@ -1759,6 +1769,7 @@ function longPress(node, fn) {
   let timer = null; let x = 0; let y = 0;
   const stop = () => { clearTimeout(timer); timer = null; node.classList.remove('pressing'); };
   node.addEventListener('pointerdown', (e) => {
+    delete node.dataset.pressed; // a new touch: a long press whose own click never came (the sheet took the finger) must not eat this tap
     if (e.pointerType !== 'touch' || !isPhone()) return;
     x = e.clientX; y = e.clientY; node.classList.add('pressing');
     timer = setTimeout(() => { timer = null; node.classList.remove('pressing'); node.dataset.pressed = '1'; if (navigator.vibrate) navigator.vibrate(8); fn(); }, 500);

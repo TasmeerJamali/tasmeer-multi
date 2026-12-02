@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { startTestServer, sleep } = require('./helpers/server.cjs');
+const { startTestServer, sleep, client } = require('./helpers/server.cjs');
 
 const CHAT = 'claude:0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 const chatFile = (srv) => path.join(srv.home, '.claude', 'projects', '-tmp-demo', '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.jsonl');
@@ -13,9 +13,9 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { retu
 const isEv = (ch, pred = () => true) => (m) => m.t === 'ev' && m.ch === ch && pred(m.d);
 async function ready(c) { await c.waitFor((m) => m.t === 'ready', 8000, 'ready'); return c; }
 // a new chat from the phone: send, then open it when the app names it (the window does the same on 'select')
-async function newChat(c, text) {
+async function newChat(c, text, files) {
   await c.call('open', 'new');
-  const r = await c.call('send', 'new', text);
+  const r = await c.call('send', 'new', text, files);
   assert.equal(r.ok, true, json(r));
   const sel = await c.waitFor(isEv('select'), 10000, 'the new chat named');
   await c.call('open', sel.d);
@@ -36,6 +36,24 @@ test('access: a wrong key, another origin and calls off the list are refused', a
     }
     await c.close();
   } finally { await srv.stop(); }
+});
+
+test('a window call that is not on the phone\'s list is refused, even one the app adds later', async () => {
+  const http = require('node:http'); const os = require('node:os');
+  const { createRpc } = require('../server/rpc'); const { createAuth } = require('../server/auth');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-rpc-list-'));
+  const auth = createAuth({ dataDir });
+  const dev = auth.pair(auth.newPairing().code, 'phone');
+  const rpc = createRpc({ auth, build: 'test' });
+  rpc.attach({ handlers: { 'added-later': () => 'reached', 'mark-all-read': () => 'ok' }, resync() {} });
+  const web = http.createServer(); rpc.listen(web);
+  await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  const c = await ready(await client(web.address().port, { device: dev }));
+  try {
+    assert.equal((await c.call('mark-all-read')).ok, true, 'a listed call works');
+    const r = await c.call('added-later');
+    assert.equal(r.ok, false); assert.equal(r.e, 'unknown call');
+  } finally { await c.close(); web.close(); }
 });
 
 test('a paired phone opens a chat, sends, and gets the reply', async () => {
@@ -307,4 +325,89 @@ test('shutdown leaves no run behind, and a queued message survives the restart',
     const c2 = await ready(await srv2.client({ device: dev, view: key }));
     await c2.waitFor(isEv('queue', (d) => d.key === key && d.items.some((i) => i.text === 'queued two')), 8000, 'still queued after the restart');
   } finally { if (srv2) await srv2.stop(); await srv.stop(); }
+});
+
+// ---------- review fixes (Dec 3, 2026): a slow or locked-out proof is not a wrong key; control follows the person ----------
+test('a slow proof is not a wrong key: the server closes with 4408 and the device stays paired', async () => {
+  const srv = await startTestServer({ env: { TM_PROOF_MS: '300' } });
+  try {
+    const dev = await srv.pair();
+    const slow = await srv.client({}); // never answers the challenge
+    for (let i = 0; i < 40 && slow.closed == null; i += 1) await sleep(100);
+    assert.equal(slow.closed, 4408);
+    const again = await srv.client({ device: dev });
+    assert.equal((await again.waitFor((m) => m.t === 'ready', 5000, 'ready')).active, true, 'the same key still works');
+  } finally { await srv.stop(); }
+});
+
+test('during the proof lockout a right key is told to wait (4429), never that it is wrong', async () => {
+  const srv = await startTestServer();
+  try {
+    const dev = await srv.pair();
+    for (let i = 0; i < 20; i += 1) { const b = await srv.client({ device: dev, badKey: true }); await b.waitFor((m) => m.t === 'denied', 5000, 'denied'); }
+    const c = await srv.client({ device: dev });
+    for (let i = 0; i < 40 && c.closed == null; i += 1) await sleep(100);
+    assert.equal(c.closed, 4429);
+    assert.ok(c.msgs.some((m) => m.t === 'denied' && m.why === 'locked'), JSON.stringify(c.msgs));
+  } finally { await srv.stop(); }
+});
+
+test('the same device reconnecting takes over from its own stale socket, even while hidden', async () => {
+  const srv = await startTestServer();
+  try {
+    const dev = await srv.pair();
+    const a = await ready(await srv.client({ device: dev }));
+    const back = await srv.client({ device: dev, visible: false }); // the same phone on a new link, its page not in view yet
+    assert.equal((await back.waitFor((m) => m.t === 'ready', 8000, 'ready')).active, true);
+    await a.waitFor((m) => m.t === 'inactive', 5000, 'the stale socket told');
+  } finally { await srv.stop(); }
+});
+
+test('a visible device follows when the one in charge leaves, and coming into view takes over when nobody is in charge', async () => {
+  const srv = await startTestServer();
+  try {
+    const a = await ready(await srv.client({ device: await srv.pair('A') }));
+    const b = await srv.client({ device: await srv.pair('B'), visible: false });
+    assert.equal((await b.waitFor((m) => m.t === 'ready', 8000, 'B ready')).active, false);
+    const c = await srv.client({ device: await srv.pair('C'), visible: false });
+    assert.equal((await c.waitFor((m) => m.t === 'ready', 8000, 'C ready')).active, false);
+    b.send({ t: 'vis', visible: true }); await sleep(300);
+    assert.ok(!b.msgs.some((m) => m.t === 'ready' && m.active), 'another device is in charge: coming into view does not take over');
+    await a.close();
+    await b.waitFor((m) => m.t === 'ready' && m.active, 5000, 'B in charge after A left');
+    await b.close(); await sleep(300);
+    c.send({ t: 'vis', visible: true });
+    await c.waitFor((m) => m.t === 'ready' && m.active, 5000, 'C in charge on coming into view');
+  } finally { await srv.stop(); }
+});
+
+test('the phone cannot point a new chat outside home, set an unknown mode, or attach files', async () => {
+  const srv = await startTestServer();
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init'); await c.call('open', 'new');
+    const before = c.ev('chat-prefs').filter((d) => d.key === 'new').pop();
+    await c.call('set-prefs', 'new', { cwd: path.dirname(srv.home), mode: 'root' });
+    await sleep(200);
+    const after = c.ev('chat-prefs').filter((d) => d.key === 'new').pop();
+    assert.equal(after.cwd, before.cwd, 'a folder outside home is not taken');
+    assert.equal(after.mode, before.mode, 'an unknown mode is not taken');
+    await c.call('set-prefs', 'new', { mode: 'ask' }); await sleep(200);
+    assert.equal(c.ev('chat-prefs').filter((d) => d.key === 'new').pop().mode, 'ask', 'a real mode is');
+    const key = await newChat(c, 'look at this', ['/etc/passwd']);
+    await c.waitFor(isEv('live', (d) => d.key === key && !d.live), 10000, 'the run over'); // a new chat's file joins the list after its run
+    const from = c.msgs.length; await c.call('open', key);
+    const view = await c.waitFor((m) => c.msgs.indexOf(m) >= from && m.t === 'ev' && m.ch === 'view' && m.d.key === key, 8000, 'the chat');
+    assert.ok(json(view.d).includes('look at this'), 'the message is there');
+    assert.ok(!json(view.d).includes('/etc/passwd'), 'no attached path reached the chat');
+  } finally { await srv.stop(); }
+});
+
+test('pairing takes JSON only, so a web page cannot post to it', async () => {
+  const srv = await startTestServer();
+  try {
+    const { post } = require('./helpers/server.cjs');
+    const r = await post(srv.port, '/api/pair', { code: 'AAAA-AAAA', name: 'x' }, { 'Content-Type': 'text/plain' });
+    assert.equal(r.status, 415);
+  } finally { await srv.stop(); }
 });
