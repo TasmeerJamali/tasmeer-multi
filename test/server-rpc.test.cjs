@@ -111,6 +111,28 @@ test('adding an account from the phone: the sign-in sheet gets the link, and a p
   } finally { await srv.stop(); }
 });
 
+test('the folder picker lists the server folders, makes one, and a new chat runs there; nothing outside home is taken', async () => {
+  const srv = await startTestServer();
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init'); await c.call('open', 'new');
+    const made = await c.call('folder-create', 'shed-planner');
+    assert.equal(made.v, path.join(srv.home, 'code', 'shed-planner'));
+    const listed = await c.call('folders');
+    assert.deepEqual(listed.v.items.map((i) => i.name), ['shed-planner']);
+    assert.equal(typeof listed.v.gh.installed, 'boolean');
+    let picking = c.call('pick-folder');
+    let ask = await c.waitFor((m) => m.t === 'host' && m.kind === 'pick-folder', 5000, 'the picker');
+    c.send({ t: 'host-ret', id: ask.id, v: path.dirname(srv.home) }); // outside home: refused
+    await picking;
+    picking = c.call('pick-folder');
+    ask = await c.waitFor((m) => m.t === 'host' && m.kind === 'pick-folder' && m.id !== ask.id, 5000, 'the picker again');
+    c.send({ t: 'host-ret', id: ask.id, v: made.v });
+    await picking;
+    await c.waitFor(isEv('chat-prefs', (d) => d.key === 'new' && d.cwd === made.v), 5000, 'the new chat set to run there');
+  } finally { await srv.stop(); }
+});
+
 test('a menu becomes a sheet, and its tap runs the item', async () => {
   const srv = await startTestServer();
   try {

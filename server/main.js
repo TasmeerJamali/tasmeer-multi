@@ -12,6 +12,7 @@ const { createAuth } = require('./auth');
 const { createRpc } = require('./rpc');
 const { createServerHost } = require('./host');
 const { createSignIns } = require('./signin');
+const { createFolders, ghStatus } = require('./folders');
 const engine = require('../src/engine');
 
 const LOGIN_FILE = { claude: '.credentials.json', codex: 'auth.json' };
@@ -59,9 +60,11 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
   let signinsRef = null;
   const stop = () => { if (stopped) return; stopped = true; try { if (signinsRef) signinsRef.stopAll(); } catch { /* best effort */ } try { hub.closing(); } catch (e) { log('closing: ' + e.message); } try { hub.shutdown(); } catch (e) { log('shutdown: ' + e.message); } };
   const signins = createSignIns({ emit: (u) => rpc.tell('signin', u), ...loginParts(dataDir) });
+  const folders = createFolders({ home: os.homedir() });
   const host = createServerHost(rpc, {
     restart: () => { stop(); process.exit(75); }, // systemd starts it again (Restart=always)
     signIn: (a) => signins.start({ kind: a.engine, account: a, label: engine.accountEmail(dataDir, a) || a.name || '' }),
+    validFolder: folders.valid,
   });
   hub = createAppHub({ root: dataDir, host, opts: { where: 'server', browsers: false } });
   rpc.attach(hub);
@@ -69,6 +72,10 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
   rpc.method('signin-code', (_c, flow, code) => signins.code(flow, code));
   rpc.method('signin-cancel', (_c, flow) => signins.cancel(flow));
   rpc.method('gh-sign-in', () => signins.start({ kind: 'gh', label: 'GitHub' }));
+  rpc.method('folders', async () => ({ ...folders.list(hub.recentFolders()), gh: await ghStatus() }));
+  rpc.method('folder-create', (_c, name) => folders.create(name));
+  rpc.method('folder-clone', (_c, url) => folders.clone(url, (line) => rpc.emit('folder-progress', { line })));
+  rpc.method('gh-status', () => ghStatus());
   rpc.method('server-info', () => ({ build, hostname: os.hostname(), port: srv.address() && srv.address().port }));
   hub.start();
   hub.handlers.init(); // the usage checks and timers start with the server, not with the first phone

@@ -29,7 +29,7 @@ function okFolder(p, home = os.homedir()) {
   } catch { return false; }
 }
 
-function createServerHost(rpc, { restart, signIn } = {}) {
+function createServerHost(rpc, { restart, signIn, validFolder = okFolder } = {}) {
   return {
     emit: (ch, d) => rpc.emit(ch, d),
     menu(items) {
@@ -43,7 +43,7 @@ function createServerHost(rpc, { restart, signIn } = {}) {
       return { response: Number.isInteger(v) && v >= 0 && v < buttons.length ? v : cancel };
     },
     async saveText(name, text) { rpc.tell('download', { name: String(name), text: String(text) }); },
-    async pickFolder(current) { const p = await rpc.ask('pick-folder', { current }, null); return okFolder(p) ? p : null; },
+    async pickFolder(current) { const p = await rpc.ask('pick-folder', { current }, null); return validFolder(p) ? p : null; },
     openExternal() {}, openPath() {}, reveal() {}, setTheme() {},
     notify({ title, body, onClick }) { rpc.ask('notify', { title, body }, null, 10 * 60e3).then((v) => { if (v) onClick(); }); },
     attention(a) { rpc.tell('attention', { waiting: a.waiting || 0, done: a.done || 0 }); },
