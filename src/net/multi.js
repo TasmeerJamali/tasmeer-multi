@@ -190,7 +190,12 @@
   }
   function newBuild(build) {
     const mine = (document.querySelector('meta[name="tm-build"]') || {}).content;
-    if (!offered && build && mine && build !== mine) { offered = true; setTimeout(() => ui().toast('Tasmeer Multi was updated.', { action: 'Reload', onAction: () => location.reload() }), 300); }
+    if (!offered && build && mine && build !== mine) {
+      offered = true;
+      // the old files are dropped first, so the reload shows the new version at once
+      const fresh = () => (window.caches ? caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('tm-ui-')).map((k) => caches.delete(k)))) : Promise.resolve()).catch(() => {}).then(() => location.reload());
+      setTimeout(() => ui().toast('Tasmeer Multi was updated.', { action: 'Reload', onAction: fresh }), 300);
+    }
   }
 
   // ---------- what is drawn at once on the next open ----------
@@ -221,5 +226,10 @@
   multi.open = (key) => { view = key; return call('open', [key]); };
   multi.openExternal = (url) => { if (/^https?:\/\//i.test(String(url))) window.open(url, '_blank', 'noopener,noreferrer'); };
   window.multi = multi;
+  // the app opens from the phone's cache (net/sw.js); a new server build is a new worker
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(127\.0\.0\.1|localhost)$/.test(location.hostname))) {
+    const build = (document.querySelector('meta[name="tm-build"]') || {}).content || 'dev';
+    window.addEventListener('load', () => { if (navigator.serviceWorker) navigator.serviceWorker.register('/sw.js?v=' + encodeURIComponent(build)).catch(() => {}); });
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', connect); else connect();
 })();

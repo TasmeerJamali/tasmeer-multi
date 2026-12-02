@@ -37,3 +37,57 @@ jobs:
           test/server-rpc.test.cjs
           test/server-signin.test.cjs
           test/server-folders.test.cjs
+          test/server-cli.test.cjs
+  # the one-line install, from the checkout, in a fresh Ubuntu container on both processors: no systemd, no
+  # Tailscale (CI has neither); then the server must answer on 127.0.0.1
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    container: ubuntu:24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install
+        env:
+          TM_APP_DIR: ${{ github.workspace }}
+          TM_SKIP_SYSTEMD: '1'
+          TM_SKIP_TAILSCALE: '1'
+        run: sh server/install.sh
+      - name: Install again, piped as curl | sh does (an update in place)
+        env:
+          TM_APP_DIR: ${{ github.workspace }}
+          TM_SKIP_SYSTEMD: '1'
+          TM_SKIP_TAILSCALE: '1'
+        run: cat server/install.sh | sh
+      - name: The command it installed works
+        run: '"$HOME/.local/bin/tasmeer-multi-server" status'
+      - name: Install a release from a repo twice (built beside the running app, then swapped in)
+        env:
+          TM_SKIP_SYSTEMD: '1'
+          TM_SKIP_TAILSCALE: '1'
+        run: |
+          # the checkout in this container is plain files (git came with the install above): a repo made from them
+          R=/tmp/tm-release; rm -rf "$R"; cp -r "$GITHUB_WORKSPACE" "$R"
+          git config --global --add safe.directory '*'
+          git -C "$R" init -q
+          git -C "$R" add -A
+          git -C "$R" -c user.name=ci -c user.email=ci@example.invalid commit -q --allow-empty -m release
+          git -C "$R" branch -f ci-release HEAD
+          TM_REPO="$R" TM_REF=ci-release sh server/install.sh
+          TM_REPO="$R" TM_REF=ci-release sh server/install.sh
+          test -f "$HOME/.tasmeer-multi/app/server/cli.js"
+          test -d "$HOME/.tasmeer-multi/app-prev"
+          test ! -e "$HOME/.tasmeer-multi/app-next"
+      - name: The server answers
+        run: |
+          "$HOME/.local/bin/tasmeer-multi-server" start &
+          for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:7878/api/health; then exit 0; fi; sleep 1; done
+          exit 1
+  shellcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: shellcheck server/install.sh

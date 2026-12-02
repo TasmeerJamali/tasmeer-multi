@@ -11,12 +11,11 @@ const { createStatic } = require('./static');
 const { createAuth } = require('./auth');
 const { createRpc } = require('./rpc');
 const { createServerHost, okFolder } = require('./host');
-const { createSignIns } = require('./signin');
+const { createSignIns, LOGIN_COMMANDS } = require('./signin');
 const { createFolders, ghStatus } = require('./folders');
 const engine = require('../src/engine');
 
 const LOGIN_FILE = { claude: '.credentials.json', codex: 'auth.json' };
-const LOGINS = { claude: ['claude', ['auth', 'login']], codex: ['codex', ['login', '--device-auth']], gh: ['gh', ['auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--web']] };
 // Signing in from the phone: each CLI's own login, for that account's folder (Claude Code and Codex) or the
 // server's GitHub CLI. TM_LOGIN_FAKE (tests only, like TM_CLAUDE_EXE for runs) stands a made-up CLI in for all three.
 function loginParts(root) {
@@ -26,7 +25,7 @@ function loginParts(root) {
     const env = kind === 'gh' ? { ...process.env } : engine.envFor(root, a);
     if (kind === 'gh') { delete env.GH_TOKEN; delete env.GITHUB_TOKEN; }
     if (process.env.TM_LOGIN_FAKE) return { cmd: process.execPath, args: [process.env.TM_LOGIN_FAKE], env: { ...env, FAKE_LOGIN_FIXTURE: path.join(process.env.TM_LOGIN_FAKE_DIR || '', kind + '.txt'), FAKE_LOGIN_FILE: loginFile(kind, a) || path.join(root, 'gh-signed-in') } };
-    const [cmd, args] = LOGINS[kind];
+    const [cmd, args] = LOGIN_COMMANDS[kind];
     return { cmd, args, env, shell: process.platform === 'win32' };
   };
   const who = (kind, a) => { if (kind === 'gh') return 'Signed in to GitHub.'; const e = engine.accountEmail(root, a); return e ? 'Signed in as ' + e : null; };

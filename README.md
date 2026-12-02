@@ -127,6 +127,19 @@ attachments by paste or drop, voice typing, read-aloud, and dark and light theme
 
 ![The light theme](docs/light.png)
 
+## Use it from your phone
+
+Run the same engine on an always-on Linux computer of your own (a small VPS, a mini PC, or Oracle's free tier),
+and your phone opens it as an app on its home screen. Your Claude Code and Codex accounts, chats and repos keep
+working with your PC off. You can start chats, watch them work, answer their questions, use Send now and Stop,
+and rename, archive or delete. It is private: Tailscale links the phone and the server, nothing is open to the
+internet, and each phone is paired with a one-time code.
+
+<img src="docs/phone-list.png" width="260" alt="The phone app: the chat list"> <img src="docs/phone-chat.png" width="260" alt="The phone app: a chat with its message box">
+
+- [Run your own server](docs/server.md): install, Tailscale, pairing, accounts, folders, updates, backups.
+- [A free server on Oracle Cloud](docs/oracle-free-tier.md).
+
 ## Requirements
 
 - Windows 10 or 11

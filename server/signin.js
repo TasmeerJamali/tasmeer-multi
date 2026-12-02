@@ -17,6 +17,12 @@ const CODE_RE = /\b([A-Z0-9]{4}-[A-Z0-9]{4,5})\b/;
 const PASTE_RE = /paste (?:the |your )?code|code here/i;
 const OK_CODE = /^[A-Za-z0-9#_.~-]{1,512}$/;
 const TEN_MIN = 10 * 60e3;
+// each CLI's own sign-in: the server runs these, and CI checks at every pin change that they still show a link or code
+const LOGIN_COMMANDS = {
+  claude: ['claude', ['auth', 'login']],
+  codex: ['codex', ['login', '--device-auth']],
+  gh: ['gh', ['auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--web']],
+};
 
 // what the CLI has said so far -> { url, code, wantsPaste }; a link to any other place is dropped
 function parseLogin(kind, raw) {
@@ -107,4 +113,4 @@ function createSignIns({ emit, command, loginFile = () => null, who = () => null
   return { start, code, cancel, stopAll, current };
 }
 
-module.exports = { parseLogin, lastError, createSignIns, HOSTS };
+module.exports = { parseLogin, lastError, createSignIns, HOSTS, LOGIN_COMMANDS };

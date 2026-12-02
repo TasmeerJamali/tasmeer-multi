@@ -44,5 +44,11 @@
   },
   "dependencies": {
     "ws": "8.23.0"
+  },
+  "bin": {
+    "tasmeer-multi-server": "server/cli.js"
+  },
+  "optionalDependencies": {
+    "qrcode-terminal": "0.12.0"
   }
 }
