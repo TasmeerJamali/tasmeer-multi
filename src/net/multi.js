@@ -126,14 +126,15 @@
     attempt = 0; connect();
   }
   // A link that looks open may be dead: the phone slept, or moved from Wi-Fi to mobile data. Coming back online or
-  // into view, ask the server; nothing back within 3 s means the link is dead.
-  let probing = null;
+  // into view, ask the server; no answer to that very question within 3 s means the link is dead (anything else
+  // that arrives meanwhile may have been sent before it died).
+  let probing = null; let probeAt = 0; let probeAnswered = false;
   function probe() {
     if (!ws) { attempt = 0; connect(); return; }
     if (!ready || probing) return;
-    const me = ws; const asked = Date.now();
-    try { me.send(JSON.stringify({ t: 'ping', at: asked })); } catch { /* the check below drops it */ }
-    probing = setTimeout(() => { probing = null; if (lastHeard < asked) drop(me); }, 3000);
+    const me = ws; probeAt = Date.now() + Math.random(); probeAnswered = false;
+    try { me.send(JSON.stringify({ t: 'ping', at: probeAt })); } catch { /* the check below drops it */ }
+    probing = setTimeout(() => { probing = null; if (!probeAnswered) drop(me); }, 3000);
   }
   async function forget() {
     device = null; try { await idb('readwrite', (s) => s.delete('device')); } catch { /* gone */ }
@@ -160,7 +161,7 @@
       case 'ret': { const item = written.get(m.id); if (!item) return; written.delete(m.id); if (m.ok) item.resolve(m.v); else item.reject(err(m.e, m.e)); return; }
       case 'ev': remember(m.ch, m.d); fire(m.ch, m.d); if (m.ch === 'folder-progress') ui().folderProgress(String(m.d && m.d.line || m.d)); return;
       case 'host': host(m); return;
-      case 'pong': window.multi.rttMs = Date.now() - m.at; return;
+      case 'pong': if (m.at === probeAt) probeAnswered = true; window.multi.rttMs = Date.now() - m.at; return;
       default:
     }
   }

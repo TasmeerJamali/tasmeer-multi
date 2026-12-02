@@ -211,9 +211,9 @@ test('a dead link is noticed when the phone comes back online, and a message the
   const srv = await startTestServer({ env: { TM_FAKE_ARGV_FILE: argvFile } });
   const { ctx, page, errors } = await phone(srv);
   try {
-    let conns = 0; let frozen = false;
+    let conns = 0; let frozen = false; let firstWs = null;
     await page.routeWebSocket(/\/ws$/, (ws) => {
-      conns += 1; const mine = conns;
+      conns += 1; const mine = conns; if (mine === 1) firstWs = ws;
       const server = ws.connectToServer();
       ws.onMessage((msg) => { if (frozen && mine === 1) return; server.send(msg); }); // the first link goes silent both ways, still open
       server.onMessage((msg) => { if (frozen && mine === 1) return; ws.send(msg); });
@@ -223,6 +223,9 @@ test('a dead link is noticed when the phone comes back online, and a message the
     await openChat(page);
     frozen = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    // something sent before the link died still arrives after the check began (a late answer to an older ping):
+    // it says nothing about the link now
+    await sleep(300); firstWs.send(JSON.stringify({ t: 'pong', at: Date.now() - 30000 }));
     await until(() => conns >= 2, 6000, 'a new link after the silent one');
     await page.waitForSelector('.tm-offline', { state: 'detached', timeout: 8000 });
     await page.fill('#input', 'after the wake'); await page.press('#input', 'Enter');
