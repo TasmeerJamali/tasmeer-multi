@@ -45,7 +45,9 @@ function createRpc({ auth, build, now = Date.now, log = () => {} }) {
     active = c;
     send(c, { t: 'ready', active: true });
     try { hub.resync(typeof view === 'string' ? view : undefined); } catch (e) { log('resync failed: ' + e.message); }
+    for (const fn of activeFns) { try { fn(c); } catch (e) { log('on active failed: ' + e.message); } } // e.g. a sign-in still running
   }
+  const activeFns = [];
 
   // events from the hub: only the device in charge gets them (the others show "Use here")
   const emit = (ch, d) => { if (active) send(active, { t: 'ev', ch, d }); };
@@ -150,7 +152,7 @@ function createRpc({ auth, build, now = Date.now, log = () => {} }) {
   method('devices', (c) => auth.devices().map((d) => ({ ...d, current: d.id === c.deviceId })));
   method('device-remove', (_c, id) => auth.remove(String(id)));
 
-  return { attach: (h) => { hub = h; }, listen, emit, ask, tell, activeVisible, method, clients: () => clients.size };
+  return { attach: (h) => { hub = h; }, listen, emit, ask, tell, activeVisible, method, onActive: (fn) => { activeFns.push(fn); }, clients: () => clients.size };
 }
 
 module.exports = { createRpc, ALLOWED };

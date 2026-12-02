@@ -1,0 +1,4 @@
+Opening browser to sign in…
+If the browser didn't open, visit:
+https://claude.ai/oauth/authorize?code=true&client_id=made-up&state=made-up
+Paste code here if prompted > 

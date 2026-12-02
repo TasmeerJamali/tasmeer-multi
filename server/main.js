@@ -5,12 +5,34 @@ const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, execFile } = require('child_process');
 const { createAppHub } = require('../src/hub');
 const { createStatic } = require('./static');
 const { createAuth } = require('./auth');
 const { createRpc } = require('./rpc');
 const { createServerHost, okFolder } = require('./host');
+const { createSignIns } = require('./signin');
+const { createFolders, ghStatus } = require('./folders');
+const engine = require('../src/engine');
+
+const LOGIN_FILE = { claude: '.credentials.json', codex: 'auth.json' };
+const LOGINS = { claude: ['claude', ['auth', 'login']], codex: ['codex', ['login', '--device-auth']], gh: ['gh', ['auth', 'login', '--hostname', 'github.com', '--git-protocol', 'https', '--web']] };
+// Signing in from the phone: each CLI's own login, for that account's folder (Claude Code and Codex) or the
+// server's GitHub CLI. TM_LOGIN_FAKE (tests only, like TM_CLAUDE_EXE for runs) stands a made-up CLI in for all three.
+function loginParts(root) {
+  const loginFile = (kind, a) => (kind === 'gh' || !a ? null : path.join(engine.accountDir(root, a), LOGIN_FILE[kind]));
+  const command = (kind, a) => {
+    if (a && !a.main) engine.prepare(root, a); // the account's own folder, as on the desktop
+    const env = kind === 'gh' ? { ...process.env } : engine.envFor(root, a);
+    if (kind === 'gh') { delete env.GH_TOKEN; delete env.GITHUB_TOKEN; }
+    if (process.env.TM_LOGIN_FAKE) return { cmd: process.execPath, args: [process.env.TM_LOGIN_FAKE], env: { ...env, FAKE_LOGIN_FIXTURE: path.join(process.env.TM_LOGIN_FAKE_DIR || '', kind + '.txt'), FAKE_LOGIN_FILE: loginFile(kind, a) || path.join(root, 'gh-signed-in') } };
+    const [cmd, args] = LOGINS[kind];
+    return { cmd, args, env, shell: process.platform === 'win32' };
+  };
+  const who = (kind, a) => { if (kind === 'gh') return 'Signed in to GitHub.'; const e = engine.accountEmail(root, a); return e ? 'Signed in as ' + e : null; };
+  const afterDone = (kind) => { if (kind === 'gh' && !process.env.TM_LOGIN_FAKE) execFile('gh', ['auth', 'setup-git'], { windowsHide: true }, () => {}); }; // git push over https uses it
+  return { loginFile, command, who, afterDone };
+}
 
 // What a phone may set (the desktop's own window never needs these checks): a folder inside the home folder, one
 // of the three modes, and no attached files (phase 1: the phone sends none, so a path never comes from it).
@@ -45,10 +67,28 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
   const auth = createAuth({ dataDir });
   const rpc = createRpc({ auth, build, log });
   let hub = null; let stopped = false;
-  const stop = () => { if (stopped) return; stopped = true; try { hub.closing(); } catch (e) { log('closing: ' + e.message); } try { hub.shutdown(); } catch (e) { log('shutdown: ' + e.message); } };
-  const host = createServerHost(rpc, { restart: () => { stop(); process.exit(75); } }); // systemd starts it again (Restart=always)
+  let signinsRef = null;
+  const stop = () => { if (stopped) return; stopped = true; try { if (signinsRef) signinsRef.stopAll(); } catch { /* best effort */ } try { hub.closing(); } catch (e) { log('closing: ' + e.message); } try { hub.shutdown(); } catch (e) { log('shutdown: ' + e.message); } };
+  const signins = createSignIns({ emit: (u) => rpc.tell('signin', u), ...loginParts(dataDir) });
+  const folders = createFolders({ home: os.homedir() });
+  const host = createServerHost(rpc, {
+    restart: () => { stop(); process.exit(75); }, // systemd starts it again (Restart=always)
+    signIn: (a) => signins.start({ kind: a.engine, account: a, label: engine.accountEmail(dataDir, a) || a.name || '' }),
+    validFolder: folders.valid,
+  });
   hub = createAppHub({ root: dataDir, host, opts: { where: 'server', browsers: false } });
   rpc.attach(hub);
+  signinsRef = signins;
+  // a device taking over (back from the browser, or a reloaded page) sees each sign-in still running again, and
+  // how a recent one ended
+  rpc.onActive(() => { for (const u of signins.current()) rpc.tell('signin', { ...u, replay: true }); });
+  rpc.method('signin-code', (_c, flow, code) => signins.code(flow, code));
+  rpc.method('signin-cancel', (_c, flow) => signins.cancel(flow));
+  rpc.method('gh-sign-in', () => signins.start({ kind: 'gh', label: 'GitHub' }));
+  rpc.method('folders', async () => ({ ...folders.list(hub.recentFolders()), gh: await ghStatus() }));
+  rpc.method('folder-create', (_c, name) => folders.create(name));
+  rpc.method('folder-clone', (_c, url) => folders.clone(url, (line) => rpc.emit('folder-progress', { line })));
+  rpc.method('gh-status', () => ghStatus());
   rpc.method('server-info', () => ({ build, hostname: os.hostname(), port: srv.address() && srv.address().port }));
   rpc.method('set-prefs', (_c, key, patch) => hub.handlers['set-prefs'](null, key, cleanPrefs(patch)));
   rpc.method('send', (_c, key, text) => hub.handlers.send(null, key, text, []));

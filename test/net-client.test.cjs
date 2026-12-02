@@ -303,3 +303,42 @@ test('a removed device forgets the chat list it kept', { skip: !E2E && 'set TM_E
     assert.equal(await page.evaluate(() => localStorage.getItem('tm.snapshot.v1')), null, 'the kept list is gone');
   } finally { await ctx.close(); await srv.stop(); }
 });
+
+test('sign-ins told again on coming back: a running one reopens, an old ending stays quiet, a code being typed is kept', { skip: !E2E && 'set TM_E2E=1' }, async () => {
+  const srv = await startTestServer();
+  const { ctx, page, errors } = await phone(srv);
+  try {
+    let pageWs = null; const calls = [];
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      pageWs = ws;
+      const server = ws.connectToServer();
+      ws.onMessage((msg) => { const m = JSON.parse(String(msg)); if (m.t === 'call') calls.push(m.m); server.send(msg); });
+      server.onMessage((msg) => ws.send(msg));
+    });
+    await page.reload();
+    await pairIn(page, srv);
+    const tell =(d) => pageWs.send(JSON.stringify({ t: 'host', id: 9100 + Math.floor(Math.random() * 100), kind: 'signin', d }));
+    const sheet = '.tm-layer:not(.leaving) .tm-sheet[aria-label="Sign in"]';
+    tell({ flow: 'old', kind: 'codex', label: 'Work', step: 'done', message: 'Signed in as someone', replay: true });
+    await sleep(800);
+    assert.equal(await page.evaluate((s) => !!document.querySelector(s), sheet), false, 'an ending already past does not pop up');
+    const link = { flow: 'f2', kind: 'claude', label: 'Second', step: 'link', url: 'https://claude.ai/oauth/authorize?x=1', paste: true };
+    tell({ ...link, replay: true });
+    await page.waitForSelector(sheet, { timeout: 5000 });
+    await page.fill(`${sheet} .tm-paste input`, 'half typed');
+    tell({ ...link, replay: true }); // told again after another drop: the same step
+    await sleep(500);
+    assert.equal(await page.inputValue(`${sheet} .tm-paste input`), 'half typed', 'the code being typed is kept');
+    tell({ flow: 'f2', kind: 'claude', label: 'Second', step: 'done', message: 'Signed in.', replay: true });
+    await page.waitForSelector(`${sheet} .tm-ok`, { timeout: 5000 });
+    await page.waitForSelector(sheet, { state: 'detached', timeout: 5000 });
+    // two sign-ins running: the one on screen stays, and is not cancelled by the other one told again
+    tell({ flow: 'f3', kind: 'gh', label: 'GitHub', step: 'link', url: 'https://github.com/login/device', code: 'ABCD-EFGH' });
+    await page.waitForSelector(sheet, { timeout: 5000 });
+    tell({ flow: 'f4', kind: 'codex', label: 'Work', step: 'link', url: 'https://auth.openai.com/codex/device', code: 'WXYZ-1234', replay: true });
+    await sleep(500);
+    assert.equal(await page.evaluate((s) => document.querySelector(s + ' .tm-bigcode code').textContent, sheet), 'ABCD-EFGH', 'the GitHub sign-in is still on screen');
+    assert.ok(!calls.includes('signin-cancel'), 'nothing was cancelled');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); await srv.stop(); }
+});

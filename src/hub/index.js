@@ -1475,6 +1475,7 @@ function createAppHub({ root: dir, host: h, opts = {} }) {
   created = true; rootDir = dir; host = h; hubOpts = { ...hubOpts, ...opts };
   return {
     handlers, start, focused, closing, shutdown, resync, readLastReply,
+    recentFolders: () => [...new Set(sessions.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).map((s) => s.cwd).filter(Boolean))], // the folders the chats ran in, newest first
     windowBounds: { get: () => prefs.bounds, set: (b) => { prefs.bounds = b; savePrefs(); } }, // the desktop window's size and place
   };
 }

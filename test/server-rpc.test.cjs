@@ -114,6 +114,82 @@ test('a Claude question is answered from the phone', async () => {
   } finally { await srv.stop(); }
 });
 
+test('adding an account from the phone: the sign-in sheet gets the link, and a pasted code signs it in', async () => {
+  const srv = await startTestServer({ env: { TM_LOGIN_FAKE: path.join(__dirname, 'fixtures', 'fake-login.cjs'), TM_LOGIN_FAKE_DIR: path.join(__dirname, 'fixtures', 'signin'), FAKE_LOGIN_PASTE: '1' } });
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init');
+    const added = await c.call('add-account', { engine: 'claude', name: 'Second' });
+    assert.equal(added.ok, true);
+    const link = await c.waitFor((m) => m.t === 'host' && m.kind === 'signin' && m.d.step === 'link' && m.d.paste, 8000, 'the sign-in link');
+    assert.equal(new URL(link.d.url).host, 'claude.ai');
+    assert.equal((await c.call('signin-code', link.d.flow, 'GOOD#STATE')).v, true);
+    await c.waitFor((m) => m.t === 'host' && m.kind === 'signin' && m.d.step === 'done', 8000, 'signed in');
+    await c.waitFor(isEv('accounts', (d) => d.accounts.some((a) => a.id === added.v && a.signedIn)), 8000, 'the account shown signed in');
+  } finally { await srv.stop(); }
+});
+
+const LOGIN_ENV = { TM_LOGIN_FAKE: path.join(__dirname, 'fixtures', 'fake-login.cjs'), TM_LOGIN_FAKE_DIR: path.join(__dirname, 'fixtures', 'signin') };
+const signinMsg = (pred) => (m) => m.t === 'host' && m.kind === 'signin' && pred(m.d);
+
+test('a sign-in still running shows again on the phone that comes back, and its code still signs it in', async () => {
+  const srv = await startTestServer({ env: { ...LOGIN_ENV, FAKE_LOGIN_PASTE: '1' } });
+  try {
+    const dev = await srv.pair();
+    const c = await ready(await srv.client({ device: dev }));
+    await c.call('init');
+    const added = await c.call('add-account', { engine: 'claude', name: 'Second' });
+    const link = await c.waitFor(signinMsg((d) => d.step === 'link' && d.paste), 8000, 'the sign-in link');
+    await c.close(); // the phone went to the browser and lost its link, or its page
+    const back = await ready(await srv.client({ device: dev }));
+    const again = await back.waitFor(signinMsg((d) => d.flow === link.d.flow && d.step === 'link'), 5000, 'the sign-in shown again');
+    assert.equal(again.d.url, link.d.url); assert.equal(again.d.paste, true); assert.equal(again.d.replay, true);
+    assert.equal((await back.call('signin-code', link.d.flow, 'GOOD#STATE')).v, true);
+    await back.waitFor(signinMsg((d) => d.flow === link.d.flow && d.step === 'done'), 8000, 'signed in');
+    await back.waitFor(isEv('accounts', (d) => d.accounts.some((a) => a.id === added.v && a.signedIn)), 8000, 'the account signed in');
+    await back.close();
+  } finally { await srv.stop(); }
+});
+
+test('a sign-in that finished while the phone was away is told to it when it comes back', async () => {
+  const srv = await startTestServer({ env: { ...LOGIN_ENV, FAKE_LOGIN_WAIT: '1500' } });
+  try {
+    const dev = await srv.pair();
+    const c = await ready(await srv.client({ device: dev }));
+    await c.call('init');
+    await c.call('add-account', { engine: 'codex', name: 'Work' });
+    const link = await c.waitFor(signinMsg((d) => d.step === 'link' && d.code), 8000, 'the device code');
+    await c.close();
+    await sleep(2500); // it signs in while nobody is connected
+    const back = await ready(await srv.client({ device: dev }));
+    const told = await back.waitFor(signinMsg((d) => d.flow === link.d.flow && d.step !== 'link'), 5000, 'how it ended');
+    assert.equal(told.d.step, 'done'); assert.equal(told.d.replay, true);
+    await back.close();
+  } finally { await srv.stop(); }
+});
+
+test('the folder picker lists the server folders, makes one, and a new chat runs there; nothing outside home is taken', async () => {
+  const srv = await startTestServer();
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init'); await c.call('open', 'new');
+    const made = await c.call('folder-create', 'shed-planner');
+    assert.equal(made.v, path.join(srv.home, 'code', 'shed-planner'));
+    const listed = await c.call('folders');
+    assert.deepEqual(listed.v.items.map((i) => i.name), ['shed-planner']);
+    assert.equal(typeof listed.v.gh.installed, 'boolean');
+    let picking = c.call('pick-folder');
+    let ask = await c.waitFor((m) => m.t === 'host' && m.kind === 'pick-folder', 5000, 'the picker');
+    c.send({ t: 'host-ret', id: ask.id, v: path.dirname(srv.home) }); // outside home: refused
+    await picking;
+    picking = c.call('pick-folder');
+    ask = await c.waitFor((m) => m.t === 'host' && m.kind === 'pick-folder' && m.id !== ask.id, 5000, 'the picker again');
+    c.send({ t: 'host-ret', id: ask.id, v: made.v });
+    await picking;
+    await c.waitFor(isEv('chat-prefs', (d) => d.key === 'new' && d.cwd === made.v), 5000, 'the new chat set to run there');
+  } finally { await srv.stop(); }
+});
+
 test('a menu becomes a sheet, and its tap runs the item', async () => {
   const srv = await startTestServer();
   try {
