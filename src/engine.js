@@ -5,6 +5,7 @@
 //   Codex:       CODEX_HOME=<account dir>;        <account dir>/sessions -> ~/.codex/sessions
 // The "Main" account of each engine is your normal login (~/.claude, ~/.codex), untouched.
 const { spawn, execFile } = require('child_process');
+const { killTree, endChild, GROUP } = require('./kill-tree');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -74,7 +75,9 @@ function syncClaudeJson(dir) {
 
 function isSignedIn(root, acct) {
   if (acct.engine === 'antigravity') return require('./agy').installed();
-  if (acct.main) return true;
+  // A main account on Windows is this PC's own login (as before). Elsewhere (a server) it counts only once its
+  // login file exists: a fresh server has none until someone signs in.
+  if (acct.main && process.platform === 'win32') return true;
   return fs.existsSync(path.join(accountDir(root, acct), LOGIN_FILE[acct.engine]));
 }
 
@@ -259,7 +262,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     exe = 'codex';
     args = codexArgs(root, acct, chat);
   }
-  const child = spawn(exe, args, { cwd, env, shell: true, windowsHide: true });
+  const child = spawn(exe, args, { cwd, env, shell: true, windowsHide: true, ...GROUP });
   child.stdin.on('error', () => {}); // a write to a process that just ended (EPIPE) must not become an unhandled stream error: idle processes live long now
   const twoWay = acct.engine === 'claude';
   const write = (m) => { try { if (child.stdin.writable) { child.stdin.write(JSON.stringify(m) + '\n'); return true; } } catch { /* closed */ } return false; };
@@ -413,8 +416,8 @@ function runOnce(root, { acct, chat, prompt }, on) {
       // Claude: ask it to stop the turn (it records the interruption), then close input; force only if it lingers.
       if (twoWay && child.exitCode === null && write({ type: 'control_request', request_id: 'stop-' + Date.now(), request: { subtype: 'interrupt' } })) {
         endInput();
-        setTimeout(() => { if (child.exitCode === null) execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => {}); }, 4000);
-      } else if (child.exitCode === null) execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => {});
+        setTimeout(() => { if (child.exitCode === null) killTree(child.pid); }, 4000);
+      } else if (child.exitCode === null) killTree(child.pid);
       finish({ error: 'Stopped.' });
     },
   };
@@ -585,9 +588,9 @@ const defaultClaudeEffort = (root, acct) => claudeSettings(root, acct).effortLev
 function probeCommands(root, acct) {
   return new Promise((resolve) => {
     prepare(root, acct);
-    const child = spawn('claude', ['-p', '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--model', 'haiku'], { cwd: HOME, env: envFor(root, acct), shell: true, windowsHide: true });
+    const child = spawn('claude', ['-p', '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--model', 'haiku'], { cwd: HOME, env: envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
     let buf = ''; let done = false;
-    const finish = (v) => { if (done) return; done = true; if (child.exitCode === null) execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => {}); resolve(v); };
+    const finish = (v) => { if (done) return; done = true; if (child.exitCode === null) killTree(child.pid); resolve(v); };
     child.stdout.on('data', (d) => {
       buf += d.toString('utf8'); let i;
       while ((i = buf.indexOf('\n')) >= 0) {
@@ -665,10 +668,10 @@ function probeUsage(root, acct) {
     if (acct.engine !== 'claude') return resolve(null);
     if (!isSignedIn(root, acct)) return resolve({ error: 'not signed in' });
     prepare(root, acct);
-    const child = spawn('claude', ['-p', '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--effort', 'low'], { cwd: HOME, env: envFor(root, acct), shell: true, windowsHide: true });
+    const child = spawn('claude', ['-p', '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--effort', 'low'], { cwd: HOME, env: envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
     let buf = ''; let done = false; let errText = ''; let resultText = null;
     child.stderr.on('data', (d) => { errText = (errText + d.toString('utf8')).slice(-2000); });
-    const finish = (v) => { if (done) return; done = true; if (child.exitCode === null) execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => {}); resolve(v); };
+    const finish = (v) => { if (done) return; done = true; if (child.exitCode === null) killTree(child.pid); resolve(v); };
     child.stdout.on('data', (d) => {
       buf += d.toString('utf8'); let i;
       while ((i = buf.indexOf('\n')) >= 0) {
@@ -704,8 +707,8 @@ let appVersion = '0.0.0'; try { appVersion = require(path.join(__dirname, '..', 
 function codexLimits(root, acct, { timeoutMs = 30000 } = {}) {
   return new Promise((resolve) => {
     let done = false; let buf = '';
-    const child = spawn('codex', ['app-server'], { shell: true, windowsHide: true, env: envFor(root, acct), stdio: ['pipe', 'pipe', 'pipe'] });
-    const finish = (out) => { if (done) return; done = true; clearTimeout(timer); try { child.kill(); } catch { /* gone */ } resolve(out); };
+    const child = spawn('codex', ['app-server'], { shell: true, windowsHide: true, ...GROUP, env: envFor(root, acct), stdio: ['pipe', 'pipe', 'pipe'] });
+    const finish = (out) => { if (done) return; done = true; clearTimeout(timer); endChild(child); resolve(out); };
     const timer = setTimeout(() => finish({ error: 'Codex did not answer the usage check in time' }), timeoutMs);
     const send = (m) => { try { child.stdin.write(JSON.stringify(m) + '\n'); } catch { /* closed */ } };
     child.on('error', (e) => finish({ error: 'Could not start codex: ' + e.message }));

@@ -20,6 +20,7 @@ const { runBrowserSetup } = require('./browsers/policy');
 const { createAskQueue, createAskSlot } = require('./browsers/asks');
 const { findProfiles } = require('./browsers/profiles');
 const originals = require('./originals'); // changes go to the chats' own homes
+const { killTreeSync } = require('./kill-tree');
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
 const mixedOf = (k) => (isMixed(k) ? mixed.get(k.slice(6)) : null);
 
@@ -688,7 +689,7 @@ function stopProc(rec) { if (rec.entry) rec.entry.keepToken = false; try { rec.h
 function stopAllProcs() { for (const rec of P.all()) stopProc(rec); }
 // The app is going away: the polite stop's 4 s kill timer would die with it, so end every live process tree now.
 function killProcsNow() {
-  for (const rec of P.all()) { const pid = rec.handle && rec.handle.pid; if (!pid) continue; try { require('child_process').execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 5000 }); } catch { /* already gone */ } }
+  for (const rec of P.all()) { const pid = rec.handle && rec.handle.pid; if (!pid) continue; killTreeSync(pid); }
 }
 // You typed a message: it goes now, or, while the chat is still working, it waits its turn (the Claude
 // app's queue) and goes the moment the chat is free.

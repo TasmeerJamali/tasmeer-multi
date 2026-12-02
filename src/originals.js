@@ -16,9 +16,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
+const { endChild, GROUP } = require('./kill-tree');
 
 const roots = () => ({
-  claudeData: path.join(process.env.LOCALAPPDATA || '', 'Claude-Data'),
+  claudeData: process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || '', 'Claude-Data') : null, // the Claude desktop app's records: Windows only
   claude: path.join(os.homedir(), '.claude'),
 });
 
@@ -34,6 +35,7 @@ function claudeRecords(r = roots()) {
       }
     }
   };
+  if (!r.claudeData) return out;
   let pkgs = []; try { pkgs = fs.readdirSync(r.claudeData, { withFileTypes: true }); } catch { return out; }
   for (const e of pkgs) if (e.isDirectory()) walk(path.join(r.claudeData, e.name, 'claude-code-sessions'), 0);
   return out;
@@ -120,6 +122,7 @@ function restoreMovedTranscript({ id, file, cwd }, r = roots()) {
 
 // ---------- changes the Claude app may write over while it runs ----------
 async function claudeAppRunning() { // the desktop app, not the claude CLI
+  if (process.platform !== 'win32') return false; // no Claude desktop app (and no PowerShell) on a server
   return new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
     "(Get-Process -Name claude -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '*\\WindowsApps\\Claude_*' -or $_.Path -like '*\\AnthropicClaude\\*' } | Measure-Object).Count"],
   { windowsHide: true, timeout: 10000 }, (e, out) => resolve(Number(String(out || '').trim()) > 0)));
@@ -152,8 +155,8 @@ function codexThread(method, params, { timeoutMs = 30000, spawnFn = spawn, env }
   return new Promise((resolve) => {
     let done = false; let buf = '';
     const e = { ...(env || process.env) }; delete e.CODEX_HOME; // the chats this app lists are in ~/.codex
-    const child = spawnFn('codex app-server', { shell: true, windowsHide: true, env: e, stdio: ['pipe', 'pipe', 'pipe'] }); // one string: no arguments for a shell to join
-    const finish = (out) => { if (done) return; done = true; clearTimeout(timer); try { child.kill(); } catch { /* gone */ } resolve(out); };
+    const child = spawnFn('codex app-server', { shell: true, windowsHide: true, ...GROUP, env: e, stdio: ['pipe', 'pipe', 'pipe'] }); // one string: no arguments for a shell to join
+    const finish = (out) => { if (done) return; done = true; clearTimeout(timer); endChild(child); resolve(out); };
     const timer = setTimeout(() => finish({ error: 'Codex did not answer in time' }), timeoutMs);
     const send = (m) => { try { child.stdin.write(JSON.stringify(m) + '\n'); } catch { /* closed */ } };
     child.on('error', (err) => finish({ error: 'Could not start codex: ' + err.message }));
