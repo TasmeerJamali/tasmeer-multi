@@ -32,6 +32,8 @@ const handlers = {}; // the window's calls by channel name: IPC on the desktop, 
 const handle = (name, fn) => { handlers[name] = fn; };
 const atStart = []; // work that waits for start(): the timers and the Antigravity service
 const every = (fn, ms) => atStart.push(() => setInterval(fn, ms));
+// Claude in Chrome: the desktop's setting. A server has no Chrome of the person's, so its runs go without it.
+const chromeOn = () => hubOpts.where !== 'server' && prefs.chrome !== false;
 const prefsFile = () => path.join(root(), 'prefs.json');
 const newId = () => crypto.randomBytes(6).toString('hex');
 
@@ -104,7 +106,7 @@ function pushAccounts() {
   for (const a of list) { const s = sig(a.usage); if (!s) continue; const twin = list.find((b) => b !== a && b.engine === a.engine && sig(b.usage) === s && Math.abs(b.usage.at - a.usage.at) < 15 * 60000); if (twin) a.sameAs = twin.label; }
   send('accounts', { accounts: list });
 }
-function pushOrg() { send('org', { meta: prefs.meta, folders: prefs.folders, pinOrder: prefs.pinOrder, listOrder: prefs.listOrder || null, theme: prefs.theme, readAloud: !!prefs.readAloud, chrome: prefs.chrome !== false, sideWidth: prefs.sideWidth || 300, sideHidden: !!prefs.sideHidden }); }
+function pushOrg() { send('org', { meta: prefs.meta, folders: prefs.folders, pinOrder: prefs.pinOrder, listOrder: prefs.listOrder || null, theme: prefs.theme, readAloud: !!prefs.readAloud, chrome: chromeOn(), sideWidth: prefs.sideWidth || 300, sideHidden: !!prefs.sideHidden }); }
 let wasActive = new Set(); let lastPushed = '';
 function markRead(key) { if (prefs.unread && prefs.unread[key]) { delete prefs.unread[key]; savePrefs(); pushSessions(); } }
 function pushSessions() {
@@ -576,8 +578,10 @@ handle('chat-menu', (_e, key) => {
     { type: 'separator' },
     { label: 'Export as Markdown...', click: () => exportChat(key) },
     { label: 'Copy chat id', copy: s.id },
-    { label: 'Show history file', click: () => host.reveal(s.file) },
-    { label: 'Open folder it runs in', enabled: !!s.cwd && fs.existsSync(s.cwd), click: () => host.openPath(s.cwd) },
+    ...(host.caps.files ? [ // Explorer actions: only where the files are on the screen's own machine
+      { label: 'Show history file', click: () => host.reveal(s.file) },
+      { label: 'Open folder it runs in', enabled: !!s.cwd && fs.existsSync(s.cwd), click: () => host.openPath(s.cwd) },
+    ] : []),
     { type: 'separator' },
     { label: 'Delete permanently...', click: () => deleteChat(key) },
   ]);
@@ -772,7 +776,7 @@ function startRun(key, prompt, opts = {}) {
   if (mx) { const head = mixed.catchUp(mx, acct.engine, usDate); if (head) sendPrompt = head + '\n\n' + prompt; }
   // Browsers (Nov 30, 2026): once one of the user's own browsers is plugged in, Claude runs drop Claude in Chrome
   // and every Claude or GPT chat follows its own globe switch (src/browsers/policy.js).
-  const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: prefs.chrome !== false });
+  const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: chromeOn() });
   chat.chrome = bset.chrome; chat.browserTools = bset.tools; chat.effort = p.effort || '';
   // A live Claude process of this chat (it outlives its turn while helpers work): the message goes into it when
   // it was started with these same settings; with other settings it waits for the process to end (the helpers
@@ -1413,7 +1417,7 @@ handle('account-menu', (_e, id) => {
     { label: label(a), enabled: false },
     { type: 'separator' },
     { label: a.main ? 'Sign in again (your normal login)' : 'Sign in...', click: () => { host.signIn(a); watchSignIn(a); } },
-    { label: 'Open its folder', enabled: !a.main, click: () => host.openPath(engine.accountDir(root(), a)) },
+    ...(host.caps.files ? [{ label: 'Open its folder', enabled: !a.main, click: () => host.openPath(engine.accountDir(root(), a)) }] : []),
     { type: 'separator' },
     { label: 'Remove...', enabled: !a.main, click: () => removeAccount(a) },
   ]);
@@ -1457,7 +1461,15 @@ function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun
 function closing() { if (!started) return; for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
 function shutdown() { if (stopped) return; stopped = true; stopAllProcs(); killProcsNow(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
-function resync() { throw new Error('not yet'); }
+// A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
+function resync(key) {
+  pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', commands);
+  lastPushed = ''; pushSessions();
+  if (updateReady) send('update', { ready: true, waiting: restartWhenIdle });
+  for (const k of Object.keys(prefs.queue || {})) if (queueOf(k).length) pushQueue(k);
+  for (const k of runs.keys()) pushLive(k);
+  if (key === 'new' || (key && sessions.some((s) => s.key === key))) openChat(key);
+}
 function createAppHub({ root: dir, host: h, opts = {} }) {
   if (created) throw new Error('one hub per process');
   created = true; rootDir = dir; host = h; hubOpts = { ...hubOpts, ...opts };
