@@ -38,3 +38,32 @@ jobs:
           test/server-signin.test.cjs
           test/server-folders.test.cjs
           test/server-cli.test.cjs
+  # the one-line install, from the checkout, in a fresh Ubuntu container on both processors: no systemd, no
+  # Tailscale (CI has neither); then the server must answer on 127.0.0.1
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    container: ubuntu:24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install
+        env:
+          TM_APP_DIR: ${{ github.workspace }}
+          TM_SKIP_SYSTEMD: '1'
+          TM_SKIP_TAILSCALE: '1'
+        run: sh server/install.sh
+      - name: The server answers
+        run: |
+          export PATH="$HOME/.tasmeer-multi/node/bin:$HOME/.tasmeer-multi/cli/bin:$PATH"
+          node server/cli.js start &
+          for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:7878/api/health; then exit 0; fi; sleep 1; done
+          exit 1
+  shellcheck:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: shellcheck server/install.sh
