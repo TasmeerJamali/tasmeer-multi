@@ -96,6 +96,21 @@ test('a Claude question is answered from the phone', async () => {
   } finally { await srv.stop(); }
 });
 
+test('adding an account from the phone: the sign-in sheet gets the link, and a pasted code signs it in', async () => {
+  const srv = await startTestServer({ env: { TM_LOGIN_FAKE: path.join(__dirname, 'fixtures', 'fake-login.cjs'), TM_LOGIN_FAKE_DIR: path.join(__dirname, 'fixtures', 'signin'), FAKE_LOGIN_PASTE: '1' } });
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init');
+    const added = await c.call('add-account', { engine: 'claude', name: 'Second' });
+    assert.equal(added.ok, true);
+    const link = await c.waitFor((m) => m.t === 'host' && m.kind === 'signin' && m.d.step === 'link' && m.d.paste, 8000, 'the sign-in link');
+    assert.equal(new URL(link.d.url).host, 'claude.ai');
+    assert.equal((await c.call('signin-code', link.d.flow, 'GOOD#STATE')).v, true);
+    await c.waitFor((m) => m.t === 'host' && m.kind === 'signin' && m.d.step === 'done', 8000, 'signed in');
+    await c.waitFor(isEv('accounts', (d) => d.accounts.some((a) => a.id === added.v && a.signedIn)), 8000, 'the account shown signed in');
+  } finally { await srv.stop(); }
+});
+
 test('a menu becomes a sheet, and its tap runs the item', async () => {
   const srv = await startTestServer();
   try {
