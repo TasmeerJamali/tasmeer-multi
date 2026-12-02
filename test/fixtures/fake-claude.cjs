@@ -52,7 +52,32 @@ function onUser(text) {
     }, HELPER_MS);
     return;
   }
+  if (text.includes('[STEP]')) return step(text);
   say('ANSWER ' + text.replace(/\[[A-Z]+\]/g, '').trim()); result('ANSWER');
+}
+// [STEP]: a Bash step of TM_FAKE_STEP_MS (default 400). Messages that come in meanwhile wait in a queue, as in
+// Claude Code 2.1.331 (Dec 2, 2026): at the step's end each queued item is echoed with isReplay, in queue order,
+// and a background task's notice is queued and echoed the same way as a message you sent ([NOTICE]: one is queued
+// half-way through the step; [NOTICE-FIRST]: right at its start). [LATE]: the turn ends with only the notice
+// taken; the messages left in the queue are answered as a next turn of the same process.
+const STEP_MS = Number(process.env.TM_FAKE_STEP_MS) || 400;
+const NOTICE = '<task-notification>\n<task-id>bg1</task-id>\n<status>completed</status>\n<summary>Monitor event: "watch" fired</summary>\n</task-notification>';
+let stepping = false; const queued = [];
+function step(text) {
+  stepping = true;
+  msgStart();
+  out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'tool_use', id: 'toolu_step', name: 'Bash', input: { command: 'sleep 1' } }] } });
+  if (text.includes('[NOTICE-FIRST]')) queued.push(NOTICE);
+  if (text.includes('[NOTICE]')) setTimeout(() => queued.push(NOTICE), STEP_MS / 2);
+  setTimeout(() => {
+    out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_step', content: 'done' }] } });
+    stepping = false;
+    const late = text.includes('[LATE]');
+    const now = late ? queued.filter((q) => q === NOTICE) : queued.slice();
+    for (const q of now) { queued.splice(queued.indexOf(q), 1); echo(q); }
+    say('STEP DONE' + now.filter((q) => q !== NOTICE).map((q) => ', ' + q).join('')); result('STEP DONE');
+    if (late && queued.length) { const rest = queued.splice(0); setTimeout(() => { sys('init', { cwd: process.cwd(), model: 'fake' }); for (const q of rest) echo(q); say('ANSWER ' + rest.join(' + ')); result('ANSWER'); }, 30); }
+  }, STEP_MS);
 }
 
 let buf = '';
@@ -62,7 +87,10 @@ process.stdin.on('data', (d) => {
     const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
     let m; try { m = JSON.parse(line); } catch { continue; }
     if (m.type === 'control_request' && m.request && m.request.subtype === 'interrupt') { process.exit(0); }
-    else if (m.type === 'user') onUser(typeof m.message.content === 'string' ? m.message.content : JSON.stringify(m.message.content));
+    else if (m.type === 'user') {
+      const text = typeof m.message.content === 'string' ? m.message.content : JSON.stringify(m.message.content);
+      if (stepping) queued.push(text); else onUser(text);
+    }
   }
 });
 process.stdin.on('end', () => { ended = true; maybeExit(); });

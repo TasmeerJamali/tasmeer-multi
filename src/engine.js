@@ -279,12 +279,16 @@ function runOnce(root, { acct, chat, prompt }, on) {
   else child.stdin.end(prompt);
 
   let buf = ''; let errText = ''; let finished = false; let partial = ''; let thinking = '';
-  // Messages sent into the running reply, and how many Claude has taken (each is echoed when taken; the
-  // first echo is the run's own message). Tested Nov 25, 2026, Claude Code 2.1.331: a message written while
+  // Messages sent into the running reply ("Send now") and which ones Claude has taken: each is echoed when taken.
+  // Tested Nov 25, 2026, Claude Code 2.1.331: a message written while
   // a step runs is read at the next step, inside the same reply; one written while Claude writes its last
   // words waits, and Claude answers it as a next turn in the same process. So the run ends only when
   // every message sent into it has been taken and answered.
-  let says = 0; let taken = 0; let echoes = 0;
+  // Dec 2, 2026: Claude Code echoes every queued item it takes, not only ours: a background task's notice queued
+  // while a step runs comes back with isReplay too ("<task-notification>..."). So each message sent here waits in
+  // this list until the echo of THAT message comes back; any other echo is not one of ours.
+  const sentHere = [];
+  const echoText = (c) => String(typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x && x.type === 'text').map((x) => x.text).join('\n') : '').replace(/\r\n/g, '\n').trim();
   const taskEvent = (m) => {
     const ev = { kind: 'task', id: m.task_id };
     if (m.tool_use_id != null) ev.toolUseId = m.tool_use_id;
@@ -312,7 +316,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
       emit({ kind: 'session', id: m.session_id });
       if (idle) { // a turn Claude started by itself (a helper's notice): init only ever comes for the main conversation
         idle = false; finished = false; clearTimeout(graceTimer);
-        partial = ''; thinking = ''; says = 0; taken = 0; echoes = 1; // no message of ours opens this turn
+        partial = ''; thinking = ''; // no message of ours opens this turn
         emit({ kind: 'wake' });
       }
     } else if (m.type === 'system' && m.subtype === 'background_tasks_changed') {
@@ -339,7 +343,8 @@ function runOnce(root, { acct, chat, prompt }, on) {
         if (c.type === 'tool_use') emit({ kind: 'tool', name: c.name, detail: toolDetail(c.input), id: c.id || '', sub });
       }
     } else if (m.type === 'user' && m.isReplay) { // Claude took a message from this app
-      echoes += 1; if (echoes > 1) { taken += 1; emit({ kind: 'said' }); }
+      const t = echoText(m.message && m.message.content); const i = sentHere.indexOf(t);
+      if (i >= 0) { sentHere.splice(i, 1); emit({ kind: 'said', text: t }); } // a notice, or the message that opened the turn: not ours to mark
     } else if (m.type === 'user') { // results coming back: a step finished
       const sub = m.parent_tool_use_id || null; const content = m.message?.content;
       if (Array.isArray(content)) for (const c of content) if (c && c.type === 'tool_result') emit({ kind: 'tool-done', id: c.tool_use_id || '', sub });
@@ -352,7 +357,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     } else if (m.type === 'control_cancel_request') {
       emit({ kind: 'ask-cancel', id: m.request_id });
     } else if (m.type === 'result') {
-      if (taken < says && !m.is_error) { emit({ kind: 'turn-end' }); return; } // a message sent late is answered next, in this same run
+      if (sentHere.length && !m.is_error) { emit({ kind: 'turn-end' }); return; } // a message sent late is answered next, in this same run
       const keepOpen = !m.is_error && !stopping; // keep input open: helpers may still work, or a follow-up may come
       idle = keepOpen; // set before `done` goes out, so the app sees canTake() when it handles the end of the turn
       finish({ error: m.is_error ? (m.result || m.subtype) : null, cost: m.total_cost_usd });
@@ -389,7 +394,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     // { behavior: 'deny', message }.
     answer: (id, response) => twoWay && write({ type: 'control_response', response: { subtype: 'success', request_id: id, response } }),
     // A message into the reply that is running now (Claude only): false when it can no longer take one.
-    say: twoWay ? (text) => { if (finished || inputEnded) return false; const ok = write({ type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null }); if (ok) says += 1; return ok; } : undefined,
+    say: twoWay ? (text) => { if (finished || inputEnded) return false; const ok = write({ type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null }); if (ok) sentHere.push(echoText(String(text))); return ok; } : undefined,
     // Claude only: can the next message go into this live process (input open, waiting between turns)?
     canTake: () => twoWay && child.exitCode === null && child.signalCode === null && !inputEnded && idle && child.stdin.writable,
     next: twoWay ? (text, on2) => {
@@ -397,7 +402,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
       // write first: only when the process took the message does the turn state and the listener change
       if (!write({ type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null })) return false;
       emit = on2; idle = false; finished = false; clearTimeout(graceTimer);
-      partial = ''; thinking = ''; says = 0; taken = 0; echoes = 0;
+      partial = ''; thinking = '';
       return true;
     } : undefined,
     _stdin: child.stdin, // tests only: break the pipe
