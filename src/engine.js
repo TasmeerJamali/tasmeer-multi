@@ -589,6 +589,7 @@ function probeCommands(root, acct) {
   return new Promise((resolve) => {
     prepare(root, acct);
     const child = spawn('claude', ['-p', '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--model', 'haiku'], { cwd: HOME, env: envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
+    child.stdin.on('error', () => {}); // the CLI is missing or ended at once: writing to it must not crash the app (EPIPE)
     let buf = ''; let done = false;
     const finish = (v) => { if (done) return; done = true; if (child.exitCode === null) killTree(child.pid); resolve(v); };
     child.stdout.on('data', (d) => {
@@ -669,6 +670,7 @@ function probeUsage(root, acct) {
     if (!isSignedIn(root, acct)) return resolve({ error: 'not signed in' });
     prepare(root, acct);
     const child = spawn('claude', ['-p', '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--effort', 'low'], { cwd: HOME, env: envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
+    child.stdin.on('error', () => {}); // the CLI is missing or ended at once: writing to it must not crash the app (EPIPE)
     let buf = ''; let done = false; let errText = ''; let resultText = null;
     child.stderr.on('data', (d) => { errText = (errText + d.toString('utf8')).slice(-2000); });
     const finish = (v) => { if (done) return; done = true; if (child.exitCode === null) killTree(child.pid); resolve(v); };
@@ -708,6 +710,7 @@ function codexLimits(root, acct, { timeoutMs = 30000 } = {}) {
   return new Promise((resolve) => {
     let done = false; let buf = '';
     const child = spawn('codex', ['app-server'], { shell: true, windowsHide: true, ...GROUP, env: envFor(root, acct), stdio: ['pipe', 'pipe', 'pipe'] });
+    child.stdin.on('error', () => {}); // Codex is missing or ended at once: writing to it must not crash the app (EPIPE)
     const finish = (out) => { if (done) return; done = true; clearTimeout(timer); endChild(child); resolve(out); };
     const timer = setTimeout(() => finish({ error: 'Codex did not answer the usage check in time' }), timeoutMs);
     const send = (m) => { try { child.stdin.write(JSON.stringify(m) + '\n'); } catch { /* closed */ } };

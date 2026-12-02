@@ -156,6 +156,7 @@ function codexThread(method, params, { timeoutMs = 30000, spawnFn = spawn, env }
     let done = false; let buf = '';
     const e = { ...(env || process.env) }; delete e.CODEX_HOME; // the chats this app lists are in ~/.codex
     const child = spawnFn('codex app-server', { shell: true, windowsHide: true, ...GROUP, env: e, stdio: ['pipe', 'pipe', 'pipe'] }); // one string: no arguments for a shell to join
+    if (child.stdin && child.stdin.on) child.stdin.on('error', () => {}); // Codex is missing or ended at once: no unhandled EPIPE
     const finish = (out) => { if (done) return; done = true; clearTimeout(timer); endChild(child); resolve(out); };
     const timer = setTimeout(() => finish({ error: 'Codex did not answer in time' }), timeoutMs);
     const send = (m) => { try { child.stdin.write(JSON.stringify(m) + '\n'); } catch { /* closed */ } };
