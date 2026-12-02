@@ -1,0 +1,42 @@
+name: signin-live
+# Whenever the pinned CLIs or the sign-in code change: each CLI's own login, run over plain pipes as the server runs
+# it, still shows its link or device code (what the Dec 3, 2026 spike found), so signing in from the phone keeps
+# working. Nobody signs in: each login is stopped once its link shows.
+on:
+  pull_request:
+    paths:
+      - server/pins.json
+      - server/signin.js
+      - test/signin-live.test.cjs
+      - .github/workflows/signin-live.yml
+permissions:
+  contents: read
+jobs:
+  live:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.14.0
+      - run: npm ci --omit=dev
+      - name: The pinned CLIs
+        run: |
+          pin() { node -p "require('./server/pins.json')['$1']"; }
+          npm i -g "@anthropic-ai/claude-code@$(pin claudeCode)" "@openai/codex@$(pin codex)"
+          case "$(uname -m)" in x86_64) a=amd64 ;; aarch64) a=arm64 ;; esac
+          v="$(pin gh)"
+          curl -fsSLO "https://github.com/cli/cli/releases/download/v$v/gh_${v}_linux_${a}.tar.gz"
+          curl -fsSLO "https://github.com/cli/cli/releases/download/v$v/gh_${v}_checksums.txt"
+          grep " gh_${v}_linux_${a}.tar.gz\$" "gh_${v}_checksums.txt" | sha256sum -c -
+          tar -xzf "gh_${v}_linux_${a}.tar.gz"
+          sudo install "gh_${v}_linux_${a}/bin/gh" /usr/local/bin/gh
+      - name: Each sign-in shows its link
+        env:
+          TM_LIVE_SIGNIN: '1'
+        run: node --test --test-concurrency=1 test/signin-live.test.cjs

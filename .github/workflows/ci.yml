@@ -56,10 +56,29 @@ jobs:
           TM_SKIP_SYSTEMD: '1'
           TM_SKIP_TAILSCALE: '1'
         run: sh server/install.sh
+      - name: Install again, piped as curl | sh does (an update in place)
+        env:
+          TM_APP_DIR: ${{ github.workspace }}
+          TM_SKIP_SYSTEMD: '1'
+          TM_SKIP_TAILSCALE: '1'
+        run: cat server/install.sh | sh
+      - name: The command it installed works
+        run: '"$HOME/.local/bin/tasmeer-multi-server" status'
+      - name: Install a release from a repo twice (built beside the running app, then swapped in)
+        env:
+          TM_SKIP_SYSTEMD: '1'
+          TM_SKIP_TAILSCALE: '1'
+        run: |
+          git config --global --add safe.directory '*'
+          git -C "$GITHUB_WORKSPACE" branch -f ci-release HEAD
+          TM_REPO="$GITHUB_WORKSPACE" TM_REF=ci-release sh server/install.sh
+          TM_REPO="$GITHUB_WORKSPACE" TM_REF=ci-release sh server/install.sh
+          test -f "$HOME/.tasmeer-multi/app/server/cli.js"
+          test -d "$HOME/.tasmeer-multi/app-prev"
+          test ! -e "$HOME/.tasmeer-multi/app-next"
       - name: The server answers
         run: |
-          export PATH="$HOME/.tasmeer-multi/node/bin:$HOME/.tasmeer-multi/cli/bin:$PATH"
-          node server/cli.js start &
+          "$HOME/.local/bin/tasmeer-multi-server" start &
           for i in $(seq 1 30); do if curl -fsS http://127.0.0.1:7878/api/health; then exit 0; fi; sleep 1; done
           exit 1
   shellcheck:

@@ -54,7 +54,7 @@ function exportCmd(args) {
   const out = path.resolve(opt(args, '--out') || path.join(os.homedir(), `tasmeer-multi-export-${day}.tar.gz`));
   exportArchive({ home: os.homedir(), dataDir: dataDir(), out });
   console.log(`Wrote ${out} (${Math.round(fs.statSync(out).size / 1024)} KB): the chats and settings, no sign-ins.`);
-  console.log(`To copy it to your computer: scp ${os.userInfo().username}@<this server>:${out} .`);
+  console.log(`To copy it to your computer: scp ${os.userInfo().username}@<this server>:${out} .   Then delete it from the server.`);
 }
 
 const pins = () => JSON.parse(fs.readFileSync(path.join(__dirname, 'pins.json'), 'utf8'));
@@ -84,27 +84,26 @@ function status() {
   }
 }
 
+// The newest release tag (v1.2.3, never a pre-release like v1.3.0-rc1), or null when there is none yet.
+function newestTag() {
+  const repo = process.env.TM_REPO || String(require('../package.json').repository.url || '').replace(/^git\+/, '');
+  try {
+    const tags = execFileSync('git', ['ls-remote', '--tags', '--refs', repo, 'v*'], { encoding: 'utf8', timeout: 30000, stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\n').map((l) => l.replace(/^.*refs\/tags\//, '').trim()).filter((v) => /^v\d+\.\d+\.\d+$/.test(v));
+    const num = (v) => v.slice(1).split('.').map(Number);
+    tags.sort((a, b) => { const x = num(a); const y = num(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+    return tags.pop() || null;
+  } catch { return null; }
+}
+// An update is the installer again, for the chosen release: it builds the new app beside the old one and swaps
+// only once it is ready, installs any Node or CLI version the new pins name, and restarts the service.
 function update(args) {
-  const app = path.resolve(__dirname, '..'); const dry = flag(args, '--dry-run');
-  const run = (cmd, a, cwd = app) => { console.log((dry ? 'would run: ' : 'running: ') + [cmd, ...a].join(' ')); if (!dry) { const r = spawnSync(cmd, a, { cwd, stdio: 'inherit', shell: process.platform === 'win32' }); if (r.status !== 0) throw new Error(`${cmd} failed`); } };
-  const before = pins();
-  if (fs.existsSync(path.join(app, '.git'))) {
-    run('git', ['fetch', '--tags', '--force', 'origin']);
-    let ref = 'origin/main';
-    if (!flag(args, '--main')) { try { ref = execFileSync('git', ['tag', '-l', 'v*', '--sort=-v:refname'], { cwd: app, encoding: 'utf8' }).split('\n').filter(Boolean)[0] || ref; } catch { /* no tags yet */ } }
-    run('git', ['checkout', '--detach', ref]);
-    run('npm', ['ci', '--omit=dev']);
-  } else {
-    const repo = String(require('../package.json').repository.url || '').replace(/^.*github\.com\//, '').replace(/\.git$/, '');
-    run('npm', ['i', '-g', `github:${repo}${flag(args, '--main') ? '' : '#semver:*'}`]); // the newest release tag, or main
-  }
-  const after = dry ? before : pins();
-  const cli = path.join(os.homedir(), '.tasmeer-multi', 'cli');
-  const changed = [['claudeCode', '@anthropic-ai/claude-code'], ['codex', '@openai/codex']].filter(([k]) => before[k] !== after[k]);
-  if (changed.length) run('npm', ['i', '-g', '--prefix', cli, ...changed.map(([k, pkg]) => `${pkg}@${after[k]}`)], os.homedir());
-  if (before.gh !== after.gh) console.log(`The GitHub CLI pin moved to ${after.gh}: run server/install.sh again to update it.`);
-  if (!process.env.TM_SKIP_SYSTEMD) run('sudo', ['systemctl', 'restart', 'tasmeer-multi'], os.homedir());
-  console.log(dry ? 'Dry run: nothing changed.' : 'Updated. Phones pick up the new version the next time they open.');
+  const installer = path.join(path.resolve(__dirname, '..'), 'server', 'install.sh');
+  const ref = flag(args, '--main') ? 'main' : (newestTag() || 'main');
+  console.log((flag(args, '--dry-run') ? 'would run: ' : 'running: ') + `TM_REF=${ref} sh ${installer}`);
+  if (flag(args, '--dry-run')) { console.log('Dry run: nothing changed.'); return; }
+  const r = spawnSync('sh', [installer], { env: { ...process.env, TM_REF: ref }, stdio: 'inherit' });
+  process.exitCode = r.status || 0;
 }
 
 async function main(argv) {

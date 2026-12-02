@@ -44,7 +44,8 @@ WantedBy=multi-user.target
 
 test('setup --dry-run prints every step in order and changes nothing', () => {
   const { home, out } = run(['setup', '--dry-run', '--tz', 'UTC']);
-  const steps = ['sudo tee /etc/systemd/system/tasmeer-multi.service', 'sudo systemctl daemon-reload', 'sudo systemctl enable --now tasmeer-multi'];
+  // enable, then restart: a service that already runs picks up an update (re-running the installer)
+  const steps = ['sudo tee /etc/systemd/system/tasmeer-multi.service', 'sudo systemctl daemon-reload', 'sudo systemctl enable tasmeer-multi', 'sudo systemctl restart tasmeer-multi'];
   let at = -1; for (const s of steps) { const i = out.indexOf(s); assert.ok(i > at, 'in order: ' + s + '\n' + out); at = i; }
   assert.match(out, /ExecStart=.*server[\\/]cli\.js start/);
   assert.match(out, /Tailscale/);
@@ -81,6 +82,13 @@ test('export holds the chats and settings and leaves every sign-in out', { skip:
   const list = execFileSync('tar', ['-tzf', out], { encoding: 'utf8' });
   for (const want of ['one.jsonl', 'prefs.json', 'rollout.jsonl', 'abc.json']) assert.ok(list.includes(want), 'holds ' + want + '\n' + list);
   for (const never of ['credentials', 'auth.json', 'devices.json', 'pairing.json', 'accounts/']) assert.ok(!list.includes(never), 'leaves out ' + never + '\n' + list);
+  assert.equal(fs.statSync(out).mode & 0o777, 0o600, 'only the owner can read the backup');
+});
+
+test('update runs the installer for the chosen release (it keeps the old app until the new one is ready)', () => {
+  const { out, code } = run(['update', '--main', '--dry-run'], { TM_SKIP_SYSTEMD: '1' });
+  assert.equal(code, undefined, out);
+  assert.match(out, /would run: TM_REF=main sh .*install\.sh/);
 });
 
 test('status without a service says so, and never throws', () => {

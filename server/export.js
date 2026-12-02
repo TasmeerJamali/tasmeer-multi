@@ -17,6 +17,7 @@ function exportArchive({ home, dataDir, out }) {
   if (!want.length) throw new Error('Nothing to export yet.');
   const rel = (p) => path.relative(home, p).split(path.sep).join('/');
   execFileSync('tar', ['-czf', out, '-C', home, ...NEVER.map((e) => '--exclude=' + e), ...want.map(rel)], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  try { fs.chmodSync(out, 0o600); } catch { /* Windows */ } // every chat is in it: the owner's eyes only
   return { out, parts: want.map(rel) };
 }
 

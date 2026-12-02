@@ -50,7 +50,9 @@ function setup({ dryRun = false, tz, port = 7878, dataDir, pair }) {
     step('sudo tee /etc/systemd/system/tasmeer-multi.service', () => sh('sudo', ['tee', '/etc/systemd/system/tasmeer-multi.service'], unit));
     if (dryRun) say('\n' + unit);
     step('sudo systemctl daemon-reload', () => sh('sudo', ['systemctl', 'daemon-reload']));
-    step('sudo systemctl enable --now tasmeer-multi', () => sh('sudo', ['systemctl', 'enable', '--now', 'tasmeer-multi']));
+    step('sudo systemctl enable tasmeer-multi', () => sh('sudo', ['systemctl', 'enable', 'tasmeer-multi']));
+    // restart, not just start: re-running the installer (an update) must bring the new version up
+    step('sudo systemctl restart tasmeer-multi', () => sh('sudo', ['systemctl', 'restart', 'tasmeer-multi']));
   }
   if (process.env.TM_SKIP_TAILSCALE) say('Tailscale: skipped (TM_SKIP_TAILSCALE)');
   else {

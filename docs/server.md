@@ -26,13 +26,13 @@ It puts everything in `~/.tasmeer-multi`:
 - the app (the newest release);
 - Claude Code, Codex and the GitHub CLI, at the versions the app was tested with (`server/pins.json`).
 
-Every download is checked against its publisher's checksum. Then it runs `tasmeer-multi-server setup`, which:
+Every download is checked against the checksum list published with it, which catches a broken or swapped download (it is not a signature check). It also installs the command `tasmeer-multi-server` in `~/.local/bin`: open a new terminal to use it by name. Then it runs `tasmeer-multi-server setup`, which:
 
 - installs a service that starts on boot and comes back after a crash or an update;
 - puts Tailscale in front of it;
 - prints your first pairing code.
 
-Run the same line again any time: it updates in place.
+Run the same line again any time to update. It builds the new version beside the running one, swaps it in only once it is ready (a failed update leaves the running app as it was), installs any new Node.js or CLI version the release names, and restarts the service.
 
 To see what setup would do without changing anything: `tasmeer-multi-server setup --dry-run`.
 
@@ -86,8 +86,8 @@ device code.
 | Command | What it does |
 |---|---|
 | `tasmeer-multi-server status` | the service, the address, devices, accounts, CLI versions |
-| `tasmeer-multi-server update` | the newest release (`--main` for the latest code), then a restart; phones pick up the new version on their next open |
-| `tasmeer-multi-server export` | one file with your chats and settings, never a sign-in; copy it to your computer with `scp` |
+| `tasmeer-multi-server update` | the same as running the install line again, for the newest release (`--main` for the latest code); phones pick up the new version on their next open |
+| `tasmeer-multi-server export` | one file with your chats and settings, never a sign-in, readable only by you; copy it to your computer with `scp`, then delete it from the server |
 | `tasmeer-multi-server pair` | a new pairing code |
 | `tasmeer-multi-server devices` | the paired devices; `devices remove <id>` unpairs one |
 
@@ -100,6 +100,8 @@ device code.
 - Each device proves its key on every connection; twenty failed proofs shut proofs for a minute.
 - Your phone never receives a sign-in, an `.env` file or another device's key.
 - One device acts at a time: if you open the app on a second device, the first one says so and offers "Use here".
+- A paired device can do anything a chat can do, and chats run as your user on the server: they can read what
+  your user can read. Pair only your own devices, and remove a lost one at once (`devices remove`, or Settings).
 
 ## Not on the server yet
 
@@ -119,8 +121,8 @@ A Docker image is not provided yet.
 ```sh
 sudo systemctl disable --now tasmeer-multi
 sudo rm /etc/systemd/system/tasmeer-multi.service
-sudo tailscale serve reset
-rm -rf ~/.tasmeer-multi
+sudo tailscale serve --https=443 off
+rm -rf ~/.tasmeer-multi ~/.local/bin/tasmeer-multi-server
 ```
 
 Your chats stay in `~/.claude` and `~/.codex` until you remove them too.
