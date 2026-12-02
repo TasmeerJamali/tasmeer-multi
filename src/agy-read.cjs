@@ -28,6 +28,17 @@ function strings(buf, path = '', out = [], depth = 0) {
   return out;
 }
 const first = (ss, path) => (ss.find(([p]) => p === path) || [])[1];
+// The model of the latest reply: each model call leaves a gen_metadata row naming the model by Antigravity's code
+// (MODEL_PLACEHOLDER_M427 = "Gemini 4 Carbon (High)" in its model list). Newest row first.
+function lastModel(db) {
+  try {
+    for (const r of db.prepare('select data from gen_metadata order by idx desc limit 50').all()) {
+      const m = Buffer.from(r.data).toString('latin1').match(/MODEL_PLACEHOLDER_M[0-9]+/);
+      if (m) return m[0];
+    }
+  } catch { /* an older chat file */ }
+  return '';
+}
 
 // step_type 14 = your message (.19.2), 15 = model reply (.20.1), tool steps carry .5.4.2 (tool name) + .5.4.3 (JSON args)
 // Antigravity voice chats: your spoken words and the voice assistant's lines arrive inside
@@ -106,19 +117,6 @@ try {
       } catch (e) { out.push({ file: f, error: String(e.message || e) }); }
     }
     process.stdout.write(JSON.stringify(out));
-  } else if (cmd === 'models') {
-    const count = {};
-    for (const f of files) {
-      try {
-        const db = open(f);
-        for (const r of db.prepare('select data from gen_metadata').all()) {
-          const b = Buffer.from(r.data).toString('latin1');
-          for (const m of b.match(/gemini-[0-9][a-z0-9.]*(-[a-z]+){1,3}/g) || []) count[m] = (count[m] || 0) + 1;
-        }
-        db.close();
-      } catch { /* skip */ }
-    }
-    process.stdout.write(JSON.stringify(count));
   } else if (cmd === 'summaries') {
     // Antigravity's own list: names, running state, sub-chats, folders.
     const db = open(files[0]); const out = {};
@@ -128,7 +126,7 @@ try {
     db.close();
     process.stdout.write(JSON.stringify(out));
   } else if (cmd === 'items') {
-    const db = open(files[0]); const r = itemsOf(db); db.close();
+    const db = open(files[0]); const r = itemsOf(db); r.model = lastModel(db); db.close();
     process.stdout.write(JSON.stringify(r));
   }
 } catch (e) { process.stdout.write(JSON.stringify({ error: String(e.message || e) })); }

@@ -1008,6 +1008,7 @@ function renderHead() {
   // in a mixed chat, the model of whichever engine wrote last (a Codex reply carries it in its "who")
   const lastModel = cur ? [...cur.items].reverse().map((i) => (cur.engine === 'mixed' && i.who ? (i.who.model ? { model: i.who.model } : null) : i.model && i.model !== '<synthetic>' ? i : null)).find(Boolean) : null;
   const ran = $('#ran'); ran.hidden = !lastModel;
+  if (cur && cur.engine === 'antigravity') { renderModels(acctById(prefs && prefs.accountId)); if (window.syncDropdowns) window.syncDropdowns(); } // its locked picker names the model of the last reply
   if (lastModel) { ran.textContent = 'last reply: ' + niceModel(lastModel.model) + (lastModel.effort ? ', ' + lastModel.effort : ''); ran.title = 'Read from the chat file: ' + lastModel.model + (lastModel.effort ? ', effort ' + lastModel.effort : ''); }
   const isNew = isNewChat();
   const welcome = isNew && !lives.new;
@@ -1092,8 +1093,18 @@ $('#mode').addEventListener('change', (e) => M.setPrefs(key(), { mode: e.target.
 $('#model').addEventListener('change', (e) => M.setPrefs(key(), { model: e.target.value }));
 // The model list comes from the picked account itself, so it is always that login's current models.
 function renderModels(acct) {
-  const sel = $('#model'); sel.textContent = '';
+  const sel = $('#model'); sel.textContent = ''; sel.disabled = false;
   const info = acct?.models || { default: '', options: [] };
+  // A Gemini chat keeps the model it started with: Antigravity takes a model only when a chat starts. Show the
+  // model that wrote its last reply (read from the chat file), and lock the picker.
+  if (acct?.engine === 'antigravity' && !isNewChat()) {
+    const last = cur && [...(cur.items || [])].reverse().find((i) => i.role === 'assistant' && i.model);
+    const name = last ? last.model : 'Model it started with';
+    const o = el('option', null, name); o.value = prefs?.model || ''; o.dataset.short = name; sel.append(o);
+    sel.value = o.value; sel.disabled = true;
+    sel.closest('label').title = 'A Gemini chat keeps the model it started with: Antigravity takes a model only when a chat starts. Start a new chat for another model.';
+    return;
+  }
   const def = info.options.find((o) => o.value === info.default);
   const defName = info.defaultLabel || (def ? def.label : niceModel(info.default));
   const d = el('option', null, info.default ? `${defName} (default)` : 'Default model'); d.value = ''; d.dataset.short = info.default ? defName : 'Model'; sel.append(d);

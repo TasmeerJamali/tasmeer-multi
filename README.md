@@ -115,7 +115,10 @@ attachments by paste or drop, voice typing, read-aloud, and dark and light theme
 - [Node.js](https://nodejs.org/) 20 or newer
 - At least one of: [Claude Code](https://docs.anthropic.com/en/docs/claude-code) (`claude`) or the
   [Codex CLI](https://github.com/openai/codex) (`codex`), installed and signed in.
-  Gemini chats and usage need Google's Antigravity installed and running.
+  Gemini chats need Google's Antigravity installed and signed in once. It does not have to be open: when
+  it is not running, the app starts Antigravity's local service on its own, hidden (no Antigravity window),
+  and stops it after 10 minutes with nothing at work. Gemini usage shows while that service or Antigravity runs.
+  The Gemini model picker is Antigravity's own list, with its names; a Gemini chat keeps the model it started with.
 
 ## Install and run
 

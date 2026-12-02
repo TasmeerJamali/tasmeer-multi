@@ -525,7 +525,8 @@ function accountEmail(root, acct) {
 // Claude: the built-in Opus / Sonnet / Haiku plus any extra ones Claude Code cached for this account (e.g. Fable).
 // Codex: the list Codex cached for this account's plan (models_cache.json), and the default in config.toml.
 function accountModels(root, acct, seenModels = []) {
-  if (acct.engine === 'antigravity') return { default: '', defaultLabel: 'Antigravity default', options: require('./agy').models() };
+  // Antigravity: its own model list and default, as Antigravity names them (read from its local service, kept on disk).
+  if (acct.engine === 'antigravity') { const agy = require('./agy'); const d = agy.defaultModel(); return { default: d ? d.value : '', defaultLabel: d ? d.label : 'Antigravity default', options: agy.models() }; }
   if (acct.engine === 'claude') {
     const cj = readJson(claudeJsonFor(root, acct)) || {};
     const settings = readJson(path.join(acct.main ? MAIN.claude : accountDir(root, acct), 'settings.json')) || {};
