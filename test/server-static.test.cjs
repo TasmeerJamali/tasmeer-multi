@@ -105,3 +105,43 @@ test('a bad Host header gets 400', async () => {
     }
   } finally { srv.close(); }
 });
+
+// ---------- the installable app (Task 11): the real manifest, icons and service worker ----------
+const pngWidth = (buf) => buf.readUInt32BE(16); // IHDR width
+function getBuf(port, p) {
+  return new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port, path: p, headers: { Host: `127.0.0.1:${port}` } }, (res) => {
+      const parts = []; res.on('data', (d) => parts.push(d)); res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) }));
+    }).on('error', reject);
+  });
+}
+
+test('serves the real manifest: standalone, the right colours, the four icons', async () => {
+  const { srv, port } = await serve(REAL_SRC);
+  try {
+    const r = await getBuf(port, '/manifest.webmanifest');
+    assert.equal(r.status, 200);
+    assert.match(r.headers['content-type'], /application\/manifest\+json/);
+    const m = JSON.parse(r.body.toString('utf8'));
+    assert.equal(m.name, 'Tasmeer Multi'); assert.equal(m.short_name, 'Multi');
+    assert.equal(m.start_url, '/'); assert.equal(m.scope, '/'); assert.equal(m.display, 'standalone');
+    assert.equal(m.background_color, '#070709'); assert.equal(m.theme_color, '#070709');
+    assert.deepEqual(m.icons.map((i) => [i.src, i.sizes, i.purpose || 'any']), [
+      ['/net/icons/icon-192.png', '192x192', 'any'], ['/net/icons/icon-512.png', '512x512', 'any'], ['/net/icons/maskable-512.png', '512x512', 'maskable']]);
+  } finally { srv.close(); }
+});
+
+test('serves the icons at their sizes, and the service worker from the top', async () => {
+  const { srv, port } = await serve(REAL_SRC);
+  try {
+    for (const [p, w] of [['/net/icons/icon-192.png', 192], ['/net/icons/icon-512.png', 512], ['/net/icons/maskable-512.png', 512], ['/net/icons/apple-touch-icon.png', 180]]) {
+      const r = await getBuf(port, p);
+      assert.equal(r.status, 200, p); assert.match(r.headers['content-type'], /image\/png/, p);
+      assert.equal(pngWidth(r.body), w, p);
+    }
+    const sw = await getBuf(port, '/sw.js?v=1.0.0');
+    assert.equal(sw.status, 200); assert.equal(sw.headers['cache-control'], 'no-store');
+    assert.match(sw.body.toString('utf8'), /tm-ui-/);
+    assert.equal((await getBuf(port, '/net/sw.js')).status, 404, 'only from the top, where its scope is the whole site');
+  } finally { srv.close(); }
+});
