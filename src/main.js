@@ -854,7 +854,10 @@ function onRunEvent(entry, ev) {
   }
   if (ev.kind === 'ask-cancel') { askSlot(entry).claudeDone(ev.id); return; }
   if (ev.kind === 'done') { finishRun(entry, ev); return; }
-  if (ev.kind === 'said') { const m = (live.said || []).find((x) => !x.taken); if (m) m.taken = true; pushLive(entry.key); return; } // Claude took a message sent into this reply
+  if (ev.kind === 'said') { // Claude took a message sent into this reply: that very message (the engine matched its echo)
+    const said = live.said || []; const same = (t) => String(t || '').replace(/\r\n/g, '\n').trim() === String(ev.text || '').trim();
+    const m = said.find((x) => !x.taken && same(x.text)) || said.find((x) => !x.taken); if (m) m.taken = true; pushLive(entry.key); return;
+  }
   if (ev.kind === 'turn-end') { live.phase = 'thinking'; pushLive(entry.key); return; } // it answered; a message sent late comes next
   if (ev.kind === 'thinking') { live.phase = 'thinking'; live.thinking = String(ev.text || ''); pushLiveSoon(entry); return; }
   if (ev.kind === 'text') {
@@ -918,7 +921,7 @@ function wakeRun(old) {
   const key = renamed.get(old.key) || old.key;
   if (!info || !h || !h.rebind || info.handle !== h || runs.has(key)) return;
   const o = old.live;
-  const live = { user: '', text: '', thinking: '', phase: 'thinking', prep: '', account: o.account, engine: o.engine, error: null, suggest: null, startedAt: Date.now(), step: null, running: [], sub: null, steps: 0, subSteps: 0, said: [], from: null };
+  const live = { user: '', text: '', thinking: '', phase: 'thinking', prep: '', account: o.account, engine: o.engine, error: null, suggest: null, startedAt: Date.now(), step: null, running: [], sub: null, steps: 0, subSteps: 0, said: (o.said || []).filter((x) => !x.taken), /* a message still waiting carries over */ from: null };
   const entry = { live, handle: h, key, acct: old.acct, p: old.p, cwd: old.cwd, from: null, reportBack: false, hop: 0, message: '', reply: '', waiters: [], done: false, proc: info, helpers: old.helpers, token: old.token, mcpFile: old.mcpFile };
   if (old.mixed) {
     const mx = mixed.get(old.mixed.id);
