@@ -10,7 +10,17 @@ const { createAppHub } = require('../src/hub');
 const { createStatic } = require('./static');
 const { createAuth } = require('./auth');
 const { createRpc } = require('./rpc');
-const { createServerHost } = require('./host');
+const { createServerHost, okFolder } = require('./host');
+
+// What a phone may set (the desktop's own window never needs these checks): a folder inside the home folder, one
+// of the three modes, and no attached files (phase 1: the phone sends none, so a path never comes from it).
+const MODES = new Set(['ask', 'edit', 'full']);
+function cleanPrefs(patch) {
+  const p = { ...(patch && typeof patch === 'object' ? patch : {}) };
+  if ('cwd' in p && !okFolder(p.cwd)) delete p.cwd;
+  if ('mode' in p && !MODES.has(p.mode)) delete p.mode;
+  return p;
+}
 
 const ROOT = path.join(__dirname, '..');
 
@@ -40,6 +50,9 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
   hub = createAppHub({ root: dataDir, host, opts: { where: 'server', browsers: false } });
   rpc.attach(hub);
   rpc.method('server-info', () => ({ build, hostname: os.hostname(), port: srv.address() && srv.address().port }));
+  rpc.method('set-prefs', (_c, key, patch) => hub.handlers['set-prefs'](null, key, cleanPrefs(patch)));
+  rpc.method('send', (_c, key, text) => hub.handlers.send(null, key, text, []));
+  rpc.method('send-now', (_c, key, text) => hub.handlers['send-now'](null, key, text, []));
   hub.start();
   hub.handlers.init(); // the usage checks and timers start with the server, not with the first phone
 
@@ -49,6 +62,8 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
       const url = new URL(req.url, 'http://local');
       if (url.pathname === '/api/health' && req.method === 'GET') { sendJson(res, 200, { ok: true, build }); return; }
       if (url.pathname === '/api/pair' && req.method === 'POST') {
+        // JSON only: a page on another site cannot send JSON here without asking first (which this server never allows)
+        if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) { sendJson(res, 415, { error: 'json only' }); return; }
         let body = {}; try { body = JSON.parse(await readBody(req)); } catch { sendJson(res, 400, { error: 'bad request' }); return; }
         const r = auth.pair(body.code, body.name);
         if (r.error) { sendJson(res, 403, { error: r.error }); return; }
