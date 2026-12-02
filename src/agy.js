@@ -17,7 +17,7 @@ const APP_EXE = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Antigravi
 const LS_EXE = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Antigravity', 'resources', 'bin', 'language_server.exe');
 const READER = path.join(__dirname, 'agy-read.cjs');
 
-const installed = () => fs.existsSync(CONV_DIR) || fs.existsSync(APP_EXE);
+const installed = () => process.platform === 'win32' && (fs.existsSync(CONV_DIR) || fs.existsSync(APP_EXE)); // the Antigravity app is Windows-only here
 
 // ---------- reading (system Node has the SQLite reader; Electron's Node does not) ----------
 function nodeExe() { return process.env.TM_NODE || 'node'; }

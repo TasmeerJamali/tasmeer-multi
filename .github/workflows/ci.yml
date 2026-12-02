@@ -1,0 +1,31 @@
+name: ci
+# The engine and the server on Linux (x64 and arm64), for every pull request. The desktop app's own checks
+# (Electron, the window checks) run on Windows before each merge.
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.14.0
+      - run: npm ci --omit=dev
+      - name: Unit tests
+        run: >-
+          node --test --test-timeout=30000
+          test/kill-tree.test.cjs
+          test/platform-guards.test.cjs
+          test/engine-sendnow.test.cjs
+          test/engine-background.test.cjs
+          test/procs.test.cjs
+          test/start-decision.test.cjs
+          test/stopped-turn.test.cjs
