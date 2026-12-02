@@ -69,6 +69,9 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
   hub = createAppHub({ root: dataDir, host, opts: { where: 'server', browsers: false } });
   rpc.attach(hub);
   signinsRef = signins;
+  // a device taking over (back from the browser, or a reloaded page) sees each sign-in still running again, and
+  // how a recent one ended
+  rpc.onActive(() => { for (const u of signins.current()) rpc.tell('signin', { ...u, replay: true }); });
   rpc.method('signin-code', (_c, flow, code) => signins.code(flow, code));
   rpc.method('signin-cancel', (_c, flow) => signins.cancel(flow));
   rpc.method('gh-sign-in', () => signins.start({ kind: 'gh', label: 'GitHub' }));

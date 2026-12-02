@@ -45,13 +45,20 @@ function lastError(text) {
 function createSignIns({ emit, command, loginFile = () => null, who = () => null, afterDone = () => {}, timeoutMs = TEN_MIN }) {
   const flows = new Map();     // flow id -> its state
   const byAccount = new Map(); // "kind:account" -> flow id (one at a time)
+  const finals = new Map();    // flow id -> { u, at }: how it ended, kept 10 minutes for a phone that was away
 
   function end(f, update) {
     if (f.done) return; f.done = true;
     clearTimeout(f.timer);
     if (f.proc.exitCode === null) killTree(f.proc.pid);
     flows.delete(f.flow); if (byAccount.get(f.slot) === f.flow) byAccount.delete(f.slot);
-    if (update) emit({ flow: f.flow, kind: f.kind, label: f.label, ...update });
+    if (update) { const u = { flow: f.flow, kind: f.kind, label: f.label, ...update }; finals.set(f.flow, { u, at: Date.now() }); emit(u); }
+  }
+  // What a device coming back (or a reloaded page) needs: each running sign-in's last step, and how the ones of
+  // the last 10 minutes ended (the phone shows an ending only for a sheet it still has open). A cancel leaves none.
+  function current() {
+    for (const [id, x] of finals) if (Date.now() - x.at > TEN_MIN) finals.delete(id);
+    return [...[...flows.values()].filter((f) => f.last).map((f) => f.last), ...[...finals.values()].map((x) => x.u)];
   }
 
   function start({ kind, account = null, label = '' }) {
@@ -69,7 +76,8 @@ function createSignIns({ emit, command, loginFile = () => null, who = () => null
       const sig = JSON.stringify(p);
       if (!f.done && sig !== f.said && (p.url || p.code)) {
         f.said = sig;
-        emit({ flow, kind, label: f.label, step: 'link', url: p.url, code: p.code, paste: p.wantsPaste ? true : undefined });
+        f.last = { flow, kind, label: f.label, step: 'link', url: p.url, code: p.code, paste: p.wantsPaste ? true : undefined };
+        emit(f.last);
       }
     };
     proc.stdout.on('data', take); proc.stderr.on('data', take);
@@ -96,7 +104,7 @@ function createSignIns({ emit, command, loginFile = () => null, who = () => null
   function cancel(flow) { const f = flows.get(String(flow)); if (!f) return false; end(f, null); return true; }
   const stopAll = () => { for (const f of [...flows.values()]) end(f, null); };
 
-  return { start, code, cancel, stopAll };
+  return { start, code, cancel, stopAll, current };
 }
 
 module.exports = { parseLogin, lastError, createSignIns, HOSTS };
