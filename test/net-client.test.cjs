@@ -77,8 +77,10 @@ test('send while offline keeps the draft; the bar goes when the server is back',
     await page.waitForSelector('.tm-offline', { timeout: 5000 });
     await page.fill('#input', 'keep me');
     await page.press('#input', 'Enter');
+    await page.fill('#input', 'new words'); // typed while the send waits for the link
     await sleep(11000);
-    assert.equal(await page.inputValue('#input'), 'keep me');
+    assert.equal(await page.inputValue('#input'), 'keep me\n\nnew words', 'the message is back, above what was typed since');
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('.tm-toast')].some((t) => /back in the box/.test(t.textContent))));
     back = await startTestServer({ reuse: srv, port });
     await page.waitForSelector('.tm-offline', { state: 'detached', timeout: 12000 });
   } finally { await ctx.close(); if (back) await back.stop(); }
@@ -159,5 +161,181 @@ test('a new build offers a reload', { skip: !E2E && 'set TM_E2E=1' }, async () =
     });
     await page.reload();
     await page.waitForFunction(() => [...document.querySelectorAll('.tm-toast')].some((t) => /updated/.test(t.textContent) && /Reload/.test(t.textContent)), null, { timeout: 8000 });
+  } finally { await ctx.close(); await srv.stop(); }
+});
+
+// ---------- review fixes (Dec 3, 2026) ----------
+const hasKey = (page) => page.evaluate(() => new Promise((resolve) => {
+  const r = indexedDB.open('tm', 1);
+  r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').get('device'); q.onsuccess = () => resolve(!!q.result); q.onerror = () => resolve(false); };
+  r.onerror = () => resolve(false);
+}));
+async function until(fn, ms, what) { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return; await sleep(100); } throw new Error('timed out: ' + what); }
+
+test('a proof that arrives too late does not unpair the phone: it tries again and stays paired', { skip: !E2E && 'set TM_E2E=1' }, async () => {
+  const srv = await startTestServer({ env: { TM_PROOF_MS: '1500' } });
+  const { ctx, page } = await phone(srv);
+  try {
+    await pairIn(page, srv);
+    let conns = 0;
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      conns += 1; const mine = conns;
+      const server = ws.connectToServer();
+      ws.onMessage((msg) => { if (mine === 1 && /"t":"auth"/.test(String(msg))) return; server.send(msg); }); // the first proof never arrives
+      server.onMessage((msg) => ws.send(msg));
+    });
+    await page.reload();
+    await until(async () => conns >= 2 || await page.evaluate(() => !!document.querySelector('.tm-pair')), 20000, 'a second try or the pairing screen');
+    assert.equal(await page.evaluate(() => !!document.querySelector('.tm-pair')), false, 'not asked to pair again');
+    await page.waitForSelector('.tm-offline', { state: 'detached', timeout: 10000 });
+    assert.equal(await hasKey(page), true, 'the key is kept');
+  } finally { await ctx.close(); await srv.stop(); }
+});
+
+test('a server refusing every proof for a while does not unpair the phone', { skip: !E2E && 'set TM_E2E=1' }, async () => {
+  const srv = await startTestServer();
+  const { ctx, page } = await phone(srv);
+  try {
+    await pairIn(page, srv);
+    const other = await srv.pair('someone else');
+    for (let i = 0; i < 20; i += 1) { const c = await srv.client({ device: other, badKey: true }); await until(() => c.closed != null, 5000, 'a refused proof'); }
+    await page.reload();
+    await sleep(4000);
+    assert.equal(await page.evaluate(() => !!document.querySelector('.tm-pair')), false, 'not asked to pair again');
+    assert.equal(await hasKey(page), true, 'the key is kept');
+  } finally { await ctx.close(); await srv.stop(); }
+});
+
+test('a dead link is noticed when the phone comes back online, and a message then goes through', { skip: !E2E && 'set TM_E2E=1' }, async () => {
+  const argvFile = path.join(os.tmpdir(), 'tm-net-wake-' + Date.now() + '.jsonl');
+  const srv = await startTestServer({ env: { TM_FAKE_ARGV_FILE: argvFile } });
+  const { ctx, page, errors } = await phone(srv);
+  try {
+    let conns = 0; let frozen = false;
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      conns += 1; const mine = conns;
+      const server = ws.connectToServer();
+      ws.onMessage((msg) => { if (frozen && mine === 1) return; server.send(msg); }); // the first link goes silent both ways, still open
+      server.onMessage((msg) => { if (frozen && mine === 1) return; ws.send(msg); });
+    });
+    await page.reload();
+    await pairIn(page, srv);
+    await openChat(page);
+    frozen = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await until(() => conns >= 2, 6000, 'a new link after the silent one');
+    await page.waitForSelector('.tm-offline', { state: 'detached', timeout: 8000 });
+    await page.fill('#input', 'after the wake'); await page.press('#input', 'Enter');
+    await until(() => fs.existsSync(argvFile) && fs.readFileSync(argvFile, 'utf8').trim().length > 0, 10000, 'the run to start');
+    assert.equal(await page.inputValue('#input'), '');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); await srv.stop(); }
+});
+
+test('the sign-in sheet stays open across a dropped link, and the sign-in is not cancelled', { skip: !E2E && 'set TM_E2E=1' }, async () => {
+  const srv = await startTestServer();
+  const { ctx, page, errors } = await phone(srv);
+  try {
+    let pageWs = null; let conns = 0; const calls = [];
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      conns += 1; pageWs = ws;
+      const server = ws.connectToServer();
+      ws.onMessage((msg) => { const m = JSON.parse(String(msg)); if (m.t === 'call') calls.push(m.m); server.send(msg); });
+      server.onMessage((msg) => ws.send(msg));
+    });
+    await page.reload();
+    await pairIn(page, srv);
+    pageWs.send(JSON.stringify({ t: 'host', id: 9001, kind: 'signin', d: { flow: 'f1', label: 'Claude', step: 'link', url: 'https://example.com/login', code: 'ABCD-EFGH' } }));
+    await page.waitForSelector('.tm-layer:not(.leaving) .tm-sheet[aria-label="Sign in"]', { timeout: 5000 });
+    pageWs.close({ code: 4000, reason: 'test drop' });
+    await until(() => conns >= 2, 8000, 'the link back');
+    await page.waitForSelector('.tm-offline', { state: 'detached', timeout: 8000 });
+    await sleep(1000);
+    assert.equal(await page.evaluate(() => !!document.querySelector('.tm-layer:not(.leaving) .tm-sheet[aria-label="Sign in"]')), true, 'the sheet is still open');
+    assert.ok(!calls.includes('signin-cancel'), 'the sign-in was not cancelled');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); await srv.stop(); }
+});
+
+test('a send that fails after you left its chat is kept as that chat\'s draft', { skip: !E2E && 'set TM_E2E=1' }, async () => {
+  const srv = await startTestServer();
+  const { ctx, page } = await phone(srv);
+  try {
+    let pageWs = null; let sendId = null; let newShown = false;
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      pageWs = ws;
+      const server = ws.connectToServer();
+      ws.onMessage((msg) => { const m = JSON.parse(String(msg)); if (m.t === 'call' && m.m === 'send') { sendId = m.id; return; } server.send(msg); }); // held: the answer comes later
+      server.onMessage((msg) => { const m = JSON.parse(String(msg)); if (m.t === 'ev' && m.ch === 'view' && m.d && m.d.key === 'new') newShown = true; ws.send(msg); });
+    });
+    await page.reload();
+    await pairIn(page, srv);
+    await openChat(page);
+    await page.fill('#input', 'keep me'); await page.press('#input', 'Enter');
+    await until(() => sendId != null, 5000, 'the send');
+    await page.evaluate(() => window.dispatchEvent(new Event('tm-back')));
+    await page.click('#new');
+    await until(() => newShown, 8000, 'the new chat');
+    await sleep(300);
+    pageWs.send(JSON.stringify({ t: 'ret', id: sendId, ok: false, e: 'the server said no' }));
+    await page.waitForFunction(() => [...document.querySelectorAll('.tm-toast')].some((t) => /Could not send/.test(t.textContent)), null, { timeout: 5000 });
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('.tm-toast')].some((t) => /draft/i.test(t.textContent))), 'the toast says where the words went');
+    await page.evaluate(() => window.dispatchEvent(new Event('tm-back')));
+    await page.waitForSelector(`#chats .chat[data-key="${CHAT}"] .draft-mark`, { timeout: 5000 });
+    await openChat(page);
+    await page.waitForFunction(() => document.querySelector('#input').value === 'keep me', null, { timeout: 8000 });
+  } finally { await ctx.close(); await srv.stop(); }
+});
+
+test('a removed device forgets the chat list it kept', { skip: !E2E && 'set TM_E2E=1' }, async () => {
+  const srv = await startTestServer();
+  const { ctx, page } = await phone(srv);
+  try {
+    await pairIn(page, srv);
+    await sleep(1500); // the snapshot is written a second after the last change
+    assert.ok(await page.evaluate(() => !!localStorage.getItem('tm.snapshot.v1')), 'a snapshot to begin with');
+    await page.evaluate(async () => { try { const me = (await window.multi.devices()).find((d) => d.current); await window.multi.deviceRemove(me.id); } catch { /* the link closes as it answers */ } });
+    await page.waitForSelector('.tm-pair', { timeout: 10000 });
+    await sleep(1500); // a late snapshot write must not bring it back
+    assert.equal(await page.evaluate(() => localStorage.getItem('tm.snapshot.v1')), null, 'the kept list is gone');
+  } finally { await ctx.close(); await srv.stop(); }
+});
+
+test('sign-ins told again on coming back: a running one reopens, an old ending stays quiet, a code being typed is kept', { skip: !E2E && 'set TM_E2E=1' }, async () => {
+  const srv = await startTestServer();
+  const { ctx, page, errors } = await phone(srv);
+  try {
+    let pageWs = null; const calls = [];
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      pageWs = ws;
+      const server = ws.connectToServer();
+      ws.onMessage((msg) => { const m = JSON.parse(String(msg)); if (m.t === 'call') calls.push(m.m); server.send(msg); });
+      server.onMessage((msg) => ws.send(msg));
+    });
+    await page.reload();
+    await pairIn(page, srv);
+    const tell =(d) => pageWs.send(JSON.stringify({ t: 'host', id: 9100 + Math.floor(Math.random() * 100), kind: 'signin', d }));
+    const sheet = '.tm-layer:not(.leaving) .tm-sheet[aria-label="Sign in"]';
+    tell({ flow: 'old', kind: 'codex', label: 'Work', step: 'done', message: 'Signed in as someone', replay: true });
+    await sleep(800);
+    assert.equal(await page.evaluate((s) => !!document.querySelector(s), sheet), false, 'an ending already past does not pop up');
+    const link = { flow: 'f2', kind: 'claude', label: 'Second', step: 'link', url: 'https://claude.ai/oauth/authorize?x=1', paste: true };
+    tell({ ...link, replay: true });
+    await page.waitForSelector(sheet, { timeout: 5000 });
+    await page.fill(`${sheet} .tm-paste input`, 'half typed');
+    tell({ ...link, replay: true }); // told again after another drop: the same step
+    await sleep(500);
+    assert.equal(await page.inputValue(`${sheet} .tm-paste input`), 'half typed', 'the code being typed is kept');
+    tell({ flow: 'f2', kind: 'claude', label: 'Second', step: 'done', message: 'Signed in.', replay: true });
+    await page.waitForSelector(`${sheet} .tm-ok`, { timeout: 5000 });
+    await page.waitForSelector(sheet, { state: 'detached', timeout: 5000 });
+    // two sign-ins running: the one on screen stays, and is not cancelled by the other one told again
+    tell({ flow: 'f3', kind: 'gh', label: 'GitHub', step: 'link', url: 'https://github.com/login/device', code: 'ABCD-EFGH' });
+    await page.waitForSelector(sheet, { timeout: 5000 });
+    tell({ flow: 'f4', kind: 'codex', label: 'Work', step: 'link', url: 'https://auth.openai.com/codex/device', code: 'WXYZ-1234', replay: true });
+    await sleep(500);
+    assert.equal(await page.evaluate((s) => document.querySelector(s + ' .tm-bigcode code').textContent, sheet), 'ABCD-EFGH', 'the GitHub sign-in is still on screen');
+    assert.ok(!calls.includes('signin-cancel'), 'nothing was cancelled');
+    assert.deepEqual(errors, []);
   } finally { await ctx.close(); await srv.stop(); }
 });

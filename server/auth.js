@@ -78,23 +78,29 @@ function createAuth({ dataDir, now = Date.now }) {
     return nonce;
   }
 
-  function verify(deviceId, nonce, sig) {
+  // 'ok', or why not: 'locked' (too many failed proofs: try later), 'stale' (the challenge expired or was never
+  // given: try again), 'unknown' (no such device: removed or never paired), 'bad' (the key does not match).
+  // Only 'unknown' and 'bad' mean the device's key is no good; the others must never unpair a device.
+  function check(deviceId, nonce, sig) {
     const exp = nonces.get(String(nonce));
     nonces.delete(String(nonce)); // usable once, whatever the answer
-    if (now() < proofShutUntil) return false;
+    if (now() < proofShutUntil) return 'locked';
     const dev = devicesNow().find((d) => d.id === deviceId);
-    let ok = false;
-    if (exp && exp >= now() && dev && typeof sig === 'string') {
+    let why = 'ok';
+    if (!exp || exp < now()) why = 'stale';
+    else if (!dev) why = 'unknown';
+    else {
       const want = crypto.createHmac('sha256', Buffer.from(dev.key, 'base64url')).update('tm-auth-1\n' + nonce + '\n' + deviceId).digest();
-      let got = null; try { got = Buffer.from(sig, 'base64url'); } catch { got = null; }
-      ok = !!got && got.length === want.length && crypto.timingSafeEqual(got, want);
+      let got = null; try { got = typeof sig === 'string' ? Buffer.from(sig, 'base64url') : null; } catch { got = null; }
+      if (!got || got.length !== want.length || !crypto.timingSafeEqual(got, want)) why = 'bad';
     }
-    if (!ok) {
+    if (why !== 'ok') {
       proofFails = recent([...proofFails, now()]);
       if (proofFails.length >= PROOF_TRIES) { proofShutUntil = now() + PROOF_LOCK_MS; proofFails = []; }
     }
-    return ok;
+    return why;
   }
+  const verify = (deviceId, nonce, sig) => check(deviceId, nonce, sig) === 'ok';
 
   function touch(deviceId) {
     const list = devicesNow(); const d = list.find((x) => x.id === deviceId); if (!d) return;
@@ -110,7 +116,7 @@ function createAuth({ dataDir, now = Date.now }) {
   const has = (deviceId) => devicesNow().some((d) => d.id === deviceId);
   const onRemoved = (fn) => { removedFns.push(fn); };
 
-  return { newPairing, pair, challenge, verify, touch, devices, remove, has, onRemoved };
+  return { newPairing, pair, challenge, check, verify, touch, devices, remove, has, onRemoved };
 }
 
 module.exports = { createAuth, ALPHABET };

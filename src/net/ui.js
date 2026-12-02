@@ -20,8 +20,10 @@
     if (top) top.close(undefined, true);
     else window.dispatchEvent(new Event('tm-back'));
   });
-  function openLayer(root, onClose, { history: takesStep = true } = {}) {
-    const layer = { root, done: false };
+  // host: a question the server asked (a menu, a dialog, the folder picker); a dropped link or another device
+  // taking over closes those only (the server already took them as Cancel)
+  function openLayer(root, onClose, { history: takesStep = true, host = false } = {}) {
+    const layer = { root, done: false, host };
     if (takesStep) history.pushState({ tmLayer: true }, '');
     layer.close = (value, fromBack) => {
       if (layer.done) return; layer.done = true;
@@ -35,15 +37,15 @@
     doc.body.append(root);
     return layer;
   }
-  function closeAll() { for (const l of layers.slice().reverse()) l.close(undefined); }
+  function closeAll({ hostOnly = false } = {}) { for (const l of layers.slice().reverse()) if (!hostOnly || l.host) l.close(undefined); }
 
   // a sheet: rises from the bottom on a phone, a small floating panel on a wide screen
-  function sheetLayer(onClose, { label = '' } = {}) {
+  function sheetLayer(onClose, { label = '', host = false } = {}) {
     const root = el('div', 'tm-layer');
     const scrim = el('div', 'tm-scrim');
     const box = el('div', 'tm-sheet'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); if (label) box.setAttribute('aria-label', label);
     root.append(scrim, box);
-    const layer = openLayer(root, onClose);
+    const layer = openLayer(root, onClose, { host });
     scrim.onclick = () => layer.close(undefined);
     root.addEventListener('keydown', (e) => { if (e.key === 'Escape') layer.close(undefined); });
     return { layer, box };
@@ -57,9 +59,9 @@
 
   // ---------- a menu (the desktop's native menu) ----------
   // items: { id, label, type: 'separator'|'radio', checked, enabled, copy, sub }; resolves the tapped id
-  function sheet(items, { title } = {}) {
+  function sheet(items, { title, host = false } = {}) {
     return new Promise((resolve) => {
-      const { layer, box } = sheetLayer((v) => resolve(v === undefined ? null : v), { label: title || 'Menu' });
+      const { layer, box } = sheetLayer((v) => resolve(v === undefined ? null : v), { label: title || 'Menu', host });
       const show = (list, heading, back) => {
         box.replaceChildren(el('div', 'tm-grip'));
         if (heading) box.append(head(heading, { back, onBack: () => show(items, title, false) }));
@@ -90,7 +92,7 @@
   }
 
   // ---------- a question (the desktop's message box) ----------
-  function dialog({ type = 'info', message = '', detail = '', buttons = ['OK'], defaultId, cancelId } = {}) {
+  function dialog({ type = 'info', message = '', detail = '', buttons = ['OK'], defaultId, cancelId } = {}, { host = false } = {}) {
     return new Promise((resolve) => {
       const cancel = cancelId != null ? cancelId : 0;
       const root = el('div', 'tm-layer tm-center');
@@ -99,7 +101,7 @@
       card.append(el('h2', 'tm-title', message));
       if (detail) card.append(el('p', 'tm-detail', detail));
       const row = el('div', 'tm-actions' + (buttons.length > 2 ? ' stack' : ''));
-      const layer = openLayer(root, (v) => resolve(v === undefined ? cancel : v));
+      const layer = openLayer(root, (v) => resolve(v === undefined ? cancel : v), { host });
       buttons.forEach((label, i) => {
         const danger = /^(Delete|Remove|Delete permanently)/i.test(label) && i !== cancel;
         const primary = i === (defaultId != null ? defaultId : buttons.length - 1) && i !== cancel;
@@ -172,11 +174,20 @@
   // ---------- signing an account in: the link and code from the server's own CLI ----------
   let si = null; // { flow, layer, box }
   function signin(s) {
-    if (!si || si.flow !== s.flow || si.layer.done) {
+    // told again because this device came back (s.replay): an ending shows only on a sheet still open for it, and
+    // the step already on screen is not drawn again (a code half typed into it stays)
+    const open = si && si.flow === s.flow && !si.layer.done;
+    const sig = JSON.stringify([s.step, s.url, s.code, s.paste, s.message]);
+    if (s.replay && (s.step === 'done' || s.step === 'error') && !open) return;
+    if (s.replay && open && si.sig === sig) return;
+    if (s.replay && !open && si && !si.layer.done) return; // another sign-in's sheet is open: replacing it would cancel it
+    if (!open) {
       if (si && !si.layer.done) si.layer.close(undefined);
-      const { layer, box } = sheetLayer(() => { if (si && si.layer === layer) { if (!si.finished && M().signinCancel) M().signinCancel(s.flow); si = null; } }, { label: 'Sign in' });
+      // closed by the person (Cancel, back, a tap outside): the server stops that sign-in; a dropped link leaves it open
+      const { layer, box } = sheetLayer(() => { if (si && si.layer === layer) { if (!si.finished && M().signinCancel) Promise.resolve(M().signinCancel(s.flow)).catch(() => {}); si = null; } }, { label: 'Sign in' });
       si = { flow: s.flow, layer, box, finished: false };
     }
+    si.sig = sig;
     const { box } = si;
     box.replaceChildren(el('div', 'tm-grip'), head('Sign in'));
     const body = el('div', 'tm-body tm-steps');
@@ -203,7 +214,10 @@
         const f = el('form', 'tm-paste'); const inp = el('input', 'tm-field'); inp.placeholder = 'Paste the code it shows you'; inp.spellcheck = false; inp.autocomplete = 'off'; inp.setAttribute('autocapitalize', 'off');
         const go = btn('tm-act primary', 'Send', null, 'submit');
         f.append(inp, go);
-        f.onsubmit = (e) => { e.preventDefault(); const v = inp.value.trim(); if (!v) return; go.disabled = true; if (M().signinCode) M().signinCode(s.flow, v); };
+        f.onsubmit = (e) => {
+          e.preventDefault(); const v = inp.value.trim(); if (!v || !M().signinCode) return; go.disabled = true;
+          Promise.resolve(M().signinCode(s.flow, v)).catch(() => { go.disabled = false; toast('Not connected. Send the code again in a moment.'); });
+        };
         body.append(el('p', 'tm-detail', '2. It shows a code when you are done. Paste it here:'), f);
       }
       if (s.step === 'wait' || (!s.paste && s.code)) body.append(el('p', 'tm-wait', 'Waiting for the sign-in to finish...'));
@@ -215,9 +229,9 @@
 
   // ---------- folders on the server: where a new chat runs ----------
   let fold = null; // the open folders sheet
-  function folders(data) {
+  function folders(data, { host = false } = {}) {
     return new Promise((resolve) => {
-      const { layer, box } = sheetLayer((v) => { fold = null; resolve(v === undefined ? null : v); }, { label: 'Folders' });
+      const { layer, box } = sheetLayer((v) => { fold = null; resolve(v === undefined ? null : v); }, { label: 'Folders', host });
       fold = { layer, box, log: null };
       const draw = (d) => {
         box.replaceChildren(el('div', 'tm-grip'), head('Folder for this chat'));
@@ -303,7 +317,7 @@
   function inactive(on) {
     if (!on) { if (away) { const a = away; away = null; a.root.classList.add('leaving'); setTimeout(() => a.root.remove(), reduced() ? 0 : 200); } return Promise.resolve(); }
     if (away) return away.promise;
-    closeAll();
+    closeAll({ hostOnly: true }); // the rest waits under the card for "Use here"
     const root = el('div', 'tm-layer tm-center tm-away');
     const card = el('div', 'tm-dialog'); card.setAttribute('role', 'alertdialog');
     card.append(el('h2', 'tm-title', 'Open on another device'), el('p', 'tm-detail', 'Tasmeer Multi is in use on another of your devices. Use it here instead?'));

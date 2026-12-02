@@ -10,7 +10,7 @@ const { createAppHub } = require('../src/hub');
 const { createStatic } = require('./static');
 const { createAuth } = require('./auth');
 const { createRpc } = require('./rpc');
-const { createServerHost } = require('./host');
+const { createServerHost, okFolder } = require('./host');
 const { createSignIns, LOGIN_COMMANDS } = require('./signin');
 const { createFolders, ghStatus } = require('./folders');
 const engine = require('../src/engine');
@@ -31,6 +31,16 @@ function loginParts(root) {
   const who = (kind, a) => { if (kind === 'gh') return 'Signed in to GitHub.'; const e = engine.accountEmail(root, a); return e ? 'Signed in as ' + e : null; };
   const afterDone = (kind) => { if (kind === 'gh' && !process.env.TM_LOGIN_FAKE) execFile('gh', ['auth', 'setup-git'], { windowsHide: true }, () => {}); }; // git push over https uses it
   return { loginFile, command, who, afterDone };
+}
+
+// What a phone may set (the desktop's own window never needs these checks): a folder inside the home folder, one
+// of the three modes, and no attached files (phase 1: the phone sends none, so a path never comes from it).
+const MODES = new Set(['ask', 'edit', 'full']);
+function cleanPrefs(patch) {
+  const p = { ...(patch && typeof patch === 'object' ? patch : {}) };
+  if ('cwd' in p && !okFolder(p.cwd)) delete p.cwd;
+  if ('mode' in p && !MODES.has(p.mode)) delete p.mode;
+  return p;
 }
 
 const ROOT = path.join(__dirname, '..');
@@ -68,6 +78,9 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
   hub = createAppHub({ root: dataDir, host, opts: { where: 'server', browsers: false } });
   rpc.attach(hub);
   signinsRef = signins;
+  // a device taking over (back from the browser, or a reloaded page) sees each sign-in still running again, and
+  // how a recent one ended
+  rpc.onActive(() => { for (const u of signins.current()) rpc.tell('signin', { ...u, replay: true }); });
   rpc.method('signin-code', (_c, flow, code) => signins.code(flow, code));
   rpc.method('signin-cancel', (_c, flow) => signins.cancel(flow));
   rpc.method('gh-sign-in', () => signins.start({ kind: 'gh', label: 'GitHub' }));
@@ -76,6 +89,9 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
   rpc.method('folder-clone', (_c, url) => folders.clone(url, (line) => rpc.emit('folder-progress', { line })));
   rpc.method('gh-status', () => ghStatus());
   rpc.method('server-info', () => ({ build, hostname: os.hostname(), port: srv.address() && srv.address().port }));
+  rpc.method('set-prefs', (_c, key, patch) => hub.handlers['set-prefs'](null, key, cleanPrefs(patch)));
+  rpc.method('send', (_c, key, text) => hub.handlers.send(null, key, text, []));
+  rpc.method('send-now', (_c, key, text) => hub.handlers['send-now'](null, key, text, []));
   hub.start();
   hub.handlers.init(); // the usage checks and timers start with the server, not with the first phone
 
@@ -85,6 +101,8 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
       const url = new URL(req.url, 'http://local');
       if (url.pathname === '/api/health' && req.method === 'GET') { sendJson(res, 200, { ok: true, build }); return; }
       if (url.pathname === '/api/pair' && req.method === 'POST') {
+        // JSON only: a page on another site cannot send JSON here without asking first (which this server never allows)
+        if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) { sendJson(res, 415, { error: 'json only' }); return; }
         let body = {}; try { body = JSON.parse(await readBody(req)); } catch { sendJson(res, 400, { error: 'bad request' }); return; }
         const r = auth.pair(body.code, body.name);
         if (r.error) { sendJson(res, 403, { error: r.error }); return; }
