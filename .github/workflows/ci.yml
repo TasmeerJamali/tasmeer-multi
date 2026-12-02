@@ -69,10 +69,15 @@ jobs:
           TM_SKIP_SYSTEMD: '1'
           TM_SKIP_TAILSCALE: '1'
         run: |
+          # the checkout in this container is plain files (git came with the install above): a repo made from them
+          R=/tmp/tm-release; rm -rf "$R"; cp -r "$GITHUB_WORKSPACE" "$R"
           git config --global --add safe.directory '*'
-          git -C "$GITHUB_WORKSPACE" branch -f ci-release HEAD
-          TM_REPO="$GITHUB_WORKSPACE" TM_REF=ci-release sh server/install.sh
-          TM_REPO="$GITHUB_WORKSPACE" TM_REF=ci-release sh server/install.sh
+          git -C "$R" init -q
+          git -C "$R" add -A
+          git -C "$R" -c user.name=ci -c user.email=ci@example.invalid commit -q --allow-empty -m release
+          git -C "$R" branch -f ci-release HEAD
+          TM_REPO="$R" TM_REF=ci-release sh server/install.sh
+          TM_REPO="$R" TM_REF=ci-release sh server/install.sh
           test -f "$HOME/.tasmeer-multi/app/server/cli.js"
           test -d "$HOME/.tasmeer-multi/app-prev"
           test ! -e "$HOME/.tasmeer-multi/app-next"

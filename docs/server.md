@@ -98,10 +98,12 @@ device code.
 - A pairing code works once, for 10 minutes, and is stored only as a hash. Five wrong codes lock pairing for 15
   minutes.
 - Each device proves its key on every connection; twenty failed proofs shut proofs for a minute.
-- Your phone never receives a sign-in, an `.env` file or another device's key.
+- The app never sends your phone a sign-in, an `.env` file or another device's key.
 - One device acts at a time: if you open the app on a second device, the first one says so and offers "Use here".
-- A paired device can do anything a chat can do, and chats run as your user on the server: they can read what
-  your user can read. Pair only your own devices, and remove a lost one at once (`devices remove`, or Settings).
+- A paired device is as powerful as a terminal on the server. Chats run as your user, so a chat can read anything
+  your user can, including the accounts' sign-ins and the server's own data folder (with the other devices' keys),
+  and show it in the chat if asked to. Pair only your own devices, and remove a lost one at once
+  (`devices remove`, or Settings).
 
 ## Not on the server yet
 
