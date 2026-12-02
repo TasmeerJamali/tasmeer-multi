@@ -29,3 +29,5 @@ jobs:
           test/procs.test.cjs
           test/start-decision.test.cjs
           test/stopped-turn.test.cjs
+          test/hub-load.test.cjs
+          test/hub-server-mode.test.cjs
