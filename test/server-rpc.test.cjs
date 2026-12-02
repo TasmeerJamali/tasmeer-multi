@@ -1,0 +1,233 @@
+// The server's socket (Dec 3, 2026): a paired phone drives the app's brain over one WebSocket. Each case starts
+// a real server (server/main.js) in a child Node with the fake Claude Code and talks to it like the phone does.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { startTestServer, sleep } = require('./helpers/server.cjs');
+
+const CHAT = 'claude:0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+const chatFile = (srv) => path.join(srv.home, '.claude', 'projects', '-tmp-demo', '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.jsonl');
+const json = (x) => JSON.stringify(x);
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const isEv = (ch, pred = () => true) => (m) => m.t === 'ev' && m.ch === ch && pred(m.d);
+async function ready(c) { await c.waitFor((m) => m.t === 'ready', 8000, 'ready'); return c; }
+// a new chat from the phone: send, then open it when the app names it (the window does the same on 'select')
+async function newChat(c, text) {
+  await c.call('open', 'new');
+  const r = await c.call('send', 'new', text);
+  assert.equal(r.ok, true, json(r));
+  const sel = await c.waitFor(isEv('select'), 10000, 'the new chat named');
+  await c.call('open', sel.d);
+  return sel.d;
+}
+
+test('access: a wrong key, another origin and calls off the list are refused', async () => {
+  const srv = await startTestServer();
+  try {
+    const dev = await srv.pair();
+    const bad = await srv.client({ device: dev, badKey: true });
+    await bad.waitFor((m) => m.t === 'denied', 5000, 'denied');
+    await sleep(300); assert.equal(bad.closed, 4401);
+    await assert.rejects(srv.client({ device: dev, origin: 'https://evil.example' }), /refused: 403/);
+    const c = await ready(await srv.client({ device: dev }));
+    for (const m of ['open-file', 'reveal', 'reveal-file', 'browsers', 'save-attachment', 'open-external', 'no-such-call']) {
+      const r = await c.call(m, 'x'); assert.equal(r.ok, false, m); assert.equal(r.e, 'unknown call', m);
+    }
+    await c.close();
+  } finally { await srv.stop(); }
+});
+
+test('a paired phone opens a chat, sends, and gets the reply', async () => {
+  const srv = await startTestServer();
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    assert.equal((await c.call('init')).ok, true);
+    const key = await newChat(c, 'hello there');
+    await c.waitFor((m) => m.t === 'ev' && json(m.d).includes('ANSWER hello there'), 10000, 'the answer');
+    await c.waitFor(isEv('sessions', (d) => d.some((s) => s.key === key)), 10000, 'the chat in the list');
+    await c.close();
+  } finally { await srv.stop(); }
+});
+
+test('words arrive within 300 ms', async () => {
+  const srv = await startTestServer();
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init'); await c.call('open', 'new');
+    await c.call('send', 'new', '[STAMP] how fast');
+    const m = await c.waitFor((x) => x.t === 'ev' && x.ch === 'live' && x.d.live && /STAMP:\d+/.test(x.d.live.text || ''), 10000, 'the stamped words');
+    const lag = Date.now() - Number(m.d.live.text.match(/STAMP:(\d+)/)[1]);
+    assert.ok(lag < 300, `${lag} ms`);
+  } finally { await srv.stop(); }
+});
+
+test('Send now and Stop work from the phone', async () => {
+  const srv = await startTestServer({ env: { TM_FAKE_STEP_MS: '1500' } });
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init');
+    const key = await newChat(c, '[STEP] one');
+    await c.waitFor(isEv('live', (d) => d.key === key && d.live), 8000, 'the run');
+    assert.equal((await c.call('send-now', key, 'two')).ok, true);
+    await c.waitFor(isEv('live', (d) => d.key === key && d.live && (d.live.said || []).some((s) => s.text === 'two' && s.taken)), 10000, 'two taken by Claude');
+    await c.waitFor(isEv('live', (d) => d.key === key && !d.live), 10000, 'the run over');
+    assert.equal((await c.call('send', key, '[STEP] three')).ok, true);
+    await c.waitFor(isEv('live', (d) => d.key === key && d.live), 8000, 'the second run');
+    assert.equal((await c.call('stop', key)).ok, true);
+    await c.waitFor(isEv('live', (d) => d.key === key && !d.live), 6000, 'stopped');
+  } finally { await srv.stop(); }
+});
+
+test('Stop the step works from the phone', { skip: 'needs PR #172 (Stop the step) merged into the base' }, () => {});
+
+test('a Claude question is answered from the phone', async () => {
+  const srv = await startTestServer();
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init'); await c.call('open', 'new');
+    await c.call('send', 'new', '[ASK] colour');
+    const m = await c.waitFor(isEv('live', (d) => d.live && d.live.ask), 10000, 'the question');
+    const r = await c.call('answer', m.d.key, m.d.live.ask.id, { decision: 'allow', answers: { 'Pick one': 'Blue' } });
+    assert.equal(r.ok, true); assert.equal(r.v, true);
+    const sel = await c.waitFor(isEv('select'), 10000, 'the chat named');
+    await c.call('open', sel.d);
+    await c.waitFor((x) => x.t === 'ev' && json(x.d).includes('PICKED Blue'), 10000, 'the answer used');
+  } finally { await srv.stop(); }
+});
+
+test('a menu becomes a sheet, and its tap runs the item', async () => {
+  const srv = await startTestServer();
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init');
+    await c.waitFor(isEv('sessions', (d) => d.some((s) => s.key === CHAT)), 8000, 'the fixture chat');
+    await c.call('chat-menu', CHAT);
+    const menu = await c.waitFor((m) => m.t === 'host' && m.kind === 'menu', 5000, 'the menu');
+    const labels = menu.d.items.map((i) => i.label);
+    assert.ok(!labels.includes('Show history file') && !labels.includes('Open folder it runs in'), labels.join(' | '));
+    assert.deepEqual(menu.d.items.find((i) => i.label === 'Copy chat id').copy, '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d');
+    const pin = menu.d.items.find((i) => i.label === 'Pin to top');
+    c.send({ t: 'host-ret', id: menu.id, v: pin.id });
+    await c.waitFor(isEv('org', (d) => d.meta && d.meta[CHAT] && d.meta[CHAT].pin), 5000, 'the chat pinned');
+  } finally { await srv.stop(); }
+});
+
+test('delete asks first and deletes on the right button; export downloads the text', async () => {
+  const srv = await startTestServer();
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init');
+    await c.waitFor(isEv('sessions', (d) => d.some((s) => s.key === CHAT)), 8000, 'the fixture chat');
+    await c.call('export-chat', CHAT);
+    const dl = await c.waitFor((m) => m.t === 'host' && m.kind === 'download', 5000, 'the download');
+    assert.match(dl.d.name, /\.md$/); assert.match(dl.d.text, /Plan the garden shed build/);
+    const done = c.call('delete-chat', CHAT);
+    const q = await c.waitFor((m) => m.t === 'host' && m.kind === 'dialog', 5000, 'the question');
+    const del = q.d.buttons.findIndex((b) => /delete/i.test(b));
+    assert.ok(del > 0, json(q.d.buttons));
+    c.send({ t: 'host-ret', id: q.id, v: del });
+    await done;
+    assert.equal(fs.existsSync(chatFile(srv)), false);
+  } finally { await srv.stop(); }
+});
+
+test('a question left open resolves as Cancel when the phone drops, and a late answer does nothing', async () => {
+  const srv = await startTestServer();
+  try {
+    const dev = await srv.pair();
+    const c = await ready(await srv.client({ device: dev }));
+    await c.call('init');
+    await c.waitFor(isEv('sessions', (d) => d.some((s) => s.key === CHAT)), 8000, 'the fixture chat');
+    c.call('delete-chat', CHAT);
+    const q = await c.waitFor((m) => m.t === 'host' && m.kind === 'dialog', 5000, 'the question');
+    await c.close(); await sleep(400);
+    assert.equal(fs.existsSync(chatFile(srv)), true);
+    const c2 = await ready(await srv.client({ device: dev }));
+    c2.send({ t: 'host-ret', id: q.id, v: q.d.buttons.findIndex((b) => /delete/i.test(b)) });
+    await sleep(600);
+    assert.equal(fs.existsSync(chatFile(srv)), true);
+  } finally { await srv.stop(); }
+});
+
+test('the newest visible device takes over; a hidden one does not; focus takes it back', async () => {
+  const srv = await startTestServer();
+  try {
+    const a = await srv.client({ device: await srv.pair('A') });
+    assert.equal((await ready(a)).msgs.find((m) => m.t === 'ready').active, true);
+    const b = await srv.client({ device: await srv.pair('B') });
+    const rb = await b.waitFor((m) => m.t === 'ready', 8000, 'B ready');
+    assert.equal(rb.active, true);
+    await a.waitFor((m) => m.t === 'inactive', 5000, 'A told');
+    await b.waitFor(isEv('sessions'), 5000, 'B resynced');
+    assert.deepEqual(b.msgs.filter((m) => m.t === 'ev').slice(0, 5).map((m) => m.ch), ['accounts', 'org', 'collapsed', 'commands', 'sessions']);
+    const r = await a.call('init'); assert.equal(r.ok, false); assert.equal(r.e, 'inactive');
+    a.send({ t: 'focus' });
+    await a.waitFor((m) => m.t === 'ready' && m.active && a.msgs.indexOf(m) > 0, 5000, 'A active again');
+    await b.waitFor((m) => m.t === 'inactive', 5000, 'B told');
+    const h = await srv.client({ device: await srv.pair('hidden'), visible: false });
+    const rh = await h.waitFor((m) => m.t === 'ready', 8000, 'hidden ready');
+    assert.equal(rh.active, false);
+    assert.equal((await a.call('commands')).ok, true, 'A stays in charge');
+  } finally { await srv.stop(); }
+});
+
+test('reconnect gets a full resync with the run still going, and no duplicates', async () => {
+  const srv = await startTestServer({ env: { TM_FAKE_STEP_MS: '4000' } });
+  try {
+    const dev = await srv.pair();
+    const a = await ready(await srv.client({ device: dev }));
+    await a.call('init');
+    const key = await newChat(a, '[STEP] one');
+    await a.waitFor(isEv('live', (d) => d.key === key && d.live), 8000, 'the run');
+    await a.close();
+    const a2 = await ready(await srv.client({ device: dev, view: key }));
+    const run = await a2.waitFor(isEv('live', (d) => d.key === key && d.live), 8000, 'the run, after reconnecting');
+    assert.match(run.d.live.user || '', /one/, 'the running message shows while it works');
+    await a2.waitFor(isEv('view', (d) => d.key === key), 8000, 'the chat opened again');
+    await a2.waitFor(isEv('live', (d) => d.key === key && !d.live), 12000, 'the run over');
+    const from = a2.msgs.length; await a2.call('open', key);
+    const view = await a2.waitFor((m) => a2.msgs.indexOf(m) >= from && m.t === 'ev' && m.ch === 'view' && m.d.key === key, 8000, 'the chat, after the run');
+    const mine = view.d.items.filter((i) => i.role === 'user' && /\bone\b/.test(i.text || ''));
+    assert.equal(mine.length, 1, json(view.d.items.map((i) => [i.role, i.text])));
+  } finally { await srv.stop(); }
+});
+
+test('a removed device is cut off at once', async () => {
+  const srv = await startTestServer();
+  try {
+    const devA = await srv.pair('A');
+    const a = await ready(await srv.client({ device: devA, visible: false }));
+    const b = await ready(await srv.client({ device: await srv.pair('B') }));
+    const list = await b.call('devices');
+    assert.deepEqual(list.v.map((d) => d.name).sort(), ['A', 'B']);
+    assert.equal(list.v.find((d) => d.name === 'B').current, true);
+    assert.ok(!json(list.v).includes(devA.key), 'no keys');
+    assert.equal((await b.call('device-remove', devA.deviceId)).v, true);
+    for (let i = 0; i < 30 && a.closed == null; i += 1) await sleep(100);
+    assert.equal(a.closed, 4403);
+  } finally { await srv.stop(); }
+});
+
+test('shutdown leaves no run behind, and a queued message survives the restart', { skip: process.platform === 'win32' && 'Windows has no SIGTERM handler to test; the server runs on Linux' }, async () => {
+  const argvFile = path.join(require('node:os').tmpdir(), 'tm-argv-' + Date.now() + '.jsonl');
+  const srv = await startTestServer({ env: { TM_FAKE_STEP_MS: '8000', TM_FAKE_ARGV_FILE: argvFile } });
+  let srv2 = null;
+  try {
+    const dev = await srv.pair();
+    const c = await ready(await srv.client({ device: dev }));
+    await c.call('init');
+    const key = await newChat(c, '[STEP] long one');
+    await c.waitFor(isEv('live', (d) => d.key === key && d.live), 8000, 'the run');
+    const pid = JSON.parse(fs.readFileSync(argvFile, 'utf8').trim().split('\n')[0]).pid;
+    assert.equal(alive(pid), true);
+    await c.call('send', key, 'queued two');
+    await c.waitFor(isEv('queue', (d) => d.key === key && d.items.some((i) => i.text === 'queued two')), 5000, 'queued');
+    await srv.stop('SIGTERM');
+    for (let i = 0; i < 20 && alive(pid); i += 1) await sleep(100);
+    assert.equal(alive(pid), false, 'the fake Claude is gone');
+    srv2 = await startTestServer({ reuse: srv, env: { TM_FAKE_STEP_MS: '8000' } });
+    const c2 = await ready(await srv2.client({ device: dev, view: key }));
+    await c2.waitFor(isEv('queue', (d) => d.key === key && d.items.some((i) => i.text === 'queued two')), 8000, 'still queued after the restart');
+  } finally { if (srv2) await srv2.stop(); await srv.stop(); }
+});

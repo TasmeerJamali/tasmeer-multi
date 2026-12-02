@@ -7,6 +7,8 @@
 //   [FLICKER]  like [BG], but the list goes empty and, 150 ms later, holds a second task, which ends after
 //              TM_FAKE_HELPER_MS more (list empty, no turn of its own).
 //   [ERR]      an error result.
+//   [STAMP]    first words 'STAMP:<ms>' (when written), the reply ends 700 ms later.
+//   [ASK]      asks with AskUserQuestion ('Pick one': Red / Blue), answers 'PICKED <answer>'.
 // Any other message: init, echo, "ANSWER <text>", result. Every message taken is echoed (isReplay).
 // Reads an interrupt control request as "stop now". Exits when stdin ends and no task is left.
 // TM_FAKE_ARGV_FILE: each start adds one line { argv, pid } to that file (how the app started it, and its pid).
@@ -31,7 +33,7 @@ const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const sys = (subtype, rest) => out({ type: 'system', subtype, session_id: SID, uuid: 'u' + Math.random(), ...rest });
 const T1 = { task_id: 'agent1', run_id: 'r1', task_type: 'local_agent', subagent_type: 'general-purpose', description: 'sleeper' };
 const T2 = { task_id: 'agent2', run_id: 'r2', task_type: 'local_bash', description: 'second job' };
-let tasks = []; let ended = false; let turns = 0;
+let tasks = []; let ended = false; let turns = 0; let waitingAsk = null;
 const setTasks = (l) => { tasks = l; sys('background_tasks_changed', { tasks: l }); maybeExit(); };
 function maybeExit() { if (ended && !tasks.length) setTimeout(() => process.exit(0), 20); }
 const msgStart = () => out({ type: 'stream_event', session_id: SID, parent_tool_use_id: null, event: { type: 'message_start' } });
@@ -50,6 +52,21 @@ function onUser(text) {
   // [ARGV]: first says how it was started (its arguments and its own pid), then carries on with the rest of the tags
   if (text.includes('[ARGV]')) say('ARGV ' + JSON.stringify(process.argv.slice(2)) + ' PID ' + process.pid);
   if (text.includes('[ERR]')) { say('boom'); result('boom', true); return; }
+  // [STAMP]: its first words carry the time they were written (STAMP:<ms>); the reply ends 700 ms later, as a
+  // real reply keeps streaming, so the app shows the words while it works
+  if (text.includes('[STAMP]')) {
+    msgStart();
+    out({ type: 'stream_event', session_id: SID, parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'STAMP:' + Date.now() } } });
+    setTimeout(() => { out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'text', text: 'stamped' }] } }); keep('assistant', { role: 'assistant', model: 'fake', content: [{ type: 'text', text: 'stamped' }] }); result('stamped'); }, 700);
+    return;
+  }
+  // [ASK]: asks with AskUserQuestion ("Pick one": Red or Blue) and answers PICKED <the answer> once the app replies
+  if (text.includes('[ASK]')) {
+    const rid = 'ask-' + Date.now();
+    out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input: { questions: [{ question: 'Pick one', header: 'Colour', multiSelect: false, options: [{ label: 'Red', description: 'warm' }, { label: 'Blue', description: 'cool' }] }] } } });
+    waitingAsk = (resp) => { const ans = (resp && resp.response && resp.response.updatedInput && resp.response.updatedInput.answers) || {}; say('PICKED ' + (Object.values(ans)[0] || 'nothing')); result('PICKED'); };
+    return;
+  }
   if (text.includes('[BG]') || text.includes('[FLICKER]')) {
     msgStart();
     out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'tool_use', id: 'toolu_agent1', name: 'Agent', input: { run_in_background: true, description: 'sleeper' } }] } });
@@ -106,6 +123,7 @@ process.stdin.on('data', (d) => {
     const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
     let m; try { m = JSON.parse(line); } catch { continue; }
     if (m.type === 'control_request' && m.request && m.request.subtype === 'interrupt') { process.exit(0); }
+    else if (m.type === 'control_response' && waitingAsk) { const f2 = waitingAsk; waitingAsk = null; f2(m.response); }
     else if (m.type === 'user') {
       const text = typeof m.message.content === 'string' ? m.message.content : JSON.stringify(m.message.content);
       if (stepping) queued.push(text); else onUser(text);
