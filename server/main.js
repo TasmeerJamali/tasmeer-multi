@@ -41,6 +41,7 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
   rpc.attach(hub);
   rpc.method('server-info', () => ({ build, hostname: os.hostname(), port: srv.address() && srv.address().port }));
   hub.start();
+  hub.handlers.init(); // the usage checks and timers start with the server, not with the first phone
 
   const files = createStatic({ srcDir, build });
   const srv = http.createServer(async (req, res) => {

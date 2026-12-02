@@ -13,7 +13,7 @@ const ROOT = path.join(__dirname, '..', '..');
 const FAKE = path.join(ROOT, 'test', 'fixtures', 'fake-claude.cjs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function startTestServer({ env = {}, reuse } = {}) {
+async function startTestServer({ env = {}, reuse, port: fixedPort = 0 } = {}) {
   const tmp = reuse ? reuse.tmp : fs.mkdtempSync(path.join(os.tmpdir(), 'tm-srv-'));
   const home = path.join(tmp, 'home'); const dataDir = path.join(tmp, 'data');
   if (!reuse) {
@@ -21,7 +21,7 @@ async function startTestServer({ env = {}, reuse } = {}) {
     fs.mkdirSync(dataDir, { recursive: true });
     fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{}'); // the main Claude account counts as signed in off Windows
   }
-  const script = `require(${JSON.stringify(path.join(ROOT, 'server', 'main.js'))}).startServer({ dataDir: ${JSON.stringify(dataDir)}, port: 0 }).then((s) => console.log('PORT ' + s.port), (e) => { console.error(e); process.exit(1); });`;
+  const script = `require(${JSON.stringify(path.join(ROOT, 'server', 'main.js'))}).startServer({ dataDir: ${JSON.stringify(dataDir)}, port: ${Number(fixedPort) || 0} }).then((s) => console.log('PORT ' + s.port), (e) => { console.error(e); process.exit(1); });`;
   const childEnv = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData', 'Local'), APPDATA: path.join(home, 'AppData', 'Roaming'),
     TM_CLAUDE_EXE: `node "${FAKE}"`, TM_FAKE_HOME_WRITE: '1', ...env };
   delete childEnv.ELECTRON_RUN_AS_NODE;
@@ -95,4 +95,7 @@ async function client(port, { device, visible = true, view = null, origin, badKe
   return c;
 }
 
-module.exports = { startTestServer, post, sleep };
+// a port nothing listens on now (for a server that must come back at the same address)
+function freePort() { return new Promise((r) => { const s = http.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); }); }
+
+module.exports = { startTestServer, post, sleep, freePort };
