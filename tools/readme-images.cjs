@@ -1,5 +1,5 @@
 // The README's pictures, cut from the gallery's demo shots (made-up data only).
-// usage: npx electron tools/shoot.cjs chat-working new accounts ask relay chat-long mixed-menu helpers browser-chat browser-setup
+// usage: npx electron tools/shoot.cjs chat-working new accounts ask relay chat-long mixed-menu helpers browser-chat browser-setup agents browser-ask
 //        npx electron tools/readme-images.cjs
 const { app, nativeImage } = require('electron');
 const fs = require('fs');
@@ -17,6 +17,8 @@ const CUTS = [ // [file in docs/, gallery shot, crop (null = whole window)]
   ['helpers.png', 'helpers-dark.png', { x: 400, y: 56, width: 790, height: 474 }],
   ['browsers.png', 'browser-chat-dark.png', null],
   ['browser-setup.png', 'browser-setup-dark.png', { x: 409, y: 257, width: 462, height: 346 }],
+  ['agents.png', 'agents-dark.png', { x: 400, y: 398, width: 770, height: 324 }],
+  ['browser-ask.png', 'browser-ask-dark.png', { x: 400, y: 56, width: 780, height: 228 }],
 ];
 // name pictures to cut only those (npx electron tools/readme-images.cjs browsers.png); none: all of them
 const ONLY = process.argv.slice(2).filter((a) => a.endsWith('.png'));

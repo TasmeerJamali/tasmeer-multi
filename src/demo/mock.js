@@ -140,7 +140,7 @@
     'Motion: springs for anything that can be interrupted, nothing that loops at rest. Check every state with hard content: long emails, a title that runs on, emoji first, a failed usage check.',
   ].join('\n');
   // a chat using your own browser (the README's picture; made-up supplier portal)
-  if (state === 'browser-chat') sessions.unshift(S('claude:web', 'Has the supplier shipped order 4471?', 70e3, [HOME, 'code', 'shop-api'].join(String.fromCharCode(92))));
+  if (state === 'browser-chat' || state === 'browser-ask') sessions.unshift(S('claude:web', 'Has the supplier shipped order 4471?', 70e3, [HOME, 'code', 'shop-api'].join(String.fromCharCode(92))));
   const chats = {
     'claude:web': [
       { role: 'user', text: 'has the supplier shipped order 4471 yet? their portal is open in my Chrome, I am signed in', ts: iso(3 * MIN), via: 'Tasmeer Multi' },
@@ -325,6 +325,13 @@
     lives['claude:long'] = { user: null, text: '', tools: [], account: 'main@example.com', error: null, suggest: null, startedAt: now - 4 * MIN, steps: 9, step: null, ask: ASKS[state] };
     sessions.find((x) => x.key === 'claude:long').asking = true;
   }
+  // the first time a chat wants a site in your browser: the ask card (the README's picture), after the chat listed the browsers
+  if (state === 'browser-ask') {
+    chats['claude:web'] = chats['claude:web'].slice(0, 1);
+    lives['claude:web'] = { user: null, text: '', thinking: '', phase: 'tool', running: [], sub: null, subSteps: 0, tools: [], account: 'main@example.com', error: null, suggest: null, startedAt: now - 9e3, steps: 1, step: null,
+      ask: { id: 'site-demo', kind: 'site', site: 'portal.example.com', label: "Chrome 'Personal'", who: 'Claude', input: {}, detail: '', tool: 'Site' } };
+    sessions.find((x) => x.key === 'claude:web').asking = true;
+  }
   if (state === 'files') chats['claude:long'].push(
     { role: 'user', text: '/release-desk run this end to end', ts: iso(2.5 * MIN), via: 'Tasmeer Multi' },
     { role: 'tool', name: 'Bash', detail: 'node scripts/orphan-sweep.cjs --prs 17', ts: iso(2.4 * MIN) },
@@ -353,7 +360,7 @@
 
   // ---------- what the app asks for ----------
   if (state === 'empty') { accounts = []; sessions = []; }
-  const START = { 'browser-chat': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice' }[state] || 'claude:long';
+  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice' }[state] || 'claude:long';
   let firstOpen = true; let view = null;
   function open(key) {
     if (firstOpen && key === 'new') key = START;

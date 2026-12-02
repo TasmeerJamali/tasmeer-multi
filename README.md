@@ -58,6 +58,13 @@ what it is doing (thinking with its own words, writing a step, running a command
 current step, writing the answer). Type while it works and your message waits in a queue (top picture),
 or press **Send now** (Ctrl+Enter) and Claude reads it after the step it is on.
 
+When Claude starts helper agents, a box at the end of the run lists each one with its task, its current
+step and how long it has run, and marks one that failed or went quiet; the chat's row in the list says how
+many are working. A message you send while they work goes into the same run, so they keep working (if you
+changed the chat's account, model, effort or the like since, it waits for them instead).
+
+![Three of Claude's helper agents at work, each with its task, its current step and its time, and a fourth that failed](docs/agents.png)
+
 ### It can ask you things
 
 Questions, permission prompts and plan approvals from Claude Code appear as cards in the chat; answer
@@ -93,6 +100,10 @@ background windows work. A minimized window can fail: its screenshot can hit the
 real runs). After updating, click Reload on the extension (the Browsers panel says when).
 
 ![A chat using your own Chrome: it lists your browsers, opens the supplier's portal, finds the order and reads its status, with the Browsers panel in the sidebar](docs/browsers.png)
+
+A new site, the first time a chat wants it (allowed sites show under the browser in the panel, where × removes one):
+
+![A chat asking before it uses a new site in your Chrome: Don't allow, Allow for this chat, or Always allow](docs/browser-ask.png)
 
 Plugging a profile in, once:
 
