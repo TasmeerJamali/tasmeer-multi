@@ -62,7 +62,7 @@ else
 fi
 pin() { sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$APP/server/pins.json"; }
 NODE_V="$(pin node)"; CLAUDE_V="$(pin claudeCode)"; CODEX_V="$(pin codex)"; GH_V="$(pin gh)"
-[ -n "$NODE_V" ] && [ -n "$CLAUDE_V" ] && [ -n "$CODEX_V" ] && [ -n "$GH_V" ] || die "server/pins.json is missing a version."
+if [ -z "$NODE_V" ] || [ -z "$CLAUDE_V" ] || [ -z "$CODEX_V" ] || [ -z "$GH_V" ]; then die "server/pins.json is missing a version."; fi
 
 # a download checked against the checksum file its publisher signs off
 fetch_checked() { # url sums_url file dir
