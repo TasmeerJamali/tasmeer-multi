@@ -1754,6 +1754,7 @@ function longPress(node, fn) {
   let timer = null; let x = 0; let y = 0;
   const stop = () => { clearTimeout(timer); timer = null; node.classList.remove('pressing'); };
   node.addEventListener('pointerdown', (e) => {
+    delete node.dataset.pressed; // a new touch: a long press whose own click never came (the sheet took the finger) must not eat this tap
     if (e.pointerType !== 'touch' || !isPhone()) return;
     x = e.clientX; y = e.clientY; node.classList.add('pressing');
     timer = setTimeout(() => { timer = null; node.classList.remove('pressing'); node.dataset.pressed = '1'; if (navigator.vibrate) navigator.vibrate(8); fn(); }, 500);
