@@ -2,6 +2,7 @@
 <html class="still">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data: blob: file:">
 <title>Tasmeer Multi</title>
 <link rel="stylesheet" href="app.css">
@@ -12,6 +13,8 @@
     <div class="side-top">
       <div class="brand"><span id="brand-mark" class="brand-mark"></span><span class="brand-name">Tasmeer Multi</span></div>
       <button id="side-close" class="icon-btn" title="Hide the sidebar (Ctrl+B)" aria-label="Hide the sidebar"><span data-icon="sidebar"></span></button>
+      <button id="phone-accts" class="phone-only seat-btn" type="button" aria-label="Accounts and usage"></button>
+      <button id="phone-more" class="icon-btn phone-only" type="button" aria-label="Settings"><span data-icon="more" data-size="20"></span></button>
     </div>
     <button id="new" class="new-row"><span data-icon="plus"></span><span class="new-label">New chat</span><kbd>Ctrl N</kbd></button>
     <div class="find">
@@ -50,6 +53,7 @@
   <div id="resizer" title="Drag to resize. Double-click to reset. Ctrl+B hides the sidebar."></div>
   <main id="main">
     <header id="top" data-fit>
+      <button id="back" class="icon-btn phone-only" type="button" aria-label="Back to the chats"><span data-icon="chevronLeft" data-size="22"></span></button>
       <button id="side-toggle" class="icon-btn" title="Show or hide the sidebar (Ctrl+B)" aria-label="Show or hide the sidebar"><span data-icon="sidebar"></span></button>
       <nav class="crumbs" aria-label="Chat">
         <span id="crumb-mark" class="emark"></span>
@@ -60,6 +64,7 @@
       <span id="ran" class="ran" hidden></span>
       <button id="folder" class="ghost-btn folder-btn"><span data-icon="folder" data-size="15"></span><span id="folder-path" class="folder-path"></span></button>
       <button id="reveal" class="icon-btn" title="Show the history file"><span data-icon="file" data-size="15"></span></button>
+      <button id="chat-more" class="icon-btn phone-only" type="button" aria-label="Chat menu"><span data-icon="more" data-size="20"></span></button>
     </header>
 
     <section id="welcome" hidden data-fit>
@@ -156,7 +161,9 @@
 <script src="markdown.js"></script>
 <script src="agents.js"></script>
 <script src="dropdown.js"></script>
+<script src="net/multi.js"></script>
 <script src="demo/mock.js"></script>
+<script src="net/ui.js"></script>
 <script src="group.js"></script>
 <script src="app.js"></script>
 </body>

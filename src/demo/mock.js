@@ -5,7 +5,13 @@
 // emails, money, percentages, emoji first, a stale usage check, a failed run.
 (function () {
   const q = new URLSearchParams(location.search);
-  const state = q.get('demo');
+  // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
+  const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
+    'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long' };
+  const asked = q.get('demo');
+  const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
+  const state = phone ? PHONE[phone] : asked;
   if (window.multi || !state) return;
   const now = Date.now(); const MIN = 60e3; const HOUR = 3600e3; const DAY = 86400e3;
   const iso = (ago) => new Date(now - ago).toISOString();
@@ -481,6 +487,46 @@
     browserAllow: (id, on) => { calls('browserAllow', [id, on]); const r = browserState.rows.find((x) => x.id === id); if (r) r.allowed = !!on; emit('browsers', browsersNow()); return Promise.resolve(); },
   };
 
+  // The page as the server serves it (phone-* states, or ?where=server): no desktop-only calls, the server's own
+  // calls with made-up answers, and menus drawn as the phone draws them (net/ui.js), as the server's host does.
+  if (phone || q.get('where') === 'server') {
+    for (const k of ['browsers', 'browserConnect', 'browserAllow', 'browserAskSites', 'browserForgetSite', 'onBrowsers', 'voiceType', 'speakLast', 'stopSpeaking', 'reveal', 'revealFile', 'openFile', 'saveAttachment', 'pathOf']) delete window.multi[k];
+    const DEVICES = [
+      { id: 'd1', name: 'Pixel 9 Pro', pairedAt: now - 9 * DAY, lastSeen: now - 2 * MIN, current: true },
+      { id: 'd2', name: 'iPad', pairedAt: now - 30 * DAY, lastSeen: now - 3 * DAY },
+      { id: 'd3', name: 'Work laptop browser, second profile, the one with the long name', pairedAt: now - 2 * DAY, lastSeen: now - 5 * HOUR },
+    ];
+    const GH = { installed: true, signedIn: true, user: 'octocat' };
+    const FOLDERS = { base: '/home/demo/code', recent: ['/home/demo/code/shed-planner'], gh: GH, items: [
+      { name: 'shed-planner', path: '/home/demo/code/shed-planner', repo: { remote: 'github.com/demo/shed-planner', branch: 'main' } },
+      { name: 'a-very-long-repository-name-that-keeps-going-well-past-the-edge', path: '/home/demo/code/a-very-long-repository-name-that-keeps-going-well-past-the-edge',
+        repo: { remote: 'github.com/some-organisation-with-a-long-name/a-very-long-repository-name-that-keeps-going-well-past-the-edge', branch: 'feature/phone-layout-and-a-long-branch-name' } },
+      { name: 'notes', path: '/home/demo/code/notes', repo: null },
+    ] };
+    const chatItems = (key) => [
+      { id: '0', label: 'Open' }, { type: 'separator' },
+      { id: '2', label: 'Pin to top' }, { id: '3', label: 'Star' }, { id: '4', label: 'Rename...' },
+      { id: '5', label: 'Move to folder', sub: [
+        { id: '5.0', label: 'Client work', type: 'radio', checked: true }, { id: '5.1', label: 'Side projects, 2026, the long list', type: 'radio' },
+        { type: 'separator' }, { id: '5.3', label: 'New folder...' }, { id: '5.4', label: 'Back to its project' }] },
+      { id: '6', label: 'Archive (only here: Claude Code keeps no archive)' }, { type: 'separator' },
+      { id: '8', label: 'Export as Markdown...' }, { id: '9', label: 'Copy chat id', copy: key }, { type: 'separator' },
+      { id: '11', label: 'Delete permanently...' },
+    ];
+    Object.assign(window.multi, {
+      where: 'server', rttMs: 142,
+      serverInfo: async () => ({ build: '1.0.0+5a680b0', hostname: 'demo-server', port: 7878 }),
+      devices: async () => DEVICES, deviceRemove: async () => true, ghStatus: async () => GH, ghSignIn: () => {},
+      folders: async () => FOLDERS, folderCreate: async (n) => '/home/demo/code/' + n,
+      folderClone: async () => { for (const l of ['Cloning into shed-planner...', 'Receiving objects: 100% (412/412), 1.2 MiB', 'Resolving deltas: 100% (198/198), done.']) { window.tmUI.folderProgress(l); await wait(300); } return '/home/demo/code/shed-planner'; },
+      signinCode: () => {}, signinCancel: () => {},
+      chatMenu: (key) => { (window.__menuCalls ||= []).push(key); return window.tmUI.sheet(chatItems(key)); },
+      folderMenu: (id) => window.tmUI.sheet([{ id: '0', label: 'Rename folder...' }, { id: '1', label: 'Move up' }, { id: '2', label: 'Move down' }, { type: 'separator' }, { id: '4', label: 'Delete folder (chats go back to their projects)' }]),
+      accountMenu: () => window.tmUI.sheet([{ id: '0', label: 'claude.second.account.with.a.long.address@example-company.com', enabled: false }, { type: 'separator' }, { id: '2', label: 'Sign in...' }, { type: 'separator' }, { id: '4', label: 'Remove...' }]),
+      pickFolder: () => window.tmUI.folders(FOLDERS),
+    });
+  }
+
   // ---------- each state's last step: what a person would have done to get there ----------
   const $ = (s) => document.querySelector(s);
   const typeInto = async (text, gap = 35) => { const box = $('#input'); box.focus(); for (const ch of text) { box.value += ch; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(gap); } };
@@ -491,6 +537,48 @@
     return new Promise((r) => c.toBlob((b) => r(new File([b], label + '.png', { type: 'image/png' })), 'image/png'));
   }
   const STEPS = {
+    // ---------- phone-* (Dec 3, 2026): what each shows, and the phone's own self-test ----------
+    'phone-chat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
+    'phone-working': async () => { $('#chats .chat[data-key="claude:desk"]')?.click(); await wait(300); await typeInto('also add the release date', 4); },
+    'phone-new': async () => { $('#new').click(); },
+    'phone-ask': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
+    'phone-menu': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); $('#chat-more').click(); await wait(350); [...document.querySelectorAll('.tm-item')].find((b) => /Move to folder/.test(b.textContent))?.click(); },
+    'phone-accounts': async () => { $('#phone-accts').click(); },
+    'phone-signin': async () => { window.tmUI.signin({ flow: 'f1', kind: 'claude', label: 'claude.second.account@example-company.com', step: 'link', url: 'https://claude.ai/oauth/authorize?demo=1', paste: true }); },
+    'phone-folders': async () => { $('#new').click(); await wait(400); window.multi.pickFolder(); },
+    'phone-settings': async () => { $('#phone-more').click(); },
+    'phone-pair': async () => { window.tmUI.pairScreen({ code: 'K7PX2M9Q' }); },
+    'phone-offline': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(300); window.tmUI.offline(true); },
+    'phone-inactive': async () => { window.tmUI.inactive(true); },
+    'phone-test': async () => {
+      const r = {}; const d = document.documentElement; const row = () => $('#chats .chat[data-key="claude:long"]');
+      r.listFirst = d.classList.contains('phone') && d.dataset.screen === 'list';
+      row().click(); await wait(450);
+      r.opensChat = d.dataset.screen === 'chat';
+      history.back(); await wait(450);
+      r.backToList = d.dataset.screen === 'list';
+      row().click(); await wait(450);
+      $('#chat-more').click(); await wait(350);
+      const sheetOpen = !!document.querySelector('.tm-layer:not(.leaving) .tm-sheet');
+      history.back(); await wait(450);
+      r.sheetBackCloses = sheetOpen && !document.querySelector('.tm-layer:not(.leaving)') && d.dataset.screen === 'chat';
+      history.back(); await wait(450);
+      window.__menuCalls = [];
+      const b = row(); const rc = b.getBoundingClientRect();
+      const o = { pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: rc.left + 30, clientY: rc.top + 12, bubbles: true };
+      b.dispatchEvent(new PointerEvent('pointerdown', o)); await wait(560); b.dispatchEvent(new PointerEvent('pointerup', o));
+      r.longPressMenu = window.__menuCalls.includes('claude:long');
+      window.tmUI.closeAll(); await wait(350);
+      // a real tap next (finger down, up, click): the long press's own click never came, as when the sheet took
+      // the finger, and must not swallow this one
+      const tap = (n) => { const q = n.getBoundingClientRect(); const p = { ...o, clientX: q.left + 30, clientY: q.top + 12 }; n.dispatchEvent(new PointerEvent('pointerdown', p)); n.dispatchEvent(new PointerEvent('pointerup', p)); n.click(); };
+      tap(row()); await wait(450);
+      r.tapAfterLongPress = d.dataset.screen === 'chat';
+      const c = $('#composer').getBoundingClientRect();
+      r.composerAboveBottom = c.bottom <= innerHeight && c.bottom >= innerHeight - 120;
+      r.hiddenDesktopOnly = ['#reveal', '#mic', '#speaker', '#attach-btn'].every((s) => getComputedStyle($(s)).display === 'none');
+      window.__phoneResult = r; console.log('PHONE ' + JSON.stringify(r));
+    },
     slash: () => typeInto('/un', 10),
     now: () => typeInto('also add the release date to the page', 5), // a reply runs and you type: Send now shows
     menu: () => $('.acct-pick .dd-btn')?.click(),
@@ -994,5 +1082,5 @@
       window.__cycleDone = true;
     },
   };
-  window.addEventListener('load', () => setTimeout(async () => { try { await (STEPS[state] || (() => {}))(); } catch (e) { console.error('demo step', e); } window.__demoReady = true; }, 350));
+  window.addEventListener('load', () => setTimeout(async () => { try { await (STEPS[phone || state] || (() => {}))(); } catch (e) { console.error('demo step', e); } window.__demoReady = true; }, 350));
 })();

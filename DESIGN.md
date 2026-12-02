@@ -578,6 +578,40 @@ reads "Sent" under it, then "Claude has it" (Claude Code echoes each message it 
 Gemini cannot take a message mid-reply, so there the button reads "Stop and send": the reply stops and
 your message goes first.
 
+## The phone (Dec 3, 2026)
+
+The same window, served by the server (`server/`) to a phone and installed on its home screen. Same tokens,
+same signature (the seat token), same words; what changes is the shape of the screen and the size of a
+finger. It only applies when the server serves the page (`M.where === 'server'`) to a screen 600 px wide
+or less: the desktop app never gets it.
+
+| Part | Phone | Why |
+|---|---|---|
+| Screens | the chat list first, a chat second, back in between | a 360 to 430 px screen holds one column |
+| Screen change | the chat slides over the list, 320 ms, the content-in easing (0.23, 1, 0.32, 1); the list moves 24% left and fades to 50% under it | the list stays where you left it, so back is instant |
+| Back | the back button, Android's back, the iPhone's swipe: one history step per screen and per sheet | a sheet closes before the screen changes |
+| Tap targets | 44 x 44 px or more (fit check `tap`); filter chips draw 32 px inside a 44 px target | Apple's minimum (Android asks 48 dp) |
+| Rows | 52 px, 15 px titles, 12 px corners | read at arm's length, hit with a thumb |
+| Top bars | 52 px under the notch (`safe-area-inset-top`) | |
+| Text fields | 16 px and up | a phone zooms into a smaller field |
+| Message box | at the bottom, above the keyboard (Chrome resizes the page; on the iPhone `visualViewport` sets `--kb`), 20 px corners, 36 px send circle in a 44 px target | |
+| Pickers (account, model, effort, mode) | the phone's own picker opens on a tap (Android's list, the iPhone's wheel); the drawn button stays as its face | a native list beats a drawn one on a small screen |
+| Menus | a sheet from the bottom: 16 px top corners, a 36 x 4 px grip, 52 px items, sub-menus slide within the sheet with a back row; on a wide screen a 400 px floating panel | the desktop's native menus do not exist in a browser |
+| Right-click | a long press: 500 ms, within 8 px, a 8 ms vibration where the phone has one | |
+| Questions | a 360 px card, 16 px corners, 44 px buttons; the one button that deletes is red text on a quiet outline | red is errors and deleting, nothing else |
+| Accounts | a sheet from the seat-token button in the list's top bar | the token says who answers next |
+| Link state | "Reconnecting..." in a 28 px strip under the notch, amber dot blinking only while it reconnects; the app moves down under it | amber is stale numbers, as on the desktop |
+| Another device took over | a quiet full screen card, "Use here" | one device acts at a time |
+| Missing here | Explorer, voice, attaching files, Claude in Chrome and the browsers panel are not drawn (`.not-here`), never broken | the server has no Explorer, no Windows voice, no Chrome of yours |
+
+Fonts: the system face of the phone (Roboto on Android, SF on the iPhone) through the `system-ui`
+fallback of `--sans`; code stays monospace.
+
+Checked by `tools/shoot.cjs` (every `phone-*` state at 360 x 780, 390 x 844 and 412 x 915, dark and
+light, with the tap check), `tools/shoot-webkit.cjs` (the same states in Safari's engine) and the
+`phone-test` self-test (list first, open, back, back closes a sheet first, long press, message box at
+the bottom, desktop-only controls gone).
+
 ## Open
 
 - Account hues inside each engine family are tuned by eye.

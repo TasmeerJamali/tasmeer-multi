@@ -14,6 +14,9 @@ const STATES = [ // [state, width, height]
   ['accounts', 1280, 860], ['dnd', 1280, 860], ['ask', 1280, 860], ['perm', 1280, 860], ['plan', 1280, 860], ['files', 1280, 860],
   ['run-think', 1280, 860], ['run-agent', 1280, 860], ['agents', 1280, 860], ['agents-after', 1280, 860], ['agents-quiet', 1280, 860], ['relay', 1280, 860], ['now', 720, 860], ['mixed', 1280, 860], ['mixed-menu', 1280, 860], ['helpers', 1280, 860], ['sent-files', 1280, 860], ['drafts', 1280, 860], ['viewer', 1280, 860], ['browsers', 1280, 860], ['browser-setup', 1280, 860], ['browser-chat', 1280, 860], ['browser-ask', 1280, 860],
 ];
+// the phone (Dec 3, 2026): each phone-* state at three common phone sizes (a small Android, an iPhone, a large Android)
+const PHONE_STATES = ['phone-list', 'phone-chat', 'phone-working', 'phone-new', 'phone-ask', 'phone-menu', 'phone-accounts', 'phone-signin', 'phone-folders', 'phone-settings', 'phone-pair', 'phone-offline', 'phone-inactive'];
+for (const s of PHONE_STATES) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 const THEMES = ['dark', 'light'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,9 +51,9 @@ app.whenReady().then(async () => {
       const fit = JSON.parse(await win.webContents.executeJavaScript(`${fitSrc}\n;JSON.stringify(window.fitCheck(document.body))`));
       await sleep(120);
       const img = frame && !frame.isEmpty() ? frame : await win.webContents.capturePage();
-      const file = path.join(OUT, `${state}-${theme}.png`);
+      const file = path.join(OUT, /^phone-/.test(state) ? `${state}-${w}-${theme}.png` : `${state}-${theme}.png`);
       fs.writeFileSync(file, img.toPNG());
-      results.push({ state, theme, ready, frames: fit.frames, issues: fit.issues, trimmed: fit.trimmed, errors });
+      results.push({ state, ...(/^phone-/.test(state) ? { width: w } : {}), theme, ready, frames: fit.frames, issues: fit.issues, trimmed: fit.trimmed, errors });
       console.log(`SHOT ${state}-${theme} ready=${ready} frames=${fit.frames} issues=${fit.issues.length} trimmed=${fit.trimmed.length} errors=${errors.length}`);
       for (const i of fit.issues) console.log('  ISSUE ' + JSON.stringify(i));
       for (const er of errors) console.log('  ERROR ' + er);

@@ -645,3 +645,202 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 .viewer-missing { margin: 0; color: var(--fg-2); font-size: 14px; }
 .viewer-bar { flex: none; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 10px 24px 18px; min-width: 0; }
 .viewer-name { min-width: 0; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); font-size: 13px; }
+
+/* ---------- what this place has (app.js): a control whose call is missing is not here ---------- */
+.not-here { display: none !important; }
+.phone-only { display: none !important; }
+
+/* ---------- the phone (Dec 3, 2026; DESIGN.md "The phone"): the server's page on a narrow screen ----------
+   Two screens, the chat list and a chat; every tap target at least 44 px; text a size that reads at arm's
+   length (15 px rows, 16 px fields, so a phone never zooms into a field); safe areas for the notch and the
+   gesture bar. Never on the desktop app: html.phone needs M.where === 'server'. */
+html.phone body { font-size: 14px; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+html.phone .phone-only { display: inline-grid !important; }
+html.phone[data-chat="new"] #chat-more { display: none !important; }
+html.phone #shell { display: block; position: relative; height: calc(100dvh - var(--kb, 0px)); }
+html.phone #resizer, html.phone #side-close, html.phone #side-toggle, html.phone .ran, html.phone #reveal,
+html.phone #crumb-proj, html.phone .crumb-sep, html.phone kbd { display: none !important; }
+/* the two screens: the chat slides over the list (320 ms, the content-in easing); the one not shown leaves the
+   reading order once it is out of sight */
+html.phone #side, html.phone #main { position: absolute; inset: 0; width: 100%; min-width: 0; box-sizing: border-box; border: 0; }
+html.phone #side { display: flex; flex-direction: column; padding: env(safe-area-inset-top) max(8px, env(safe-area-inset-right)) 0 max(8px, env(safe-area-inset-left)); background: var(--side);
+  transform: none; transition: transform 320ms var(--ease-out), opacity 320ms var(--ease-out), visibility 0s; }
+html.phone #main { padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left); transform: translateX(100%); visibility: hidden;
+  transition: transform 320ms var(--ease-out), visibility 0s linear 320ms; }
+html.phone[data-screen="chat"] #main { transform: none; visibility: visible; transition: transform 320ms var(--ease-out), visibility 0s; }
+html.phone[data-screen="chat"] #side { transform: translateX(-24%); opacity: .5; visibility: hidden; pointer-events: none;
+  transition: transform 320ms var(--ease-out), opacity 320ms var(--ease-out), visibility 0s linear 320ms; }
+html.tm-offline-on.phone #side, html.tm-offline-on.phone #main { top: 28px; }
+/* the list screen */
+html.phone .side-top { height: 52px; padding: 0 0 0 8px; gap: 2px; flex: none; }
+html.phone .brand-mark { width: 24px; height: 24px; }
+html.phone .brand-name { font-size: 17px; }
+html.phone .seat-btn { width: 44px; height: 44px; place-items: center; padding: 0; border: 0; border-radius: 12px; background: transparent; cursor: pointer; }
+html.phone .icon-btn { width: 44px; height: 44px; border-radius: 12px; color: var(--fg-2); }
+html.phone .new-row { height: 48px; margin: 4px 0 10px; padding: 0 14px; border-radius: 12px; font-size: 15px; flex: none; }
+html.phone .search { height: 44px; border-radius: 12px; padding: 0 12px; }
+html.phone .search input { font-size: 16px; }
+html.phone .filters { flex-wrap: nowrap; overflow-x: auto; gap: 2px; margin: 6px -8px 0; padding: 0 8px; scrollbar-width: none; }
+html.phone .filters::-webkit-scrollbar { display: none; }
+html.phone .filters button { height: 44px; min-width: 44px; padding: 6px 12px; flex: none; border-radius: 10px; background-clip: content-box; font-size: 13.5px; } /* 32 px chip inside a 44 px target */
+html.phone .filters .f-icon { width: auto; padding: 6px; }
+html.phone .filters .f-icon > * { width: 32px; }
+html.phone #chats { gap: 2px; padding: 6px 0 calc(16px + env(safe-area-inset-bottom)); }
+html.phone .chat { height: 52px; padding: 0 12px 0 14px; gap: 12px; border-radius: 12px; }
+html.phone .chat .tt { font-size: 15px; }
+html.phone .chat .when { font-size: 12.5px; }
+html.phone .chat:hover:not(.on) { background: transparent; }
+html.phone .chat:hover .tt { color: var(--fg-2); } html.phone .chat.on .tt, html.phone .chat.done .tt { color: var(--fg); }
+html.phone .chat.pressing, html.phone .group.pressing, html.phone .acct.pressing { background: var(--hover); transition: background-color 500ms linear; }
+html.phone .group { height: 44px; padding: 0 12px; margin-top: 8px; border-radius: 12px; font-size: 13px; }
+html.phone #side > #acct-panel, html.phone #browsers-panel { display: none; }
+/* a chat */
+html.phone #top { height: 52px; padding: 0 4px; gap: 2px; }
+html.phone .crumbs { font-size: 16px; padding-left: 2px; gap: 8px; }
+html.phone .crumb-title { font-weight: 600; }
+html.phone .folder-btn { display: none; }
+html.phone[data-chat="new"] .folder-btn { display: inline-flex; max-width: 44vw; height: 44px; border-radius: 12px; }
+html.phone #log { padding: 12px 16px 20px; }
+html.phone #welcome { justify-content: flex-start; padding: 24px 16px; }
+html.phone #dock { padding: 0 8px calc(8px + env(safe-area-inset-bottom)); }
+html.phone #composer { border-radius: 20px; padding: 6px 4px 4px 10px; gap: 2px; }
+html.phone #input { font-size: 16px; min-height: 44px; max-height: 30vh; padding-top: 10px; box-sizing: border-box; }
+html.phone .bar { min-height: 44px; gap: 0 2px; }
+html.phone .bar .icon-btn { width: 44px; height: 44px; }
+html.phone .dd-btn { height: 44px; padding: 0 10px; font-size: 14px; border-radius: 12px; }
+html.phone .acct-pick .dd-btn { max-width: 40vw; }
+/* the phone's own picker opens on a tap: the native list (Android's dialog, the iPhone's wheel) beats a
+   drawn one on a small screen, and the drawn button stays as its face */
+html.phone .select > .dd-native { pointer-events: auto; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; font-size: 16px; cursor: pointer; }
+html.phone .send { width: 44px; height: 44px; margin-left: 2px; padding: 4px; background-clip: content-box; } /* a 36 px circle inside a 44 px target */
+html.phone .send-now { height: 44px; padding: 0 12px; border-radius: 12px; font-size: 14px; }
+html.phone .usage-line { font-size: 12px; }
+html.phone #modal .dialog, html.phone #bsetup .dialog { width: calc(100vw - 24px); border-radius: 16px; }
+html.phone #m-input { font-size: 16px; height: 44px; }
+html.phone #m-form button { min-height: 44px; }
+/* the accounts list, in its sheet */
+.tm-panel #acct-panel { max-height: none; border-top: 0; padding-top: 0; }
+html.phone .acct { padding: 10px 8px; border-radius: 12px; }
+
+/* the phone: the chat's own small controls get finger-sized targets; the look stays */
+html.phone .search { height: 46px; }
+html.phone .search input { align-self: stretch; }
+html.phone .more-in { height: 44px; border-radius: 12px; font-size: 13.5px; }
+html.phone .sect-toggle { height: 44px; padding: 0 10px 0 6px; border-radius: 10px; font-size: 13.5px; }
+html.phone .load-more { height: 44px; padding: 0 16px; border-radius: 12px; font-size: 13.5px; }
+html.phone .copy { height: 44px; min-width: 44px; padding: 0 10px; border-radius: 10px; font-size: 12.5px; }
+html.phone .steps summary { height: 44px; border-radius: 10px; }
+html.phone .q-now { min-height: 44px; padding: 0 12px; border-radius: 10px; font-size: 13px; }
+html.phone .relay-head { min-height: 44px; }
+html.phone .ask-other { height: 44px; border-radius: 10px; font-size: 16px; }
+html.phone .ask-card .primary, html.phone .ask-card .ghost-btn { height: 44px; border-radius: 12px; font-size: 14px; }
+/* the new chat's accounts: one column of rows on a phone (token, then name and usage beside it) */
+html.phone .seats { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; gap: 8px; margin-top: 18px; }
+html.phone .seat-card { width: auto; display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 14px; row-gap: 4px; align-items: center; justify-items: start; padding: 12px 14px; text-align: left; }
+html.phone .seat-card > :first-child { grid-row: 1 / span 2; }
+html.phone .seat-card .sc-name { font-size: 14px; }
+html.phone .sc-usage { font-size: 12px; }
+
+/* ---------- the phone's own screens (net/ui.js): sheets, questions, pairing, sign-in, folders ---------- */
+.tm-layer { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; justify-content: flex-end; }
+.tm-layer.tm-center { justify-content: center; align-items: center; padding: 16px; }
+.tm-scrim { position: absolute; inset: 0; background: var(--scrim); animation: fade 140ms ease-out both; }
+.tm-scrim.solid { background: color-mix(in srgb, var(--bg) 94%, transparent); }
+.tm-sheet { position: relative; display: flex; flex-direction: column; max-height: min(85dvh, 760px); background: var(--raise); border-radius: 16px 16px 0 0;
+  box-shadow: var(--float); padding-bottom: env(safe-area-inset-bottom); animation: tm-rise 300ms var(--ease-out) both; }
+.tm-layer.leaving { pointer-events: none; }
+.tm-layer.leaving .tm-sheet { animation: tm-sink 200ms ease-in both; }
+.tm-layer.leaving .tm-scrim, .tm-layer.leaving .tm-dialog, .tm-pair.leaving, .tm-toast.leaving, .tm-offline.leaving { animation: tm-out 200ms ease-in both; }
+@media (min-width: 601px) { /* a wide screen (a laptop's browser): a small floating panel instead of a sheet */
+  .tm-layer:not(.tm-center) { justify-content: center; align-items: center; padding: 16px; }
+  .tm-sheet { width: 400px; max-height: 80vh; border-radius: 14px; border: 1px solid var(--line-2); padding-bottom: 0; animation: pop-in 160ms var(--ease-out) both; }
+  .tm-layer.leaving .tm-sheet { animation: tm-out 160ms ease-in both; }
+  .tm-grip { display: none; }
+}
+.tm-grip { width: 36px; height: 4px; flex: none; margin: 8px auto 0; border-radius: 2px; background: var(--line-2); }
+.tm-head { display: flex; align-items: center; gap: 2px; min-height: 52px; padding: 0 16px; flex: none; }
+.tm-head .tm-back { margin-left: -12px; width: 44px; height: 44px; border-radius: 12px; }
+.tm-title { margin: 0; min-width: 0; font: 600 16px/1.3 var(--display); color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 0 8px 12px; }
+.tm-item { width: 100%; min-height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; border-radius: 12px;
+  background: transparent; color: var(--fg); font: 15px/1.35 var(--sans); text-align: left; cursor: pointer; }
+.tm-item:active:not(:disabled), .tm-item:focus-visible { background: var(--sel); }
+@media (hover: hover) { .tm-item:hover:not(:disabled) { background: var(--hover); } }
+.tm-item:disabled { color: var(--fg-3); cursor: default; }
+.tm-item .tm-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tm-item > .ic { color: var(--fg-3); }
+.tm-item.on > .ic { color: var(--fg); }
+.tm-sep { height: 1px; margin: 6px 12px; background: var(--line); }
+.tm-group { padding: 16px 12px 6px; font: 600 12px var(--sans); color: var(--fg-3); }
+.tm-folder > .ic { color: var(--fg-2); }
+.tm-folder .tm-label, .tm-device .tm-label, .tm-gh .tm-label { display: flex; flex-direction: column; gap: 2px; }
+.tm-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-meta { font-size: 12.5px; color: var(--fg-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-dialog { position: relative; width: min(100%, 360px); box-sizing: border-box; padding: 20px 20px 16px; border-radius: 16px; background: var(--raise); box-shadow: var(--float);
+  animation: pop-in 160ms var(--ease-out) both; }
+.tm-dialog .tm-title { white-space: normal; font-size: 17px; overflow-wrap: anywhere; }
+.tm-detail { margin: 8px 0 0; color: var(--fg-2); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.tm-actions { display: flex; gap: 8px; margin-top: 20px; }
+.tm-actions.stack { flex-direction: column; }
+.tm-act { min-height: 44px; flex: 1; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border: 0; border-radius: 12px;
+  background: var(--btn); color: var(--fg); font: 600 15px var(--sans); text-decoration: none; cursor: pointer; white-space: nowrap; }
+.tm-act.primary { background: var(--invert); color: var(--invert-fg); }
+.tm-act.danger { background: transparent; color: var(--err); box-shadow: inset 0 0 0 1px var(--line-2); } /* the one button that deletes */
+.tm-act.subtle { background: transparent; color: var(--fg-2); }
+.tm-act.wide { width: 100%; flex: none; margin-top: 10px; }
+.tm-act:disabled { opacity: .5; cursor: default; }
+.tm-field, .tm-code { width: 100%; height: 48px; box-sizing: border-box; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg); color: var(--fg);
+  font: 16px var(--sans); outline: none; }
+.tm-field:focus, .tm-code:focus { border-color: var(--fg-3); }
+.tm-code { height: 56px; font: 600 22px var(--mono); letter-spacing: .14em; text-align: center; text-transform: uppercase; }
+.tm-paste { display: flex; gap: 8px; margin: 8px 4px 0; }
+.tm-paste .tm-field { flex: 1; min-width: 0; }
+.tm-paste .tm-act { flex: none; }
+.tm-log { margin: 8px 4px 0; padding: 10px 12px; border-radius: 10px; background: var(--code-bg); color: var(--fg-2); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto; }
+.tm-steps { padding: 0 16px 16px; }
+.tm-steps .tm-detail { margin-top: 14px; }
+.tm-bigcode { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding: 6px 6px 6px 16px; border-radius: 12px; background: var(--code-bg); }
+.tm-bigcode code { font: 600 24px var(--mono); letter-spacing: .1em; color: var(--fg); overflow-wrap: anywhere; }
+.tm-bigcode .ghost-btn { height: 44px; border-radius: 10px; }
+.tm-wait { margin: 14px 0 0; color: var(--fg-3); font-size: 13.5px; }
+.tm-ok { display: flex; align-items: center; gap: 8px; margin: 18px 0; color: var(--done); font-weight: 600; }
+.tm-error { margin: 10px 0 0; color: var(--err); font-size: 14px; overflow-wrap: anywhere; }
+.tm-kv { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 12px; font-size: 15px; }
+.tm-k { color: var(--fg-2); flex: none; }
+.tm-v { min-width: 0; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tm-seg { display: flex; gap: 4px; margin: 0 8px; padding: 4px; border-radius: 12px; background: var(--btn); }
+.tm-segb { flex: 1; min-height: 44px; border: 0; border-radius: 9px; background: transparent; color: var(--fg-2); font: 500 14px var(--sans); cursor: pointer; }
+.tm-segb.on { background: var(--raise); color: var(--fg); box-shadow: 0 1px 2px rgba(0, 0, 0, .14); }
+.tm-device, .tm-gh { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 4px 0 12px; }
+.tm-device .tm-label, .tm-gh .tm-label { flex: 1; min-width: 0; font-size: 15px; }
+.tm-device .tm-act, .tm-gh .tm-act { flex: none; }
+.tm-pair { justify-content: center; align-items: center; padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); background: var(--bg); overflow-y: auto;
+  animation: fade 200ms ease-out both; }
+.tm-pair-card { width: min(100%, 380px); display: flex; flex-direction: column; gap: 6px; }
+.tm-pair-mark { width: 40px; height: 40px; margin-bottom: 12px; }
+.tm-pair-title { margin: 0; font: 600 24px/1.25 var(--display); }
+.tm-flabel { margin-top: 14px; font: 600 13px var(--sans); color: var(--fg-2); }
+.tm-pair .tm-act.wide { margin-top: 18px; }
+.tm-offline { position: fixed; top: env(safe-area-inset-top); left: 0; right: 0; z-index: 80; height: 28px; display: flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--side); border-bottom: 1px solid var(--line); color: var(--fg-2); font-size: 12.5px; animation: fade 160ms ease-out both; }
+html.tm-offline-on:not(.phone) #shell { margin-top: 28px; height: calc(100vh - 28px); }
+.tm-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); animation: tm-blink 1.2s ease-in-out infinite; } /* loops only while reconnecting */
+.tm-toast { position: fixed; left: 12px; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 104px); z-index: 75; max-width: 420px; margin: 0 auto; box-sizing: border-box;
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 2px 2px 2px 16px; border-radius: 14px; background: var(--raise); box-shadow: var(--float); color: var(--fg); font-size: 14px;
+  animation: pop-in 200ms var(--ease-out) both; }
+.tm-toast .tm-label { flex: 1; min-width: 0; padding: 12px 0; overflow-wrap: anywhere; }
+.tm-toast .tm-act { flex: none; }
+.tm-act.quiet { background: transparent; color: var(--fg-2); box-shadow: inset 0 0 0 1px var(--line-2); font-weight: 500; }
+.tm-who { margin: 0 0 4px; color: var(--fg-2); font-size: 14px; overflow-wrap: anywhere; }
+.tm-panel .acct-head { height: auto; min-height: 52px; padding: 4px 8px 0 16px; }
+.tm-panel #acct-toggle { pointer-events: none; padding-left: 0; font: 600 16px var(--display); color: var(--fg); }
+.tm-panel #acct-toggle .chev { display: none; }
+@keyframes tm-rise { from { transform: translateY(100%); } }
+@keyframes tm-sink { to { transform: translateY(100%); } }
+@keyframes tm-out { to { opacity: 0; } }
+@keyframes tm-blink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  html.phone #side, html.phone #main { transition: none !important; }
+  .tm-sheet { animation: fade 100ms ease-out both !important; }
+  .tm-dot { animation: none !important; }
+}

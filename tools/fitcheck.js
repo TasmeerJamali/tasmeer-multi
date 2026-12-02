@@ -58,17 +58,18 @@ const hidden = (el) => {
   return false;
 };
 
-// A scrolling box inside the frame shows only part of what it holds, on purpose: measure only the part
-// it shows (null when it is scrolled out of view entirely).
+// A scrolling box shows only part of what it holds, on purpose: measure only the part it shows (null when
+// it is scrolled out of view entirely). The frame itself may be the box that scrolls (the phone's new chat).
 function visiblePart(host, r, frame) {
   let v = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-  for (let n = host; n && n !== frame; n = n.parentElement) {
+  for (let n = host; n; n = n.parentElement) {
     const s = style(n);
     if (/(auto|scroll)/.test(s.overflowY + " " + s.overflowX)) {
       const b = n.getBoundingClientRect();
       v = { left: Math.max(v.left, b.left), top: Math.max(v.top, b.top), right: Math.min(v.right, b.right), bottom: Math.min(v.bottom, b.bottom) };
       if (v.right - v.left <= TOL || v.bottom - v.top <= TOL) return null;
     }
+    if (n === frame) break;
   }
   return v;
 }
@@ -94,6 +95,8 @@ function fitCheck(root = document.body, { mark = false } = {}) {
   for (const frame of fits) {
     if (hidden(frame)) continue;
     const fb = box(frame);
+    // a frame that scrolls up and down: lines pass through its visible top and bottom, which are not padding
+    const inner = /(auto|scroll)/.test(style(frame).overflowY) ? { ...fb.content, t: fb.border.t, b: fb.border.b } : fb.content;
     // words: every line of every text node inside the frame's padding
     const walker = doc.createTreeWalker(frame, NodeFilter.SHOW_TEXT, { acceptNode: (t) => (t.data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT) });
     for (let t = walker.nextNode(); t; t = walker.nextNode()) {
@@ -109,9 +112,11 @@ function fitCheck(root = document.body, { mark = false } = {}) {
         if (!raw.width) continue;
         const r = visiblePart(host, raw, frame); if (!r) continue;
         const slack = Number.isFinite(lh) ? Math.max(0, (raw.height - lh) / 2) : 0;
-        const o = outBy({ l: r.left, t: r.top + (r.top === raw.top ? slack : 0), r: r.right, b: r.bottom - (r.bottom === raw.bottom ? slack : 0) }, cut ? box(cut).content : fb.content);
+        const o = outBy({ l: r.left, t: r.top + (r.top === raw.top ? slack : 0), r: r.right, b: r.bottom - (r.bottom === raw.bottom ? slack : 0) }, cut ? box(cut).content : inner);
         // A space at a line break in pre-wrap text hangs past the edge without being drawn: only ink counts.
         if (o.r > TOL) { const ink = inkRight(doc, t, raw); if (ink != null) o.r = Math.min(o.r, ink - (cut ? box(cut).content : fb.content).r); }
+        // a line cut at the edge of the frame's own scrolling is scrolled, not escaping
+        if (r.top > raw.top + TOL) o.t = 0; if (r.bottom < raw.bottom - TOL) o.b = 0;
         const worst = Math.max(o.l, o.t, o.r, o.b);
         if (worst > TOL) {
           if (cut) continue; // clipped by its own trim: listed as trimmed below
@@ -130,6 +135,20 @@ function fitCheck(root = document.body, { mark = false } = {}) {
       const o = outBy({ l: vis.left, t: vis.top, r: vis.right, b: vis.bottom }, fb.border);
       if (Math.max(o.l, o.t, o.r, o.b) > TOL) {
         issues.push({ kind: "part", frame: label(frame), el: label(c), text: (c.textContent || c.placeholder || c.getAttribute("aria-label") || "").trim().slice(0, 40), out: round(o) });
+        if (mark) c.style.outline = "2px solid #e5484d";
+      }
+    }
+  }
+  // the phone (Dec 3, 2026): every tap target at least 44 x 44 px (Apple's minimum; Android asks 48 dp). A link
+  // inside a sentence is exempt (WCAG 2.5.8), and the native picker under a drawn dropdown is its button's size.
+  const page = (root.ownerDocument || document).documentElement;
+  if (page.classList.contains("phone")) {
+    for (const c of page.querySelectorAll("button, a[href], [role=button], [role=option], input:not([type=hidden]), select, textarea, summary")) {
+      if (hidden(c) || c.closest("[data-fit-skip]") || c.classList.contains("dd-native")) continue;
+      if (c.tagName === "A" && style(c).display === "inline") continue;
+      const r = c.getBoundingClientRect(); if (!r.width || !r.height) continue;
+      if (r.width < 44 - TOL || r.height < 44 - TOL) {
+        issues.push({ kind: "tap", el: label(c), text: (c.textContent || c.placeholder || c.getAttribute("aria-label") || "").trim().slice(0, 40), size: [Math.round(r.width), Math.round(r.height)] });
         if (mark) c.style.outline = "2px solid #e5484d";
       }
     }

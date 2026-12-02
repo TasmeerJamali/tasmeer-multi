@@ -16,6 +16,7 @@
     system: '<circle cx="8" cy="8" r="5.5"/><path fill="currentColor" stroke="none" d="M8 2.5a5.5 5.5 0 0 1 0 11z"/>',
     chevronDown: '<path d="M4.5 6.25L8 9.75l3.5-3.5"/>',
     chevronRight: '<path d="M6.25 4.5L9.75 8l-3.5 3.5"/>',
+    chevronLeft: '<path d="M9.75 4.5L6.25 8l3.5 3.5"/>',
     copy: '<rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V4a1.75 1.75 0 0 0-1.75-1.75H4A1.75 1.75 0 0 0 2.25 4v5A1.75 1.75 0 0 0 4 10.75h1.25"/>',
     check: '<path d="M3.5 8.5l3 3 6-7"/>',
     clip: '<path d="M11.5 7.25L7.1 11.65a2.4 2.4 0 0 1-3.4-3.4l4.9-4.9a1.6 1.6 0 0 1 2.25 2.25L6.1 10.35a.8.8 0 0 1-1.15-1.15l4.15-4.15"/>',
