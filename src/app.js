@@ -126,7 +126,7 @@ function chatFacts(s, where) {
 function chatRow(s, where, facts = chatFacts(s, where)) {
   const { mt, working, done, draft } = facts;
   const b = el('button', 'chat' + (cur && s.key === cur.key ? ' on' : '') + (working ? ' working' : '') + (done ? ' done' : ''));
-  b.type = 'button'; b.draggable = true; b.dataset.key = s.key; b.dataset.where = where;
+  b.type = 'button'; b.draggable = !isPhone(); b.dataset.key = s.key; b.dataset.where = where;
   b.append(el('span', 'emark ' + s.engine), el('span', 'tt', titleOf(s)));
   const right = el('span', 'right');
   if (s.agents > 0) { const ag = el('span', 'ag-mark'); ag.append(el('i', 'ag-pulse'), el('span', null, `${s.agents} agent${s.agents === 1 ? '' : 's'}`)); right.append(ag); } // helper agents working in the background
@@ -138,7 +138,8 @@ function chatRow(s, where, facts = chatFacts(s, where)) {
   b.append(right);
   b.title = facts.tip;
   b.onclick = () => select(s.key);
-  b.oncontextmenu = (e) => { e.preventDefault(); M.chatMenu(s.key); };
+  b.oncontextmenu = (e) => { e.preventDefault(); if (!isPhone()) M.chatMenu(s.key); };
+  longPress(b, () => M.chatMenu(s.key)); // the phone: a long press opens the same menu
   b.ondragstart = (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.key); startDrag(s.key, b); };
   b.ondragend = endDrag;
   // Every row takes a drop, in the main list, Pinned and folders: a blue line above or below the row
@@ -167,7 +168,7 @@ function groupHead(id, name, count, opts = {}) {
   head.append(el('span', 'gname', name), el('span', 'count', String(count)));
   head.title = opts.title || name;
   head.onclick = () => { collapsed[id] = !collapsed[id]; M.setCollapsed(collapsed); renderSide(); };
-  if (opts.menu) head.oncontextmenu = (e) => { e.preventDefault(); opts.menu(); };
+  if (opts.menu) { head.oncontextmenu = (e) => { e.preventDefault(); if (!isPhone()) opts.menu(); }; longPress(head, opts.menu); }
   if (opts.dropTo) dropTarget(head, (k) => M.organise({ kind: 'move', key: k, to: opts.dropTo }));
   return head;
 }
@@ -290,12 +291,13 @@ function renderAccounts() {
     if (a.sameAs) { const w = el('span', 'same-warn', 'Same limits as ' + a.sameAs + ': probably the same login. Sign this one in again.'); w.title = 'Both logins report identical usage at the same time, so one of them is really the other account. Right-click > Sign in again.'; nm.append(w); }
     row.append(tokenFor(tokens.side, a, 26), nm);
     row.title = `${a.label}  (${a.engine === 'codex' ? 'Codex' : a.engine === 'antigravity' ? 'Gemini (Antigravity)' : 'Claude Code'}${a.main ? ', your normal login' : ''})\nRight-click: sign in, remove`;
-    row.oncontextmenu = (e) => { e.preventDefault(); M.accountMenu(a.id); };
+    row.oncontextmenu = (e) => { e.preventDefault(); if (!isPhone()) M.accountMenu(a.id); };
+    row.addEventListener('click', () => { if (isPhone()) M.accountMenu(a.id); }); // the phone: a tap opens the account's menu
     row.ondblclick = () => M.accountMenu(a.id);
     ab.append(row);
   }
 }
-function select(key) { M.open(key); }
+function select(key) { M.open(key); showScreen('chat'); }
 $('#search').addEventListener('input', (e) => { query = e.target.value; renderSide(); });
 $('#filter').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -436,7 +438,7 @@ function attachedNode(files) {
     const card = (missing) => {
       const c = el('button', 'sent-file' + (missing ? ' missing' : '')); c.type = 'button';
       c.title = f + (missing ? '\n(not on this PC any more)' : '\nClick to open');
-      c.append(el('span', 'file-ext', ext), el('span', 'file-name', name)); c.onclick = () => (IMG.test(f) ? showPicture(f) : M.openFile(f));
+      c.append(el('span', 'file-ext', ext), el('span', 'file-name', name)); c.onclick = () => { if (!M.openFile) return; if (IMG.test(f)) showPicture(f); else M.openFile(f); };
       return c;
     };
     if (IMG.test(f)) {
@@ -464,12 +466,13 @@ function renderFiles(p) {
     if (isImg) {
       const im = document.createElement('img'); im.className = 'fthumb'; im.alt = name; im.loading = 'lazy'; im.src = fileUrl(f);
       im.onerror = () => { card.classList.remove('img'); card.classList.add('missing'); im.replaceWith(el('span', 'file-ext', ext)); };
-      im.onclick = () => showPicture(f); card.append(im);
+      im.onclick = () => { if (M.openFile) showPicture(f); }; card.append(im);
     } else card.append(el('span', 'file-ext', ext));
     const info = el('div', 'finfo'); info.append(el('span', 'file-name', name), el('span', 'file-meta', f.split(/[\\/]/).slice(0, -1).join('\\')));
     const acts = el('div', 'facts');
     const open = el('button', 'ghost-btn', 'Open'); open.type = 'button'; open.onclick = () => (isImg ? showPicture(f) : M.openFile(f));
     const show = el('button', 'ghost-btn', 'Show in folder'); show.type = 'button'; show.onclick = () => M.revealFile(f);
+    open.hidden = !M.openFile; show.hidden = !M.revealFile; // the phone: the file is on the server
     acts.append(open, show); info.append(acts); card.append(info); row.append(card);
   }
   box.append(row); return box;
@@ -1014,6 +1017,7 @@ function renderHead() {
   if (cur && cur.engine === 'antigravity') { renderModels(acctById(prefs && prefs.accountId)); if (window.syncDropdowns) window.syncDropdowns(); } // its locked picker names the model of the last reply
   if (lastModel) { ran.textContent = 'last reply: ' + niceModel(lastModel.model) + (lastModel.effort ? ', ' + lastModel.effort : ''); ran.title = 'Read from the chat file: ' + lastModel.model + (lastModel.effort ? ', effort ' + lastModel.effort : ''); }
   const isNew = isNewChat();
+  document.documentElement.dataset.chat = isNew ? 'new' : 'old'; // the phone shows the folder button for a new chat only
   const welcome = isNew && !lives.new;
   $('#welcome').hidden = !welcome;
   $('#log').hidden = welcome;
@@ -1157,7 +1161,7 @@ function filesBack(k, list) {
 // ---------- header / misc ----------
 $('#folder').addEventListener('click', () => { if (isNewChat()) M.pickFolder(); });
 $('#reveal').addEventListener('click', () => cur && M.reveal(cur.key));
-$('#new').addEventListener('click', () => M.open('new'));
+$('#new').addEventListener('click', () => { M.open('new'); showScreen('chat'); });
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); M.open('new'); }
   if (e.ctrlKey && (e.key === 'k' || e.key === 'K' || e.key === 'f' || e.key === 'F')) { e.preventDefault(); $('#search').focus(); $('#search').select(); }
@@ -1489,6 +1493,7 @@ document.addEventListener('keydown', (e) => {
 // Double-click the message box (or press Talk): Windows voice typing types what you say into it.
 let hintTimer = null;
 function talk() {
+  if (!M.voiceType) return; // Windows voice typing: the desktop app only
   input.focus();
   M.voiceType();
   $('#voice-hint').hidden = false; input.classList.add('listening');
@@ -1544,6 +1549,7 @@ function thumbOf(file) {
 // k: the chat the files were added in. Saving a pasted picture takes a moment; if you switch chats meanwhile,
 // the files still go to the chat you added them in, not to the one now open.
 async function addFiles(fileList, k = key()) {
+  if (!M.saveAttachment) return; // the phone sends files from phase 2 on
   const add = [];
   for (const f of fileList) {
     let p = M.pathOf(f);
@@ -1719,4 +1725,72 @@ function when(ts) {
 }
 
 applyTheme(); applySpeaker(); applySide();
+
+// ---------- the phone (Dec 3, 2026; DESIGN.md, "The phone") ----------
+// When the server serves this page to a narrow screen, the chat list is the first screen and a chat the
+// second, with back in between: the back button, Android's back, the iPhone's swipe (net/ui.js turns
+// history steps into 'tm-back'). The desktop app never gets any of it (M.where is the server's).
+const phoneMQ = matchMedia('(max-width: 600px)');
+function isPhone() { return M.where === 'server' && phoneMQ.matches; }
+function applyPhone() {
+  const d = document.documentElement;
+  d.classList.toggle('phone', isPhone());
+  if (isPhone()) { if (!d.dataset.screen) d.dataset.screen = 'list'; } else delete d.dataset.screen;
+  for (const b of document.querySelectorAll('#chats .chat')) b.draggable = !isPhone();
+}
+function showScreen(name) {
+  if (!isPhone()) return;
+  const d = document.documentElement.dataset;
+  if (d.screen === name) return;
+  if (name === 'chat') history.pushState({ tmScreen: 'chat' }, '');
+  d.screen = name;
+}
+window.addEventListener('tm-back', () => {
+  if (!isPhone() || document.documentElement.dataset.screen !== 'chat') return;
+  document.documentElement.dataset.screen = 'list'; input.blur();
+});
+// A long press (500 ms, a touch that stays within 8 px) opens what a right-click opens on the desktop.
+function longPress(node, fn) {
+  let timer = null; let x = 0; let y = 0;
+  const stop = () => { clearTimeout(timer); timer = null; node.classList.remove('pressing'); };
+  node.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' || !isPhone()) return;
+    x = e.clientX; y = e.clientY; node.classList.add('pressing');
+    timer = setTimeout(() => { timer = null; node.classList.remove('pressing'); node.dataset.pressed = '1'; if (navigator.vibrate) navigator.vibrate(8); fn(); }, 500);
+  });
+  node.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - x, e.clientY - y) > 8) stop(); });
+  node.addEventListener('pointerup', stop); node.addEventListener('pointercancel', stop); node.addEventListener('pointerleave', stop);
+  node.addEventListener('click', (e) => { if (node.dataset.pressed) { delete node.dataset.pressed; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+}
+$('#back').addEventListener('click', () => history.back());
+$('#chat-more').addEventListener('click', () => { if (cur && cur.key !== 'new') M.chatMenu(cur.key); });
+$('#phone-accts').addEventListener('click', () => { if (window.tmUI) window.tmUI.panel($('#acct-panel')); }); // its own header (Accounts 7, refresh, add, theme) is the sheet's title
+$('#phone-more').addEventListener('click', async () => {
+  if (!window.tmUI) return;
+  const ask = async (f) => { try { return typeof M[f] === 'function' ? await M[f]() : null; } catch { return null; } };
+  const [info, devices, gh] = await Promise.all([ask('serverInfo'), ask('devices'), ask('ghStatus')]);
+  window.tmUI.settings({ server: location.host || (info && info.hostname), rttMs: M.rttMs, build: info && info.build, devices: devices || [], gh, theme: org.theme });
+});
+// The accounts button on the list screen shows the seat token of the account that answers next.
+const phoneSeat = new Map();
+function renderPhoneSeat() {
+  const a = acctById(prefs && prefs.accountId) || accounts[0]; const b = $('#phone-accts');
+  if (!a) { b.replaceChildren(); return; }
+  b.replaceChildren(tokenFor(phoneSeat, a, 28));
+}
+M.onAccounts(() => setTimeout(renderPhoneSeat));
+M.onPrefs(() => setTimeout(renderPhoneSeat));
+// The phone's keyboard: keep the message box above it (Safari on the iPhone does not resize the page for it).
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const fit = () => document.documentElement.style.setProperty('--kb', Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) + 'px');
+  vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit);
+}
+// What this place has: a control whose call is missing is not here (Explorer, voice, local files; Claude in
+// Chrome needs the person's own Chrome, which a server does not have).
+for (const [sel, f] of [['#reveal', 'reveal'], ['#mic', 'voiceType'], ['#speaker', 'speakLast'], ['#attach-btn', 'saveAttachment'], ['#viewer-folder', 'revealFile']]) if (typeof M[f] !== 'function') $(sel).classList.add('not-here');
+if (M.where === 'server') $('#chrome').classList.add('not-here');
+phoneMQ.addEventListener('change', applyPhone);
+applyPhone();
+
 M.init().then(() => M.open('new'));

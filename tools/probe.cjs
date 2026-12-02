@@ -10,7 +10,8 @@ app.whenReady().then(async () => {
   const [state, theme, ...exprs] = args;
   await session.defaultSession.clearStorageData({ storages: ['localstorage'] }); // start clean (drafts are kept in localStorage)
   // offscreen, so the page's clock runs (a plain hidden window never runs animation frames)
-  const win = new BrowserWindow({ show: false, width: Number(process.env.PROBE_WIDTH) || 1280, height: 860, // PROBE_WIDTH=720 for the narrow window
+  const [pw, ph] = (process.env.PROBE_SIZE || (/^phone-/.test(state) ? '390x844' : '')).split('x').map(Number); // a phone state: a phone's size (PROBE_SIZE=360x780 to change)
+  const win = new BrowserWindow({ show: false, width: pw || Number(process.env.PROBE_WIDTH) || 1280, height: ph || 860, // PROBE_WIDTH=720 for the narrow window
     webPreferences: { offscreen: true, contextIsolation: true, sandbox: true, backgroundThrottling: false } });
   win.webContents.setFrameRate(30);
   win.webContents.on('console-message', (e, level, message) => console.log('CONSOLE ' + (e.message ?? message)));

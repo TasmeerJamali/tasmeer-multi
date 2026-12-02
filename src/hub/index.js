@@ -1335,7 +1335,7 @@ function afterRun(entry, ev) {
 // When a fix lands in the app's own files, the window offers a restart that waits until no chat is
 // running, so nobody has to close the app from outside in the middle of a run (Nov 24, 2026).
 const SRC_DIR = path.join(__dirname, '..'); // __dirname is src/hub
-const SRC_DIRS = [SRC_DIR, __dirname, path.join(SRC_DIR, 'ui'), path.join(SRC_DIR, 'mcp'), path.join(SRC_DIR, 'browsers'), path.join(SRC_DIR, 'extension')];
+const SRC_DIRS = [SRC_DIR, __dirname, path.join(SRC_DIR, 'ui'), path.join(SRC_DIR, 'mcp'), path.join(SRC_DIR, 'browsers'), path.join(SRC_DIR, 'extension'), path.join(SRC_DIR, 'net')];
 function srcStamp() {
   let m = 0;
   for (const d of SRC_DIRS) { let names = []; try { names = fs.readdirSync(d); } catch { continue; } for (const f of names) if (/\.(js|cjs|css|html|txt)$/.test(f)) { try { m = Math.max(m, fs.statSync(path.join(d, f)).mtimeMs); } catch { /* gone */ } } }
