@@ -874,7 +874,15 @@ function saidNodes(k) {
   const landed = (m) => cur.items.some((it) => it.role === 'user' && it.text.trim() === m.text.trim() && (tsOf(it) || 0) >= m.at - 2000);
   return live.said.filter((m) => !landed(m)).map((m) => {
     const w = el('div', 'user-wrap live-part said');
-    w.append(...userNodes(m.text, 'msg user pending'), el('div', 'stamp', m.taken ? 'Claude has it' : 'Sent: Claude reads it after the step it is on'));
+    const stamp = el('div', 'stamp', m.taken ? 'Claude has it' : live.stepStopping ? 'Stopping the step: Claude reads it now' : 'Sent: Claude reads it after the step it is on');
+    // a long step (a watch, a build) can hold the message for minutes: stop that step and Claude reads it now (Claude only)
+    if (!m.taken && !live.stepStopping && live.engine !== 'codex' && live.engine !== 'antigravity' && live.running && live.running.length && m === live.said.find((x) => !x.taken)) {
+      const stop = el('button', 'q-now step-stop', 'Stop the step'); stop.type = 'button';
+      stop.title = 'Cancels the step Claude is on (its command stops) so Claude reads your message now';
+      stop.onclick = () => { stop.disabled = true; M.stopStep(k); };
+      stamp.append(' ', stop);
+    }
+    w.append(...userNodes(m.text, 'msg user pending'), stamp);
     enterOnce(w, 's:' + k + ':' + m.at, 'arrive', 500);
     return w;
   });

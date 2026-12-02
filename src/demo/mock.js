@@ -447,6 +447,7 @@
     onLive: on('live'), onPrefs: on('chat-prefs'), onAsk: on('ask'), onSelect: on('select'), onCollapsed: on('collapsed'),
     onCommands: on('commands'), onUsageDone: on('usage-done'), onOrg: on('org'), onQueue: on('queue'), onAgentLive: on('agent-live'),
     sendNow: (k, t) => { const l = lives[k]; if (l && !l.done) { l.said = [...(l.said || []), { text: t, at: Date.now(), taken: false }]; (window.__sentNow ||= []).push(t); emit('live', { key: k, live: { ...l } }); return Promise.resolve('sent-now'); } return window.multi.send(k, t); },
+    stopStep: (k) => { (window.__stopStep ||= []).push(k); const l = lives[k]; if (l) { l.stepStopping = true; emit('live', { key: k, live: { ...l } }); } return Promise.resolve(true); },
     queueSendNow: (k, id) => { const q = queues[k] || []; const i = q.findIndex((x) => x.id === id); if (i < 0) return Promise.resolve(null); const [it] = q.splice(i, 1); emit('queue', { key: k, items: q.slice() }); return window.multi.sendNow(k, it.text); },
     agentLiveness: (key, ids) => Promise.resolve({ procAlive: agentLive.procAlive, files: Object.fromEntries((ids || []).map((x) => [x, x in agentLive.files ? agentLive.files[x] + (Date.now() - now) : null])) }), // the demo's clock moves on with the page
     unqueue: (key, id) => { const q = queues[key] || []; const i = q.findIndex((x) => x.id === id); if (i < 0) return Promise.resolve(null); const [it] = q.splice(i, 1); emit('queue', { key, items: q.slice() }); (window.__unqueued ||= []).push(id); return Promise.resolve(it.by === 'you' ? it.text : ''); },
@@ -686,6 +687,11 @@
       inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })); await wait(200);
       r.sentIntoReply = (window.__sentNow || [])[0]; r.boxCleared = inp.value === '';
       r.sentLabel = document.querySelector('#log .said .stamp')?.textContent;
+      const stopBtn = document.querySelector('#log .said .step-stop'); r.stopStepButton = !!stopBtn && stopBtn.textContent === 'Stop the step';
+      if (stopBtn) { stopBtn.click(); await wait(150); }
+      r.stopStepCalls = JSON.stringify(window.__stopStep || []) === JSON.stringify([key]);
+      r.stoppingLabel = /^Stopping the step: Claude reads it now/.test(document.querySelector('#log .said .stamp')?.textContent || '');
+      r.stopButtonGone = !document.querySelector('#log .said .step-stop');
       lives[key] = { ...lives[key], said: lives[key].said.map((m) => ({ ...m, taken: true })) }; emit('live', { key, live: { ...lives[key] } }); await wait(150);
       r.takenLabel = document.querySelector('#log .said .stamp')?.textContent;
       emit('append', { key, items: [{ role: 'user', text: 'also check the light theme', ts: T(), via: '', midRun: true }] }); await wait(200);

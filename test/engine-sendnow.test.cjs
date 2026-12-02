@@ -57,3 +57,35 @@ test('the notice taken alone at a step end does not mark the message, and the re
   assert.deepEqual(r.said().map((e) => e.text), ['just answer the buyer one']);
   assert.ok(r.events.some((e) => e.kind === 'text' && /ANSWER just answer the buyer one/.test(e.text)));
 });
+
+// "Stop the step" (Dec 2, 2026): a message can wait minutes behind a long step (his message waited 9 min behind a
+// 10-minute watch command). stopStep() sends Claude Code's own interrupt: the step is cancelled, the turn ends with
+// error_during_execution, and the waiting message is taken at once as the next turn, in the same run (tested live
+// with Claude Code 2.1.331). That interrupted turn is a pause, not an error.
+test('Stop the step: the step is cut short and the waiting message is taken at once, in the same run', async () => {
+  const keep = process.env.TM_FAKE_STEP_MS; process.env.TM_FAKE_STEP_MS = '5000'; // a long step
+  try {
+    const events = []; const t0 = Date.now(); let h;
+    h = engine.run(tmp, { acct, chat: { cwd: tmp, mode: 'edit', ephemeral: true, bridge: { file: path.join(tmp, 'mcp.json') } }, prompt: '[STEP] a long step' }, (e) => {
+      events.push(e);
+      if (e.kind === 'tool' && e.name === 'Bash') setTimeout(() => { h.say('read this now'); setTimeout(() => events.push({ kind: 'stop-called', ok: h.stopStep() }), 100); }, 50);
+    });
+    all.push(h);
+    await until(() => events.some((e) => e.kind === 'done'), 4000);
+    assert.ok(Date.now() - t0 < 3000, 'the 5 s step was cut short');
+    assert.equal(events.find((e) => e.kind === 'stop-called').ok, true);
+    const kinds = events.map((e) => e.kind);
+    assert.ok(kinds.indexOf('turn-end') >= 0 && kinds.indexOf('turn-end') < kinds.indexOf('said'), 'the stopped turn is a pause, then the message is taken');
+    assert.deepEqual(events.filter((e) => e.kind === 'said').map((e) => e.text), ['read this now']);
+    const done = events.find((e) => e.kind === 'done'); assert.ok(!done.error, 'no error: ' + done.error);
+    assert.ok(events.some((e) => e.kind === 'text' && /ANSWER read this now/.test(e.text)));
+  } finally { process.env.TM_FAKE_STEP_MS = keep; }
+});
+
+test('Stop the step does nothing when no message waits', async () => {
+  const r = start('[STEP] run a step');
+  await until(() => r.has('tool'));
+  assert.equal(r.h.stopStep(), false);
+  await until(() => r.has('done'));
+  assert.ok(!r.events.find((e) => e.kind === 'done').error);
+});
