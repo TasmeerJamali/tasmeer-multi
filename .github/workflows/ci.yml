@@ -37,3 +37,4 @@ jobs:
           test/server-rpc.test.cjs
           test/server-signin.test.cjs
           test/server-folders.test.cjs
+          test/server-cli.test.cjs
