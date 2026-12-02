@@ -17,6 +17,13 @@ Antigravity already keep, so chats started in a terminal, an IDE or the vendors'
 The app stores no chats of its own. The list is in your order: drag a chat above or below another, pin
 it, or put it in a folder; activity never reshuffles it.
 
+A rename, an archive, a star or a delete made here is made where the chat lives, so every app shows the
+same: the Claude desktop app's own record of a chat (its name, archive and star) and Claude Code's transcript,
+Codex's own rename, archive and delete, and Antigravity's own notes. The Archive view lists the chats any of
+them archived. Only what no app keeps stays in this list: the archive or star of a chat only Claude Code has,
+and a star on a Codex or Gemini chat. While the Claude desktop app is open it may write its old copy of a chat
+back over a change; the app writes the change again until the Claude app has been closed with it in place.
+
 ### Any account answers any chat, Claude or GPT
 
 Add as many Claude Code and Codex logins as you have. Each gets its own login folder, linked to your one

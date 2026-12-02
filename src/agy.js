@@ -66,7 +66,7 @@ async function list() {
     if (!title) continue;
     // The time is Antigravity's own last_modified_time: its chat files get touched in batches (several
     // read Nov 23 16:48 while their last use was Nov 20), so the file's time is not when you last talked.
-    final.push({ ...info, title, cwd: wsToPath(s && s.ws) || 'Antigravity', updated: (s && s.modified) || info.updated, mtime: info.updated, agyRunning: !!(s && (s.status === 'CASCADE_RUN_STATUS_RUNNING' || s.notIdle) && !s.killed) });
+    final.push({ ...info, title, cwd: wsToPath(s && s.ws) || 'Antigravity', updated: (s && s.modified) || info.updated, mtime: info.updated, agyRunning: !!(s && (s.status === 'CASCADE_RUN_STATUS_RUNNING' || s.notIdle) && !s.killed), archived: annotationArchived(info.id) });
   }
   // Older chats are kept in an encrypted .pb file only Antigravity can open: list them by name anyway.
   const have = new Set(final.map((x) => x.id));
@@ -74,7 +74,7 @@ async function list() {
     if (have.has(id) || s.parent || s.depth > 0) continue;
     const pb = path.join(CONV_DIR, id + '.pb'); let st; try { st = fs.statSync(pb); } catch { continue; }
     const title = annotationTitle(id) || s.title || s.preview; if (!title) continue;
-    final.push({ key: `antigravity:${id}`, engine: 'antigravity', id, file: pb, legacyPb: true, cwd: wsToPath(s.ws) || 'Antigravity', title, updated: s.modified || st.mtimeMs, size: st.size, agyRunning: false });
+    final.push({ key: `antigravity:${id}`, engine: 'antigravity', id, file: pb, legacyPb: true, cwd: wsToPath(s.ws) || 'Antigravity', title, updated: s.modified || st.mtimeMs, size: st.size, agyRunning: false, archived: annotationArchived(id) });
   }
   return final;
 }
@@ -102,6 +102,23 @@ function rename(id, title) {
   const esc = String(title).replace(/[\\"]/g, (c) => '\\' + c).replace(/[\r\n]+/g, ' ');
   fs.mkdirSync(ANN_DIR, { recursive: true });
   fs.writeFileSync(f, ('title:"' + esc + '"' + (rest ? ' ' + rest : '')).trim());
+  sumCache.mtime = -1;
+  return true;
+}
+// Archived in Antigravity: its annotation file says archived:true, with archival_status_timestamp (Dec 2, 2026).
+// The fields other than the name are read and changed outside the quoted name, so a name can never be mistaken.
+function splitTitle(t) { const m = String(t || '').match(/title:"(?:[^"\\]|\\.)*"/); return m ? { title: m[0], rest: t.replace(m[0], ' ') } : { title: '', rest: String(t || '') }; }
+function annotationArchived(id) {
+  try { return /(^|\s)archived:true\b/.test(splitTitle(fs.readFileSync(path.join(ANN_DIR, id + '.pbtxt'), 'utf8')).rest); } catch { return false; }
+}
+function setArchived(id, on, now = Date.now()) {
+  const f = path.join(ANN_DIR, id + '.pbtxt');
+  let text = ''; try { text = fs.readFileSync(f, 'utf8'); } catch { /* new */ }
+  const { title, rest } = splitTitle(text);
+  const others = rest.replace(/(^|\s)archived:(true|false)\b/g, ' ').replace(/(^|\s)archival_status_timestamp:\{[^}]*\}/g, ' ').replace(/\s+/g, ' ').trim();
+  const stamp = `archival_status_timestamp:{seconds:${Math.floor(now / 1000)} nanos:${(now % 1000) * 1e6}}`;
+  fs.mkdirSync(ANN_DIR, { recursive: true });
+  fs.writeFileSync(f, [title, on ? 'archived:true' : '', stamp, others].filter(Boolean).join(' '));
   sumCache.mtime = -1;
   return true;
 }
@@ -464,4 +481,4 @@ function nameLastReply(items, code) { // the chat file records which model wrote
   return items;
 }
 
-module.exports = { installed, list, items, run, rename, models, defaultModel, refreshModels, modelsFromStatus, loadCatalog, nameLastReply, quota, serviceKey, ensureService, pickService, idleStop, stillOwn, init, quit, CONV_DIR, APP_EXE, LS_EXE };
+module.exports = { installed, list, items, run, rename, setArchived, annotationArchived, models, defaultModel, refreshModels, modelsFromStatus, loadCatalog, nameLastReply, quota, serviceKey, ensureService, pickService, idleStop, stillOwn, init, quit, CONV_DIR, APP_EXE, LS_EXE };

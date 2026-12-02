@@ -8,6 +8,7 @@ const { stripCatchUp } = require('./mixed'); // a mixed chat's messages carry a 
 
 const CLAUDE_DIR = path.join(MAIN.claude, 'projects');
 const CODEX_DIR = path.join(MAIN.codex, 'sessions');
+const CODEX_ARCHIVE_DIR = path.join(MAIN.codex, 'archived_sessions');
 const HEAD = 512 * 1024;
 const TAIL = 256 * 1024;
 
@@ -279,6 +280,9 @@ function walkCodex(dir, out) {
     if (d.isDirectory()) walkCodex(p, out); else if (d.name.endsWith('.jsonl')) out.push(p);
   }
 }
+// Archived chats live where their own app put them (Dec 2, 2026): Codex moves an archived chat's file into
+// ~/.codex/archived_sessions; a Claude transcript moved out of its project sits in ~/.claude/archived-sessions/<date>/.
+const MOVED = { archived: true, archivedFile: true };
 function allFiles() {
   const files = [];
   try {
@@ -288,20 +292,28 @@ function allFiles() {
       for (const f of fs.readdirSync(dir)) if (f.endsWith('.jsonl')) files.push(['claude', path.join(dir, f)]);
     }
   } catch { /* no claude history */ }
+  try {
+    for (const d of fs.readdirSync(ARCHIVE_DIR)) { // only the chats themselves, not their helpers' logs
+      let fl = []; try { fl = fs.readdirSync(path.join(ARCHIVE_DIR, d)); } catch { continue; }
+      for (const f of fl) if (f.endsWith('.jsonl')) files.push(['claude', path.join(ARCHIVE_DIR, d, f), MOVED]);
+    }
+  } catch { /* none archived */ }
   const cx = []; walkCodex(CODEX_DIR, cx);
   for (const f of cx) files.push(['codex', f]);
+  const ax = []; walkCodex(CODEX_ARCHIVE_DIR, ax);
+  for (const f of ax) files.push(['codex', f, MOVED]);
   return files;
 }
 function list() {
   const out = []; const seen = new Set();
-  for (const [engine, file] of allFiles()) {
+  for (const [engine, file, flags] of allFiles()) {
     let st; try { st = fs.statSync(file); } catch { continue; }
     seen.add(file);
     const c = cache.get(file);
-    if (c && c.size === st.size && c.mtime === st.mtimeMs && (!c.info || c.info.v === INFO_VERSION)) { if (c.info) out.push(c.info); continue; }
+    if (c && c.size === st.size && c.mtime === st.mtimeMs && (!c.info || c.info.v === INFO_VERSION)) { if (c.info) out.push(flags ? { ...c.info, ...flags } : c.info); continue; }
     let info = null; try { info = infoFor(engine, file, st); } catch { /* unreadable */ }
     cache.set(file, { size: st.size, mtime: st.mtimeMs, info });
-    if (info) out.push(info);
+    if (info) out.push(flags ? { ...info, ...flags } : info);
   }
   for (const k of cache.keys()) if (!seen.has(k)) cache.delete(k);
   out.sort((a, b) => b.updated - a.updated);
@@ -313,19 +325,15 @@ function list() {
     seenKey.add(s.key);
     final.push(s.engine === 'codex' && names[s.id] ? { ...s, title: names[s.id] } : s);
   }
-  // The Claude desktop app keeps its own list of chats (with the names you gave them). Use its names, and
-  // bring in chats it still lists whose transcript was moved to ~/.claude/archived-sessions.
+  // The Claude desktop app keeps its own record of the chats it lists: the name, archived or not, starred or not.
+  // That record is the original for those (a change made here is written there, originals.js), so it is shown as is.
   const app = appChats();
   const have = new Map(final.map((s, i) => [s.key, i]));
   for (const r of app) {
     const key = 'claude:' + r.cliSessionId;
-    // appTitle: the Claude app's own name, kept beside, so a rename made in Tasmeer Multi can win over it (titles.js)
-    if (have.has(key)) { const i = have.get(key); final[i] = { ...final[i], ...(r.title ? { title: r.title } : {}), appTitle: r.title || '' }; continue; }
-    const f = archivedFile(r.cliSessionId); if (!f) continue;
-    try {
-      const st = fs.statSync(f); const info = infoFor('claude', f, st);
-      final.push({ ...(info || { key, engine: 'claude', id: r.cliSessionId, file: f, size: st.size }), key, title: r.title || (info && info.title) || 'Untitled', appTitle: r.title || '', cwd: r.cwd || (info && info.cwd) || '', updated: Math.max(info ? info.updated : 0, r.lastActivityAt || 0) || st.mtimeMs, mtime: st.mtimeMs, archivedFile: true });
-    } catch { /* unreadable */ }
+    if (!have.has(key)) continue; // its transcript is gone: nothing to read
+    const i = have.get(key);
+    final[i] = { ...final[i], ...(r.title ? { title: r.title } : {}), archived: !!(final[i].archived || r.isArchived), starred: !!r.isStarred, record: r.file };
   }
   final.sort((a, b) => b.updated - a.updated);
   return final;
@@ -394,28 +402,21 @@ async function readAll(engine, file) {
 
 // ---------- Claude desktop app's chat records ----------
 let appCache = { at: 0, list: [] };
+// Every chat record of the Claude desktop app (the newest one per chat), archived ones too.
 function appChats() {
   if (Date.now() - appCache.at < 20000) return appCache.list;
-  const out = [];
-  try {
-    const base = path.join(process.env.LOCALAPPDATA || '', 'Claude-Data');
-    const walk = (d, depth) => {
-      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-        const p = path.join(d, e.name);
-        if (e.isDirectory()) { if (depth < 4) walk(p, depth + 1); }
-        else if (/^local_.*\.json$/.test(e.name)) { try { const j = JSON.parse(fs.readFileSync(p, 'utf8')); if (j.cliSessionId && !j.isArchived) out.push({ cliSessionId: j.cliSessionId, title: j.title || '', cwd: j.cwd || '', lastActivityAt: j.lastActivityAt || 0 }); } catch { /* skip */ } }
-      }
-    };
-    for (const e of fs.readdirSync(base, { withFileTypes: true })) { const s = path.join(base, e.name, 'claude-code-sessions'); if (e.isDirectory() && fs.existsSync(s)) walk(s, 0); }
-  } catch { /* Claude app not installed */ }
-  appCache = { at: Date.now(), list: out };
-  return out;
+  const byId = new Map();
+  for (const x of require('./originals').claudeRecords()) {
+    const r = x.rec; const old = byId.get(r.cliSessionId);
+    if (old && (old.lastActivityAt || 0) >= (r.lastActivityAt || 0)) continue;
+    byId.set(r.cliSessionId, { cliSessionId: r.cliSessionId, title: r.title || '', cwd: r.cwd || '', lastActivityAt: r.lastActivityAt || 0, isArchived: r.isArchived === true, isStarred: r.isStarred === true, file: x.file });
+  }
+  appCache = { at: Date.now(), list: [...byId.values()] };
+  return appCache.list;
 }
+function forgetAppChats() { appCache.at = 0; } // after a change written to the Claude app's records
+
 const ARCHIVE_DIR = path.join(MAIN.claude, 'archived-sessions');
-function archivedFile(id) {
-  try { for (const d of fs.readdirSync(ARCHIVE_DIR)) { const f = path.join(ARCHIVE_DIR, d, id + '.jsonl'); if (fs.existsSync(f)) return f; } } catch { /* none */ }
-  return null;
-}
 
 const CODEX_INDEX = path.join(MAIN.codex, 'session_index.jsonl');
 let namesCache = { mtime: 0, map: {} };
@@ -474,4 +475,4 @@ function agentLogTimes(file, ids) {
   }
   return out;
 }
-module.exports = { agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, readBefore, readAfter, findFile, loadCache, saveCache, toolItem, normalize };
+module.exports = { agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, findFile, loadCache, saveCache, toolItem, normalize };
