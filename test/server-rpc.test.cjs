@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { startTestServer, sleep } = require('./helpers/server.cjs');
+const { startTestServer, sleep, client } = require('./helpers/server.cjs');
 
 const CHAT = 'claude:0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 const chatFile = (srv) => path.join(srv.home, '.claude', 'projects', '-tmp-demo', '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d.jsonl');
@@ -36,6 +36,24 @@ test('access: a wrong key, another origin and calls off the list are refused', a
     }
     await c.close();
   } finally { await srv.stop(); }
+});
+
+test('a window call that is not on the phone\'s list is refused, even one the app adds later', async () => {
+  const http = require('node:http'); const os = require('node:os');
+  const { createRpc } = require('../server/rpc'); const { createAuth } = require('../server/auth');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-rpc-list-'));
+  const auth = createAuth({ dataDir });
+  const dev = auth.pair(auth.newPairing().code, 'phone');
+  const rpc = createRpc({ auth, build: 'test' });
+  rpc.attach({ handlers: { 'added-later': () => 'reached', 'mark-all-read': () => 'ok' }, resync() {} });
+  const web = http.createServer(); rpc.listen(web);
+  await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  const c = await ready(await client(web.address().port, { device: dev }));
+  try {
+    assert.equal((await c.call('mark-all-read')).ok, true, 'a listed call works');
+    const r = await c.call('added-later');
+    assert.equal(r.ok, false); assert.equal(r.e, 'unknown call');
+  } finally { await c.close(); web.close(); }
 });
 
 test('a paired phone opens a chat, sends, and gets the reply', async () => {
