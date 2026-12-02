@@ -509,6 +509,9 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 .queued .q-now { flex: none; white-space: nowrap; height: 20px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-2); font: 500 11px var(--sans); cursor: pointer; transition: background-color 120ms, color 120ms; }
 .queued .q-now:hover:not(:disabled) { color: var(--fg); background: var(--hover); }
 .queued .q-now:disabled { opacity: .5; cursor: default; }
+.said .step-stop { height: 18px; padding: 0 6px; margin-left: 6px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-2); font: inherit; cursor: pointer; }
+.said .step-stop:hover:not(:disabled) { color: var(--fg); background: var(--hover); }
+.said .step-stop:disabled { opacity: .5; cursor: default; }
 /* "Send now" next to the send button while a reply runs */
 .send-now { height: 28px; padding: 0 10px; margin-left: 4px; font-size: 12.5px; flex: none; white-space: nowrap; }
 @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }

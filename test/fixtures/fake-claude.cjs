@@ -62,14 +62,14 @@ function onUser(text) {
 // taken; the messages left in the queue are answered as a next turn of the same process.
 const STEP_MS = Number(process.env.TM_FAKE_STEP_MS) || 400;
 const NOTICE = '<task-notification>\n<task-id>bg1</task-id>\n<status>completed</status>\n<summary>Monitor event: "watch" fired</summary>\n</task-notification>';
-let stepping = false; const queued = [];
+let stepping = false; const queued = []; let stepTimer = null; let stepText = '';
 function step(text) {
-  stepping = true;
+  stepping = true; stepText = text;
   msgStart();
   out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'tool_use', id: 'toolu_step', name: 'Bash', input: { command: 'sleep 1' } }] } });
   if (text.includes('[NOTICE-FIRST]')) queued.push(NOTICE);
   if (text.includes('[NOTICE]')) setTimeout(() => queued.push(NOTICE), STEP_MS / 2);
-  setTimeout(() => {
+  stepTimer = setTimeout(() => {
     out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_step', content: 'done' }] } });
     stepping = false;
     const late = text.includes('[LATE]');
@@ -80,13 +80,25 @@ function step(text) {
   }, STEP_MS);
 }
 
+// An interrupt while a step runs and messages wait (Claude Code 2.1.331, Dec 2, 2026): the step is cancelled, the
+// turn ends with error_during_execution, and the waiting messages are taken as the next turn of the same process.
+function stopStep(requestId) {
+  clearTimeout(stepTimer); stepping = false;
+  out({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response: { still_queued: [] } } });
+  out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_step', is_error: true, content: "The user doesn't want to proceed with this tool use." }] } });
+  out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
+  out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: '', num_turns: ++turns, total_cost_usd: 0, session_id: SID });
+  const rest = queued.splice(0);
+  setTimeout(() => { sys('init', { cwd: process.cwd(), model: 'fake' }); for (const q of rest) echo(q); say('ANSWER ' + rest.join(' + ')); result('ANSWER'); }, 30);
+}
+
 let buf = '';
 process.stdin.on('data', (d) => {
   buf += d; let i;
   while ((i = buf.indexOf('\n')) >= 0) {
     const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
     let m; try { m = JSON.parse(line); } catch { continue; }
-    if (m.type === 'control_request' && m.request && m.request.subtype === 'interrupt') { process.exit(0); }
+    if (m.type === 'control_request' && m.request && m.request.subtype === 'interrupt') { if (stepping && queued.length) stopStep(m.request_id); else process.exit(0); }
     else if (m.type === 'user') {
       const text = typeof m.message.content === 'string' ? m.message.content : JSON.stringify(m.message.content);
       if (stepping) queued.push(text); else onUser(text);

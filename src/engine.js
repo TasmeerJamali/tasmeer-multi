@@ -271,6 +271,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
   // its own. Input closes once the background list has been empty for GRACE_MS and nothing started a turn.
   const GRACE_MS = Number(process.env.TM_BG_GRACE_MS) || 4000;
   let idle = false; let bg = []; let graceTimer = null; let stopping = false;
+  let stepStop = false; // "Stop the step": the next result is the interrupted turn, and a waiting message comes next
   const startGrace = () => {
     clearTimeout(graceTimer);
     graceTimer = setTimeout(() => { if (idle && !bg.length && !inputEnded) endInput(); }, GRACE_MS);
@@ -357,7 +358,9 @@ function runOnce(root, { acct, chat, prompt }, on) {
     } else if (m.type === 'control_cancel_request') {
       emit({ kind: 'ask-cancel', id: m.request_id });
     } else if (m.type === 'result') {
-      if (sentHere.length && !m.is_error) { emit({ kind: 'turn-end' }); return; } // a message sent late is answered next, in this same run
+      // a message sent late is answered next, in this same run; so is one waiting when its step was stopped (stopStep)
+      if (sentHere.length && (!m.is_error || stepStop)) { stepStop = false; emit({ kind: 'turn-end' }); return; }
+      stepStop = false;
       const keepOpen = !m.is_error && !stopping; // keep input open: helpers may still work, or a follow-up may come
       idle = keepOpen; // set before `done` goes out, so the app sees canTake() when it handles the end of the turn
       finish({ error: m.is_error ? (m.result || m.subtype) : null, cost: m.total_cost_usd });
@@ -393,6 +396,11 @@ function runOnce(root, { acct, chat, prompt }, on) {
     // Your answer to a question, a permission prompt or a plan: { behavior: 'allow', updatedInput } or
     // { behavior: 'deny', message }.
     answer: (id, response) => twoWay && write({ type: 'control_response', response: { subtype: 'success', request_id: id, response } }),
+    // Claude only: a message sent into the reply waits for the step Claude is on. This stops that step (Claude Code's own
+    // interrupt: the step's command is cancelled) and Claude takes the waiting message at once, in this same run.
+    // Tested Dec 2, 2026, Claude Code 2.1.331: interrupt -> the step's result "doesn't want to proceed", the turn ends
+    // with error_during_execution, then the waiting message starts the next turn by itself (echoed, answered).
+    stopStep: twoWay ? () => { if (finished || inputEnded || !sentHere.length) return false; const ok = write({ type: 'control_request', request_id: 'stop-step-' + Date.now(), request: { subtype: 'interrupt' } }); if (ok) stepStop = true; return ok; } : undefined,
     // A message into the reply that is running now (Claude only): false when it can no longer take one.
     say: twoWay ? (text) => { if (finished || inputEnded) return false; const ok = write({ type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null }); if (ok) sentHere.push(echoText(String(text))); return ok; } : undefined,
     // Claude only: can the next message go into this live process (input open, waiting between turns)?

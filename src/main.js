@@ -731,6 +731,13 @@ ipcMain.handle('send-now', (_e, key, text, files) => {
   if (!r) { if (queueOf(key).length) { const q = enqueue(key, { prompt, by: 'you', hop: 0 }); return q.error ? 'refused' : 'queued'; } startRun(key, prompt, { force: true }); return 'sent'; }
   return sayNow(key, r, prompt);
 });
+// "Stop the step": a message sent into the reply waits for the step Claude is on (a long command can take minutes);
+// this cancels that step so Claude reads it now (engine stopStep).
+ipcMain.handle('stop-step', (_e, key) => {
+  const r = runs.get(key); if (!r || r.done || !r.handle || !r.handle.stopStep) return false;
+  const ok = r.handle.stopStep(); if (ok) { r.live.stepStopping = true; pushLive(key); }
+  return ok;
+});
 ipcMain.handle('queue-send-now', (_e, key, id) => { // a waiting message goes now
   const q = queueOf(key); const i = q.findIndex((x) => x.id === id); if (i < 0) return null;
   const [it] = q.splice(i, 1); if (!q.length && prefs.queue) delete prefs.queue[key];
@@ -858,7 +865,7 @@ function onRunEvent(entry, ev) {
     const said = live.said || []; const same = (t) => String(t || '').replace(/\r\n/g, '\n').trim() === String(ev.text || '').trim();
     const m = said.find((x) => !x.taken && same(x.text)) || said.find((x) => !x.taken); if (m) m.taken = true; pushLive(entry.key); return;
   }
-  if (ev.kind === 'turn-end') { live.phase = 'thinking'; pushLive(entry.key); return; } // it answered; a message sent late comes next
+  if (ev.kind === 'turn-end') { live.phase = 'thinking'; live.stepStopping = false; pushLive(entry.key); return; } // it answered (or its step was stopped); a message sent late comes next
   if (ev.kind === 'thinking') { live.phase = 'thinking'; live.thinking = String(ev.text || ''); pushLiveSoon(entry); return; }
   if (ev.kind === 'text') {
     if (ev.partial) { live.text = ev.text; live.phase = 'writing'; pushLiveSoon(entry); return; }

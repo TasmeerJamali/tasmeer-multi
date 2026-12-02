@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('multi', {
   agentLiveness: (key, ids) => ipcRenderer.invoke('agent-liveness', key, ids),
   sendNow: (key, text, files) => ipcRenderer.invoke('send-now', key, text, files),
   queueSendNow: (key, id) => ipcRenderer.invoke('queue-send-now', key, id),
+  stopStep: (key) => ipcRenderer.invoke('stop-step', key),
   answer: (key, id, reply) => ipcRenderer.invoke('answer', key, id, reply),
   onUpdate: on('update'),
   restart: (whenIdle) => ipcRenderer.invoke('restart', whenIdle),
