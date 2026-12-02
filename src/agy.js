@@ -1,7 +1,10 @@
 // Antigravity (Google's Gemini agent) through its own agentapi.
-// It talks to the Antigravity app's local service, so Antigravity has to be open (we open it if it is not).
+// It talks to Antigravity's local service (its language server). When Antigravity is not running, that service is
+// started on its own, hidden, with the Google login Antigravity saved in Windows, so no Antigravity window opens
+// (Dec 2, 2026). Only an Antigravity without the bundled service, or with no saved login, is opened as an app.
 // Chats are Antigravity's own: ~/.gemini/antigravity/conversations/<id>.db. They show up in Antigravity too.
-const { spawn, execFile } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -11,6 +14,7 @@ const https = require('https');
 const HOME = os.homedir();
 const CONV_DIR = path.join(HOME, '.gemini', 'antigravity', 'conversations');
 const APP_EXE = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Antigravity', 'Antigravity.exe');
+const LS_EXE = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Antigravity', 'resources', 'bin', 'language_server.exe');
 const READER = path.join(__dirname, 'agy-read.cjs');
 
 const installed = () => fs.existsSync(CONV_DIR) || fs.existsSync(APP_EXE);
@@ -135,14 +139,24 @@ function serviceKey(cmd, pid, dir = DAEMON_DIR) {
   }
   return { csrf: '', ports: [] };
 }
+// Which running service to use: the Antigravity app's own when the app is open (the chat then shows live in its
+// window), else the one this app started hidden.
+function pickService(cands) {
+  if (!cands || !cands.length) return null;
+  return cands.find((c) => /^antigravity(\.exe)?$/i.test(String(c.parent || ''))) || cands[0];
+}
 async function findService() {
-  const out = await ps("Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'language_server*' -and $_.CommandLine -like '*antigravity*' } | Select-Object -First 1 | ForEach-Object { $_.ProcessId; $_.ExecutablePath; $_.CommandLine }");
-  const [pidLine, exe, ...rest] = out.split(/\r?\n/); const pid = Number(pidLine); const cmd = rest.join(' ');
-  if (!pid) return null;
+  const out = await ps("$all = Get-CimInstance Win32_Process; $all | Where-Object { $_.Name -like 'language_server*' -and $_.CommandLine -like '*antigravity*' } | ForEach-Object { $pp = $_.ParentProcessId; $par = ($all | Where-Object { $_.ProcessId -eq $pp } | Select-Object -First 1).Name; '@@' + $_.ProcessId + '|' + $par + '|' + $_.ExecutablePath + '|' + $_.CommandLine }");
+  const cands = out.split('@@').slice(1).map((chunk) => {
+    const [pid, parent, exe, ...cmd] = chunk.replace(/\r?\n/g, ' ').split('|');
+    return { pid: Number(pid), parent: String(parent || '').trim(), exe: String(exe || '').trim(), cmd: cmd.join('|') };
+  }).filter((c) => c.pid);
+  const c = pickService(cands); if (!c) return null;
+  const { pid } = c;
   if (svc && svc.pid === pid && await healthz(svc.port)) return svc;
-  const { csrf, ports: known } = serviceKey(cmd, pid);
+  const { csrf, ports: known } = serviceKey(c.cmd, pid);
   const ports = known.length ? known : await listenPorts(pid);
-  for (const port of ports) if (await healthz(port)) { svc = { pid, exe: exe.trim(), port, ports, address: `localhost:${port}`, csrf }; return svc; }
+  for (const port of ports) if (await healthz(port)) { svc = { pid, exe: c.exe, port, ports, address: `localhost:${port}`, csrf }; return svc; }
   return null;
 }
 async function listenPorts(pid) {
@@ -223,13 +237,109 @@ async function quota() {
   const plan = u.planStatus && u.planStatus.planInfo && u.planStatus.planInfo.planName;
   return { at: Date.now(), windows, status: '', extra: plan ? `Antigravity ${plan} plan, quotas per model` : '', source: 'antigravity' };
 }
-async function ensureService(onWait) {
-  let s = await findService(); if (s) return s;
-  if (!fs.existsSync(APP_EXE)) throw new Error('Antigravity is not installed on this PC.');
-  onWait && onWait('Opening Antigravity (it has to be running for Gemini)...');
-  spawn('explorer.exe', [APP_EXE], { detached: true, stdio: 'ignore' }).unref();
-  for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 2000)); s = await findService(); if (s) return s; }
+// ---------- the service started here, hidden ----------
+// Antigravity's own start-up flags for its local service (2.35, lsDefaults.baseLsArgs), in desktop mode. Not
+// --headless: a headless service keeps its login in a file of its own and asks for a new Google sign-in, while
+// desktop mode uses the login Antigravity saved in Windows. The key goes in the environment, as Antigravity
+// passes it, so it never shows on a command line.
+function serviceCommand({ version, csrf }) {
+  return {
+    file: LS_EXE,
+    args: ['--standalone', '--override_ide_name', 'antigravity', '--subclient_type', 'hub', ...(version ? ['--override_ide_version', version] : []),
+      '--override_user_agent_name', 'antigravity', '--https_server_port', '0', '--app_data_dir', 'antigravity',
+      '--api_server_url', 'https://generativelanguage.googleapis.com', '--cloud_code_endpoint', 'https://daily-cloudcode-pa.googleapis.com'],
+    env: { ANTIGRAVITY_SERVER_CSRF_TOKEN: csrf, AGY_REQUIRE_AUTHENTICATED_UI_BOOTSTRAP: '1' },
+  };
+}
+async function appVersion() { // "2.35.0.0" -> "2.35.0", what Antigravity passes (its app version)
+  const v = (await ps(`(Get-Item -LiteralPath '${APP_EXE.replace(/'/g, "''")}' -ErrorAction SilentlyContinue).VersionInfo.ProductVersion`)).trim();
+  return /^\d+\.\d+\.\d+/.test(v) ? v.split('.').slice(0, 3).join('.') : '';
+}
+async function signedIn(s) { // the service has a Google login: GetUserStatus names the user (nothing of it is kept)
+  for (const port of s.ports) for (const proto of ['https', 'http']) {
+    const j = await lsCall({ port, proto, csrf: s.csrf }, 'GetUserStatus');
+    if (j && j.userStatus) return !!(j.userStatus.email || j.userStatus.name);
+  }
+  return false;
+}
+// The service this app started ({ pid, at }), kept across its restarts so the next run can stop it when idle.
+const OWN_FILE = path.join(os.tmpdir(), 'tasmeer-multi-antigravity-service.json');
+function readOwn() { try { const j = JSON.parse(fs.readFileSync(OWN_FILE, 'utf8')); return Number(j.pid) ? { pid: Number(j.pid), at: Number(j.at) || 0 } : null; } catch { return null; } }
+function saveOwn(pid) { try { fs.writeFileSync(OWN_FILE, JSON.stringify({ pid, at: Date.now() })); } catch { /* temp folder not writable */ } }
+function clearOwn() { try { fs.unlinkSync(OWN_FILE); } catch { /* none */ } }
+const deps = () => ({
+  find: findService, exists: fs.existsSync, version: appVersion, spawn, ownKey: (pid) => serviceKey('', pid), healthz, signedIn,
+  kill: (pid) => { try { process.kill(pid); } catch { /* gone */ } }, saveOwn, clearOwn,
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  openApp: () => spawn('explorer.exe', [APP_EXE], { detached: true, stdio: 'ignore' }).unref(),
+});
+// Starts the service hidden. Resolves with it, with { signIn: true } when no Google login is saved, or null.
+async function startOwn(d) {
+  const csrf = crypto.randomUUID();
+  const c = serviceCommand({ version: await d.version(), csrf });
+  let child = null;
+  try { child = d.spawn(c.file, c.args, { detached: true, stdio: 'ignore', windowsHide: true, cwd: os.homedir(), env: { ...process.env, ...c.env } }); } catch { return null; }
+  if (!child || !child.pid) return null;
+  if (child.unref) child.unref();
+  d.saveOwn(child.pid);
+  for (let i = 0; i < 60; i++) { // its discovery file names the key and ports; it is up in about half a second
+    const k = d.ownKey(child.pid);
+    for (const port of k.ports) {
+      if (!(await d.healthz(port))) continue;
+      const s = { pid: child.pid, exe: c.file, port, ports: k.ports, address: `localhost:${port}`, csrf: k.csrf || csrf };
+      if (await d.signedIn(s)) return s;
+      d.kill(child.pid); d.clearOwn(); return { signIn: true };
+    }
+    await d.sleep(500);
+  }
+  d.kill(child.pid); d.clearOwn(); return null;
+}
+async function ensureService(onWait, d = deps()) {
+  let s = await d.find(); if (s) return s;
+  let why = 'Opening Antigravity (it has to be running for Gemini)...';
+  if (d.exists(LS_EXE)) {
+    onWait && onWait('Starting Antigravity in the background for Gemini...');
+    const own = await startOwn(d);
+    if (own && !own.signIn) { svc = own; return own; }
+    if (own && own.signIn) why = 'Antigravity has no saved Google sign-in, so it is opening: sign in there, then send again.';
+  }
+  if (!d.exists(APP_EXE)) throw new Error('Antigravity is not installed on this PC.');
+  onWait && onWait(why);
+  d.openApp();
+  for (let i = 0; i < 30; i++) { await d.sleep(2000); s = await d.find(); if (s) return s; }
   throw new Error('Antigravity did not start. Open it, sign in, then try again.');
+}
+// The hidden service stops once nothing of Gemini is at work: no reply followed here and no chat running in
+// Antigravity (its own list says), for IDLE_MS. The Antigravity app's own service is never touched.
+const IDLE_MS = Number(process.env.TM_AGY_IDLE_MS) || 10 * 60 * 1000; // TM_AGY_IDLE_MS: shorter, for a live check
+let active = 0; let idleTimer = null;
+function idleStop({ ownPid, active: n, running }) { return !!ownPid && !n && !running; }
+const busyNow = (sums) => Object.values(sums || {}).some((s) => (s.status === 'CASCADE_RUN_STATUS_RUNNING' || s.notIdle) && !s.killed);
+// Still the language server this app started, and not a number Windows has since given to another process (even
+// Antigravity's own service): same name, started within a minute of when this app started it.
+const ownCheck = (pid) => `$p = Get-Process -Id ${Number(pid)} -ErrorAction SilentlyContinue; if ($p) { $p.ProcessName + '|' + ([DateTimeOffset]$p.StartTime).ToUnixTimeMilliseconds() }`;
+function stillOwn(out, at) { const [name, ms] = String(out || '').trim().split('|'); return /^language_server/i.test(name || '') && Math.abs(Number(ms) - at) < 60000; }
+function stopOwn(own, isOwn) {
+  if (isOwn) { try { process.kill(own.pid); } catch { /* gone */ } }
+  clearOwn();
+  if (svc && svc.pid === own.pid) svc = null;
+  if (statusAt && statusAt.pid === own.pid) statusAt = null;
+}
+function scheduleIdleStop(ms = IDLE_MS) {
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(async () => {
+    const own = readOwn(); const running = busyNow(await summaries());
+    if (own && idleStop({ ownPid: own.pid, active, running })) stopOwn(own, stillOwn(await ps(ownCheck(own.pid)), own.at));
+    else if (own && !active) scheduleIdleStop(ms); // a chat still runs in Antigravity: look again later
+  }, ms);
+  if (idleTimer.unref) idleTimer.unref();
+}
+function init() { if (readOwn()) scheduleIdleStop(); } // a service an earlier run of this app left behind
+function quit() { // at quit: stop it now if nothing of Gemini is at work (else the next start stops it when idle)
+  const own = readOwn();
+  if (!own || !idleStop({ ownPid: own.pid, active, running: busyNow(sumCache.map) })) return;
+  let out = ''; try { out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ownCheck(own.pid)], { windowsHide: true, encoding: 'utf8', timeout: 8000 }); } catch { /* unknown: leave it */ }
+  stopOwn(own, stillOwn(out, own.at));
 }
 function agentapi(s, args) {
   return new Promise((resolve) => {
@@ -249,7 +359,12 @@ const MODELS = [
 ];
 function run({ chat, prompt }, on) {
   let stopped = false; let done = false;
-  const finish = (e) => { if (done) return; done = true; on({ kind: 'done', ...e }); };
+  active += 1; clearTimeout(idleTimer);
+  const finish = (e) => {
+    if (done) return; done = true;
+    active = Math.max(0, active - 1); if (!active && readOwn()) scheduleIdleStop();
+    on({ kind: 'done', ...e });
+  };
   (async () => {
     try {
       const s = await ensureService((msg) => on({ kind: 'text', text: msg, partial: true }));
@@ -314,4 +429,4 @@ function models() {
   ];
 }
 
-module.exports = { installed, list, items, run, rename, MODELS, models, refreshModels, quota, serviceKey, CONV_DIR, APP_EXE };
+module.exports = { installed, list, items, run, rename, MODELS, models, refreshModels, quota, serviceKey, ensureService, pickService, idleStop, stillOwn, init, quit, CONV_DIR, APP_EXE, LS_EXE };
