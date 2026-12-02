@@ -4,6 +4,9 @@
 // moved to src/hub/ and run on main first: the move must give the same lines. It starts a real (hidden) window,
 // so it runs only with TM_E2E=1. The app is ended after the last step (the screenshot hook of a hidden window
 // does not finish on its own, on main either).
+// The second case drives the desktop's own answers to the hub (its menus, export, delete, the notification):
+// helpers/desktop-host-hook.cjs, loaded into the app, keeps them off the screen, writes each one out and answers
+// each menu as a person would. Both cases run the same on main and on a branch.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -13,11 +16,40 @@ const { spawn, execFile } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const FAKE = path.join(__dirname, 'fixtures', 'fake-claude.cjs');
+const HOOK = path.join(__dirname, 'helpers', 'desktop-host-hook.cjs').replace(/\\/g, '/');
 
-test('the desktop app opens a chat, sends through the fake Claude, shows the answer and switches theme', { skip: !process.env.TM_E2E && 'set TM_E2E=1 (starts the real app)', timeout: 60000 }, async () => {
+// runs the app with these page steps (one every 2.5 s) and returns everything it printed
+async function runApp(steps, extraEnv = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-smoke-'));
   const home = path.join(tmp, 'home'); const data = path.join(tmp, 'data');
   for (const d of [home, data, path.join(home, 'AppData', 'Roaming'), path.join(home, 'AppData', 'Local')]) fs.mkdirSync(d, { recursive: true });
+  const env = {
+    ...process.env, CLAUDE_MULTI_DATA: data, HOME: home, USERPROFILE: home,
+    APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    TM_CLAUDE_EXE: `node "${FAKE}"`, TM_FAKE_HOME_WRITE: '1',
+    CLAUDE_MULTI_SHOT: `${path.join(tmp, 'shot.png')}|120000`, CLAUDE_MULTI_STEPS: steps.join('||'),
+    NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require "${HOOK}"`].filter(Boolean).join(' '), ...extraEnv,
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const electron = require('electron'); // in plain Node this is the path of the Electron binary
+  const child = spawn(electron, ['.'], { cwd: ROOT, env, windowsHide: true });
+  let out = '';
+  const how = await new Promise((resolve) => {
+    const t = setTimeout(() => resolve('timeout'), 10000 + steps.length * 3000);
+    const take = (d) => { out += d; if (out.includes(`STEP ${steps.length - 1} `)) { clearTimeout(t); setTimeout(() => resolve('done'), 300); } };
+    child.stdout.on('data', take); child.stderr.on('data', take);
+  });
+  // end the app and everything it started (its processes, the fake Claude)
+  if (process.platform === 'win32') await new Promise((r) => execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => r()));
+  else child.kill('SIGKILL');
+  const lines = out.split(/\r?\n/);
+  const step = (i) => { const l = lines.find((x) => x.startsWith(`STEP ${i} `)); return l ? l.slice(`STEP ${i} `.length) : '(no line)'; };
+  const tagged = (tag) => lines.filter((l) => l.startsWith(tag + ' ')).map((l) => JSON.parse(l.slice(tag.length + 1)));
+  const cleanup = async () => { await new Promise((r) => setTimeout(r, 500)); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* a process may still hold a file */ } };
+  return { how, out, lines, step, tagged, home, data, cleanup };
+}
+
+test('the desktop app opens a chat, sends through the fake Claude, shows the answer and switches theme', { skip: !process.env.TM_E2E && 'set TM_E2E=1 (starts the real app)', timeout: 60000 }, async () => {
   const steps = [
     "window.multi.open('new').then(() => 'open')",
     "window.multi.setPrefs('new', { mode: 'ask' })",
@@ -25,37 +57,74 @@ test('the desktop app opens a chat, sends through the fake Claude, shows the ans
     "new Promise((r) => setTimeout(() => r(document.body.innerText.includes('ANSWER hello smoke')), 2000))",
     "window.multi.organise({ kind: 'theme', theme: 'light' }).then(() => new Promise((r) => setTimeout(r, 300))).then(() => document.documentElement.dataset.theme)",
   ];
-  const env = {
-    ...process.env, CLAUDE_MULTI_DATA: data, HOME: home, USERPROFILE: home,
-    APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
-    TM_CLAUDE_EXE: `node "${FAKE}"`, TM_FAKE_HOME_WRITE: '1',
-    CLAUDE_MULTI_SHOT: `${path.join(tmp, 'shot.png')}|120000`, CLAUDE_MULTI_STEPS: steps.join('||'),
-  };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const electron = require('electron'); // in plain Node this is the path of the Electron binary
-  const child = spawn(electron, ['.'], { cwd: ROOT, env, windowsHide: true });
-  let out = '';
-  const lastStep = new Promise((resolve) => {
-    const t = setTimeout(() => resolve('timeout'), 40000);
-    const take = (d) => { out += d; if (out.includes(`STEP ${steps.length - 1} `)) { clearTimeout(t); setTimeout(() => resolve('done'), 300); } };
-    child.stdout.on('data', take); child.stderr.on('data', take);
-  });
-  const how = await lastStep;
-  // end the app and everything it started (its processes, the fake Claude)
-  if (process.platform === 'win32') await new Promise((r) => execFile('taskkill', ['/PID', String(child.pid), '/T', '/F'], () => r()));
-  else child.kill('SIGKILL');
-  const lines = out.split(/\r?\n/);
-  const step = (i) => { const l = lines.find((x) => x.startsWith(`STEP ${i} `)); return l ? l.slice(`STEP ${i} `.length) : '(no line)'; };
+  const run = await runApp(steps);
   try {
-    assert.equal(how, 'done', 'every step ran\n' + out.slice(-2000));
-    assert.equal(step(0), '"open"');
-    assert.equal(step(1), 'true');
-    assert.equal(step(2), '"sent"');
-    assert.equal(step(3), 'true', 'the answer shows in the window');
-    assert.equal(step(4), '"light"');
-    assert.deepEqual(lines.filter((l) => l.startsWith('RENDERER-ERROR')), []);
-  } finally {
-    await new Promise((r) => setTimeout(r, 500));
-    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* a process may still hold a file */ }
-  }
+    assert.ok(run.lines.includes('HOOK ready'), 'nothing reaches the screen');
+    assert.equal(run.how, 'done', 'every step ran\n' + run.out.slice(-2000));
+    assert.equal(run.step(0), '"open"');
+    assert.equal(run.step(1), 'true');
+    assert.equal(run.step(2), '"sent"');
+    assert.equal(run.step(3), 'true', 'the answer shows in the window');
+    assert.equal(run.step(4), '"light"');
+    assert.deepEqual(run.lines.filter((l) => l.startsWith('RENDERER-ERROR')), []);
+  } finally { await run.cleanup(); }
+});
+
+test('the desktop menus, export, delete and the finished notification work through the host', { skip: !process.env.TM_E2E && 'set TM_E2E=1 (starts the real app)', timeout: 90000 }, async () => {
+  const first = "document.querySelector('#chats .chat').dataset.key";
+  const steps = [
+    "window.multi.open('new').then(() => 'open')",
+    "window.multi.send('new', 'menu smoke').then(() => 'sent')",
+    "new Promise((r) => setTimeout(() => r([...document.querySelectorAll('#chats .chat')].map((c) => c.dataset.key)), 2000))",
+    "window.multi.organise({ kind: 'new-folder', name: 'Work' }).then(() => new Promise((r) => setTimeout(r, 400))).then(() => org.folders.map((f) => f.name))",
+    `window.multi.chatMenu(${first}).then(() => 'chat menu: move')`,
+    `window.multi.chatMenu(${first}).then(() => 'chat menu: export')`,
+    "window.multi.folderMenu(org.folders[0].id).then(() => 'folder menu')",
+    "window.multi.accountMenu('main-claude').then(() => 'account menu')",
+    `window.multi.chatMenu(${first}).then(() => 'chat menu: copy')`,
+    `window.multi.chatMenu(${first}).then(() => 'chat menu: delete')`,
+    "new Promise((r) => setTimeout(() => r(document.querySelectorAll('#chats .chat').length), 1500))",
+  ];
+  const answers = ['Move to folder>Work', 'Export as Markdown...', 'Move up', '-', 'Copy chat id', 'Delete permanently...'];
+  const run = await runApp(steps, { CLAUDE_MULTI_TEST_CONFIRM: '1', TM_TEST_MENU_ANSWERS: answers.join('||') });
+  try {
+    assert.ok(run.lines.includes('HOOK ready'), 'nothing reaches the screen');
+    assert.equal(run.how, 'done', 'every step ran\n' + run.out.slice(-2000));
+    const keys = JSON.parse(run.step(2));
+    assert.equal(keys.length, 1, 'the new chat is listed');
+    assert.equal(run.step(3), '["Work"]');
+    assert.equal(run.step(4), '"chat menu: move"');
+    const menus = run.tagged('MENU');
+    assert.equal(menus.length, 6, 'six menus asked for\n' + run.out.slice(-1500));
+    const find = (list, label) => (list || []).find((x) => x.label === label);
+    // the chat menu: a radio submenu, a disabled item, the Explorer items
+    const [chat1, chat2, folderMenu, accountMenu] = menus;
+    for (const label of ['Open', 'Pin to top', 'Star', 'Rename...', 'Move to folder', 'Export as Markdown...', 'Copy chat id', 'Show history file', 'Open folder it runs in', 'Delete permanently...']) assert.ok(find(chat1, label), 'the chat menu has ' + label);
+    assert.equal(find(find(chat1, 'Move to folder').sub, 'Work').type, 'radio');
+    assert.equal(find(find(chat1, 'Move to folder').sub, 'Work').checked, false);
+    assert.equal(find(find(chat1, 'Move to folder').sub, 'Back to its project').enabled, false);
+    // a copy item is a click that writes the clipboard: the chat's id
+    const copied = run.tagged('CLIPBOARD');
+    assert.deepEqual(copied, [keys[0].split(':').pop()], 'the chat id, copied'); // (a chat started here is the app's own mixed chat)
+    // the radio click moved it: the next menu shows it in Work
+    assert.equal(find(find(chat2, 'Move to folder').sub, 'Work').checked, true, 'moved to Work');
+    assert.equal(find(find(chat2, 'Move to folder').sub, 'Back to its project').enabled, true);
+    assert.deepEqual(folderMenu.map((x) => x.label || x.type), ['Rename folder...', 'Move up', 'Move down', 'separator', 'Delete folder (chats go back to their projects)']);
+    assert.equal(accountMenu[0].enabled, false, 'the account name heads its menu');
+    assert.equal(find(accountMenu, 'Remove...').enabled, false, 'the main account cannot be removed');
+    assert.deepEqual(run.lines.filter((l) => l.startsWith('MENU-MISS')), []);
+    // export wrote the chat and showed it in its folder
+    const md = fs.readFileSync(path.join(run.data, 'export-test.md'), 'utf8');
+    assert.match(md, /## You\s+menu smoke/); assert.match(md, /ANSWER menu smoke/);
+    assert.deepEqual(run.tagged('REVEAL'), [path.join(run.data, 'export-test.md')]);
+    // delete removed it: from the list and from the disk
+    assert.equal(run.step(10), '0', 'the list is empty');
+    const left = []; const walk = (d) => { for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.jsonl')) left.push(p); } };
+    walk(path.join(run.home, '.claude', 'projects'));
+    assert.deepEqual(left, [], 'the chat file is gone');
+    // the reply finished while the window was not looked at: one notification
+    const notes = run.tagged('NOTIFY');
+    assert.equal(notes.length, 1, 'one notification'); assert.match(notes[0].body, /finished/);
+    assert.deepEqual(run.lines.filter((l) => l.startsWith('RENDERER-ERROR')), []);
+  } finally { await run.cleanup(); }
 });
