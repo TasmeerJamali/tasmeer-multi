@@ -219,6 +219,7 @@ test('shutdown leaves no run behind, and a queued message survives the restart',
     await c.call('init');
     const key = await newChat(c, '[STEP] long one');
     await c.waitFor(isEv('live', (d) => d.key === key && d.live), 8000, 'the run');
+    for (let i = 0; i < 50 && !fs.existsSync(argvFile); i += 1) await sleep(100); // the run starts in the app a moment before the process does
     const pid = JSON.parse(fs.readFileSync(argvFile, 'utf8').trim().split('\n')[0]).pid;
     assert.equal(alive(pid), true);
     await c.call('send', key, 'queued two');
