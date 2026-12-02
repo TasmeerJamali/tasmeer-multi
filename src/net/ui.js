@@ -174,12 +174,20 @@
   // ---------- signing an account in: the link and code from the server's own CLI ----------
   let si = null; // { flow, layer, box }
   function signin(s) {
-    if (!si || si.flow !== s.flow || si.layer.done) {
+    // told again because this device came back (s.replay): an ending shows only on a sheet still open for it, and
+    // the step already on screen is not drawn again (a code half typed into it stays)
+    const open = si && si.flow === s.flow && !si.layer.done;
+    const sig = JSON.stringify([s.step, s.url, s.code, s.paste, s.message]);
+    if (s.replay && (s.step === 'done' || s.step === 'error') && !open) return;
+    if (s.replay && open && si.sig === sig) return;
+    if (s.replay && !open && si && !si.layer.done) return; // another sign-in's sheet is open: replacing it would cancel it
+    if (!open) {
       if (si && !si.layer.done) si.layer.close(undefined);
       // closed by the person (Cancel, back, a tap outside): the server stops that sign-in; a dropped link leaves it open
       const { layer, box } = sheetLayer(() => { if (si && si.layer === layer) { if (!si.finished && M().signinCancel) Promise.resolve(M().signinCancel(s.flow)).catch(() => {}); si = null; } }, { label: 'Sign in' });
       si = { flow: s.flow, layer, box, finished: false };
     }
+    si.sig = sig;
     const { box } = si;
     box.replaceChildren(el('div', 'tm-grip'), head('Sign in'));
     const body = el('div', 'tm-body tm-steps');
