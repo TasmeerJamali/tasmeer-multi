@@ -1143,11 +1143,24 @@ function submit(opts = {}) { // opts.now: while a reply runs, send into it inste
   if (!running) { lastSent[k] = text; lastFiles[k] = sent; } // to give them back if the send is refused before it starts
   attachments = []; renderAttach(); saveFiles(k, []);
   const go = running && opts.now && M.sendNow ? M.sendNow : M.send;
-  go(k, text, files).then((r) => {
-    if (r !== 'refused') return;
-    if (cur && cur.key === k && !input.value.trim()) { input.value = text; grow(); saveDraft(); }
+  const giveBack = () => { if (cur && cur.key === k && !input.value.trim()) { input.value = text; grow(); saveDraft(); } filesBack(k, sent); };
+  go(k, text, files).then((r) => { if (r === 'refused') giveBack(); }, (e) => {
+    // the phone's link (the desktop never fails here): never sent -> the words come back (wordsBack); sent but the
+    // link dropped before the answer -> it may have arrived, so it is not sent again and the box stays empty
+    if (e && e.code === 'lost') { if (window.tmUI) window.tmUI.toast('The connection dropped while sending. Check the chat before you send it again.'); return; }
+    if (lastSent[k] === text) { delete lastSent[k]; delete lastFiles[k]; } // given back here, never a second time
     filesBack(k, sent);
+    const where = wordsBack(k, text) === 'box' ? 'Your message is back in the box.' : 'Your message is saved as a draft in its chat.';
+    if (window.tmUI) window.tmUI.toast(e && e.code === 'offline' ? 'Not connected. ' + where : 'Could not send: ' + String(e && e.message || e) + '. ' + where);
   });
+}
+// Words that did not go: back in the box when their chat is open (above anything typed since), else kept as that
+// chat's draft (above its draft). Never dropped. Returns 'box' or 'draft'.
+function wordsBack(k, text) {
+  const join = (have) => (have && have.trim() ? text + '\n\n' + have : text);
+  if (cur && cur.key === k) { input.value = join(input.value); grow(); saveDraft(); return 'box'; }
+  try { localStorage.setItem(draftKey(k), join(localStorage.getItem(draftKey(k)))); } catch { /* storage off */ }
+  markDraft(k); return 'draft';
 }
 // A send refused before it started gives your files back to the chat they were for, open or not, in front of
 // anything you attached since (never twice: both ways back can fire for one send).
@@ -1226,6 +1239,7 @@ M.onSessions((list) => {
   lastSessions = sig; sessions = list;
   if (cur && cur.key !== 'new') { const s = list.find((x) => x.key === cur.key); if (s && titleOf(s) !== cur.title) { cur.title = titleOf(s); renderHead(); } }
   renderSide(); renderPicker(); renderSend();
+  if (!window.__tmFirstList && document.querySelector('#chats .chat')) { window.__tmFirstList = true; performance.mark('tm-first-list'); } // the phone's open time (tools/phone-perf.cjs)
 });
 M.onCollapsed((c) => { collapsed = c || {}; renderSide(); });
 // Drafts are kept per chat, and survive a restart: switching chats never loses what you typed, nor the files
@@ -1745,6 +1759,7 @@ function showScreen(name) {
   if (name === 'chat') history.pushState({ tmScreen: 'chat' }, '');
   d.screen = name;
 }
+window.addEventListener('tm-show-chat', () => showScreen('chat')); // a notification's Open on the phone
 window.addEventListener('tm-back', () => {
   if (!isPhone() || document.documentElement.dataset.screen !== 'chat') return;
   document.documentElement.dataset.screen = 'list'; input.blur();

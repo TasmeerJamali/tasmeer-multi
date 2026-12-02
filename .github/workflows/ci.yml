@@ -21,7 +21,7 @@ jobs:
       - run: npm ci --omit=dev
       - name: Unit tests
         run: >-
-          node --test --test-timeout=30000
+          node --test --test-concurrency=1 --test-timeout=60000
           test/kill-tree.test.cjs
           test/platform-guards.test.cjs
           test/engine-sendnow.test.cjs
@@ -32,3 +32,6 @@ jobs:
           test/hub-load.test.cjs
           test/hub-server-mode.test.cjs
           test/engine-missing-cli.test.cjs
+          test/server-static.test.cjs
+          test/server-auth.test.cjs
+          test/server-rpc.test.cjs
