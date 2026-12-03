@@ -13,7 +13,7 @@ const history = require('../history');
 const voice = require('../voice');
 const agy = require('../agy');
 const mixed = require('../mixed');
-const { decideStart, changedKeys, queueNote } = require('../reuse');
+const { decideStart, changedKeys, queueNote, inPlaceNote, inPlaceChange } = require('../reuse');
 const { createProcs } = require('../procs');
 const P = createProcs(); // each live Claude process: its chat key, settings, background work (src/procs.js)
 const { createBrowsers } = require('../browsers/service'); // loads `ws` only when it starts: a missing package never stops the app
@@ -893,21 +893,50 @@ handle('send', (_e, key, text, files) => {
   if (key === 'new' && !runs.has('new')) { const mk = newMixedChat(prompt); if (mk) { startRun(mk, prompt); openChat(mk); send('select', mk); return 'sent'; } }
   if (runs.has(key) || queueOf(key).length) {
     if (key === 'new') return;
+    // Claude is working (Dec 3, 2026, Tasmeer: "new mesg and a force msg claude ona curent task it should and must read
+    // that"): the message goes into that reply at once and Claude reads it after the step it is on, as Claude Code
+    // itself takes a message typed while it works. It waits for the reply to end only behind messages already waiting,
+    // when the chat's settings changed since the reply started (it then runs with the new ones), or for Codex and Gemini.
+    const r = runs.get(key);
+    if (r && !queueOf(key).length && runMatchesChat(key, r) && sayInto(key, r, prompt, false)) return 'sent-in';
     const q = enqueue(key, { prompt, by: 'you', hop: 0 });
     return q.error ? 'refused' : 'queued';
   }
   const st = startRun(key, prompt);
   return st.error ? 'refused' : st.queued ? 'queued' : 'sent';
 });
-// "Send now": the message goes into the reply that is running, instead of waiting for it to finish.
-// Claude reads it after the step it is on (the Claude app does the same). Codex and Gemini cannot take a
-// message mid-reply: their reply stops, and this message goes first.
+// The settings a run of this chat would start with now (startRun), or null: to tell whether the reply that runs was
+// started with them.
+function chatSettingsNow(key) {
+  let p; let cwd;
+  if (isMixed(key)) { const mx = mixedOf(key); if (!mx) return null; p = chatPrefs(key, 'mixed'); cwd = mx.cwd; }
+  else { const s = sessions.find((x) => x.key === key); if (!s) return null; p = chatPrefs(key, s.engine); cwd = s.cwd; }
+  const acct = getAcct(p.accountId); if (!acct) return null;
+  const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: chromeOn() });
+  return { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: p.effort || '', chrome: bset.chrome, browserTools: bset.tools, cwd: runCwd(cwd) };
+}
+// The folder a Claude run really works in: the chat's, or the home folder when that one is gone (engine runOnce). A chat
+// whose folder was moved is then recorded under the home folder, and must not read as "you changed the folder".
+function runCwd(c) { return c && fs.existsSync(c) ? c : os.homedir(); }
+function runMatchesChat(key, entry) {
+  const held = entry.proc && entry.proc.settings; const want = chatSettingsNow(key);
+  return !!(held && want && !changedKeys(held, want).length);
+}
+// A message into the reply that runs (Claude only): without `now` Claude reads it after the step it is on; with `now`
+// (Send now) Claude Code cuts that step if it has not ended 5 s later, and Claude reads it at once. Returns its id, or
+// null when this reply cannot take one (Codex, Gemini, a reply that just ended).
+function sayInto(key, entry, prompt, now) {
+  if (!(entry.handle && entry.handle.say && !entry.done)) return null;
+  const id = entry.handle.say(prompt, { now });
+  if (!id) return null;
+  if (entry.turn) entry.turn.user = (entry.turn.user + '\n\n(sent while it worked) ' + prompt).slice(0, 8000);
+  entry.live.said = [...(entry.live.said || []), { id, text: prompt, at: Date.now(), taken: false, now: !!now }].slice(-10);
+  pushLive(key); return id;
+}
+// "Send now": the message goes into the reply that is running and Claude reads it now (sayInto with `now`). Codex and
+// Gemini cannot take a message mid-reply: their reply stops, and this message goes first.
 function sayNow(key, entry, prompt) {
-  if (entry.handle && entry.handle.say && !entry.done && entry.handle.say(prompt)) {
-    if (entry.turn) entry.turn.user = (entry.turn.user + '\n\n(sent while it worked) ' + prompt).slice(0, 8000);
-    entry.live.said = [...(entry.live.said || []), { text: prompt, at: Date.now(), taken: false }].slice(-10);
-    pushLive(key); return 'sent-now';
-  }
+  if (sayInto(key, entry, prompt, true)) return 'sent-now';
   if (!prefs.queue) prefs.queue = {};
   (prefs.queue[key] = prefs.queue[key] || []).unshift({ id: newId(), at: Date.now(), by: 'you', prompt, from: null, hop: 0, reportBack: false, message: '' });
   savePrefs(); pushQueue(key);
@@ -927,6 +956,23 @@ handle('queue-send-now', (_e, key, id) => { // a waiting message goes now
   const r = runs.get(key);
   if (!r) { const st = startRun(key, it.prompt, { ...it, force: true }); return st.error ? 'refused' : 'sent'; }
   return sayNow(key, r, it.prompt);
+});
+// "Read it now": a message sent into the reply waits for the step Claude is on (his Dec 2 message waited 9.5 minutes
+// behind a watch command). Claude Code's own send-now interrupt stops that step, and Claude reads the message at once.
+handle('read-now', (_e, key) => {
+  const r = runs.get(key); if (!r || r.done || !r.handle || !r.handle.readNow) return false;
+  const ok = r.handle.readNow(); if (ok) { r.live.reading = true; pushLive(key); }
+  return ok;
+});
+// "Take back" for a message sent into the reply that Claude has not read: Claude Code drops it, and its words come
+// back (for the message box). Null when Claude already has it.
+handle('take-back', async (_e, key, id) => {
+  const r = runs.get(key); if (!r || r.done || !r.handle || !r.handle.takeBack) return null;
+  const m = (r.live.said || []).find((x) => x.id === id && !x.taken); if (!m) return null;
+  if (!(await r.handle.takeBack(id))) return null;
+  r.live.said = (r.live.said || []).filter((x) => x.id !== id);
+  if (r.turn) r.turn.user = r.turn.user.replace('\n\n(sent while it worked) ' + m.text, '');
+  pushLive(key); return m.text;
 });
 handle('unqueue', (_e, key, id) => { // take back a message that is still waiting
   const q = queueOf(key); const i = q.findIndex((x) => x.id === id); if (i < 0) return null;
@@ -974,12 +1020,26 @@ function startRun(key, prompt, opts = {}) {
   // keep going); "send now" forces a restart (src/reuse.js).
   const prevKey = mx && chat.sessionId && acct.engine === 'claude' ? acct.engine + ':' + chat.sessionId : key;
   const prev = procs.get(prevKey); const pinfo = prev ? P.of(prev) : null;
-  const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: p.effort || '', chrome: chat.chrome, browserTools: chat.browserTools, cwd: chat.cwd };
+  const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: p.effort || '', chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd) };
   let decision = decideStart({ canTake: !!(pinfo && prev.canTake && prev.canTake()), held: pinfo && pinfo.settings, want: settings, force: !!opts.force });
   if (decision === 'queue') {
     P.block(key);
+    // Dec 3, 2026: a changed model, effort or mode is made in the live process itself (src/reuse.js inPlaceChange): the
+    // message waits only until Claude Code has taken the change, then goes into that process (pumpQueue) while its
+    // helpers keep working. A change Claude Code refuses leaves it waiting for the helpers, as before, and says so.
+    const changed = changedKeys(pinfo.settings, settings);
+    const inPlace = inPlaceChange(pinfo.settings, settings);
+    if (inPlace && prev.setLive && !pinfo.switching) {
+      const want = { ...settings }; const soon = inPlaceNote(changed);
+      pinfo.switching = Promise.resolve(prev.setLive(inPlace)).catch(() => false).then((ok) => {
+        pinfo.switching = null;
+        if (ok && procs.get(prevKey) === prev) { pinfo.settings = want; P.unblock(key); setTimeout(pumpQueue, 0); return; }
+        for (const it of queueOf(key)) if (it.note === soon) it.note = queueNote(changed);
+        savePrefs(); pushQueue(key);
+      });
+    }
     if (opts.id) return { error: 'busy' }; // a message already waiting: it stays where it is
-    const note = queueNote(changedKeys(pinfo.settings, settings));
+    const note = inPlace && pinfo.switching ? inPlaceNote(changed) : queueNote(changed);
     const q = enqueue(key, { prompt, by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note });
     return q.error ? { error: q.error } : { queued: true };
   }
@@ -1052,9 +1112,18 @@ function onRunEvent(entry, ev) {
   }
   if (ev.kind === 'ask-cancel') { askSlot(entry).claudeDone(ev.id); return; }
   if (ev.kind === 'done') { finishRun(entry, ev); return; }
+  if (ev.kind === 'handback') { // Claude Code never took these (the engine withdrew them): they go after this reply
+    const back = (ev.untaken || []).filter((t) => typeof t === 'string' && t.trim());
+    live.said = (live.said || []).filter((m) => m.taken || !back.includes(m.text));
+    if (entry.turn) for (const t of back) entry.turn.user = entry.turn.user.replace('\n\n(sent while it worked) ' + t, '');
+    if (back.length) requeueUnread(entry.key, back);
+    pushLive(entry.key); return;
+  }
   if (ev.kind === 'said') { // Claude took a message sent into this reply: that very message (the engine matched its echo)
     const said = live.said || []; const same = (t) => String(t || '').replace(/\r\n/g, '\n').trim() === String(ev.text || '').trim();
-    const m = said.find((x) => !x.taken && same(x.text)) || said.find((x) => !x.taken); if (m) m.taken = true; pushLive(entry.key); return;
+    const m = said.find((x) => !x.taken && same(x.text)) || said.find((x) => !x.taken); if (m) m.taken = true;
+    if (!said.some((x) => !x.taken)) live.reading = false; // "Read it now" is done: Claude has them all
+    pushLive(entry.key); return;
   }
   if (ev.kind === 'turn-end') { live.phase = 'thinking'; pushLive(entry.key); return; } // it answered; a message sent late comes next
   if (ev.kind === 'thinking') { live.phase = 'thinking'; live.thinking = String(ev.text || ''); pushLiveSoon(entry); return; }
@@ -1157,11 +1226,23 @@ const agentLiveTimers = new Map();
 function agentLiveOf(info) { return P.liveOf(info.key).map((t) => ({ id: t.id, toolUseId: t.toolUseId || '', type: t.type || '', description: t.description || '', lastTool: t.lastTool || '', toolUses: t.toolUses || 0, tokens: t.tokens || 0, ms: t.ms || 0, status: t.status || '' })); }
 function pushAgentLive(info) { clearTimeout(agentLiveTimers.get(info)); agentLiveTimers.delete(info); send('agent-live', { key: info.key, tasks: agentLiveOf(info) }); }
 function pushAgentLiveSoon(info) { if (agentLiveTimers.has(info)) return; agentLiveTimers.set(info, setTimeout(() => pushAgentLive(info), 1000)); }
+// Messages sent into a reply that Claude never read (Dec 3, 2026): back to the front of the chat's queue, in their order,
+// to go next, as when they waited there. Saved at once: quitting stops every reply right before the app goes away.
+function requeueUnread(key, texts) {
+  const to = renamed.get(key) || key;
+  if (!prefs.queue) prefs.queue = {};
+  (prefs.queue[to] = prefs.queue[to] || []).unshift(...texts.map((t) => ({ id: newId(), at: Date.now(), by: 'you', prompt: t, from: null, hop: 0, reportBack: false, message: '' })));
+  savePrefsNow(); pushQueue(to);
+}
 function finishRun(entry, ev) {
   if (entry.done) return;
   entry.done = true;
   if (entry.forkLost) ev = { ...ev, error: 'Claude did not make a copy of the chat, so this side chat stopped. Delete it from its menu and open a new one.' };
+  // Messages sent into this reply that Claude never read (it was stopped, it failed, its process ended): the engine had
+  // Claude Code drop its copy; they go back to the front of the queue and are sent next (Dec 3, 2026).
+  const untaken = Array.isArray(ev.untaken) ? ev.untaken.filter((t) => typeof t === 'string' && t.trim()) : [];
   if (entry.turn) {
+    for (const t of untaken) entry.turn.user = entry.turn.user.replace('\n\n(sent while it worked) ' + t, ''); // each goes as a turn of its own
     Object.assign(entry.turn, { reply: String(entry.reply || '').slice(0, 8000), error: ev.error === 'Stopped.' ? 'stopped by the user' : ev.error ? String(ev.error).slice(0, 500) : '', pending: false, ended: Date.now() });
     const m = mixed.get(entry.mixed.id); if (m) mixed.save(m);
   }
@@ -1170,6 +1251,7 @@ function finishRun(entry, ev) {
   if (entry.slot) entry.slot.clearAll();
   live.ask = null;
   if (runs.get(key) === entry) runs.delete(key);
+  if (untaken.length) requeueUnread(key, untaken);
   // The process stays alive between turns while it may still have helpers (or takes a follow-up): its bridge key,
   // MCP file and helpers stay until it exits (procEvent). Otherwise they end with the run, as before.
   if (entry.proc && entry.handle && entry.handle.canTake && entry.handle.canTake()) entry.keepToken = true;

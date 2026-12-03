@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long' };
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -413,7 +413,11 @@
   async function send(key, text) {
     const s = sessions.find((x) => x.key === key); const p = prefsFor(key, s?.engine);
     const a = accounts.find((x) => x.id === p.accountId);
-    if (lives[key] && !lives[key].done) { (queues[key] ||= []).push({ id: 'q' + Date.now(), text, by: 'you', at: Date.now() }); emit('queue', { key, items: queues[key].slice() }); return 'queued'; }
+    if (lives[key] && !lives[key].done) {
+      const l = lives[key]; // Claude takes it into the reply that runs (Dec 3, 2026); Codex and Gemini queue it
+      if (l.engine !== 'codex' && l.engine !== 'antigravity' && !(queues[key] || []).length) { l.said = [...(l.said || []), { id: 's' + Date.now(), text, at: Date.now(), taken: false, now: false }]; emit('live', { key, live: { ...l } }); return 'sent-in'; }
+      (queues[key] ||= []).push({ id: 'q' + Date.now(), text, by: 'you', at: Date.now() }); emit('queue', { key, items: queues[key].slice() }); return 'queued';
+    }
     const live = { user: text, text: '', thinking: '', phase: 'starting', running: [], sub: null, subSteps: 0, account: a.label, error: null, suggest: null, startedAt: Date.now(), steps: 0, step: null };
     lives[key] = live; if (s) { s.running = true; s.updated = Date.now(); }
     mark('send'); emit('live', { key, live }); emit('sessions', sessions);
@@ -452,7 +456,9 @@
     onAccounts: on('accounts'), onSessions: on('sessions'), onView: on('view'), onAppend: on('append'), onPrepend: on('prepend'),
     onLive: on('live'), onPrefs: on('chat-prefs'), onAsk: on('ask'), onSelect: on('select'), onCollapsed: on('collapsed'),
     onCommands: on('commands'), onUsageDone: on('usage-done'), onOrg: on('org'), onQueue: on('queue'), onAgentLive: on('agent-live'),
-    sendNow: (k, t) => { const l = lives[k]; if (l && !l.done) { l.said = [...(l.said || []), { text: t, at: Date.now(), taken: false }]; (window.__sentNow ||= []).push(t); emit('live', { key: k, live: { ...l } }); return Promise.resolve('sent-now'); } return window.multi.send(k, t); },
+    sendNow: (k, t) => { const l = lives[k]; if (l && !l.done) { l.said = [...(l.said || []), { id: 's' + Date.now(), text: t, at: Date.now(), taken: false, now: true }]; (window.__sentNow ||= []).push(t); emit('live', { key: k, live: { ...l } }); return Promise.resolve('sent-now'); } return window.multi.send(k, t); },
+    readNow: (k) => { const l = lives[k]; (window.__readNow ||= []).push(k); if (l) { l.reading = true; emit('live', { key: k, live: { ...l } }); } return Promise.resolve(true); },
+    takeBack: (k, id) => { const l = lives[k]; const m = l && (l.said || []).find((x) => x.id === id && !x.taken); if (!m) return Promise.resolve(null); l.said = l.said.filter((x) => x.id !== id); (window.__takenBack ||= []).push(id); emit('live', { key: k, live: { ...l } }); return Promise.resolve(m.text); },
     queueSendNow: (k, id) => { const q = queues[k] || []; const i = q.findIndex((x) => x.id === id); if (i < 0) return Promise.resolve(null); const [it] = q.splice(i, 1); emit('queue', { key: k, items: q.slice() }); return window.multi.sendNow(k, it.text); },
     agentLiveness: (key, ids) => Promise.resolve({ procAlive: agentLive.procAlive, files: Object.fromEntries((ids || []).map((x) => [x, x in agentLive.files ? agentLive.files[x] + (Date.now() - now) : null])) }), // the demo's clock moves on with the page
     unqueue: (key, id) => { const q = queues[key] || []; const i = q.findIndex((x) => x.id === id); if (i < 0) return Promise.resolve(null); const [it] = q.splice(i, 1); emit('queue', { key, items: q.slice() }); (window.__unqueued ||= []).push(id); return Promise.resolve(it.by === 'you' ? it.text : ''); },
@@ -566,6 +572,16 @@
     return new Promise((r) => c.toBlob((b) => r(new File([b], label + '.png', { type: 'image/png' })), 'image/png'));
   }
   const STEPS = {
+    // ---------- Claude reads what you send while it works (Dec 3, 2026): a long step, one message that waits for it
+    // (Read it now, Take back) and one sent now ----------
+    readnow: async () => {
+      const key = 'claude:long'; const T = (ago) => new Date(Date.now() - ago).toISOString();
+      const step = { name: 'Bash', detail: 'cd /c/Users/demo/vision-train && bash watch.sh "2026-12-02T15:57:06Z"', id: 'w1', at: Date.now() - 4 * 60000 };
+      emit('append', { key, items: [{ role: 'user', text: 'Watch the Deal Vision run and tell me when the CI for #1318 is green.', ts: T(5 * 60000), via: 'Tasmeer Multi' }] });
+      lives[key] = { user: 'Watch the Deal Vision run', text: '', thinking: '', phase: 'tool', account: accounts[0].label, engine: 'claude', startedAt: Date.now() - 5 * 60000, running: [step], step, steps: 28,
+        said: [{ id: 'sa', text: 'just answer the buyer one for now please', at: Date.now() - 50000, taken: false, now: false }, { id: 'sb', text: 'and skip the Deal Vision check today', at: Date.now() - 2000, taken: false, now: true }] };
+      emit('live', { key, live: { ...lives[key] } });
+    },
     // ---------- side chats (Dec 3, 2026): one open beside the chat, answering; and the side panel's self-test ----------
     sidechat: async () => {
       const key = makeSide('claude:long', 120); await wait(300);
@@ -612,6 +628,7 @@
     },
     // ---------- phone-* (Dec 3, 2026): what each shows, and the phone's own self-test ----------
     'phone-chat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
+    'phone-readnow': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); await STEPS.readnow(); }, // a message waiting behind a long step, on the phone
     'phone-sidechat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); await STEPS.sidechat(); }, // a side chat answering, on its own screen
     'phone-working': async () => { $('#chats .chat[data-key="claude:desk"]')?.click(); await wait(300); await typeInto('also add the release date', 4); },
     'phone-new': async () => { $('#new').click(); },
@@ -861,17 +878,34 @@
       r.shownWhenTyped = !btn().hidden; r.label = btn().textContent;
       inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true })); await wait(200);
       r.sentIntoReply = (window.__sentNow || [])[0]; r.boxCleared = inp.value === '';
-      r.sentLabel = document.querySelector('#log .said .stamp')?.textContent;
+      r.sentLabel = document.querySelector('#log .said .said-words')?.textContent;
       lives[key] = { ...lives[key], said: lives[key].said.map((m) => ({ ...m, taken: true })) }; emit('live', { key, live: { ...lives[key] } }); await wait(150);
-      r.takenLabel = document.querySelector('#log .said .stamp')?.textContent;
+      r.takenLabel = document.querySelector('#log .said .said-words')?.textContent;
       emit('append', { key, items: [{ role: 'user', text: 'also check the light theme', ts: T(), via: '', midRun: true }] }); await wait(200);
       r.pendingGone = !document.querySelector('#log .said');
       const stamps = [...document.querySelectorAll('#log .user-wrap .stamp')].map((x) => x.textContent);
       r.inTheChat = stamps.some((x) => /sent while it worked/.test(x));
       r.boxBelowIt = !!document.querySelector('#log > .msg.assistant.live') && [...document.querySelectorAll('#log > *')].indexOf(document.querySelector('#log > .msg.assistant.live')) > [...document.querySelectorAll('#log > .user-wrap')].findIndex((x) => /also check the light theme/.test(x.textContent));
-      inp.value = 'and the narrow window'; inp.dispatchEvent(new Event('input', { bubbles: true }));
-      inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(200);
-      r.queuedWithButton = !!document.querySelector('#log .queued .q-now');
+      // Enter while Claude works (Dec 3, 2026): into the reply too, read after the step it is on; it offers
+      // "Read it now" and "Take back" until Claude has it
+      const enter = async (t) => { inp.value = t; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(200); };
+      const bubble = (t) => [...document.querySelectorAll('#log .said')].find((x) => x.textContent.includes(t));
+      await enter('and the narrow window');
+      r.enterIntoReply = !!bubble('and the narrow window') && !document.querySelector('#log .queued');
+      r.enterLabel = bubble('and the narrow window')?.querySelector('.said-words')?.textContent;
+      r.readNowButton = bubble('and the narrow window')?.querySelector('.said-read')?.textContent;
+      r.takeBackButton = !!bubble('and the narrow window')?.querySelector('.said-back');
+      bubble('and the narrow window')?.querySelector('.said-back')?.click(); await wait(200);
+      r.takenBack = inp.value; r.bubbleGone = !bubble('and the narrow window');
+      inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true }));
+      await enter('one more thing');
+      bubble('one more thing')?.querySelector('.said-read')?.click(); await wait(200);
+      r.readNowCalled = JSON.stringify(window.__readNow || []) === JSON.stringify([key]);
+      r.readingLabel = bubble('one more thing')?.querySelector('.said-words')?.textContent;
+      r.readButtonGone = !bubble('one more thing')?.querySelector('.said-read');
+      // a message that still waits its turn (sent before the settings changed): Send now makes Claude read it now
+      (queues[key] ||= []).push({ id: 'qw', text: 'with the new model', by: 'you', at: Date.now() }); emit('queue', { key, items: queues[key].slice() }); await wait(150);
+      r.queuedNowTitle = document.querySelector('#log .queued .q-now')?.title;
       document.querySelector('#log .queued .q-now')?.click(); await wait(200);
       r.queuedSentNow = (window.__sentNow || [])[1]; r.queueEmpty = !document.querySelector('#log .queued');
       window.__nowResult = r; console.log('NOW ' + JSON.stringify(r));

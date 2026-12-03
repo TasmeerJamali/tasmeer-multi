@@ -18,11 +18,17 @@ function sameSettings(a, b) {
   return !changedKeys(a, b).length;
 }
 const WORDS = { accountId: 'the account', mode: 'the mode', model: 'the model', effort: 'the effort', chrome: 'the browser tools', browserTools: 'the browser tools', cwd: 'the folder' };
+const listOf = (changed) => {
+  const what = [...new Set(changed.map((k) => WORDS[k] || k))];
+  return what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'the settings';
+};
 // Why a message waits, in the queue row.
 function queueNote(changed) {
-  const what = [...new Set(changed.map((k) => WORDS[k] || k))];
-  const list = what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'the settings';
-  return `Waits for the helpers to finish (you changed ${list}). Send now stops them.`;
+  return `Waits for the helpers to finish (you changed ${listOf(changed)}). Send now stops them.`;
+}
+// ...or, while the change is being made in the live process (inPlaceChange), until Claude Code has taken it.
+function inPlaceNote(changed) {
+  return `Changing ${listOf(changed)} in the process its helpers run in. It goes in a moment.`;
 }
 // -> 'reuse' | 'queue' | 'new'
 function decideStart({ canTake, held, want, force }) {
@@ -30,4 +36,21 @@ function decideStart({ canTake, held, want, force }) {
   if (sameSettings(held, want)) return 'reuse';
   return force ? 'new' : 'queue';
 }
-module.exports = { decideStart, sameSettings, changedKeys, queueNote, normCwd, KEYS };
+// Dec 3, 2026: the model, the effort and the mode change in the live process itself, between turns (Claude Code
+// 2.1.331's set_model, apply_flag_settings and set_permission_mode; the next message ran on the new model), so a
+// message no longer waits for the helpers over those. The account, the folder and the browser tools cannot change
+// in place, nor can a switch to full access (bypassPermissions needs a process started with it), nor a switch back
+// to "Default" (there is no name to switch to). -> { model?, effort?, mode? } to change, or null.
+const IN_PLACE = ['model', 'effort', 'mode'];
+function inPlaceChange(held, want) {
+  if (!held || !want) return null;
+  const changed = changedKeys(held, want);
+  if (!changed.length || changed.some((k) => !IN_PLACE.includes(k))) return null;
+  const c = {};
+  for (const k of changed) {
+    if (!want[k] || (k === 'mode' && want.mode === 'full')) return null;
+    c[k] = want[k];
+  }
+  return c;
+}
+module.exports = { decideStart, sameSettings, changedKeys, queueNote, inPlaceNote, inPlaceChange, normCwd, KEYS };

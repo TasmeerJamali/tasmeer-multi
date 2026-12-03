@@ -49,3 +49,31 @@ test('changedKeys names what changed, and queueNote says why a message waits', (
   assert.equal(queueNote(['model']), 'Waits for the helpers to finish (you changed the model). Send now stops them.');
   assert.equal(queueNote(['mode', 'accountId']), 'Waits for the helpers to finish (you changed the mode and the account). Send now stops them.');
 });
+
+// Dec 3, 2026: model, effort and mode change in the live process itself (Claude Code's set_model, apply_flag_settings,
+// set_permission_mode between turns), so a message no longer waits for the helpers over those.
+const { inPlaceChange } = require('../src/reuse.js');
+test('model, effort and mode changes can be made in place, with the values the chat has now', () => {
+  assert.deepEqual(inPlaceChange(S, { ...S, model: 'sonnet' }), { model: 'sonnet' });
+  assert.deepEqual(inPlaceChange(S, { ...S, effort: 'max', mode: 'ask' }), { effort: 'max', mode: 'ask' });
+  assert.deepEqual(inPlaceChange({ ...S, mode: 'full' }, { ...S, mode: 'edit' }), { mode: 'edit' }, 'leaving full access is fine');
+});
+test('nothing changed: nothing to change in place', () => {
+  assert.equal(inPlaceChange(S, { ...S }), null);
+});
+test('the account, the folder and the browser tools cannot change in place, nor can anything with them', () => {
+  for (const k of ['accountId', 'cwd', 'chrome', 'browserTools']) {
+    const want = { ...S, model: 'sonnet', [k]: k === 'cwd' ? 'C:/y' : typeof S[k] === 'boolean' ? !S[k] : 'other' };
+    assert.equal(inPlaceChange(S, want), null, k);
+  }
+});
+test('a switch to full access, or back to the default model or effort, waits as before', () => {
+  assert.equal(inPlaceChange(S, { ...S, mode: 'full' }), null, 'full access needs a process started with it');
+  assert.equal(inPlaceChange({ ...S, model: 'sonnet' }, S), null, 'no model picked: no name to switch to');
+  assert.equal(inPlaceChange({ ...S, effort: 'high' }, S), null);
+});
+const { inPlaceNote } = require('../src/reuse.js');
+test('while a change is made in place, the waiting message says what is changing and that it goes in a moment', () => {
+  assert.equal(inPlaceNote(['model', 'effort']), 'Changing the model and the effort in the process its helpers run in. It goes in a moment.');
+  assert.equal(inPlaceNote(['mode']), 'Changing the mode in the process its helpers run in. It goes in a moment.');
+});

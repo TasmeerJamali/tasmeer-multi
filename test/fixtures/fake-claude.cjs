@@ -10,7 +10,9 @@
 //   [STAMP]    first words 'STAMP:<ms>' (when written), the reply ends 700 ms later.
 //   [ASK]      asks with AskUserQuestion ('Pick one': Red / Blue), answers 'PICKED <answer>'.
 // Any other message: init, echo, "ANSWER <text>", result. Every message taken is echoed (isReplay).
-// Reads an interrupt control request as "stop now". Exits when stdin ends and no task is left.
+//   [STEP]     a long step: messages sent meanwhile wait for it (see step() below).
+// Reads an interrupt control request as "stop now" (send_now and cancel_queued: see interrupt() below). Exits when
+// stdin ends and no task is left.
 // TM_FAKE_ARGV_FILE: each start adds one line { argv, pid } to that file (how the app started it, and its pid).
 if (process.env.TM_FAKE_ARGV_FILE) require('fs').appendFileSync(process.env.TM_FAKE_ARGV_FILE, JSON.stringify({ argv: process.argv.slice(2), pid: process.pid }) + '\n');
 const HELPER_MS = Number(process.env.TM_FAKE_HELPER_MS) || 1200;
@@ -116,37 +118,95 @@ function onUser(text) {
 // and a background task's notice is queued and echoed the same way as a message you sent ([NOTICE]: one is queued
 // half-way through the step; [NOTICE-FIRST]: right at its start). [LATE]: the turn ends with only the notice
 // taken; the messages left in the queue are answered as a next turn of the same process.
+// [FAIL] with [STEP]: the step ends and the turn ends in an error (an API error after a step); messages still queued
+// then run as a next turn 60 ms later, unless withdrawn (cancel_async_message) before that.
 const STEP_MS = Number(process.env.TM_FAKE_STEP_MS) || 400;
+const NOW_GRACE_MS = Number(process.env.TM_FAKE_NOW_GRACE_MS) || 5000; // Claude Code 2.1.331 waited 5.0 s (Dec 3, 2026)
 const NOTICE = '<task-notification>\n<task-id>bg1</task-id>\n<status>completed</status>\n<summary>Monitor event: "watch" fired</summary>\n</task-notification>';
-let stepping = false; const queued = [];
+let stepping = false; const queued = []; let stepTimer = null; // queued: { text, uuid, priority }
+const notice = () => ({ text: NOTICE, uuid: null, priority: 'later' });
+const answerQueued = () => { // the messages left in the queue, as a next turn of the same process
+  const rest = queued.splice(0); if (!rest.length) return;
+  setTimeout(() => { sys('init', { cwd: process.cwd(), model: 'fake' }); for (const q of rest) echo(q.text); say('ANSWER ' + rest.map((q) => q.text).join(' + ')); result('ANSWER'); }, 30);
+};
+const cutStep = (content) => { // the step Claude is on ends here, cut short
+  clearTimeout(stepTimer); stepping = false;
+  out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_step', is_error: true, content }] } });
+};
 function step(text) {
   stepping = true;
   msgStart();
   out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'tool_use', id: 'toolu_step', name: 'Bash', input: { command: 'sleep 1' } }] } });
-  if (text.includes('[NOTICE-FIRST]')) queued.push(NOTICE);
-  if (text.includes('[NOTICE]')) setTimeout(() => queued.push(NOTICE), STEP_MS / 2);
-  setTimeout(() => {
+  if (text.includes('[NOTICE-FIRST]')) queued.push(notice());
+  if (text.includes('[NOTICE]')) setTimeout(() => queued.push(notice()), STEP_MS / 2);
+  // [HALT]: the messages that came in meanwhile are never taken (they stay queued until withdrawn): a run that waits
+  // for their turn must not wait forever
+  const halt = text.includes('[HALT]');
+  stepTimer = setTimeout(() => {
     out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_step', content: 'done' }] } });
     stepping = false;
+    if (text.includes('[FAIL]')) { result('API Error: overloaded', true); if (!halt) setTimeout(answerQueued, 60); return; }
     const late = text.includes('[LATE]');
-    const now = late ? queued.filter((q) => q === NOTICE) : queued.slice();
-    for (const q of now) { queued.splice(queued.indexOf(q), 1); echo(q); }
-    say('STEP DONE' + now.filter((q) => q !== NOTICE).map((q) => ', ' + q).join('')); result('STEP DONE');
-    if (late && queued.length) { const rest = queued.splice(0); setTimeout(() => { sys('init', { cwd: process.cwd(), model: 'fake' }); for (const q of rest) echo(q); say('ANSWER ' + rest.join(' + ')); result('ANSWER'); }, 30); }
+    const now = late || halt ? queued.filter((q) => q.text === NOTICE) : queued.slice();
+    for (const q of now) { queued.splice(queued.indexOf(q), 1); echo(q.text); }
+    say('STEP DONE' + now.filter((q) => q.text !== NOTICE).map((q) => ', ' + q.text).join('')); result('STEP DONE');
+    if (late && !halt) answerQueued();
   }, STEP_MS);
 }
+// A message with priority "now" while a step runs (Claude Code 2.1.331, Dec 3, 2026): NOW_GRACE_MS later, if the step is
+// still running, it is cut ("interrupt"), the turn ends as a success, and the queue is answered as a next turn.
+function preempt() {
+  if (!stepping) return;
+  cutStep('<tool_use_error>Error calling tool (Bash): interrupt</tool_use_error>');
+  result('');
+  answerQueued();
+}
+// An interrupt while a step runs. send_now: the waiting messages reach the model now (the step is cut, the turn ends
+// with error_during_execution, the queue is answered next). cancel_queued: the waiting messages are dropped first.
+// Without either (or with nothing waiting) it is a Stop: the fake ends, as before.
+function interrupt(m) {
+  const r = m.request; const ids = queued.filter((q) => q.uuid).map((q) => q.uuid);
+  if (r.cancel_queued) {
+    const cancelled = queued.filter((q) => q.uuid).map((q) => q.uuid); for (let i = queued.length - 1; i >= 0; i--) if (queued[i].uuid) queued.splice(i, 1);
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { still_queued: [], cancelled } } });
+    process.exit(0);
+  }
+  if (r.send_now && stepping && queued.length) {
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { still_queued: ids, send_now: 'stopped' } } });
+    cutStep("The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.");
+    out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }] } });
+    result('', true);
+    answerQueued();
+    return;
+  }
+  process.exit(0);
+}
 
+// TM_FAKE_IN_FILE: every line the app writes to the fake, as it came (tests read what the app asked for).
 let buf = '';
 process.stdin.on('data', (d) => {
   buf += d; let i;
   while ((i = buf.indexOf('\n')) >= 0) {
     const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
     let m; try { m = JSON.parse(line); } catch { continue; }
-    if (m.type === 'control_request' && m.request && m.request.subtype === 'interrupt') { process.exit(0); }
-    else if (m.type === 'control_response' && waitingAsk) { const f2 = waitingAsk; waitingAsk = null; f2(m.response); }
+    if (process.env.TM_FAKE_IN_FILE) require('fs').appendFileSync(process.env.TM_FAKE_IN_FILE, line + '\n');
+    const sub = m.type === 'control_request' && m.request ? m.request.subtype : null;
+    if (sub === 'interrupt') interrupt(m);
+    else if (sub === 'cancel_async_message') { // withdraw a waiting message
+      const i2 = queued.findIndex((q) => q.uuid && q.uuid === m.request.message_uuid); if (i2 >= 0) queued.splice(i2, 1);
+      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: i2 >= 0 } } });
+    } else if (sub === 'set_model' && m.request.model === 'refuse-me') { // a model Claude Code will not switch to
+      out({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'refuse-me needs usage-credits consent: run /model first' } });
+    } else if (sub === 'set_model' || sub === 'set_permission_mode' || sub === 'apply_flag_settings') {
+      out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: sub === 'set_model' ? { model: m.request.model } : sub === 'set_permission_mode' ? { mode: m.request.mode } : undefined } });
+    } else if (m.type === 'control_response' && waitingAsk) { const f2 = waitingAsk; waitingAsk = null; f2(m.response); }
     else if (m.type === 'user') {
       const text = typeof m.message.content === 'string' ? m.message.content : JSON.stringify(m.message.content);
-      if (stepping) queued.push(text); else onUser(text);
+      if (!stepping) onUser(text);
+      else {
+        const q = { text, uuid: m.uuid || null, priority: m.priority || 'next' };
+        if (q.priority === 'now') { queued.unshift(q); setTimeout(preempt, NOW_GRACE_MS); } else queued.push(q);
+      }
     }
   }
 });

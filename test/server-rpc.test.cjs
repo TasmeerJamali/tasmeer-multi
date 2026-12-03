@@ -97,7 +97,26 @@ test('Send now and Stop work from the phone', async () => {
   } finally { await srv.stop(); }
 });
 
-test('Stop the step works from the phone', { skip: 'needs PR #172 (Stop the step) merged into the base' }, () => {});
+// Dec 3, 2026: a message typed while Claude works goes into the reply; "Read it now" and "Take back" on it.
+test('from the phone: a message typed while Claude works goes into the reply, and Read it now and Take back work', async () => {
+  const srv = await startTestServer({ env: { TM_FAKE_STEP_MS: '4000', TM_FAKE_NOW_GRACE_MS: '100' } });
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init');
+    const key = await newChat(c, '[STEP] one');
+    await c.waitFor(isEv('live', (d) => d.key === key && d.live && (d.live.running || []).length), 8000, 'the step');
+    assert.equal((await c.call('send', key, 'oops')).v, 'sent-in');
+    const s1 = await c.waitFor(isEv('live', (d) => d.key === key && d.live && (d.live.said || []).some((s) => s.text === 'oops')), 5000, 'oops in the reply');
+    const back = await c.call('take-back', key, s1.d.live.said.find((s) => s.text === 'oops').id);
+    assert.equal(back.ok, true); assert.equal(back.v, 'oops');
+    assert.equal((await c.call('send', key, 'read me')).v, 'sent-in');
+    const t0 = Date.now();
+    assert.equal((await c.call('read-now', key)).v, true);
+    await c.waitFor(isEv('live', (d) => d.key === key && d.live && (d.live.said || []).some((s) => s.text === 'read me' && s.taken)), 5000, 'read me taken by Claude');
+    assert.ok(Date.now() - t0 < 3000, 'the 4 s step was cut short');
+    await c.waitFor(isEv('live', (d) => d.key === key && !d.live), 10000, 'the run over');
+  } finally { await srv.stop(); }
+});
 
 test('a Claude question is answered from the phone', async () => {
   const srv = await startTestServer();
@@ -326,7 +345,9 @@ test('a removed device is cut off at once', async () => {
   } finally { await srv.stop(); }
 });
 
-test('shutdown leaves no run behind, and a queued message survives the restart', { skip: process.platform === 'win32' && 'Windows has no SIGTERM handler to test; the server runs on Linux' }, async () => {
+// Dec 3, 2026: a message typed while Claude works goes into the reply (Claude reads it after the step it is on); one
+// Claude has not read when the server stops is handed back and saved, so it is queued after the restart.
+test('shutdown leaves no run behind, and a message Claude had not read yet is queued after the restart', { skip: process.platform === 'win32' && 'Windows has no SIGTERM handler to test; the server runs on Linux' }, async () => {
   const argvFile = path.join(require('node:os').tmpdir(), 'tm-argv-' + Date.now() + '.jsonl');
   const srv = await startTestServer({ env: { TM_FAKE_STEP_MS: '8000', TM_FAKE_ARGV_FILE: argvFile } });
   let srv2 = null;
@@ -339,8 +360,8 @@ test('shutdown leaves no run behind, and a queued message survives the restart',
     for (let i = 0; i < 50 && !fs.existsSync(argvFile); i += 1) await sleep(100); // the run starts in the app a moment before the process does
     const pid = JSON.parse(fs.readFileSync(argvFile, 'utf8').trim().split('\n')[0]).pid;
     assert.equal(alive(pid), true);
-    await c.call('send', key, 'queued two');
-    await c.waitFor(isEv('queue', (d) => d.key === key && d.items.some((i) => i.text === 'queued two')), 5000, 'queued');
+    assert.equal((await c.call('send', key, 'queued two')).v, 'sent-in');
+    await c.waitFor(isEv('live', (d) => d.key === key && d.live && (d.live.said || []).some((s) => s.text === 'queued two' && !s.taken)), 5000, 'in the reply, not read yet');
     await srv.stop('SIGTERM');
     for (let i = 0; i < 20 && alive(pid); i += 1) await sleep(100);
     assert.equal(alive(pid), false, 'the fake Claude is gone');
