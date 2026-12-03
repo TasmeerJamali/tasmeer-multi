@@ -370,6 +370,14 @@ function readAfter(engine, file, from) {
   }
   return { items, end: from + Buffer.byteLength(text.slice(0, lastNl + 1), 'utf8'), size };
 }
+// A chat's items up to and including the entry with this uuid (all of them when it is not there): how a side chat
+// shows the main chat it is a copy of, until it has a copy of its own (Dec 3, 2026). Reads the last 30 MB.
+function itemsUpTo(engine, file, uuid) {
+  const size = fs.statSync(file).size; const start = Math.max(0, size - 30 * 1024 * 1024);
+  const entries = linesIn(file, start, size, size);
+  const i = uuid ? entries.findIndex((e) => e && e.uuid === uuid) : -1;
+  return (i >= 0 ? entries.slice(0, i + 1) : entries).flatMap((e) => normalize(engine, e));
+}
 function findFile(engine, id) {
   for (const [eng, f] of allFiles()) if (eng === engine && path.basename(f).includes(id)) return f;
   return null;
@@ -475,4 +483,4 @@ function agentLogTimes(file, ids) {
   }
   return out;
 }
-module.exports = { agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, findFile, loadCache, saveCache, toolItem, normalize };
+module.exports = { agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, itemsUpTo, findFile, loadCache, saveCache, toolItem, normalize };

@@ -31,8 +31,11 @@ function save(m) {
   fs.writeFileSync(f + '.tmp', JSON.stringify(m, null, 1));
   fs.renameSync(f + '.tmp', f);
 }
-function create({ cwd, title }) {
-  const m = { v: 1, id: crypto.randomBytes(6).toString('hex'), cwd: String(cwd || ''), title: String(title || '').slice(0, 120), created: Date.now(), sessions: {}, turns: [] };
+// side, forkOf, turns: a side chat (Dec 3, 2026): when it ends, where its engines' sessions are copied from until
+// they have their own, and the main chat's finished turns (src/hub/index.js, side chats)
+function create({ cwd, title, side, forkOf, turns }) {
+  const m = { v: 1, id: crypto.randomBytes(6).toString('hex'), cwd: String(cwd || ''), title: String(title || '').slice(0, 120), created: Date.now(), sessions: {}, turns: Array.isArray(turns) ? turns : [],
+    ...(side ? { side } : {}), ...(forkOf ? { forkOf } : {}) };
   chats.set(m.id, m); save(m);
   return m;
 }
