@@ -9,6 +9,7 @@ const { killTree, endChild, GROUP } = require('./kill-tree');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const { BROWSER_TOOL_NAMES } = require('./browsers/schema');
 
 const HOME = os.homedir();
@@ -281,11 +282,16 @@ function runOnce(root, { acct, chat, prompt }, on) {
   // its own. Input closes once the background list has been empty for GRACE_MS and nothing started a turn.
   const GRACE_MS = Number(process.env.TM_BG_GRACE_MS) || 4000;
   let idle = false; let bg = []; let graceTimer = null; let stopping = false;
+  let readingNow = false; // "Read it now" was asked: the turn it stops ends with error_during_execution, a pause
   const startGrace = () => {
     clearTimeout(graceTimer);
     graceTimer = setTimeout(() => { if (idle && !bg.length && !inputEnded) endInput(); }, GRACE_MS);
   };
-  if (twoWay) write({ type: 'user', session_id: '', message: { role: 'user', content: prompt }, parent_tool_use_id: null });
+  // Every message carries an id of its own (Dec 3, 2026): Claude Code withdraws a waiting message by its id.
+  // priority "now" (Send now): Claude Code 2.1.331 cuts the step Claude is on when it has not ended 5 s later, and
+  // Claude reads the message at once; without a priority the message waits for that step to end.
+  const userMsg = (text, now) => { const m = { type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null, uuid: crypto.randomUUID() }; if (now) m.priority = 'now'; return m; };
+  if (twoWay) write(userMsg(prompt));
   else child.stdin.end(prompt);
 
   let buf = ''; let errText = ''; let finished = false; let partial = ''; let thinking = '';
@@ -297,8 +303,13 @@ function runOnce(root, { acct, chat, prompt }, on) {
   // Dec 2, 2026: Claude Code echoes every queued item it takes, not only ours: a background task's notice queued
   // while a step runs comes back with isReplay too ("<task-notification>..."). So each message sent here waits in
   // this list until the echo of THAT message comes back; any other echo is not one of ours.
-  const sentHere = [];
+  const sentHere = []; // { text (as echoed), raw (as sent), uuid }
   const echoText = (c) => String(typeof c === 'string' ? c : Array.isArray(c) ? c.filter((x) => x && x.type === 'text').map((x) => x.text).join('\n') : '').replace(/\r\n/g, '\n').trim();
+  // A run that ends while a message sent into it was never read hands that message back (Dec 3, 2026): the app sends
+  // it next instead of losing it. Claude Code is first told to drop its copy, so it is never answered twice.
+  const handBack = () => { const l = sentHere.splice(0); return l.map((s) => s.raw); };
+  const withdraw = (uuid) => write({ type: 'control_request', request_id: 'withdraw-' + uuid, request: { subtype: 'cancel_async_message', message_uuid: uuid } });
+  const asked = new Map(); // request id -> what to do with Claude Code's answer (takeBack)
   const taskEvent = (m) => {
     const ev = { kind: 'task', id: m.task_id };
     if (m.tool_use_id != null) ev.toolUseId = m.tool_use_id;
@@ -353,13 +364,16 @@ function runOnce(root, { acct, chat, prompt }, on) {
         if (c.type === 'tool_use') emit({ kind: 'tool', name: c.name, detail: toolDetail(c.input), id: c.id || '', sub });
       }
     } else if (m.type === 'user' && m.isReplay) { // Claude took a message from this app
-      const t = echoText(m.message && m.message.content); const i = sentHere.indexOf(t);
+      const t = echoText(m.message && m.message.content); const i = sentHere.findIndex((s) => s.text === t);
       if (i >= 0) { sentHere.splice(i, 1); emit({ kind: 'said', text: t }); } // a notice, or the message that opened the turn: not ours to mark
     } else if (m.type === 'user') { // results coming back: a step finished
       const sub = m.parent_tool_use_id || null; const content = m.message?.content;
       if (Array.isArray(content)) for (const c of content) if (c && c.type === 'tool_result') emit({ kind: 'tool-done', id: c.tool_use_id || '', sub });
     } else if (m.type === 'rate_limit_event' && m.rate_limit_info) {
       emit({ kind: 'usage', usage: claudeUsage(m.rate_limit_info) });
+    } else if (m.type === 'control_response') { // Claude Code answers something this app asked (takeBack waits for it)
+      const r = m.response || {}; const f = asked.get(r.request_id);
+      if (f) { asked.delete(r.request_id); f(r); }
     } else if (m.type === 'control_request') { // Claude Code asks this app something
       const r = m.request || {};
       if (r.subtype === 'can_use_tool') emit({ kind: 'ask', id: m.request_id, tool: r.tool_name, input: r.input || {}, detail: toolDetail(r.input || {}) });
@@ -367,10 +381,16 @@ function runOnce(root, { acct, chat, prompt }, on) {
     } else if (m.type === 'control_cancel_request') {
       emit({ kind: 'ask-cancel', id: m.request_id });
     } else if (m.type === 'result') {
-      if (sentHere.length && !m.is_error) { emit({ kind: 'turn-end' }); return; } // a message sent late is answered next, in this same run
+      // a message sent late is answered next, in this same run; so is one Claude was asked to read now (its step was
+      // stopped: that turn ends with error_during_execution, and the message opens the next one by itself)
+      if (sentHere.length && (!m.is_error || readingNow)) { readingNow = false; emit({ kind: 'turn-end' }); return; }
+      readingNow = false;
+      // the turn failed while messages still wait: Claude Code drops them and the run hands them back (sent next)
+      let untaken = null;
+      if (m.is_error && sentHere.length && !stopping) { for (const s of sentHere) if (s.uuid) withdraw(s.uuid); untaken = handBack(); }
       const keepOpen = !m.is_error && !stopping; // keep input open: helpers may still work, or a follow-up may come
       idle = keepOpen; // set before `done` goes out, so the app sees canTake() when it handles the end of the turn
-      finish({ error: m.is_error ? (m.result || m.subtype) : null, cost: m.total_cost_usd });
+      finish({ error: m.is_error ? (m.result || m.subtype) : null, cost: m.total_cost_usd, ...(untaken ? { untaken } : {}) });
       if (!keepOpen) endInput(); // the turn failed or was stopped: closing input lets Claude Code exit
       else if (!bg.length) startGrace();
     }
@@ -395,7 +415,14 @@ function runOnce(root, { acct, chat, prompt }, on) {
   });
   child.stderr.on('data', (d) => { errText += d.toString('utf8'); if (errText.length > 4000) errText = errText.slice(-4000); });
   child.on('error', (e) => finish({ error: `Could not start ${exe}: ${e.message}` }));
-  child.on('close', (code) => { clearTimeout(graceTimer); idle = false; finish(code ? { error: lastLines(errText) || `${exe} stopped (code ${code}).` } : {}); if (twoWay) emit({ kind: 'exit', code }); });
+  child.on('close', (code) => {
+    clearTimeout(graceTimer); idle = false;
+    for (const f of asked.values()) f({}); asked.clear(); // nobody answers any more
+    const untaken = sentHere.length ? handBack() : null; // the process ended before Claude read them
+    finish({ ...(code ? { error: lastLines(errText) || `${exe} stopped (code ${code}).` } : {}), ...(untaken ? { untaken } : {}) });
+    if (twoWay) emit({ kind: 'exit', code });
+  });
+  const changeable = () => child.exitCode === null && child.signalCode === null && !inputEnded;
 
   return {
     pid: child.pid,
@@ -403,14 +430,56 @@ function runOnce(root, { acct, chat, prompt }, on) {
     // Your answer to a question, a permission prompt or a plan: { behavior: 'allow', updatedInput } or
     // { behavior: 'deny', message }.
     answer: (id, response) => twoWay && write({ type: 'control_response', response: { subtype: 'success', request_id: id, response } }),
-    // A message into the reply that is running now (Claude only): false when it can no longer take one.
-    say: twoWay ? (text) => { if (finished || inputEnded) return false; const ok = write({ type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null }); if (ok) sentHere.push(echoText(String(text))); return ok; } : undefined,
+    // A message into the reply that is running now (Claude only). Without `now` Claude reads it after the step it is
+    // on; with `now` (Send now) Claude Code cuts that step if it has not ended 5 s later and Claude reads it at once.
+    // Gives the message's id (for takeBack), or false when the run can no longer take a message.
+    say: twoWay ? (text, opts = {}) => {
+      if (finished || inputEnded) return false;
+      const m = userMsg(text, !!opts.now);
+      if (!write(m)) return false;
+      sentHere.push({ text: echoText(String(text)), raw: String(text), uuid: m.uuid });
+      return m.uuid;
+    } : undefined,
+    // "Read it now" (Claude only): a message already sent waits for the step Claude is on (a watch or a build can take
+    // many minutes). Claude Code's own send-now interrupt stops that step, and the waiting message opens the next turn
+    // at once, in this same run (tested Dec 3, 2026, Claude Code 2.1.331). False when no message waits.
+    readNow: twoWay ? () => {
+      if (finished || inputEnded || !sentHere.length) return false;
+      const ok = write({ type: 'control_request', request_id: 'read-now-' + Date.now(), request: { subtype: 'interrupt', send_now: true } });
+      if (ok) readingNow = true;
+      return ok;
+    } : undefined,
+    // "Take back" (Claude only): withdraw a message Claude has not read yet. Resolves true when Claude Code dropped it,
+    // false when Claude already has it (or the process is gone).
+    takeBack: twoWay ? (uuid) => new Promise((resolve) => {
+      const i = sentHere.findIndex((s) => s.uuid === uuid);
+      if (i < 0 || finished || !changeable()) { resolve(false); return; }
+      const rid = 'take-back-' + uuid;
+      const timer = setTimeout(() => { asked.delete(rid); resolve(false); }, 4000);
+      asked.set(rid, (r) => {
+        clearTimeout(timer);
+        const ok = !!(r && r.response && r.response.cancelled === true);
+        if (ok) { const j = sentHere.findIndex((s) => s.uuid === uuid); if (j >= 0) sentHere.splice(j, 1); }
+        resolve(ok);
+      });
+      if (!write({ type: 'control_request', request_id: rid, request: { subtype: 'cancel_async_message', message_uuid: uuid } })) { clearTimeout(timer); asked.delete(rid); resolve(false); }
+    }) : undefined,
+    // Claude only: change the model, effort or mode of this process in place, between turns (a process kept alive for
+    // its helpers): Claude Code takes them before the next message (tested Dec 3, 2026). False while a turn runs.
+    setLive: twoWay ? (c = {}) => {
+      if (!(changeable() && idle && child.stdin.writable)) return false;
+      const asks = [];
+      if (c.model) asks.push({ subtype: 'set_model', model: c.model });
+      if (c.effort) asks.push({ subtype: 'apply_flag_settings', settings: { effortLevel: c.effort } });
+      if (c.mode) { const pm = (MODES.claude[c.mode] || [])[1]; if (!pm) return false; asks.push({ subtype: 'set_permission_mode', mode: pm }); }
+      return asks.every((request, i) => write({ type: 'control_request', request_id: 'set-' + Date.now() + '-' + i, request }));
+    } : undefined,
     // Claude only: can the next message go into this live process (input open, waiting between turns)?
     canTake: () => twoWay && child.exitCode === null && child.signalCode === null && !inputEnded && idle && child.stdin.writable,
     next: twoWay ? (text, on2) => {
       if (!(child.exitCode === null && child.signalCode === null && !inputEnded && idle)) return false;
       // write first: only when the process took the message does the turn state and the listener change
-      if (!write({ type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null })) return false;
+      if (!write(userMsg(text))) return false;
       emit = on2; idle = false; finished = false; clearTimeout(graceTimer);
       partial = ''; thinking = '';
       return true;
@@ -420,12 +489,16 @@ function runOnce(root, { acct, chat, prompt }, on) {
     bgTasks: () => bg.slice(),
     stop() {
       stopping = true; idle = false; clearTimeout(graceTimer);
+      // Messages sent into the reply that Claude has not read: Claude Code drops them with the interrupt (cancel_queued)
+      // and the run hands them back, so the app sends them next, as it did when they waited in its own queue.
+      const untaken = sentHere.length ? handBack() : null;
       // Claude: ask it to stop the turn (it records the interruption), then close input; force only if it lingers.
-      if (twoWay && child.exitCode === null && write({ type: 'control_request', request_id: 'stop-' + Date.now(), request: { subtype: 'interrupt' } })) {
+      const request = untaken ? { subtype: 'interrupt', cancel_queued: true } : { subtype: 'interrupt' };
+      if (twoWay && child.exitCode === null && write({ type: 'control_request', request_id: 'stop-' + Date.now(), request })) {
         endInput();
         setTimeout(() => { if (child.exitCode === null) killTree(child.pid); }, 4000);
       } else if (child.exitCode === null) killTree(child.pid);
-      finish({ error: 'Stopped.' });
+      finish({ error: 'Stopped.', ...(untaken ? { untaken } : {}) });
     },
   };
 }
