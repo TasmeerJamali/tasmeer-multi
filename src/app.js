@@ -1891,9 +1891,10 @@ function renderSideLive(stick) {
   if (stick) log.scrollTop = log.scrollHeight;
   renderSideHead(); renderSideSend();
 }
-function showSidePanel() {
+function showSidePanel({ again = false } = {}) {
   $('#sidechat').hidden = false; $('#sc-resizer').hidden = false; $('#shell').classList.add('sc-on');
-  if (isPhone()) showScreen('sidechat');
+  // the phone shows it as its own screen; one sent again (the phone came back online) does not pull it off its list
+  if (isPhone() && !(again && document.documentElement.dataset.screen === 'list')) showScreen('sidechat');
   renderSideButton(); renderSideNote(); renderSideHist();
 }
 function closeSidePanel(tellApp) {
@@ -1907,10 +1908,11 @@ if (M.onSides) {
   M.onSides((list) => { sides = Array.isArray(list) ? list : []; renderSideButton(); renderSideHead(); });
   M.onSideView((v) => {
     if (!v) { if (sideCur) closeSidePanel(false); return; }
+    if (cur && v.parent !== cur.key) return; // a side chat of another chat is not shown beside this one
     const fresh = !sideCur || sideCur.key !== v.key;
     sideCur = { ...v, items: (v.items || []).slice(), justOpened: fresh || (sideCur && sideCur.justOpened) };
     if (fresh) scInput.value = '';
-    showSidePanel();
+    showSidePanel({ again: !!v.again });
   });
   M.onSideAppend((d) => { if (!sideCur || d.key !== sideCur.key) return; sideCur.items.push(...(d.items || [])); renderSideHist(); });
   M.onSideGone((d) => {
@@ -1923,11 +1925,16 @@ if (M.onSides) {
   M.onLive((d) => { if (sideCur && d.key === sideCur.key) renderSideLive(); });
   M.onQueue((d) => { if (sideCur && d.key === sideCur.key) renderSideLive(); });
   M.onPrefs((p) => { if (sideCur && p.key === sideCur.key) { $('#sc-mode').value = p.mode === 'edit' || p.mode === 'full' ? 'edit' : 'ask'; renderSideNote(); } });
-  M.onView((v) => { if (sideCur && v.key !== sideCur.parent) closeSidePanel(true); renderSideButton(); }); // another chat: its own side chats, not this one's
+  M.onView((v) => { // another chat: its own side chats, not this one's; this chat again: the app follows its side chat again
+    if (sideCur && v.key !== sideCur.parent) closeSidePanel(true); else if (sideCur && M.sideOpen) M.sideOpen(sideCur.key);
+    renderSideButton();
+  });
 }
 $('#side-chat').addEventListener('click', () => {
   if (!cur || !M.sideMenu) return;
-  if (sideCur && sideCur.parent === cur.key) { closeSidePanel(true); return; }
+  const open = !!(sideCur && sideCur.parent === cur.key);
+  if (open && isPhone() && document.documentElement.dataset.screen !== 'sidechat') { showScreen('sidechat'); return; } // open but behind the chat
+  if (open) { closeSidePanel(true); return; }
   const mine = sidesOf(cur.key);
   if (mine.length) M.sideOpen(mine[mine.length - 1].key); else M.sideMenu(cur.key);
 });

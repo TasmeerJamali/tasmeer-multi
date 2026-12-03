@@ -605,6 +605,9 @@
       r.closeKeeps = closed && vis('#sidechat') && window.__calls.some((c) => c.fn === 'sideOpen' && c.args[0] === key);
       sidesNow = []; emit('side-gone', { key, why: 'expired' }); emit('sides', []); await wait(400);
       r.goneCloses = !vis('#sidechat') && [...document.querySelectorAll('.tm-toast')].some((t) => /Side chat deleted: its time ran out\./.test(t.textContent));
+      // a side chat of another chat (another device's, sent again) is not shown beside this one
+      emit('side-view', { key: 'mixed:sideother', parent: 'claude:other-chat', parentTitle: 'Another chat', engine: 'mixed', cwd: '', title: 'Side chat: Another chat', items: [], expiresAt: Date.now() + 60000 }); await wait(300);
+      r.ignoresOther = !vis('#sidechat');
       window.__sidechatResult = r; console.log('SIDECHAT ' + JSON.stringify(r));
     },
     // ---------- phone-* (Dec 3, 2026): what each shows, and the phone's own self-test ----------
@@ -657,6 +660,11 @@
       const sideShown = d.dataset.screen === 'sidechat' && !$('#sidechat').hidden && $('#sidechat').getBoundingClientRect().width >= innerWidth - 2;
       history.back(); await wait(600);
       r.sideScreen = sideShown && d.dataset.screen === 'chat' && $('#sidechat').hidden;
+      // the side chat sent again (the phone came back online) does not pull the phone off its list
+      window.dispatchEvent(new Event('tm-back')); await wait(500); // back to the list, as Back does with nothing open
+      const onList = d.dataset.screen === 'list'; const s1 = sidesNow[sidesNow.length - 1];
+      emit('side-view', { key: s1.key, parent: s1.parent, parentTitle: s1.parentTitle, engine: 'mixed', cwd: '', title: s1.title, items: [], expiresAt: s1.expiresAt, again: true }); await wait(400);
+      r.sideStaysOnList = onList && d.dataset.screen === 'list';
       window.__phoneResult = r; console.log('PHONE ' + JSON.stringify(r));
     },
     slash: () => typeInto('/un', 10),

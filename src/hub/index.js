@@ -687,7 +687,7 @@ function isSideKey(k) { return !!sideOf(k); }
 let sideView = null; // the side chat open beside the chat: { key, files, own }
 let lastSides = '';
 function pushSides(force) {
-  const list = mixed.all().filter((m) => m.side).map((m) => ({ key: 'mixed:' + m.id, parent: m.side.parent, parentTitle: m.side.parentTitle, title: m.title, created: m.side.created, expiresAt: m.side.expiresAt, running: runs.has('mixed:' + m.id) }));
+  const list = mixed.all().filter((m) => m.side && !m.side.deleting).map((m) => ({ key: 'mixed:' + m.id, parent: m.side.parent, parentTitle: m.side.parentTitle, title: m.title, created: m.side.created, expiresAt: m.side.expiresAt, running: runs.has('mixed:' + m.id) }));
   const sig = JSON.stringify(list); if (!force && sig === lastSides) return; lastSides = sig; send('sides', list);
 }
 // A chat the person should see: a side chat shows beside its main chat.
@@ -750,12 +750,13 @@ function readSide(m) {
   }
   return { items: byTime(items), files };
 }
-function openSide(key) {
+// again: sent again to a device that came back (the phone does not leave its list for it)
+function openSide(key, { again = false } = {}) {
   const m = key ? sideOf(key) : null;
-  if (!m) { const was = sideView; sideView = null; if (key || was) send('side-view', null); return; }
+  if (!m || m.side.deleting) { const was = sideView; sideView = null; if (key || was) send('side-view', null); return; }
   const r = readSide(m);
   sideView = { key, files: r.files, own: Object.keys(m.sessions).sort().join(',') };
-  send('side-view', { key, parent: m.side.parent, parentTitle: m.side.parentTitle, engine: 'mixed', cwd: m.cwd, title: m.title, items: r.items, expiresAt: m.side.expiresAt });
+  send('side-view', { key, parent: m.side.parent, parentTitle: m.side.parentTitle, engine: 'mixed', cwd: m.cwd, title: m.title, items: r.items, expiresAt: m.side.expiresAt, ...(again ? { again: true } : {}) });
   pushPrefsFor(key, 'mixed'); pushLive(key); pushQueue(key);
 }
 // Followed like a mixed chat. When it gets a session of its own (its first message), or that session's file joins
@@ -790,41 +791,54 @@ async function deleteSide(key, why) {
   for (const rec of P.forKey(key)) stopProc(rec); // helpers a finished turn left working
   const s = sessions.find((x) => x.key === key);
   const copiedFrom = new Set(Object.values(m.forkOf || {}).map((f) => f && f.from).filter(Boolean));
+  let left = 0; // its own files still there (Windows may still hold one a moment after its process stopped)
   for (const [eng, sid] of Object.entries(m.sessions)) {
     if (copiedFrom.has(sid)) continue; // cannot happen (a copy gets a new id); never delete what it was copied from
     for (const rec of P.forKey(eng + ':' + sid)) stopProc(rec);
-    try {
-      if (eng === 'claude') {
-        const file = ((s && s.parts) || []).find((x) => x.engine === 'claude')?.file || history.findFile('claude', sid);
-        if (file && path.basename(file, '.jsonl') === sid) {
+    if (eng === 'claude') {
+      const file = ((s && s.parts) || []).find((x) => x.engine === 'claude')?.file || history.findFile('claude', sid);
+      if (file && path.basename(file, '.jsonl') === sid) {
+        try {
           await fs.promises.rm(file, { force: true });
           const sideDir = path.join(path.dirname(file), sid);
           if (fs.existsSync(sideDir) && !fs.lstatSync(sideDir).isSymbolicLink()) await fs.promises.rm(sideDir, { recursive: true, force: true });
-        }
-        originals.deleteClaudeRecords(sid);
-      } else if (eng === 'codex') await originals.deleteCodex(sid);
-    } catch (e) { console.error('side chat delete', e); }
+        } catch (e) { console.error('side chat delete', e && e.code || e); }
+        if (fs.existsSync(file)) left += 1;
+      }
+      try { originals.deleteClaudeRecords(sid); } catch { /* the Claude app's record: best effort */ }
+    } else if (eng === 'codex') {
+      const r = await originals.deleteCodex(sid);
+      if (r && r.error && !/not found|no thread|does not exist|unknown thread/i.test(r.error)) left += 1;
+    }
   }
+  if (left) { // out of sight now; its record stays (so nothing shows its copy) until a later sweep gets the rest
+    const first = !m.side.deleting; m.side.deleting = (m.side.deleting || 0) + 1; mixed.save(m);
+    if (sideView && sideView.key === key) sideView = null;
+    if (first) { pushSides(); send('side-gone', { key, why }); }
+    return { ok: true, pending: true };
+  }
+  const told = !!m.side.deleting;
   mixed.remove(m.id);
   delete prefs.chat[key]; delete prefs.meta[key];
   if (prefs.queue) delete prefs.queue[key]; if (prefs.unread) delete prefs.unread[key];
   savePrefs();
   if (sideView && sideView.key === key) sideView = null;
-  refreshSessions(); pushSides(); send('side-gone', { key, why });
+  refreshSessions(); pushSides(); if (!told) send('side-gone', { key, why }); // told already when it went out of sight
   return { ok: true };
 }
 // Time up: deleted once no reply runs in it (a closed app catches up at its next start).
 let sweeping = false;
 async function sweepSides() {
   if (sweeping) return; sweeping = true;
-  try { for (const m of mixed.all()) if (m.side && m.side.expiresAt <= Date.now() && !runs.has('mixed:' + m.id)) await deleteSide('mixed:' + m.id, 'expired'); }
+  try { for (const m of mixed.all()) if (m.side && (m.side.deleting || m.side.expiresAt <= Date.now()) && !runs.has('mixed:' + m.id)) await deleteSide('mixed:' + m.id, 'expired'); } // (a delete that could not finish is tried again)
   catch (e) { console.error('side chat sweep', e); } finally { sweeping = false; }
 }
 every(sweepSides, SIDE_CHECK_MS);
 atStart.push(() => setTimeout(sweepSides, 1000));
 const keepItems = (fn) => sidechat.KEEP.map((c) => ({ label: c.label, click: () => fn(c.min) }));
-function newSideFrom(parentKey, min) {
-  createSide(parentKey, min).then((r) => { if (r.key) openSide(r.key); else host.message({ type: 'info', message: 'No side chat', detail: r.error }); }, (e) => host.message({ type: 'error', message: 'No side chat', detail: String(e && e.message || e) }));
+function newSideFrom(parentKey, min) { // made from a menu: its chat comes up with it beside
+  createSide(parentKey, min).then((r) => { if (r.key) showChat(r.key); else host.message({ type: 'info', message: 'No side chat', detail: r.error }); },
+    (e) => host.message({ type: 'error', message: 'No side chat', detail: String(e && e.message || e) }));
 }
 const canSide = (s) => s && ['claude', 'codex', 'mixed'].includes(s.engine) && !isSideKey(s.key);
 handle('side-new', async (_e, parentKey, minutes) => { const r = await createSide(String(parentKey || ''), minutes); if (r.key) openSide(r.key); return r; });
@@ -946,6 +960,8 @@ function startRun(key, prompt, opts = {}) {
   // a side chat's first message on an engine it has no session of its own for: a copy of the main chat's (Claude, Dec 3, 2026)
   const chat = mx ? { cwd: mx.cwd, mode: p.mode, model: p.model, sessionId: mx.sessions[acct.engine] || null, fork: (!mx.sessions[acct.engine] && mx.forkOf && mx.forkOf[acct.engine]) || null }
     : fresh ? { cwd: p.cwd, mode: p.mode, model: p.model, sessionId: null } : { cwd: s.cwd, mode: p.mode, model: p.model, sessionId: s.id };
+  // a side chat whose first message would copy a chat that is gone (deleted, or archived out of its folder)
+  if (chat.fork && chat.fork.file && !fs.existsSync(chat.fork.file)) return fail('The chat this side chat was copied from is gone, so it cannot answer. Delete it from its menu.');
   // In a mixed chat the engine that answers is first told what the other engines did since it last spoke.
   let sendPrompt = prompt;
   if (mx) { const head = mixed.catchUp(mx, acct.engine, usDate); if (head) sendPrompt = head + '\n\n' + prompt; }
@@ -1013,6 +1029,12 @@ function onRunEvent(entry, ev) {
   if (entry.done && ev.kind !== 'session') return;
   const live = entry.live; const acct = entry.acct;
   if (ev.kind === 'session') {
+    // A side chat's copy that came back under the id of the chat it was copied from: that is the main chat itself.
+    // Never kept as the side chat's own (its next messages would write into the main chat), never registered as
+    // that chat's process; the run stops and says so.
+    const fm = entry.mixed && !entry.mixed.sid ? mixed.get(entry.mixed.id) : null;
+    const src = fm && fm.forkOf && fm.forkOf[acct.engine] && fm.forkOf[acct.engine].from;
+    if (src && ev.id === src) { entry.forkLost = true; try { if (entry.handle) entry.handle.stop(); } catch { /* gone */ } return; }
     procs.set(acct.engine + ':' + ev.id, entry.handle);
     if (entry.mixed) {
       if (!entry.mixed.sid) { entry.mixed.sid = ev.id; const m = mixed.get(entry.mixed.id); if (m) { mixed.setSession(m, acct.engine, ev.id); if (entry.turn) { entry.turn.sid = ev.id; mixed.save(m); } } setTimeout(refreshSessions, 1200); }
@@ -1138,6 +1160,7 @@ function pushAgentLiveSoon(info) { if (agentLiveTimers.has(info)) return; agentL
 function finishRun(entry, ev) {
   if (entry.done) return;
   entry.done = true;
+  if (entry.forkLost) ev = { ...ev, error: 'Claude did not make a copy of the chat, so this side chat stopped. Delete it from its menu and open a new one.' };
   if (entry.turn) {
     Object.assign(entry.turn, { reply: String(entry.reply || '').slice(0, 8000), error: ev.error === 'Stopped.' ? 'stopped by the user' : ev.error ? String(ev.error).slice(0, 500) : '', pending: false, ended: Date.now() });
     const m = mixed.get(entry.mixed.id); if (m) mixed.save(m);
@@ -1165,7 +1188,7 @@ function finishRun(entry, ev) {
   } else send('live', { key, live: null });
   refreshSessions();
   if (!live.error && prefs.readAloud) readLastReply(key);
-  const looking = host.isLooking() && view?.key === key;
+  const looking = host.isLooking() && (view?.key === key || sideView?.key === key); // a side chat is read in its panel
   // "done" mark: only for a run started here (by you or by another chat), and only if you were not looking at it
   if (!looking) { if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); pushSessions(); }
   if (acct.engine === 'claude') setTimeout(() => engine.probeUsage(root(), acct).then((u) => { if (u && u.windows) { setUsage(acct.id, u); usageLog(label(acct) + ' after a reply: ' + u.windows.map((w) => w.label + ' ' + w.used + '%').join('; ')); } }), 1500);
@@ -1644,7 +1667,11 @@ function resync(key) {
   for (const k of Object.keys(prefs.queue || {})) if (queueOf(k).length) pushQueue(k);
   for (const k of runs.keys()) pushLive(k);
   if (key === 'new' || (key && sessions.some((s) => s.key === key))) openChat(key);
-  pushSides(true); if (sideView) openSide(sideView.key); // the side panel's chat comes back with the rest
+  pushSides(true);
+  if (sideView) { // the side panel comes back only to a device on its own chat
+    const sm = sideOf(sideView.key);
+    if (sm && sm.side.parent === key) openSide(sideView.key, { again: true }); else sideView = null;
+  }
 }
 function createAppHub({ root: dir, host: h, opts = {} }) {
   if (created) throw new Error('one hub per process');

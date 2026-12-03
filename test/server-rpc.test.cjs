@@ -114,20 +114,26 @@ test('a Claude question is answered from the phone', async () => {
   } finally { await srv.stop(); }
 });
 
-test('a phone can open a side chat and gets it back after reconnecting', async () => {
+test('a phone can open a side chat and gets it back when it comes back on that chat (only then)', async () => {
   const srv = await startTestServer();
   try {
     const dev = await srv.pair();
-    const c = await ready(await srv.client({ device: dev }));
-    await c.call('init');
+    const c = await ready(await srv.client({ device: dev, view: CHAT }));
+    await c.call('init'); await c.call('open', CHAT);
     const r = await c.call('side-new', CHAT, 30);
     assert.equal(r.ok, true, json(r)); const key = r.v && r.v.key; assert.ok(key, json(r.v));
     await c.waitFor(isEv('side-view', (d) => !!d && d.key === key), 5000, 'the side chat beside');
     await c.close();
-    const back = await ready(await srv.client({ device: dev }));
+    const back = await ready(await srv.client({ device: dev, view: CHAT })); // the phone says which chat it is on
     await back.waitFor(isEv('sides', (d) => Array.isArray(d) && d.some((s) => s.key === key)), 5000, 'the side chats');
-    await back.waitFor(isEv('side-view', (d) => !!d && d.key === key), 5000, 'the side chat beside again');
+    const again = await back.waitFor(isEv('side-view', (d) => !!d && d.key === key), 5000, 'the side chat beside again');
+    assert.equal(again.d.again, true, 'marked as sent again');
     await back.close();
+    const other = await ready(await srv.client({ device: dev, view: 'claude:5f6e7d8c-9b0a-4c1d-8e2f-3a4b5c6d7e8f' }));
+    await other.waitFor(isEv('sides'), 5000, 'the side chats');
+    await sleep(800);
+    assert.ok(!other.msgs.some(isEv('side-view', (d) => !!d)), 'not sent to a phone on another chat');
+    await other.close();
   } finally { await srv.stop(); }
 });
 

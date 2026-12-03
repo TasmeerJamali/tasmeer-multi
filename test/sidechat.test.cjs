@@ -47,6 +47,25 @@ test('array prompts count; tool results, meta lines and compact summaries do not
   assert.equal(claudeForkPoint(f, { running: true }), 'a1');
 });
 
+test('a chat with a step still open is copied up to before its newest message, even when this app did not start that reply', () => {
+  // answered in a terminal or the Claude app right now: the last step has no result yet
+  const f = chatFile([prompt('u1', null), entry('assistant', 'a1', 'u1'), prompt('u2', 'a1', 'run the tests'),
+    { type: 'assistant', uuid: 'a2', parentUuid: 'u2', isSidechain: false, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }] } }]);
+  assert.equal(claudeForkPoint(f, { running: false }), 'a1');
+  // the same chat once the step answered is idle: its last entry
+  const g = chatFile([prompt('u1', null), entry('assistant', 'a1', 'u1'), prompt('u2', 'a1', 'run the tests'),
+    { type: 'assistant', uuid: 'a2', parentUuid: 'u2', isSidechain: false, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_1', name: 'Bash', input: {} }] } },
+    { type: 'user', uuid: 't1', parentUuid: 'a2', isSidechain: false, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'ok' }] } },
+    entry('assistant', 'a3', 't1')]);
+  assert.equal(claudeForkPoint(g, { running: false }), 'a3');
+});
+
+test('a background helper\'s notice in a running reply is not taken for a new message', () => {
+  const f = chatFile([prompt('u1', null), entry('assistant', 'a1', 'u1'), prompt('u2', 'a1', 'the next question'), entry('assistant', 'a2', 'u2'),
+    prompt('n1', 'a2', '<task-notification>\n<task-id>x</task-id>\n<status>completed</status>\n</task-notification>'), entry('assistant', 'a3', 'n1')]);
+  assert.equal(claudeForkPoint(f, { running: true }), 'a1');
+});
+
 test('the Codex fork point is the newest completed turn, whatever the order', () => {
   assert.equal(codexForkPoint([{ id: 't3', status: 'inProgress', startedAt: 3 }, { id: 't1', status: 'completed', startedAt: 1 }, { id: 't2', status: 'completed', startedAt: 2 }]), 't2');
   assert.equal(codexForkPoint([{ id: 't1', status: 'inProgress', startedAt: 1 }]), null);

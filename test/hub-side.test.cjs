@@ -14,7 +14,7 @@ const CHAT = 'claude:' + MAIN;
 const SECOND = '22222222-2222-4222-8222-222222222222'; // the fixture chat's last entry
 const MAIN_TITLE = 'Plan the garden shed build';
 
-function inChild(body, { env: extra = {}, records = [] } = {}) {
+function inChild(body, { env: extra = {}, records = [], looking = false } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-hubside-'));
   const home = path.join(tmp, 'home'); const data = path.join(tmp, 'data');
   fs.cpSync(path.join(__dirname, 'fixtures', 'home'), home, { recursive: true });
@@ -30,8 +30,8 @@ function inChild(body, { env: extra = {}, records = [] } = {}) {
     const host = {
       emit: (ch, d) => rec.push([ch, d]), menu: (items) => rec.push(['(menu)', items]),
       message: async (o) => { rec.push(['(message)', o]); return { response: 0 }; }, saveText: async () => {}, pickFolder: async () => null,
-      openExternal() {}, openPath() {}, reveal() {}, notify() {}, attention() {}, setTheme() {},
-      isLooking: () => false, signIn() {}, restart() {}, clipboard: null, caps: { files: false },
+      openExternal() {}, openPath() {}, reveal() {}, notify: (o) => rec.push(['(notify)', { title: o.title, body: o.body }]), attention() {}, setTheme() {},
+      isLooking: () => ${looking}, signIn() {}, restart() {}, clipboard: null, caps: { files: false },
     };
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const until = async (f, ms = 10000, what = 'it') => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('timed out waiting for ' + what); await wait(25); } };
@@ -224,4 +224,84 @@ test('what cannot have a side chat', () => {
     const c = await hub.handlers['side-new'](null, ${JSON.stringify(CHAT)}, 0);
     return { a, b, c };`);
   assert.ok(got.a.error && !got.a.key); assert.ok(got.b.error && !got.b.key); assert.ok(got.c.error && !got.c.key);
+});
+
+// ---------- review fixes (Dec 3, 2026) ----------
+const OTHER = 'claude:5f6e7d8c-9b0a-4c1d-8e2f-3a4b5c6d7e8f'; // the fixtures' second chat
+
+test('a side chat whose main chat went before its first message says why it cannot answer', () => {
+  const got = inChild(`
+    const r = await hub.handlers['side-new'](null, ${JSON.stringify(CHAT)}, 30);
+    await hub.handlers['delete-chat'](null, ${JSON.stringify(CHAT)});
+    await wait(500);
+    const before = argvs().filter((x) => x.argv).length;
+    const sent = await hub.handlers.send(null, r.key, 'hello?');
+    await wait(500);
+    const err = ev('live').filter((d) => d.key === r.key && d.live && d.live.error).pop();
+    return { sent, err: err ? err.live.error : null, started: argvs().filter((x) => x.argv).length - before };`, { env: { CLAUDE_MULTI_TEST_CONFIRM: '1' } });
+  assert.equal(got.sent, 'refused');
+  assert.match(got.err || '', /copied from is gone/);
+  assert.equal(got.started, 0, 'no Claude run started');
+});
+
+test('a side reply read in the open panel brings no notification', () => {
+  const got = inChild(`
+    const r = await hub.handlers['side-new'](null, ${JSON.stringify(CHAT)}, 30); // it opens beside the chat
+    await hub.handlers.send(null, r.key, 'quick');
+    await until(() => ended(r.key), 15000, 'the reply');
+    await wait(300);
+    return { notes: rec.filter(([c]) => c === '(notify)').length };`, { looking: true });
+  assert.equal(got.notes, 0);
+});
+
+test('a device back on another chat does not get this chat\'s side panel; back on this chat it does', () => {
+  const got = inChild(`
+    const r = await hub.handlers['side-new'](null, ${JSON.stringify(CHAT)}, 30);
+    await wait(200);
+    const n0 = ev('side-view').length;
+    hub.resync(${JSON.stringify(OTHER)});
+    await wait(300);
+    const other = ev('side-view').slice(n0).filter(Boolean).length;
+    await hub.handlers['side-open'](null, r.key); // its own device opens it again
+    const n1 = ev('side-view').length;
+    hub.resync(${JSON.stringify(CHAT)});
+    await wait(300);
+    const same = ev('side-view').slice(n1).filter((d) => d && d.key === r.key);
+    return { other, same: same.length, again: same.length ? same[0].again : null };`);
+  assert.equal(got.other, 0, 'not sent to a device on another chat');
+  assert.equal(got.same, 1, 'sent again to a device on its chat');
+  assert.equal(got.again, true, 'marked as sent again');
+});
+
+test('a side chat whose file cannot be removed yet stays out of sight and goes at a later sweep', () => {
+  const got = inChild(`
+    const r = await hub.handlers['side-new'](null, ${JSON.stringify(CHAT)}, 30);
+    await hub.handlers.send(null, r.key, 'hello');
+    await until(() => ((record(r.key) || {}).sessions || {}).claude, 15000, 'its own session');
+    await until(() => ended(r.key), 15000, 'the reply');
+    const forkId = record(r.key).sessions.claude; const file = sessionFile(forkId);
+    fs.rmSync(file); fs.mkdirSync(file); fs.writeFileSync(path.join(file, 'held'), 'x'); // held: it cannot be removed yet
+    const del = await hub.handlers['side-delete'](null, r.key);
+    await wait(800);
+    const held = { recordStays: !!record(r.key), gone: ev('side-gone').filter((d) => d.key === r.key).length,
+      listed: ev('sessions').some((l) => l.some((s) => s.key === r.key || s.key === 'claude:' + forkId)), sides: (ev('sides').pop() || []).some((s) => s.key === r.key) };
+    fs.rmSync(file, { recursive: true, force: true }); fs.writeFileSync(file, ''); // let go
+    await until(() => !record(r.key), 5000, 'deleted at a later sweep');
+    return { del, held, fileGone: !fs.existsSync(file), goneEvents: ev('side-gone').filter((d) => d.key === r.key).length };`);
+  assert.deepEqual(got.del, { ok: true, pending: true });
+  assert.equal(got.held.recordStays, true, 'its record stays, so nothing shows its copy');
+  assert.equal(got.held.gone, 1, 'the panel was told at once');
+  assert.equal(got.held.listed, false); assert.equal(got.held.sides, false);
+  assert.equal(got.fileGone, true); assert.equal(got.goneEvents, 1, 'told once');
+});
+
+test('a copy that comes back under the main chat\'s own id is never kept, and the side chat stops', () => {
+  const got = inChild(`
+    const r = await hub.handlers['side-new'](null, ${JSON.stringify(CHAT)}, 30);
+    await hub.handlers.send(null, r.key, 'hello');
+    await until(() => ended(r.key), 15000, 'the reply');
+    const err = ev('live').filter((d) => d.key === r.key && d.live && d.live.error).pop();
+    return { own: (record(r.key) || {}).sessions || {}, err: err ? err.live.error : null };`, { env: { TM_FAKE_FORK_KEEP_ID: '1' } });
+  assert.ok(!got.own.claude, 'no session of its own: ' + JSON.stringify(got.own));
+  assert.match(got.err || '', /did not make a copy/);
 });

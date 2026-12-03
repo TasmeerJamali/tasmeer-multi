@@ -30,19 +30,35 @@ function tailLines(file) {
   } catch { return []; } finally { if (fd !== null) try { fs.closeSync(fd); } catch { /* closed */ } }
 }
 const inChain = (o) => o && typeof o.uuid === 'string' && Object.prototype.hasOwnProperty.call(o, 'parentUuid') && o.isSidechain !== true;
-// A message the person sent (not a tool's answer, a note Claude Code added, or a summary after compacting).
+// lines Claude Code writes as the user's but that are its own: a background helper's notice, a / command's output
+const NOTICE = /^\s*<(task-notification|local-command-stdout|local-command-stderr|command-name)\b/;
+// A message the person sent (not a tool's answer, a notice or note Claude Code added, or a summary after compacting).
 function isPrompt(o) {
   if (!inChain(o) || o.type !== 'user' || o.isMeta || o.isCompactSummary || !o.message) return false;
   const c = o.message.content;
-  if (typeof c === 'string') return true;
-  return Array.isArray(c) && c.some((b) => b && b.type === 'text') && !c.some((b) => b && b.type === 'tool_result');
+  if (typeof c === 'string') return !NOTICE.test(c);
+  return Array.isArray(c) && c.some((b) => b && b.type === 'text' && !NOTICE.test(String(b.text || ''))) && !c.some((b) => b && b.type === 'tool_result');
+}
+// A step whose result has not come yet: something is answering the chat right now (this app, a terminal, the
+// Claude app). The newest step since the person's last message decides.
+function openStep(chain) {
+  const results = new Set();
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    const o = chain[i]; const c = o.message && o.message.content;
+    if (isPrompt(o)) return false;
+    if (!Array.isArray(c)) continue;
+    for (const b of c) if (b && b.type === 'tool_result') results.add(b.tool_use_id);
+    const uses = o.type === 'assistant' ? c.filter((b) => b && b.type === 'tool_use') : [];
+    if (uses.length) return uses.some((u) => !results.has(u.id));
+  }
+  return false;
 }
 // The entry a side chat of this Claude chat is copied up to: the last one when the chat is idle, the one just
 // before its newest message when a reply is running (that reply is not part of the copy). null: nothing finished.
 function claudeForkPoint(file, { running = false } = {}) {
   const chain = tailLines(file).filter(inChain);
   if (!chain.length) return null;
-  if (!running) return chain[chain.length - 1].uuid;
+  if (!running && !openStep(chain)) return chain[chain.length - 1].uuid;
   for (let i = chain.length - 1; i >= 0; i -= 1) if (isPrompt(chain[i])) return chain[i].parentUuid || null;
   return null;
 }
