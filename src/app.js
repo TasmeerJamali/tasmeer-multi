@@ -636,7 +636,7 @@ function partNode(p) { // one piece of a reply: steps, files, a question, a plan
   if (p.kind === 'stopped') return el('div', 'stopped-note', 'Stopped here (a new message or Stop ended this turn)'); // Claude Code's "No response requested.", said quietly
   const d = el('div', 'body'); d.innerHTML = window.renderMarkdown(p.text); return d;
 }
-function blockNode(b) {
+function blockNode(b, mixedChat = !!(cur && cur.engine === 'mixed')) { // mixedChat: a side chat passes true (it is one)
   if (b.kind === 'note') {
     if (b.voice) { // a line the Antigravity voice assistant spoke
       const n = el('div', 'voice-line blk'); n.append(iconEl('speaker', 15));
@@ -659,7 +659,7 @@ function blockNode(b) {
     return w;
   }
   const box = el('div', 'msg assistant blk'); box.dataset.fit = '';
-  if (b.who && cur && cur.engine === 'mixed') box.append(whoLine(b.who)); // a chat Claude and GPT share: who wrote this reply
+  if (b.who && mixedChat) box.append(whoLine(b.who)); // a chat Claude and GPT share: who wrote this reply
   for (const p of b.parts) { const n = partNode(p); if (n) box.append(n); }
   const texts = b.parts.filter((p) => p.kind === 'text' && p.text).map((p) => p.text);
   if (b.ts || texts.length) {
@@ -715,12 +715,12 @@ const runClock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); if (s <
 const runMeta = (live) => (live.steps ? `${live.steps} step${live.steps === 1 ? '' : 's'}` : '');
 const lastWords = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? '…' + s.slice(-n) : s; };
 // What it is doing right now, always shown while it works.
-function activityNodes(live) {
+function activityNodes(live, k = cur && cur.key) { // k: the chat it is for (the side panel passes its own)
   const a = el('div', 'activity'); const out = [a];
   a.append(liveMark(live.engine || (cur && cur.engine)));
   const run = (live.running || []).filter(Boolean); const ph = live.phase || 'starting';
   const hs = (live.helpers || []).filter(Boolean); const hsLive = hs.filter((h) => !h.done); // run_agent's helpers: one line each, below
-  const bg = cur ? agentView(cur.key).running.length : 0; // helper agents working in the background
+  const bg = k ? agentView(k).running.length : 0; // helper agents working in the background
   if (ph === 'tool' && run.length) {
     const st = run[0]; const say = toolSay(st);
     if (hsLive.length) a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${hsLive.length} agent${hsLive.length === 1 ? '' : 's'}`));
@@ -754,7 +754,7 @@ function activityNodes(live) {
   // the turn's own clock at the right edge: a fixed-width slot, so the words never move as it ticks
   if (live.startedAt) { const tm = el('span', 'act-time', runClock(Date.now() - live.startedAt)); tm.dataset.since = String(live.startedAt); tm.title = 'How long this reply has been going'; a.append(tm); }
   // a change of words fades in; the same words on the next redraw stay put
-  const sayKey = [...a.querySelectorAll('.act-verb, .act-name, .act-detail')].map((c) => c.textContent).join('|'); const ck = cur && cur.key;
+  const sayKey = [...a.querySelectorAll('.act-verb, .act-name, .act-detail')].map((c) => c.textContent).join('|'); const ck = k;
   if (actSaid[ck] !== sayKey) { actSaid[ck] = sayKey; for (const c of a.querySelectorAll('.act-verb, .act-name, .act-detail')) c.classList.add('swap'); }
   for (const k of Object.keys(actSaid)) if (k !== ck && !(lives[k] && !lives[k].done)) delete actSaid[k]; // only chats still working keep their last words
   return out;
@@ -991,7 +991,7 @@ function redraw(what) {
 setInterval(() => {
   if (document.hidden) return; // nobody is looking: no clocks to move
   const now = Date.now();
-  document.querySelectorAll('#log .act-time[data-since], #log .ag-time[data-since]').forEach((m) => { const s = Number(m.dataset.since); const e = Number(m.dataset.until || 0); m.textContent = (m.dataset.pre || '') + runClock((e || now) - s); });
+  document.querySelectorAll('#log .act-time[data-since], #log .ag-time[data-since], #sc-log .act-time[data-since]').forEach((m) => { const s = Number(m.dataset.since); const e = Number(m.dataset.until || 0); m.textContent = (m.dataset.pre || '') + runClock((e || now) - s); });
   if (cur && (agentSig || (window.Agents && Agents.scan(cur.items).length)) && agentSig !== agentsSig(cur.key)) renderLive(); // an agent finished or went quiet, or its minute is up
 }, 1000);
 // Keep the newest message in view when the message box grows (attachments, a long draft, a notice).
@@ -1756,7 +1756,7 @@ function showScreen(name) {
   if (!isPhone()) return;
   const d = document.documentElement.dataset;
   if (d.screen === name) return;
-  if (name === 'chat') history.pushState({ tmScreen: 'chat' }, '');
+  if (name === 'chat' || name === 'sidechat') history.pushState({ tmScreen: name }, ''); // back returns from it
   d.screen = name;
 }
 window.addEventListener('tm-show-chat', () => showScreen('chat')); // a notification's Open on the phone
@@ -1808,5 +1808,169 @@ for (const [sel, f] of [['#reveal', 'reveal'], ['#mic', 'voiceType'], ['#speaker
 if (M.where === 'server') $('#chrome').classList.add('not-here');
 phoneMQ.addEventListener('change', applyPhone);
 applyPhone();
+
+// ---------- side chats (Dec 3, 2026) ----------
+// A temporary copy of the open chat in a panel to its right (the phone: a screen of its own): you talk to it while
+// the chat keeps working, and it is deleted when the time picked for it is up. The panel reuses the chat's pieces
+// (messages, steps, questions, the activity line, queued messages) with a small box of its own.
+let sides = [];      // every side chat: { key, parent, parentTitle, title, created, expiresAt, running }
+let sideCur = null;  // the one open beside the chat: { key, parent, parentTitle, title, items, expiresAt }
+const sidesOf = (parent) => sides.filter((s) => s.parent === parent).sort((a, b) => a.created - b.created);
+const scInput = $('#sc-input');
+const sideRunning = () => !!(sideCur && lives[sideCur.key] && !lives[sideCur.key].done && !lives[sideCur.key].error);
+function sideLeft(exp, running) { // "deletes in 1 h 59 m"
+  const ms = (exp || 0) - Date.now();
+  if (ms <= 0) return running ? 'deleting after this reply' : 'deleting now';
+  const m = Math.floor(ms / 60000); if (m < 1) return 'deletes in under a minute';
+  const d = Math.floor(m / 1440); const h = Math.floor((m % 1440) / 60);
+  return d ? `deletes in ${d} d ${h} h` : h ? `deletes in ${h} h ${m % 60} m` : `deletes in ${m} m`;
+}
+function renderSideButton() {
+  const b = $('#side-chat'); const k = cur && cur.key;
+  const can = !!k && k !== 'new' && cur.engine !== 'antigravity' && !sides.some((s) => s.key === k);
+  b.hidden = !can;
+  const n = can ? sidesOf(k).length : 0; const c = $('#side-count'); c.hidden = !n; c.textContent = String(n);
+  b.classList.toggle('on', !!(sideCur && sideCur.parent === k));
+}
+function renderSideHead() {
+  if (!sideCur) return;
+  const s = sides.find((x) => x.key === sideCur.key) || sideCur;
+  $('#sc-parent').textContent = 'of ' + (s.parentTitle || 'a chat'); $('#sc-parent').title = s.parentTitle || '';
+  const left = $('#sc-left'); left.textContent = sideLeft(s.expiresAt, sideRunning()); left.classList.toggle('soon', (s.expiresAt || 0) - Date.now() < 5 * 60000);
+  const mine = sidesOf(sideCur.parent); const sw = $('#sc-switch'); sw.hidden = mine.length < 2;
+  if (mine.length > 1) {
+    sw.textContent = '';
+    mine.forEach((x, i) => { const o = el('option', null, `Side chat ${i + 1}`); o.value = x.key; sw.append(o); });
+    sw.value = sideCur.key;
+  }
+}
+function renderSideNote() {
+  $('#sc-note').textContent = $('#sc-mode').value === 'edit' ? 'Edit mode: it can change files in this folder, like the main chat.' : 'Ask mode: it reads and answers, it changes no files.';
+}
+function renderSideSend() {
+  const go = $('#sc-go'); const typed = !!scInput.value.trim(); const stop = sideRunning() && !typed;
+  go.classList.toggle('stop', stop);
+  const want = stop ? 'stop' : 'send'; if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); }
+  go.title = stop ? 'Stop' : sideRunning() ? 'Queue: it goes when this reply finishes (Enter)' : 'Send (Enter)';
+  go.setAttribute('aria-label', stop ? 'Stop' : 'Send');
+  go.disabled = !stop && !typed;
+}
+// The run going on in it: your message until the file has it, who is answering and what it is doing, its words
+// so far, a question it asks, an error; then messages waiting for it to be free.
+function sideLiveNodes() {
+  const k = sideCur.key; const live = lives[k]; const out = [];
+  if (live) {
+    const busy = !live.done && !live.error; const asking = busy && !!live.ask; const working = busy && !asking;
+    const t0 = (live.startedAt || 0) - 2000;
+    if (busy && live.user && !sideCur.items.some((i) => i.role === 'user' && (tsOf(i) || 0) >= t0)) { const w = el('div', 'user-wrap live-part'); w.append(...userNodes(live.user, 'msg user pending')); out.push(w); }
+    const box = el('div', 'msg assistant live live-part');
+    const acc = accounts.find((x) => x.label === live.account && (!live.engine || x.engine === live.engine)) || { id: 'live:' + live.account, label: live.account || '?', engine: live.engine || 'claude' };
+    const who = el('div', 'who'); const tok = T.make(acc, 16, { busy: working }); inPhase(tok.querySelector('.seat-busy'), 1100);
+    who.append(tok, el('span', 'who-text' + (asking ? ' asking' : ''), asking ? `${live.account} ${live.ask.kind === 'question' ? 'is asking you' : 'needs your OK'}` : working ? `${live.account} is working` : live.account || ''));
+    box.append(who);
+    if (live.text) { const d = el('div', 'body'); d.innerHTML = window.renderMarkdown(live.text); box.append(d); }
+    if (asking) box.append(askCard(k, live)); else if (working) box.append(...activityNodes(live, k));
+    if (live.error) box.append(el('div', 'error', live.error));
+    out.push(box);
+  }
+  out.push(...queueNodes(k));
+  return out;
+}
+function renderSideHist() {
+  const log = $('#sc-log'); const hist = log.querySelector('.sc-hist'); const stick = log.scrollHeight - log.scrollTop - log.clientHeight < 160;
+  hist.textContent = '';
+  if (sideCur) { const frag = document.createDocumentFragment(); for (const b of groupItems(sideCur.items)) frag.append(blockNode(b, true)); hist.append(frag); }
+  renderSideLive(stick);
+}
+function renderSideLive(stick) {
+  const log = $('#sc-log'); const live = log.querySelector('.sc-live');
+  if (stick === undefined) stick = log.scrollHeight - log.scrollTop - log.clientHeight < 160;
+  live.textContent = '';
+  if (sideCur) live.append(...sideLiveNodes());
+  if (sideCur && sideCur.justOpened) { sideCur.justOpened = false; stick = true; }
+  if (stick) log.scrollTop = log.scrollHeight;
+  renderSideHead(); renderSideSend();
+}
+function showSidePanel({ again = false } = {}) {
+  $('#sidechat').hidden = false; $('#sc-resizer').hidden = false; $('#shell').classList.add('sc-on');
+  // the phone shows it as its own screen; one sent again (the phone came back online) does not pull it off its list
+  if (isPhone() && !(again && document.documentElement.dataset.screen === 'list')) showScreen('sidechat');
+  renderSideButton(); renderSideNote(); renderSideHist();
+}
+function closeSidePanel(tellApp) {
+  const was = sideCur; sideCur = null;
+  $('#sidechat').hidden = true; $('#sc-resizer').hidden = true; $('#shell').classList.remove('sc-on');
+  if (isPhone() && document.documentElement.dataset.screen === 'sidechat') document.documentElement.dataset.screen = 'chat';
+  renderSideButton();
+  if (tellApp && was && M.sideOpen) M.sideOpen(null);
+}
+if (M.onSides) {
+  M.onSides((list) => { sides = Array.isArray(list) ? list : []; renderSideButton(); renderSideHead(); });
+  M.onSideView((v) => {
+    if (!v) { if (sideCur) closeSidePanel(false); return; }
+    if (cur && v.parent !== cur.key) return; // a side chat of another chat is not shown beside this one
+    const fresh = !sideCur || sideCur.key !== v.key;
+    sideCur = { ...v, items: (v.items || []).slice(), justOpened: fresh || (sideCur && sideCur.justOpened) };
+    if (fresh) scInput.value = '';
+    showSidePanel({ again: !!v.again });
+  });
+  M.onSideAppend((d) => { if (!sideCur || d.key !== sideCur.key) return; sideCur.items.push(...(d.items || [])); renderSideHist(); });
+  M.onSideGone((d) => {
+    sides = sides.filter((s) => s.key !== d.key);
+    if (sideCur && sideCur.key === d.key) closeSidePanel(false);
+    renderSideButton();
+    const say = { expired: 'Side chat deleted: its time ran out.', deleted: 'Side chat deleted.', kept: 'Kept: it is now in your chat list.' }[d.why];
+    if (say && window.tmUI) window.tmUI.toast(say);
+  });
+  M.onLive((d) => { if (sideCur && d.key === sideCur.key) renderSideLive(); });
+  M.onQueue((d) => { if (sideCur && d.key === sideCur.key) renderSideLive(); });
+  M.onPrefs((p) => { if (sideCur && p.key === sideCur.key) { $('#sc-mode').value = p.mode === 'edit' || p.mode === 'full' ? 'edit' : 'ask'; renderSideNote(); } });
+  M.onView((v) => { // another chat: its own side chats, not this one's; this chat again: the app follows its side chat again
+    if (sideCur && v.key !== sideCur.parent) closeSidePanel(true); else if (sideCur && M.sideOpen) M.sideOpen(sideCur.key);
+    renderSideButton();
+  });
+}
+$('#side-chat').addEventListener('click', () => {
+  if (!cur || !M.sideMenu) return;
+  const open = !!(sideCur && sideCur.parent === cur.key);
+  if (open && isPhone() && document.documentElement.dataset.screen !== 'sidechat') { showScreen('sidechat'); return; } // open but behind the chat
+  if (open) { closeSidePanel(true); return; }
+  const mine = sidesOf(cur.key);
+  if (mine.length) M.sideOpen(mine[mine.length - 1].key); else M.sideMenu(cur.key);
+});
+// the phone: the side chat is a screen with its own step in history; back (the button, Android's, an iPhone swipe) closes it
+$('#sc-close').addEventListener('click', () => { if (isPhone() && document.documentElement.dataset.screen === 'sidechat') history.back(); else closeSidePanel(true); });
+window.addEventListener('tm-back', () => { if (isPhone() && document.documentElement.dataset.screen === 'sidechat') closeSidePanel(true); });
+$('#sc-more').addEventListener('click', () => { if (sideCur) M.sideMenu(sideCur.key); });
+$('#sc-new').addEventListener('click', () => { if (sideCur) M.sideMenu(sideCur.parent); });
+$('#sc-switch').addEventListener('change', (e) => { if (e.target.value) M.sideOpen(e.target.value); });
+$('#sc-mode').addEventListener('change', (e) => { if (sideCur) M.setPrefs(sideCur.key, { mode: e.target.value }); renderSideNote(); });
+function scGrow() { scInput.style.height = 'auto'; scInput.style.height = Math.min(scInput.scrollHeight, window.innerHeight * 0.3) + 'px'; renderSideSend(); }
+function scSubmit() {
+  if (!sideCur) return; const text = scInput.value.trim(); if (!text) return;
+  const k = sideCur.key; scInput.value = ''; scGrow();
+  const back = () => { if (!scInput.value.trim()) { scInput.value = text; scGrow(); } };
+  M.send(k, text, []).then((r) => { if (r === 'refused') back(); }, (e) => { back(); if (window.tmUI) window.tmUI.toast('Could not send: ' + String(e && e.message || e)); });
+}
+scInput.addEventListener('input', scGrow);
+scInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); scSubmit(); } });
+$('#sc-box').addEventListener('submit', (e) => { e.preventDefault(); if (sideRunning() && !scInput.value.trim()) M.stop(sideCur.key); else scSubmit(); });
+$('#sc-log').addEventListener('click', (e) => { const c = e.target.closest('.reply-copy'); if (c && c._text) navigator.clipboard.writeText(c._text).catch(() => {}); });
+setInterval(() => { if (sideCur && !document.hidden) renderSideHead(); }, 5000); // the time left
+// its width: dragged, kept with the app's settings (double-click: back to 420 px)
+const applyScWidth = () => document.documentElement.style.setProperty('--sc-w', (org.sideChatWidth || 420) + 'px');
+M.onOrg(() => applyScWidth());
+(() => {
+  const rz = $('#sc-resizer'); let startX = 0; let startW = 0;
+  rz.addEventListener('mousedown', (e) => {
+    e.preventDefault(); startX = e.clientX; startW = $('#sidechat').getBoundingClientRect().width;
+    document.body.classList.add('resizing'); rz.classList.add('on');
+    const max = () => Math.max(320, Math.round(window.innerWidth * 0.6));
+    const move = (ev) => { const w = Math.max(320, Math.min(max(), startW - (ev.clientX - startX))); org.sideChatWidth = w; applyScWidth(); };
+    const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); document.body.classList.remove('resizing'); rz.classList.remove('on'); M.organise({ kind: 'sidechat', width: org.sideChatWidth }); };
+    document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+  });
+  rz.addEventListener('dblclick', () => { org.sideChatWidth = 420; applyScWidth(); M.organise({ kind: 'sidechat', width: 420 }); });
+})();
 
 M.init().then(() => M.open('new'));

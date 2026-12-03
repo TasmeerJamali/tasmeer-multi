@@ -155,7 +155,8 @@ function codexThread(method, params, { timeoutMs = 30000, spawnFn = spawn, env }
   return new Promise((resolve) => {
     let done = false; let buf = '';
     const e = { ...(env || process.env) }; delete e.CODEX_HOME; // the chats this app lists are in ~/.codex
-    const child = spawnFn('codex app-server', { shell: true, windowsHide: true, ...GROUP, env: e, stdio: ['pipe', 'pipe', 'pipe'] }); // one string: no arguments for a shell to join
+    // one string: no arguments for a shell to join; TM_CODEX_EXE: tests only, a made-up app-server (like TM_CLAUDE_EXE)
+    const child = spawnFn((e.TM_CODEX_EXE || 'codex') + ' app-server', { shell: true, windowsHide: true, ...GROUP, env: e, stdio: ['pipe', 'pipe', 'pipe'] });
     if (child.stdin && child.stdin.on) child.stdin.on('error', () => {}); // Codex is missing or ended at once: no unhandled EPIPE
     const finish = (out) => { if (done) return; done = true; clearTimeout(timer); endChild(child); resolve(out); };
     const timer = setTimeout(() => finish({ error: 'Codex did not answer in time' }), timeoutMs);

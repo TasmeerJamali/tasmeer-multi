@@ -18,16 +18,36 @@ const HELPER_MS = Number(process.env.TM_FAKE_HELPER_MS) || 1200;
 // (a session id of its own, or the one it resumes), so the app lists the chat and reads the answer back.
 const WRITE = process.env.TM_FAKE_HOME_WRITE === '1';
 const resumeAt = process.argv.indexOf('--resume');
-const SID = resumeAt > 0 ? process.argv[resumeAt + 1] : WRITE ? require('crypto').randomUUID() : 'fake-session-1';
+// --fork-session (side chats, Dec 3, 2026): a new session that starts as a copy of the --resume one, up to and
+// including the line whose uuid --resume-session-at names (all of it without that), as Claude Code 2.1.331 does.
+const FORK = resumeAt > 0 && process.argv.includes('--fork-session');
+const atAt = process.argv.indexOf('--resume-session-at');
+const FORK_AT = atAt > 0 ? process.argv[atAt + 1] : null;
+// TM_FAKE_FORK_KEEP_ID=1: a fork that comes back under the --resume id (a CLI that did not copy): the app must not keep it
+const KEEP_ID = process.env.TM_FAKE_FORK_KEEP_ID === '1';
+const SID = resumeAt > 0 && (!FORK || KEEP_ID) ? process.argv[resumeAt + 1] : WRITE || FORK ? require('crypto').randomUUID() : 'fake-session-1';
 let lastUuid = null;
+const projectsDir = () => require('path').join(process.env.CLAUDE_CONFIG_DIR || require('path').join(require('os').homedir(), '.claude'), 'projects');
+const ownDir = () => require('path').join(projectsDir(), process.cwd().replace(/[^A-Za-z0-9]/g, '-'));
 function keep(type, message) {
   if (!WRITE) return;
-  const fs = require('fs'); const path = require('path'); const os = require('os');
-  const dir = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects', process.cwd().replace(/[^A-Za-z0-9]/g, '-'));
+  const fs = require('fs'); const path = require('path');
+  const dir = ownDir();
   const uuid = require('crypto').randomUUID();
   fs.mkdirSync(dir, { recursive: true });
   fs.appendFileSync(path.join(dir, SID + '.jsonl'), JSON.stringify({ type, message, uuid, parentUuid: lastUuid, timestamp: new Date().toISOString(), sessionId: SID, cwd: process.cwd(), isSidechain: false, userType: 'external', version: '2.1.331' }) + '\n');
   lastUuid = uuid;
+}
+if (WRITE && FORK && !KEEP_ID) { // copy the other session's lines (found in any project folder) into this one's file
+  const fs = require('fs'); const path = require('path'); const from = process.argv[resumeAt + 1];
+  let src = null; try { for (const d of fs.readdirSync(projectsDir())) { const f = path.join(projectsDir(), d, from + '.jsonl'); if (fs.existsSync(f)) { src = f; break; } } } catch { /* none */ }
+  const copied = [];
+  if (src) for (const line of fs.readFileSync(src, 'utf8').split('\n').filter(Boolean)) { const o = JSON.parse(line); copied.push({ ...o, sessionId: SID }); if (FORK_AT && o.uuid === FORK_AT) break; }
+  if (copied.length) {
+    fs.mkdirSync(ownDir(), { recursive: true });
+    fs.appendFileSync(path.join(ownDir(), SID + '.jsonl'), copied.map((o) => JSON.stringify(o)).join('\n') + '\n');
+    lastUuid = [...copied].reverse().find((o) => o.uuid)?.uuid || null;
+  }
 }
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const sys = (subtype, rest) => out({ type: 'system', subtype, session_id: SID, uuid: 'u' + Math.random(), ...rest });

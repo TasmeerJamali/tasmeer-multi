@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long' };
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -487,6 +487,33 @@
     browserAllow: (id, on) => { calls('browserAllow', [id, on]); const r = browserState.rows.find((x) => x.id === id); if (r) r.allowed = !!on; emit('browsers', browsersNow()); return Promise.resolve(); },
   };
 
+  // Side chats (Dec 3, 2026): made-up ones of the open chat. The menu only records that it was asked for; a test
+  // or a state then makes one with makeSide, as picking a time in the menu would.
+  let sidesNow = []; const sideItems = {};
+  const sideList = () => sidesNow.map((s) => ({ ...s, running: !!(lives[s.key] && !lives[s.key].done) }));
+  function openSide(key) {
+    const s = sidesNow.find((x) => x.key === key); if (!s) { emit('side-view', null); return; }
+    emit('side-view', { key, parent: s.parent, parentTitle: s.parentTitle, engine: 'mixed', cwd: '', title: s.title, items: sideItems[key].slice(), expiresAt: s.expiresAt });
+    emit('chat-prefs', { key, ...prefsBy[key] }); emit('live', { key, live: lives[key] || null }); emit('queue', { key, items: queues[key] || [] });
+  }
+  function makeSide(parent, min) {
+    const p = sessions.find((x) => x.key === parent) || {}; const title = org.meta[parent]?.title || p.title || 'chat';
+    const key = 'mixed:side' + (sidesNow.length + 1);
+    sidesNow.push({ key, parent, parentTitle: title, title: 'Side chat: ' + title, created: Date.now(), expiresAt: Date.now() + min * 60000 });
+    sideItems[key] = (chats[parent] || []).slice(-6); // the end of the main chat, as a side chat starts with it
+    prefsBy[key] = { ...prefsFor(parent, p.engine || 'claude'), mode: 'ask' };
+    emit('sides', sideList()); openSide(key);
+    return key;
+  }
+  Object.assign(window.multi, {
+    onSides: on('sides'), onSideView: on('side-view'), onSideAppend: on('side-append'), onSideGone: on('side-gone'),
+    sideNew: (k, min) => Promise.resolve({ key: makeSide(k, min) }),
+    sideMenu: (k) => { calls('sideMenu', [k]); return Promise.resolve(); },
+    sideOpen: (k) => { calls('sideOpen', [k]); if (k) openSide(k); return Promise.resolve(); },
+    sideSet: (k, o) => { calls('sideSet', [k, o]); return Promise.resolve(true); },
+    sideDelete: (k) => { calls('sideDelete', [k]); return Promise.resolve({ ok: true }); },
+  });
+
   // The page as the server serves it (phone-* states, or ?where=server): no desktop-only calls, the server's own
   // calls with made-up answers, and menus drawn as the phone draws them (net/ui.js), as the server's host does.
   if (phone || q.get('where') === 'server') {
@@ -504,7 +531,9 @@
       { name: 'notes', path: '/home/demo/code/notes', repo: null },
     ] };
     const chatItems = (key) => [
-      { id: '0', label: 'Open' }, { type: 'separator' },
+      { id: '0', label: 'Open' },
+      { id: '1', label: 'Side chat', sub: [{ id: 'side.30', label: '30 minutes' }, { id: 'side.120', label: '2 hours' }, { id: 'side.1440', label: '1 day' }, { id: 'side.10080', label: '1 week' }] },
+      { type: 'separator' },
       { id: '2', label: 'Pin to top' }, { id: '3', label: 'Star' }, { id: '4', label: 'Rename...' },
       { id: '5', label: 'Move to folder', sub: [
         { id: '5.0', label: 'Client work', type: 'radio', checked: true }, { id: '5.1', label: 'Side projects, 2026, the long list', type: 'radio' },
@@ -520,7 +549,7 @@
       folders: async () => FOLDERS, folderCreate: async (n) => '/home/demo/code/' + n,
       folderClone: async () => { for (const l of ['Cloning into shed-planner...', 'Receiving objects: 100% (412/412), 1.2 MiB', 'Resolving deltas: 100% (198/198), done.']) { window.tmUI.folderProgress(l); await wait(300); } return '/home/demo/code/shed-planner'; },
       signinCode: () => {}, signinCancel: () => {},
-      chatMenu: (key) => { (window.__menuCalls ||= []).push(key); return window.tmUI.sheet(chatItems(key)); },
+      chatMenu: (key) => { (window.__menuCalls ||= []).push(key); return window.tmUI.sheet(chatItems(key)).then((id) => { const m = /^side\.(\d+)$/.exec(String(id || '')); if (m) makeSide(key, Number(m[1])); return id; }); },
       folderMenu: (id) => window.tmUI.sheet([{ id: '0', label: 'Rename folder...' }, { id: '1', label: 'Move up' }, { id: '2', label: 'Move down' }, { type: 'separator' }, { id: '4', label: 'Delete folder (chats go back to their projects)' }]),
       accountMenu: () => window.tmUI.sheet([{ id: '0', label: 'claude.second.account.with.a.long.address@example-company.com', enabled: false }, { type: 'separator' }, { id: '2', label: 'Sign in...' }, { type: 'separator' }, { id: '4', label: 'Remove...' }]),
       pickFolder: () => window.tmUI.folders(FOLDERS),
@@ -537,8 +566,53 @@
     return new Promise((r) => c.toBlob((b) => r(new File([b], label + '.png', { type: 'image/png' })), 'image/png'));
   }
   const STEPS = {
+    // ---------- side chats (Dec 3, 2026): one open beside the chat, answering; and the side panel's self-test ----------
+    sidechat: async () => {
+      const key = makeSide('claude:long', 120); await wait(300);
+      const step = { name: 'Read', detail: HOME + '\\tasmeer-multi\\src\\hub\\index.js', id: 'r1', at: Date.now() - 4000 };
+      lives[key] = { user: 'Before we change the deploy step, what would break if the token check moved into the hub?', text: '', thinking: '', phase: 'tool', account: accounts[0].label, engine: 'claude',
+        startedAt: Date.now() - 23000, running: [step], step, steps: 3, said: [] };
+      emit('live', { key, live: { ...lives[key] } });
+    },
+    'sidechat-test': async () => {
+      const r = {}; const vis = (s) => { const n = $(s); return !!n && !n.hidden && n.getBoundingClientRect().width > 0; };
+      window.__calls = [];
+      $('#side-chat').click(); await wait(250);
+      r.buttonAsks = window.__calls.some((c) => c.fn === 'sideMenu' && c.args[0] === 'claude:long');
+      const key = makeSide('claude:long', 30); await wait(400); // what picking "30 minutes" in the menu does
+      r.opensBeside = vis('#sidechat') && vis('#main') && $('#main').getBoundingClientRect().width >= 320 && $('#sidechat').getBoundingClientRect().width >= 320;
+      r.showsMain = $('#sc-log').querySelectorAll('.blk').length > 0;
+      const before = $('#log').querySelectorAll('.blk').length; const sent = []; const realSend = window.multi.send;
+      window.multi.send = (k, t) => { sent.push([k, t]); return Promise.resolve('sent'); };
+      const box = $('#sc-input'); box.value = 'side question'; box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await wait(250);
+      window.multi.send = realSend;
+      r.sendsToSide = sent.length === 1 && sent[0][0] === key && sent[0][1] === 'side question' && $('#log').querySelectorAll('.blk').length === before && box.value === '';
+      const askFirst = $('#sc-mode').value === 'ask' && /^Ask mode/.test($('#sc-note').textContent);
+      window.__calls = [];
+      const mode = $('#sc-mode'); mode.value = 'edit'; mode.dispatchEvent(new Event('change', { bubbles: true })); await wait(150);
+      r.askFirst = askFirst && window.__calls.some((c) => c.fn === 'setPrefs' && c.args[0] === key && c.args[1].mode === 'edit') && /^Edit mode/.test($('#sc-note').textContent);
+      r.countdown = /^deletes in /.test($('#sc-left').textContent);
+      const mainText = $('#log').textContent;
+      lives[key] = { user: 'side question', text: '', thinking: '', phase: 'thinking', account: accounts[0].label, engine: 'claude', startedAt: Date.now(), running: [], steps: 0, said: [] };
+      emit('live', { key, live: { ...lives[key] } }); await wait(250);
+      r.liveBeside = /is working/.test($('#sc-log').textContent) && $('#log').textContent === mainText;
+      delete lives[key]; emit('live', { key, live: null }); await wait(150);
+      window.__calls = [];
+      $('#sc-close').click(); await wait(300);
+      const closed = !vis('#sidechat') && !window.__calls.some((c) => c.fn === 'sideDelete');
+      $('#side-chat').click(); await wait(400);
+      r.closeKeeps = closed && vis('#sidechat') && window.__calls.some((c) => c.fn === 'sideOpen' && c.args[0] === key);
+      sidesNow = []; emit('side-gone', { key, why: 'expired' }); emit('sides', []); await wait(400);
+      r.goneCloses = !vis('#sidechat') && [...document.querySelectorAll('.tm-toast')].some((t) => /Side chat deleted: its time ran out\./.test(t.textContent));
+      // a side chat of another chat (another device's, sent again) is not shown beside this one
+      emit('side-view', { key: 'mixed:sideother', parent: 'claude:other-chat', parentTitle: 'Another chat', engine: 'mixed', cwd: '', title: 'Side chat: Another chat', items: [], expiresAt: Date.now() + 60000 }); await wait(300);
+      r.ignoresOther = !vis('#sidechat');
+      window.__sidechatResult = r; console.log('SIDECHAT ' + JSON.stringify(r));
+    },
     // ---------- phone-* (Dec 3, 2026): what each shows, and the phone's own self-test ----------
     'phone-chat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
+    'phone-sidechat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); await STEPS.sidechat(); }, // a side chat answering, on its own screen
     'phone-working': async () => { $('#chats .chat[data-key="claude:desk"]')?.click(); await wait(300); await typeInto('also add the release date', 4); },
     'phone-new': async () => { $('#new').click(); },
     'phone-ask': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
@@ -577,6 +651,20 @@
       const c = $('#composer').getBoundingClientRect();
       r.composerAboveBottom = c.bottom <= innerHeight && c.bottom >= innerHeight - 120;
       r.hiddenDesktopOnly = ['#reveal', '#mic', '#speaker', '#attach-btn'].every((s) => getComputedStyle($(s)).display === 'none');
+      // side chats (Dec 3, 2026): from the chat's menu, Side chat > 30 minutes opens the side screen; Back returns to the chat
+      if (d.dataset.screen !== 'chat') { row().click(); await wait(450); }
+      const tapItem = (label) => [...document.querySelectorAll('.tm-layer:not(.leaving) .tm-item')].find((b) => b.textContent.trim().startsWith(label));
+      $('#chat-more').click(); await wait(350);
+      tapItem('Side chat')?.click(); await wait(300);
+      tapItem('30 minutes')?.click(); await wait(700);
+      const sideShown = d.dataset.screen === 'sidechat' && !$('#sidechat').hidden && $('#sidechat').getBoundingClientRect().width >= innerWidth - 2;
+      history.back(); await wait(600);
+      r.sideScreen = sideShown && d.dataset.screen === 'chat' && $('#sidechat').hidden;
+      // the side chat sent again (the phone came back online) does not pull the phone off its list
+      window.dispatchEvent(new Event('tm-back')); await wait(500); // back to the list, as Back does with nothing open
+      const onList = d.dataset.screen === 'list'; const s1 = sidesNow[sidesNow.length - 1];
+      emit('side-view', { key: s1.key, parent: s1.parent, parentTitle: s1.parentTitle, engine: 'mixed', cwd: '', title: s1.title, items: [], expiresAt: s1.expiresAt, again: true }); await wait(400);
+      r.sideStaysOnList = onList && d.dataset.screen === 'list';
       window.__phoneResult = r; console.log('PHONE ' + JSON.stringify(r));
     },
     slash: () => typeInto('/un', 10),

@@ -39,6 +39,11 @@ contextBridge.exposeInMainWorld('multi', {
   stop: (key) => ipcRenderer.invoke('stop', key),
   onQueue: on('queue'),
   onAgentLive: on('agent-live'),
+  // side chats (Dec 3, 2026): the list, the one open beside the chat, its new lines, and one that was deleted or kept
+  onSides: on('sides'),
+  onSideView: on('side-view'),
+  onSideAppend: on('side-append'),
+  onSideGone: on('side-gone'),
   unqueue: (key, id) => ipcRenderer.invoke('unqueue', key, id),
   agentLiveness: (key, ids) => ipcRenderer.invoke('agent-liveness', key, ids),
   sendNow: (key, text, files) => ipcRenderer.invoke('send-now', key, text, files),
@@ -51,6 +56,11 @@ contextBridge.exposeInMainWorld('multi', {
   addAccount: (o) => ipcRenderer.invoke('add-account', o),
   accountMenu: (id) => ipcRenderer.invoke('account-menu', id),
   renameAccount: (id, name) => ipcRenderer.invoke('rename-account', id, name),
+  sideNew: (key, minutes) => ipcRenderer.invoke('side-new', key, minutes),
+  sideMenu: (key) => ipcRenderer.invoke('side-menu', key),
+  sideOpen: (key) => ipcRenderer.invoke('side-open', key),
+  sideSet: (key, o) => ipcRenderer.invoke('side-set', key, o),
+  sideDelete: (key) => ipcRenderer.invoke('side-delete', key),
   openExternal: (u) => ipcRenderer.invoke('open-external', u),
   // the user's own browsers (Browsers panel)
   onBrowsers: on('browsers'),

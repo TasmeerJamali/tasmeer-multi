@@ -87,6 +87,19 @@ app gives its sessions.
 
 ![A chat handing work to another chat, starting a new one, and getting the reply back](docs/chats-talk.png)
 
+### Side chats
+
+Open a side chat from any Claude or GPT chat (the button next to the chat's title, or Side chat in its menu): a
+copy of that chat, up to its last finished reply, in a panel beside it (a screen of its own on the phone). Ask it
+anything while the chat keeps working. When you open it you pick how long to keep it: 30 minutes, 2 hours, 1 day
+or 1 week. Then it is deleted for good, unless you keep it as a normal chat from its menu. It starts in Ask mode
+(it reads and answers, it changes no files); one tap switches it to Edit. Deleting a side chat removes the
+conversation, not the changes it made to files. The chat it came from is never touched.
+
+![A side chat beside its chat on the desktop, answering in Ask mode while the chat stays as it was](docs/side-chat.png)
+
+<img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
+
 ### Your own browsers, in any chat
 
 The Browsers panel lists every Chrome, Edge and Brave profile on your PC. Plug one in once (Connect, then
