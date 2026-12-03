@@ -39,6 +39,7 @@ jobs:
           test/server-folders.test.cjs
           test/server-cli.test.cjs
           test/engine-fork.test.cjs
+          test/sidechat.test.cjs
   # the one-line install, from the checkout, in a fresh Ubuntu container on both processors: no systemd, no
   # Tailscale (CI has neither); then the server must answer on 127.0.0.1
   install:
