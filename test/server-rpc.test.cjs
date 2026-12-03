@@ -345,7 +345,9 @@ test('a removed device is cut off at once', async () => {
   } finally { await srv.stop(); }
 });
 
-test('shutdown leaves no run behind, and a queued message survives the restart', { skip: process.platform === 'win32' && 'Windows has no SIGTERM handler to test; the server runs on Linux' }, async () => {
+// Dec 3, 2026: a message typed while Claude works goes into the reply (Claude reads it after the step it is on); one
+// Claude has not read when the server stops is handed back and saved, so it is queued after the restart.
+test('shutdown leaves no run behind, and a message Claude had not read yet is queued after the restart', { skip: process.platform === 'win32' && 'Windows has no SIGTERM handler to test; the server runs on Linux' }, async () => {
   const argvFile = path.join(require('node:os').tmpdir(), 'tm-argv-' + Date.now() + '.jsonl');
   const srv = await startTestServer({ env: { TM_FAKE_STEP_MS: '8000', TM_FAKE_ARGV_FILE: argvFile } });
   let srv2 = null;
@@ -358,8 +360,8 @@ test('shutdown leaves no run behind, and a queued message survives the restart',
     for (let i = 0; i < 50 && !fs.existsSync(argvFile); i += 1) await sleep(100); // the run starts in the app a moment before the process does
     const pid = JSON.parse(fs.readFileSync(argvFile, 'utf8').trim().split('\n')[0]).pid;
     assert.equal(alive(pid), true);
-    await c.call('send', key, 'queued two');
-    await c.waitFor(isEv('queue', (d) => d.key === key && d.items.some((i) => i.text === 'queued two')), 5000, 'queued');
+    assert.equal((await c.call('send', key, 'queued two')).v, 'sent-in');
+    await c.waitFor(isEv('live', (d) => d.key === key && d.live && (d.live.said || []).some((s) => s.text === 'queued two' && !s.taken)), 5000, 'in the reply, not read yet');
     await srv.stop('SIGTERM');
     for (let i = 0; i < 20 && alive(pid); i += 1) await sleep(100);
     assert.equal(alive(pid), false, 'the fake Claude is gone');
