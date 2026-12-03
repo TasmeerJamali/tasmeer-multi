@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long' };
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -531,7 +531,9 @@
       { name: 'notes', path: '/home/demo/code/notes', repo: null },
     ] };
     const chatItems = (key) => [
-      { id: '0', label: 'Open' }, { type: 'separator' },
+      { id: '0', label: 'Open' },
+      { id: '1', label: 'Side chat', sub: [{ id: 'side.30', label: '30 minutes' }, { id: 'side.120', label: '2 hours' }, { id: 'side.1440', label: '1 day' }, { id: 'side.10080', label: '1 week' }] },
+      { type: 'separator' },
       { id: '2', label: 'Pin to top' }, { id: '3', label: 'Star' }, { id: '4', label: 'Rename...' },
       { id: '5', label: 'Move to folder', sub: [
         { id: '5.0', label: 'Client work', type: 'radio', checked: true }, { id: '5.1', label: 'Side projects, 2026, the long list', type: 'radio' },
@@ -547,7 +549,7 @@
       folders: async () => FOLDERS, folderCreate: async (n) => '/home/demo/code/' + n,
       folderClone: async () => { for (const l of ['Cloning into shed-planner...', 'Receiving objects: 100% (412/412), 1.2 MiB', 'Resolving deltas: 100% (198/198), done.']) { window.tmUI.folderProgress(l); await wait(300); } return '/home/demo/code/shed-planner'; },
       signinCode: () => {}, signinCancel: () => {},
-      chatMenu: (key) => { (window.__menuCalls ||= []).push(key); return window.tmUI.sheet(chatItems(key)); },
+      chatMenu: (key) => { (window.__menuCalls ||= []).push(key); return window.tmUI.sheet(chatItems(key)).then((id) => { const m = /^side\.(\d+)$/.exec(String(id || '')); if (m) makeSide(key, Number(m[1])); return id; }); },
       folderMenu: (id) => window.tmUI.sheet([{ id: '0', label: 'Rename folder...' }, { id: '1', label: 'Move up' }, { id: '2', label: 'Move down' }, { type: 'separator' }, { id: '4', label: 'Delete folder (chats go back to their projects)' }]),
       accountMenu: () => window.tmUI.sheet([{ id: '0', label: 'claude.second.account.with.a.long.address@example-company.com', enabled: false }, { type: 'separator' }, { id: '2', label: 'Sign in...' }, { type: 'separator' }, { id: '4', label: 'Remove...' }]),
       pickFolder: () => window.tmUI.folders(FOLDERS),
@@ -607,6 +609,7 @@
     },
     // ---------- phone-* (Dec 3, 2026): what each shows, and the phone's own self-test ----------
     'phone-chat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
+    'phone-sidechat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); await STEPS.sidechat(); }, // a side chat answering, on its own screen
     'phone-working': async () => { $('#chats .chat[data-key="claude:desk"]')?.click(); await wait(300); await typeInto('also add the release date', 4); },
     'phone-new': async () => { $('#new').click(); },
     'phone-ask': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
@@ -645,6 +648,15 @@
       const c = $('#composer').getBoundingClientRect();
       r.composerAboveBottom = c.bottom <= innerHeight && c.bottom >= innerHeight - 120;
       r.hiddenDesktopOnly = ['#reveal', '#mic', '#speaker', '#attach-btn'].every((s) => getComputedStyle($(s)).display === 'none');
+      // side chats (Dec 3, 2026): from the chat's menu, Side chat > 30 minutes opens the side screen; Back returns to the chat
+      if (d.dataset.screen !== 'chat') { row().click(); await wait(450); }
+      const tapItem = (label) => [...document.querySelectorAll('.tm-layer:not(.leaving) .tm-item')].find((b) => b.textContent.trim().startsWith(label));
+      $('#chat-more').click(); await wait(350);
+      tapItem('Side chat')?.click(); await wait(300);
+      tapItem('30 minutes')?.click(); await wait(700);
+      const sideShown = d.dataset.screen === 'sidechat' && !$('#sidechat').hidden && $('#sidechat').getBoundingClientRect().width >= innerWidth - 2;
+      history.back(); await wait(600);
+      r.sideScreen = sideShown && d.dataset.screen === 'chat' && $('#sidechat').hidden;
       window.__phoneResult = r; console.log('PHONE ' + JSON.stringify(r));
     },
     slash: () => typeInto('/un', 10),

@@ -1756,7 +1756,7 @@ function showScreen(name) {
   if (!isPhone()) return;
   const d = document.documentElement.dataset;
   if (d.screen === name) return;
-  if (name === 'chat') history.pushState({ tmScreen: 'chat' }, '');
+  if (name === 'chat' || name === 'sidechat') history.pushState({ tmScreen: name }, ''); // back returns from it
   d.screen = name;
 }
 window.addEventListener('tm-show-chat', () => showScreen('chat')); // a notification's Open on the phone
@@ -1931,7 +1931,9 @@ $('#side-chat').addEventListener('click', () => {
   const mine = sidesOf(cur.key);
   if (mine.length) M.sideOpen(mine[mine.length - 1].key); else M.sideMenu(cur.key);
 });
-$('#sc-close').addEventListener('click', () => closeSidePanel(true));
+// the phone: the side chat is a screen with its own step in history; back (the button, Android's, an iPhone swipe) closes it
+$('#sc-close').addEventListener('click', () => { if (isPhone() && document.documentElement.dataset.screen === 'sidechat') history.back(); else closeSidePanel(true); });
+window.addEventListener('tm-back', () => { if (isPhone() && document.documentElement.dataset.screen === 'sidechat') closeSidePanel(true); });
 $('#sc-more').addEventListener('click', () => { if (sideCur) M.sideMenu(sideCur.key); });
 $('#sc-new').addEventListener('click', () => { if (sideCur) M.sideMenu(sideCur.parent); });
 $('#sc-switch').addEventListener('change', (e) => { if (e.target.value) M.sideOpen(e.target.value); });
