@@ -26,6 +26,7 @@ const SHARED_FILES = {
 };
 // The login itself. Never shared, never copied.
 const LOGIN_FILE = { claude: '.credentials.json', codex: 'auth.json' };
+const SAFE_ID = /^[A-Za-z0-9-]{1,80}$/; // a session id or entry uuid that goes on a command line (runs start through a shell)
 
 function accountDir(root, acct) {
   return acct.main ? MAIN[acct.engine] : path.join(root, 'accounts', acct.engine, acct.id);
@@ -255,6 +256,12 @@ function runOnce(root, { acct, chat, prompt }, on) {
     const wt = String(cwd).match(/^(.*?)[\\/]\.(claude|codex|orca)[\\/]worktrees[\\/]/i);
     if (wt && fs.existsSync(wt[1])) args.push('--add-dir', quoted(wt[1]));
     if (chat.sessionId) args.push('--resume', chat.sessionId);
+    else if (chat.fork && SAFE_ID.test(String(chat.fork.from || ''))) {
+      // A side chat's first message (Dec 3, 2026): a copy of another chat up to one entry of it, under a new id.
+      // Claude Code 2.1.331 keeps the other chat's file byte for byte, even while its own reply is running.
+      args.push('--resume', chat.fork.from, '--fork-session');
+      if (SAFE_ID.test(String(chat.fork.at || ''))) args.push('--resume-session-at', chat.fork.at);
+    }
     if (chat.ephemeral) args.push('--no-session-persistence'); // tests only: leaves no chat behind
     env.CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL = '1'; // the switch the Claude app sets for its own sessions
     env.MCP_TOOL_TIMEOUT = '3600000'; // a helper agent (run_agent) may work for many minutes inside one tool call
