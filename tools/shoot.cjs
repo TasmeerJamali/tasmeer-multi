@@ -8,7 +8,7 @@ const fs = require('fs');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(__dirname, 'shots');
 const STATES = [ // [state, width, height]
-  ['sidechat', 1440, 900], ['sidechat', 1100, 860], // side chats (Dec 3, 2026): roomy, and the chat at its narrowest next to the panel
+  ['sidechat', 1100, 860], ['sidechat', 1440, 900], // side chats (Dec 3, 2026): the chat at its narrowest next to the panel, then roomy (the picture kept)
   ['chat-long', 1280, 860], ['chat-working', 1280, 860], ['new', 1280, 860], ['slash', 1280, 860],
   ['menu', 1280, 860], ['modal', 1280, 860], ['empty', 1280, 860], ['narrow', 720, 860], ['voice', 1280, 860],
   ['error', 1280, 860], ['attach', 1280, 860], ['hidden', 1280, 860], ['tucked', 1280, 860], ['fold', 1280, 860],

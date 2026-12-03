@@ -96,7 +96,9 @@ or 1 week. Then it is deleted for good, unless you keep it as a normal chat from
 (it reads and answers, it changes no files); one tap switches it to Edit. Deleting a side chat removes the
 conversation, not the changes it made to files. The chat it came from is never touched.
 
-![A side chat beside its chat](docs/side-chat.png)
+![A side chat beside its chat on the desktop, answering in Ask mode while the chat stays as it was](docs/side-chat.png)
+
+<img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
 
 ### Your own browsers, in any chat
 
