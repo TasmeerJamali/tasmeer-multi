@@ -48,6 +48,8 @@ contextBridge.exposeInMainWorld('multi', {
   agentLiveness: (key, ids) => ipcRenderer.invoke('agent-liveness', key, ids),
   sendNow: (key, text, files) => ipcRenderer.invoke('send-now', key, text, files),
   queueSendNow: (key, id) => ipcRenderer.invoke('queue-send-now', key, id),
+  readNow: (key) => ipcRenderer.invoke('read-now', key), // a message waiting behind a step: Claude reads it now
+  takeBack: (key, id) => ipcRenderer.invoke('take-back', key, id), // a message Claude has not read: back to the box
   answer: (key, id, reply) => ipcRenderer.invoke('answer', key, id, reply),
   onUpdate: on('update'),
   restart: (whenIdle) => ipcRenderer.invoke('restart', whenIdle),

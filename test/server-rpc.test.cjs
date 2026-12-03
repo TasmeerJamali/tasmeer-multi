@@ -97,7 +97,26 @@ test('Send now and Stop work from the phone', async () => {
   } finally { await srv.stop(); }
 });
 
-test('Stop the step works from the phone', { skip: 'needs PR #172 (Stop the step) merged into the base' }, () => {});
+// Dec 3, 2026: a message typed while Claude works goes into the reply; "Read it now" and "Take back" on it.
+test('from the phone: a message typed while Claude works goes into the reply, and Read it now and Take back work', async () => {
+  const srv = await startTestServer({ env: { TM_FAKE_STEP_MS: '4000', TM_FAKE_NOW_GRACE_MS: '100' } });
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init');
+    const key = await newChat(c, '[STEP] one');
+    await c.waitFor(isEv('live', (d) => d.key === key && d.live && (d.live.running || []).length), 8000, 'the step');
+    assert.equal((await c.call('send', key, 'oops')).v, 'sent-in');
+    const s1 = await c.waitFor(isEv('live', (d) => d.key === key && d.live && (d.live.said || []).some((s) => s.text === 'oops')), 5000, 'oops in the reply');
+    const back = await c.call('take-back', key, s1.d.live.said.find((s) => s.text === 'oops').id);
+    assert.equal(back.ok, true); assert.equal(back.v, 'oops');
+    assert.equal((await c.call('send', key, 'read me')).v, 'sent-in');
+    const t0 = Date.now();
+    assert.equal((await c.call('read-now', key)).v, true);
+    await c.waitFor(isEv('live', (d) => d.key === key && d.live && (d.live.said || []).some((s) => s.text === 'read me' && s.taken)), 5000, 'read me taken by Claude');
+    assert.ok(Date.now() - t0 < 3000, 'the 4 s step was cut short');
+    await c.waitFor(isEv('live', (d) => d.key === key && !d.live), 10000, 'the run over');
+  } finally { await srv.stop(); }
+});
 
 test('a Claude question is answered from the phone', async () => {
   const srv = await startTestServer();
