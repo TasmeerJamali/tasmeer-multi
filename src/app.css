@@ -504,11 +504,14 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 .relay-from:disabled { cursor: default; }
 /* your messages waiting for the reply to finish (the queue) */
 .queued .q-label { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--fg-3); }
-.queued .q-drop { width: 20px; height: 20px; }
-.queued .q-label > span { min-width: 0; }
-.queued .q-now { flex: none; white-space: nowrap; height: 20px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-2); font: 500 11px var(--sans); cursor: pointer; transition: background-color 120ms, color 120ms; }
-.queued .q-now:hover:not(:disabled) { color: var(--fg); background: var(--hover); }
-.queued .q-now:disabled { opacity: .5; cursor: default; }
+.queued .q-drop, .said .q-drop { width: 20px; height: 20px; }
+.queued .q-label > span, .said .said-row > span { min-width: 0; }
+.queued .q-now, .said .q-now { flex: none; white-space: nowrap; height: 20px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-2); font: 500 11px var(--sans); cursor: pointer; transition: background-color 120ms, color 120ms; }
+.queued .q-now:hover:not(:disabled), .said .q-now:hover:not(:disabled) { color: var(--fg); background: var(--hover); }
+.queued .q-now:disabled, .said .q-now:disabled { opacity: .5; cursor: default; }
+/* a message sent into the reply that Claude has not read: its state, then Read it now and Take back (Dec 3, 2026) */
+.said .said-row { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 2px 6px; }
+.said .said-acts { display: inline-flex; align-items: center; gap: 2px; }
 /* "Send now" next to the send button while a reply runs */
 .send-now { height: 28px; padding: 0 10px; margin-left: 4px; font-size: 12.5px; flex: none; white-space: nowrap; }
 @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }

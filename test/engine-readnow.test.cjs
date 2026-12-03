@@ -169,3 +169,14 @@ test('setLive refuses while a reply runs (Claude Code takes a model change only 
   assert.equal(ok, false);
   r.h.stop();
 });
+
+// Its helpers never see the user's messages: the note every Claude run gets (src/mcp/run-note.txt) said the app's chat
+// tools "replace the Claude app's SendMessage, ListAgents", which reads as "SendMessage does not work here". Claude Code
+// 2.1.331's SendMessage reaches a helper that is still running, at its next step (tested Dec 3, 2026).
+test('the run note: the user\'s messages reach Claude while it works, and Claude passes them on to its running helpers', () => {
+  const note = fs.readFileSync(path.join(__dirname, '..', 'src', 'mcp', 'run-note.txt'), 'utf8');
+  assert.doesNotMatch(note, /replace the Claude app's SendMessage/);
+  assert.match(note, /while you were working/);
+  assert.match(note, /SendMessage/);
+  assert.match(note, /TaskStop/);
+});

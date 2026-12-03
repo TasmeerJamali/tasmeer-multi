@@ -860,7 +860,7 @@ function queueNodes(k) { // your messages (and other chats') waiting for this ch
     x.onclick = async () => { x.disabled = true; const t = await M.unqueue(k, q.id); if (t && cur && cur.key === k && !input.value.trim()) { input.value = t; grow(); saveDraft(); input.focus(); } };
     if (M.queueSendNow) { // or send it now, into the reply that is running
       const now = el('button', 'q-now', 'Send now'); now.type = 'button';
-      now.title = q.note ? 'Stop the helpers and send it now' : runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude reads it after the step it is on' : 'Stop this reply and send it now';
+      now.title = q.note ? 'Stop the helpers and send it now' : runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude stops the step it is on and reads it now' : 'Stop this reply and send it now';
       now.onclick = async () => { now.disabled = true; x.disabled = true; await M.queueSendNow(k, q.id); };
       row.append(now);
     }
@@ -870,14 +870,40 @@ function queueNodes(k) { // your messages (and other chats') waiting for this ch
   }
   return out;
 }
-// Messages sent into the running reply ("Send now"), shown until the chat file has them: first "sent",
-// then "Claude has it" once Claude Code takes it (it echoes each message it takes).
+// Messages sent into the running reply, shown until the chat file has them: first "sent", then "Claude has it" once
+// Claude Code takes it (it echoes each message it takes). Since Dec 3, 2026 (Tasmeer: "new mesg and a force msg claude
+// ona curent task it should and must read that") Enter sends there too: Claude reads it after the step it is on; Send
+// now makes Claude Code stop that step so Claude reads it now. Until Claude has it: "Read it now" and "Take back".
 function saidNodes(k) {
   const live = lives[k]; if (!live || live.done || live.error || !live.said || !live.said.length || !cur) return [];
   const landed = (m) => cur.items.some((it) => it.role === 'user' && it.text.trim() === m.text.trim() && (tsOf(it) || 0) >= m.at - 2000);
+  const firstWaiting = live.said.find((m) => !m.taken && !m.now); // "Read it now" once: it stops the step for all of them
   return live.said.filter((m) => !landed(m)).map((m) => {
     const w = el('div', 'user-wrap live-part said');
-    w.append(...userNodes(m.text, 'msg user pending'), el('div', 'stamp', m.taken ? 'Claude has it' : 'Sent: Claude reads it after the step it is on'));
+    const row = el('div', 'stamp said-row');
+    row.append(el('span', 'said-words', m.taken ? 'Claude has it' : live.reading ? 'Stopping the step it is on: Claude reads it now' : m.now ? 'Sent now: Claude stops the step it is on and reads it' : 'Sent: Claude reads it after the step it is on'));
+    const acts = el('span', 'said-acts'); // the two buttons stay together when the row wraps
+    if (!m.taken && m.id) {
+      if (m === firstWaiting && !live.reading && M.readNow) {
+        const rd = el('button', 'q-now said-read', 'Read it now'); rd.type = 'button';
+        rd.title = 'Stops the step Claude is on (its command, or a helper it waits for) so Claude reads your message now';
+        rd.onclick = () => { rd.disabled = true; M.readNow(k); };
+        acts.append(rd);
+      }
+      if (M.takeBack) {
+        const back = el('button', 'icon-btn q-drop said-back'); back.type = 'button'; back.append(iconEl('close', 12));
+        back.title = 'Take it back: Claude does not get it, and it goes back in the message box';
+        back.onclick = async () => {
+          back.disabled = true;
+          const t = await M.takeBack(k, m.id);
+          if (!t) { back.disabled = false; if (window.tmUI) window.tmUI.toast('Claude already has it.'); return; }
+          if (cur && cur.key === k && !input.value.trim()) { input.value = t; grow(); saveDraft(); input.focus(); }
+        };
+        acts.append(back);
+      }
+    }
+    if (acts.childNodes.length) row.append(acts);
+    w.append(...userNodes(m.text, 'msg user pending'), row);
     enterOnce(w, 's:' + k + ':' + m.at, 'arrive', 500);
     return w;
   });
@@ -1080,18 +1106,21 @@ function renderSend() {
   const helpers = idleAgents(); const stop = (running || helpers > 0) && !typed;
   const go = $('#go'); const want = stop ? 'stop' : 'send';
   go.classList.toggle('stop', stop);
-  go.title = stop ? (running ? 'Stop' : `Stop the ${helpers} helper agent${helpers === 1 ? '' : 's'}`) : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? (running ? 'Stop' : 'Stop the helper agents') : running ? 'Queue' : 'Send');
-  // Send now, next to it while a reply runs: into that reply (Claude), or stop it and send (Codex, Gemini)
+  // While Claude works, Enter puts the message into its reply (read after the step it is on); Codex and Gemini queue it
+  const claudeRun = !!(running && cur && runEngine(cur.key) === 'claude');
+  go.title = stop ? (running ? 'Stop' : `Stop the ${helpers} helper agent${helpers === 1 ? '' : 's'}`) : claudeRun ? 'Send: Claude reads it after the step it is on (Enter). Ctrl+Enter: Claude reads it now.' : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? (running ? 'Stop' : 'Stop the helper agents') : running && !claudeRun ? 'Queue' : 'Send');
+  // Send now, next to it while a reply runs: into that reply, where Claude stops the step it is on and reads it (Claude),
+  // or stop the reply and send (Codex, Gemini)
   const now = $('#go-now');
   if (now) {
     const claude = !!(cur && runEngine(cur.key) === 'claude');
     now.hidden = !(running && typed && cur && cur.key !== 'new' && M.sendNow);
     now.textContent = claude ? 'Send now' : 'Stop and send';
-    now.title = claude ? 'Claude reads it after the step it is on, without waiting for this reply to finish (Ctrl+Enter)' : 'Stops this reply and sends yours right away (Ctrl+Enter)';
+    now.title = claude ? 'Claude stops the step it is on and reads it now (Ctrl+Enter)' : 'Stops this reply and sends yours right away (Ctrl+Enter)';
   }
   if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); }
   go.disabled = !running && !typed && !helpers;
-  const ph = running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
+  const ph = claudeRun ? 'Working. Claude reads your message after this step...' : running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
   if (ph && input.placeholder !== ph && !/^Switched account/.test(input.placeholder)) input.placeholder = ph;
 }
 const key = () => (cur ? cur.key : 'new');
