@@ -28,11 +28,13 @@
     addAccount: 'add-account', accountMenu: 'account-menu', renameAccount: 'rename-account', stopStep: 'stop-step',
     folders: 'folders', folderCreate: 'folder-create', folderClone: 'folder-clone', ghStatus: 'gh-status', ghSignIn: 'gh-sign-in',
     signinCode: 'signin-code', signinCancel: 'signin-cancel', devices: 'devices', deviceRemove: 'device-remove', serverInfo: 'server-info',
+    sideNew: 'side-new', sideMenu: 'side-menu', sideOpen: 'side-open', sideSet: 'side-set', sideDelete: 'side-delete',
   };
   const EVENTS = {
     onAccounts: 'accounts', onSessions: 'sessions', onView: 'view', onAppend: 'append', onPrepend: 'prepend', onLive: 'live',
     onPrefs: 'chat-prefs', onAsk: 'ask', onSelect: 'select', onCollapsed: 'collapsed', onCommands: 'commands', onUsageDone: 'usage-done',
     onOrg: 'org', onQueue: 'queue', onAgentLive: 'agent-live', onUpdate: 'update',
+    onSides: 'sides', onSideView: 'side-view', onSideAppend: 'side-append', onSideGone: 'side-gone',
   };
   const KEEP = ['sessions', 'accounts', 'org', 'collapsed', 'commands']; // drawn at once on the next open
   const SNAP = 'tm.snapshot.v1';
