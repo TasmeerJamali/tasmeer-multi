@@ -64,6 +64,7 @@
       <span id="ran" class="ran" hidden></span>
       <button id="folder" class="ghost-btn folder-btn"><span data-icon="folder" data-size="15"></span><span id="folder-path" class="folder-path"></span></button>
       <button id="reveal" class="icon-btn" title="Show the history file"><span data-icon="file" data-size="15"></span></button>
+      <button id="side-chat" class="icon-btn" type="button" hidden title="Side chat: a copy of this chat beside it, deleted after the time you pick" aria-label="Side chat"><span data-icon="sidechat" data-size="16"></span><span id="side-count" class="side-count" hidden></span></button>
       <button id="chat-more" class="icon-btn phone-only" type="button" aria-label="Chat menu"><span data-icon="more" data-size="20"></span></button>
     </header>
 
@@ -112,6 +113,26 @@
       <div id="usage-line" class="usage-line" hidden></div>
     </div>
   </main>
+  <div id="sc-resizer" hidden title="Drag to resize the side chat. Double-click to reset."></div>
+  <aside id="sidechat" hidden aria-label="Side chat">
+    <header id="sc-head" data-fit>
+      <button id="sc-close" class="icon-btn" type="button" title="Close the side chat (it stays until its time is up)" aria-label="Close the side chat"><span data-icon="close" data-size="15"></span></button>
+      <div class="sc-titles"><div id="sc-title" class="sc-title">Side chat</div><div id="sc-parent" class="sc-parent"></div></div>
+      <span id="sc-left" class="sc-left" title="When the time is up this side chat is deleted for good. Files it changed stay changed."></span>
+      <select id="sc-switch" class="sc-switch" hidden aria-label="This chat's side chats"></select>
+      <button id="sc-new" class="icon-btn" type="button" title="Another side chat of this chat" aria-label="Another side chat"><span data-icon="plus" data-size="15"></span></button>
+      <button id="sc-more" class="icon-btn" type="button" title="Keep it, change its time, or delete it" aria-label="Side chat menu"><span data-icon="more" data-size="16"></span></button>
+    </header>
+    <section id="sc-log" aria-live="polite"><div class="sc-hist"></div><div class="sc-live"></div></section>
+    <form id="sc-box" data-fit>
+      <div id="sc-note" class="sc-note"></div>
+      <div class="sc-row">
+        <select id="sc-mode" aria-label="What the side chat may do"><option value="ask">Ask</option><option value="edit">Edit</option></select>
+        <textarea id="sc-input" rows="1" placeholder="Ask the side chat..." spellcheck="true"></textarea>
+        <button id="sc-go" class="send" type="submit" aria-label="Send" disabled></button>
+      </div>
+    </form>
+  </aside>
 </div>
 
 <div id="modal" hidden>

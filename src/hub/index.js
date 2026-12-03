@@ -107,7 +107,7 @@ function pushAccounts() {
   for (const a of list) { const s = sig(a.usage); if (!s) continue; const twin = list.find((b) => b !== a && b.engine === a.engine && sig(b.usage) === s && Math.abs(b.usage.at - a.usage.at) < 15 * 60000); if (twin) a.sameAs = twin.label; }
   send('accounts', { accounts: list });
 }
-function pushOrg() { send('org', { meta: prefs.meta, folders: prefs.folders, pinOrder: prefs.pinOrder, listOrder: prefs.listOrder || null, theme: prefs.theme, readAloud: !!prefs.readAloud, chrome: chromeOn(), sideWidth: prefs.sideWidth || 300, sideHidden: !!prefs.sideHidden }); }
+function pushOrg() { send('org', { meta: prefs.meta, folders: prefs.folders, pinOrder: prefs.pinOrder, listOrder: prefs.listOrder || null, theme: prefs.theme, readAloud: !!prefs.readAloud, chrome: chromeOn(), sideWidth: prefs.sideWidth || 300, sideHidden: !!prefs.sideHidden, sideChatWidth: prefs.sideChatWidth || 420 }); }
 let wasActive = new Set(); let lastPushed = '';
 function markRead(key) { if (prefs.unread && prefs.unread[key]) { delete prefs.unread[key]; savePrefs(); pushSessions(); } }
 function pushSessions() {
@@ -554,6 +554,7 @@ function organise(op) {
     if (i >= 0 && j >= 0 && j < prefs.folders.length) [prefs.folders[i], prefs.folders[j]] = [prefs.folders[j], prefs.folders[i]];
   } else if (op.kind === 'read-aloud') { prefs.readAloud = !!op.on; if (!op.on) voice.stopSpeaking();
   } else if (op.kind === 'chrome') { prefs.chrome = !!op.on;
+  } else if (op.kind === 'sidechat') { if (op.width) prefs.sideChatWidth = Math.max(320, Math.min(1600, Math.round(op.width))); // the side chat panel (Dec 3, 2026)
   } else if (op.kind === 'side') { if (op.width) prefs.sideWidth = Math.max(200, Math.min(640, Math.round(op.width))); if ('hidden' in op) prefs.sideHidden = !!op.hidden;
   } else if (op.kind === 'theme') { prefs.theme = ['dark', 'light', 'system'].includes(op.theme) ? op.theme : 'dark'; host.setTheme(prefs.theme); }
   savePrefs(); pushOrg();
