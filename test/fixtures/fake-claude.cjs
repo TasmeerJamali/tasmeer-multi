@@ -139,15 +139,18 @@ function step(text) {
   out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'tool_use', id: 'toolu_step', name: 'Bash', input: { command: 'sleep 1' } }] } });
   if (text.includes('[NOTICE-FIRST]')) queued.push(notice());
   if (text.includes('[NOTICE]')) setTimeout(() => queued.push(notice()), STEP_MS / 2);
+  // [HALT]: the messages that came in meanwhile are never taken (they stay queued until withdrawn): a run that waits
+  // for their turn must not wait forever
+  const halt = text.includes('[HALT]');
   stepTimer = setTimeout(() => {
     out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_step', content: 'done' }] } });
     stepping = false;
-    if (text.includes('[FAIL]')) { result('API Error: overloaded', true); setTimeout(answerQueued, 60); return; }
+    if (text.includes('[FAIL]')) { result('API Error: overloaded', true); if (!halt) setTimeout(answerQueued, 60); return; }
     const late = text.includes('[LATE]');
-    const now = late ? queued.filter((q) => q.text === NOTICE) : queued.slice();
+    const now = late || halt ? queued.filter((q) => q.text === NOTICE) : queued.slice();
     for (const q of now) { queued.splice(queued.indexOf(q), 1); echo(q.text); }
     say('STEP DONE' + now.filter((q) => q.text !== NOTICE).map((q) => ', ' + q.text).join('')); result('STEP DONE');
-    if (late) answerQueued();
+    if (late && !halt) answerQueued();
   }, STEP_MS);
 }
 // A message with priority "now" while a step runs (Claude Code 2.1.331, Dec 3, 2026): NOW_GRACE_MS later, if the step is
@@ -192,6 +195,8 @@ process.stdin.on('data', (d) => {
     else if (sub === 'cancel_async_message') { // withdraw a waiting message
       const i2 = queued.findIndex((q) => q.uuid && q.uuid === m.request.message_uuid); if (i2 >= 0) queued.splice(i2, 1);
       out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: i2 >= 0 } } });
+    } else if (sub === 'set_model' && m.request.model === 'refuse-me') { // a model Claude Code will not switch to
+      out({ type: 'control_response', response: { subtype: 'error', request_id: m.request_id, error: 'refuse-me needs usage-credits consent: run /model first' } });
     } else if (sub === 'set_model' || sub === 'set_permission_mode' || sub === 'apply_flag_settings') {
       out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: sub === 'set_model' ? { model: m.request.model } : sub === 'set_permission_mode' ? { mode: m.request.mode } : undefined } });
     } else if (m.type === 'control_response' && waitingAsk) { const f2 = waitingAsk; waitingAsk = null; f2(m.response); }

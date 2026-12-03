@@ -13,7 +13,7 @@ const history = require('../history');
 const voice = require('../voice');
 const agy = require('../agy');
 const mixed = require('../mixed');
-const { decideStart, changedKeys, queueNote, inPlaceChange } = require('../reuse');
+const { decideStart, changedKeys, queueNote, inPlaceNote, inPlaceChange } = require('../reuse');
 const { createProcs } = require('../procs');
 const P = createProcs(); // each live Claude process: its chat key, settings, background work (src/procs.js)
 const { createBrowsers } = require('../browsers/service'); // loads `ws` only when it starts: a missing package never stops the app
@@ -1022,14 +1022,24 @@ function startRun(key, prompt, opts = {}) {
   const prev = procs.get(prevKey); const pinfo = prev ? P.of(prev) : null;
   const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: p.effort || '', chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd) };
   let decision = decideStart({ canTake: !!(pinfo && prev.canTake && prev.canTake()), held: pinfo && pinfo.settings, want: settings, force: !!opts.force });
-  // Dec 3, 2026: a changed model, effort or mode is made in the live process itself (src/reuse.js inPlaceChange), and
-  // the message goes at once, while its helpers keep working.
-  const inPlace = decision === 'queue' ? inPlaceChange(pinfo.settings, settings) : null;
-  if (inPlace && prev.setLive && prev.setLive(inPlace)) { pinfo.settings = { ...settings }; decision = 'reuse'; }
   if (decision === 'queue') {
     P.block(key);
+    // Dec 3, 2026: a changed model, effort or mode is made in the live process itself (src/reuse.js inPlaceChange): the
+    // message waits only until Claude Code has taken the change, then goes into that process (pumpQueue) while its
+    // helpers keep working. A change Claude Code refuses leaves it waiting for the helpers, as before, and says so.
+    const changed = changedKeys(pinfo.settings, settings);
+    const inPlace = inPlaceChange(pinfo.settings, settings);
+    if (inPlace && prev.setLive && !pinfo.switching) {
+      const want = { ...settings }; const soon = inPlaceNote(changed);
+      pinfo.switching = Promise.resolve(prev.setLive(inPlace)).catch(() => false).then((ok) => {
+        pinfo.switching = null;
+        if (ok && procs.get(prevKey) === prev) { pinfo.settings = want; P.unblock(key); setTimeout(pumpQueue, 0); return; }
+        for (const it of queueOf(key)) if (it.note === soon) it.note = queueNote(changed);
+        savePrefs(); pushQueue(key);
+      });
+    }
     if (opts.id) return { error: 'busy' }; // a message already waiting: it stays where it is
-    const note = queueNote(changedKeys(pinfo.settings, settings));
+    const note = inPlace && pinfo.switching ? inPlaceNote(changed) : queueNote(changed);
     const q = enqueue(key, { prompt, by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note });
     return q.error ? { error: q.error } : { queued: true };
   }
@@ -1102,6 +1112,13 @@ function onRunEvent(entry, ev) {
   }
   if (ev.kind === 'ask-cancel') { askSlot(entry).claudeDone(ev.id); return; }
   if (ev.kind === 'done') { finishRun(entry, ev); return; }
+  if (ev.kind === 'handback') { // Claude Code never took these (the engine withdrew them): they go after this reply
+    const back = (ev.untaken || []).filter((t) => typeof t === 'string' && t.trim());
+    live.said = (live.said || []).filter((m) => m.taken || !back.includes(m.text));
+    if (entry.turn) for (const t of back) entry.turn.user = entry.turn.user.replace('\n\n(sent while it worked) ' + t, '');
+    if (back.length) requeueUnread(entry.key, back);
+    pushLive(entry.key); return;
+  }
   if (ev.kind === 'said') { // Claude took a message sent into this reply: that very message (the engine matched its echo)
     const said = live.said || []; const same = (t) => String(t || '').replace(/\r\n/g, '\n').trim() === String(ev.text || '').trim();
     const m = said.find((x) => !x.taken && same(x.text)) || said.find((x) => !x.taken); if (m) m.taken = true;
@@ -1209,6 +1226,14 @@ const agentLiveTimers = new Map();
 function agentLiveOf(info) { return P.liveOf(info.key).map((t) => ({ id: t.id, toolUseId: t.toolUseId || '', type: t.type || '', description: t.description || '', lastTool: t.lastTool || '', toolUses: t.toolUses || 0, tokens: t.tokens || 0, ms: t.ms || 0, status: t.status || '' })); }
 function pushAgentLive(info) { clearTimeout(agentLiveTimers.get(info)); agentLiveTimers.delete(info); send('agent-live', { key: info.key, tasks: agentLiveOf(info) }); }
 function pushAgentLiveSoon(info) { if (agentLiveTimers.has(info)) return; agentLiveTimers.set(info, setTimeout(() => pushAgentLive(info), 1000)); }
+// Messages sent into a reply that Claude never read (Dec 3, 2026): back to the front of the chat's queue, in their order,
+// to go next, as when they waited there. Saved at once: quitting stops every reply right before the app goes away.
+function requeueUnread(key, texts) {
+  const to = renamed.get(key) || key;
+  if (!prefs.queue) prefs.queue = {};
+  (prefs.queue[to] = prefs.queue[to] || []).unshift(...texts.map((t) => ({ id: newId(), at: Date.now(), by: 'you', prompt: t, from: null, hop: 0, reportBack: false, message: '' })));
+  savePrefsNow(); pushQueue(to);
+}
 function finishRun(entry, ev) {
   if (entry.done) return;
   entry.done = true;
@@ -1226,12 +1251,7 @@ function finishRun(entry, ev) {
   if (entry.slot) entry.slot.clearAll();
   live.ask = null;
   if (runs.get(key) === entry) runs.delete(key);
-  if (untaken.length) {
-    const to = renamed.get(key) || key;
-    if (!prefs.queue) prefs.queue = {};
-    (prefs.queue[to] = prefs.queue[to] || []).unshift(...untaken.map((t) => ({ id: newId(), at: Date.now(), by: 'you', prompt: t, from: null, hop: 0, reportBack: false, message: '' })));
-    savePrefs(); pushQueue(to);
-  }
+  if (untaken.length) requeueUnread(key, untaken);
   // The process stays alive between turns while it may still have helpers (or takes a follow-up): its bridge key,
   // MCP file and helpers stay until it exits (procEvent). Otherwise they end with the run, as before.
   if (entry.proc && entry.handle && entry.handle.canTake && entry.handle.canTake()) entry.keepToken = true;

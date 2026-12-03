@@ -308,8 +308,49 @@ function runOnce(root, { acct, chat, prompt }, on) {
   // A run that ends while a message sent into it was never read hands that message back (Dec 3, 2026): the app sends
   // it next instead of losing it. Claude Code is first told to drop its copy, so it is never answered twice.
   const handBack = () => { const l = sentHere.splice(0); return l.map((s) => s.raw); };
-  const withdraw = (uuid) => write({ type: 'control_request', request_id: 'withdraw-' + uuid, request: { subtype: 'cancel_async_message', message_uuid: uuid } });
-  const asked = new Map(); // request id -> what to do with Claude Code's answer (takeBack)
+  // Something this app asks Claude Code (a control request): resolves with its answer ({ error } when it refused), or
+  // null when none came within `ms` (a late answer still reaches `late`).
+  const asked = new Map(); // request id -> what to do with Claude Code's answer
+  let askN = 0;
+  const ask = (request, ms, late) => new Promise((resolve) => {
+    const rid = request.subtype + '-' + Date.now() + '-' + (++askN);
+    let done = false;
+    const timer = setTimeout(() => { done = true; if (!late) asked.delete(rid); resolve(null); }, ms);
+    asked.set(rid, (r) => {
+      const a = r && r.subtype === 'error' ? { error: r.error || 'refused' } : (r && r.response) || {};
+      if (late) late(a);
+      if (!done) { done = true; clearTimeout(timer); resolve(a); }
+    });
+    if (!write({ type: 'control_request', request_id: rid, request })) { clearTimeout(timer); asked.delete(rid); resolve(null); }
+  });
+  // A reply that waits for Claude Code to take a message sent into it (its turn ended, a next one should start by
+  // itself) must not wait forever (review, Dec 3, 2026: an echo that does not match, a withdrawal Claude Code answered
+  // late). With no sign of a next turn for TURN_GAP_MS, the run withdraws what Claude has not taken and ends, handing it
+  // back. A message Claude Code says it already took gets one more quiet spell to show up.
+  const TURN_GAP_MS = Number(process.env.TM_TURN_GAP_MS) || 20000;
+  let quiet = null; let lastEnd = null; let activity = 0;
+  const turnActive = () => { activity += 1; if (quiet) { clearTimeout(quiet); quiet = null; } }; // a next turn shows signs of life
+  const quietEnd = async () => {
+    quiet = null;
+    if (finished || stopping || !sentHere.length) return;
+    const waiting = sentHere.slice(); const seen = activity;
+    const answers = await Promise.all(waiting.map((s) => (s.uuid ? ask({ subtype: 'cancel_async_message', message_uuid: s.uuid }, 3000) : Promise.resolve(null))));
+    if (finished || stopping || activity !== seen) return; // stopped meanwhile, or a next turn began after all
+    const back = [];
+    waiting.forEach((s, i) => {
+      if (!sentHere.includes(s)) return; // taken meanwhile
+      if (answers[i] && answers[i].cancelled === false && !s.keptOnce) { s.keptOnce = true; return; } // it says it has it: wait once more
+      back.push(s); sentHere.splice(sentHere.indexOf(s), 1);
+    });
+    if (sentHere.length) { // one is still on its way into a turn: the others go back to the app's queue now
+      if (back.length) emit({ kind: 'handback', untaken: back.map((s) => s.raw) });
+      quiet = setTimeout(quietEnd, TURN_GAP_MS); return;
+    }
+    const end = lastEnd || {};
+    idle = !end.error;
+    finish({ error: end.error || null, cost: end.cost, untaken: back.map((s) => s.raw) });
+    if (end.error) endInput(); else if (!bg.length) startGrace();
+  };
   const taskEvent = (m) => {
     const ev = { kind: 'task', id: m.task_id };
     if (m.tool_use_id != null) ev.toolUseId = m.tool_use_id;
@@ -333,6 +374,9 @@ function runOnce(root, { acct, chat, prompt }, on) {
   // a step running, a step finished (it is thinking about the result). Before Nov 24, 2026 only the
   // start of a step was reported, so "is working" kept showing a finished step, or nothing at all.
   const handleClaude = (m) => {
+    // a next turn of the main conversation is on its way (quietEnd waits for one)
+    if ((m.type === 'system' && m.subtype === 'init') || (m.type === 'user' && m.isReplay) || m.type === 'control_request'
+      || ((m.type === 'assistant' || m.type === 'stream_event') && !m.parent_tool_use_id)) turnActive();
     if (m.type === 'system' && m.subtype === 'init') {
       emit({ kind: 'session', id: m.session_id });
       if (idle) { // a turn Claude started by itself (a helper's notice): init only ever comes for the main conversation
@@ -381,16 +425,20 @@ function runOnce(root, { acct, chat, prompt }, on) {
     } else if (m.type === 'control_cancel_request') {
       emit({ kind: 'ask-cancel', id: m.request_id });
     } else if (m.type === 'result') {
-      // a message sent late is answered next, in this same run; so is one Claude was asked to read now (its step was
-      // stopped: that turn ends with error_during_execution, and the message opens the next one by itself)
-      if (sentHere.length && (!m.is_error || readingNow)) { readingNow = false; emit({ kind: 'turn-end' }); return; }
+      // A message sent late is answered next, in this same run: Claude Code takes it as its next turn by itself, after a
+      // turn that ended, a step stopped for it (Read it now: error_during_execution) or a turn that failed. The run waits
+      // for that turn; with no sign of one for TURN_GAP_MS it hands the message back (quietEnd).
+      if (sentHere.length && !stopping) {
+        readingNow = false; lastEnd = { error: m.is_error ? (m.result || m.subtype) : null, cost: m.total_cost_usd };
+        emit({ kind: 'turn-end' });
+        if (quiet) clearTimeout(quiet);
+        quiet = setTimeout(quietEnd, TURN_GAP_MS);
+        return;
+      }
       readingNow = false;
-      // the turn failed while messages still wait: Claude Code drops them and the run hands them back (sent next)
-      let untaken = null;
-      if (m.is_error && sentHere.length && !stopping) { for (const s of sentHere) if (s.uuid) withdraw(s.uuid); untaken = handBack(); }
       const keepOpen = !m.is_error && !stopping; // keep input open: helpers may still work, or a follow-up may come
       idle = keepOpen; // set before `done` goes out, so the app sees canTake() when it handles the end of the turn
-      finish({ error: m.is_error ? (m.result || m.subtype) : null, cost: m.total_cost_usd, ...(untaken ? { untaken } : {}) });
+      finish({ error: m.is_error ? (m.result || m.subtype) : null, cost: m.total_cost_usd });
       if (!keepOpen) endInput(); // the turn failed or was stopped: closing input lets Claude Code exit
       else if (!bg.length) startGrace();
     }
@@ -416,8 +464,8 @@ function runOnce(root, { acct, chat, prompt }, on) {
   child.stderr.on('data', (d) => { errText += d.toString('utf8'); if (errText.length > 4000) errText = errText.slice(-4000); });
   child.on('error', (e) => finish({ error: `Could not start ${exe}: ${e.message}` }));
   child.on('close', (code) => {
-    clearTimeout(graceTimer); idle = false;
-    for (const f of asked.values()) f({}); asked.clear(); // nobody answers any more
+    clearTimeout(graceTimer); clearTimeout(quiet); quiet = null; idle = false;
+    for (const f of [...asked.values()]) f({ subtype: 'error', error: 'Claude Code ended' }); asked.clear(); // nobody answers any more
     const untaken = sentHere.length ? handBack() : null; // the process ended before Claude read them
     finish({ ...(code ? { error: lastLines(errText) || `${exe} stopped (code ${code}).` } : {}), ...(untaken ? { untaken } : {}) });
     if (twoWay) emit({ kind: 'exit', code });
@@ -451,28 +499,25 @@ function runOnce(root, { acct, chat, prompt }, on) {
     } : undefined,
     // "Take back" (Claude only): withdraw a message Claude has not read yet. Resolves true when Claude Code dropped it,
     // false when Claude already has it (or the process is gone).
-    takeBack: twoWay ? (uuid) => new Promise((resolve) => {
-      const i = sentHere.findIndex((s) => s.uuid === uuid);
-      if (i < 0 || finished || !changeable()) { resolve(false); return; }
-      const rid = 'take-back-' + uuid;
-      const timer = setTimeout(() => { asked.delete(rid); resolve(false); }, 4000);
-      asked.set(rid, (r) => {
-        clearTimeout(timer);
-        const ok = !!(r && r.response && r.response.cancelled === true);
-        if (ok) { const j = sentHere.findIndex((s) => s.uuid === uuid); if (j >= 0) sentHere.splice(j, 1); }
-        resolve(ok);
-      });
-      if (!write({ type: 'control_request', request_id: rid, request: { subtype: 'cancel_async_message', message_uuid: uuid } })) { clearTimeout(timer); asked.delete(rid); resolve(false); }
-    }) : undefined,
+    takeBack: twoWay ? (uuid) => {
+      const s = sentHere.find((x) => x.uuid === uuid);
+      if (!s || finished || !changeable()) return Promise.resolve(false);
+      // dropped, even when Claude Code says so late: out of this run, which then no longer waits for it (quietEnd)
+      const drop = (a) => { if (a && a.cancelled === true) { const j = sentHere.indexOf(s); if (j >= 0) sentHere.splice(j, 1); } };
+      return ask({ subtype: 'cancel_async_message', message_uuid: uuid }, 10000, drop).then((a) => !!(a && a.cancelled === true));
+    } : undefined,
     // Claude only: change the model, effort or mode of this process in place, between turns (a process kept alive for
-    // its helpers): Claude Code takes them before the next message (tested Dec 3, 2026). False while a turn runs.
+    // its helpers): Claude Code takes them before the next message (tested Dec 3, 2026). Resolves true only when Claude
+    // Code took every change (review, Dec 3: one it refuses, such as a model that needs usage-credits consent, must not
+    // pass for made); false while a turn runs.
     setLive: twoWay ? (c = {}) => {
-      if (!(changeable() && idle && child.stdin.writable)) return false;
+      if (!(changeable() && idle && child.stdin.writable)) return Promise.resolve(false);
       const asks = [];
       if (c.model) asks.push({ subtype: 'set_model', model: c.model });
       if (c.effort) asks.push({ subtype: 'apply_flag_settings', settings: { effortLevel: c.effort } });
-      if (c.mode) { const pm = (MODES.claude[c.mode] || [])[1]; if (!pm) return false; asks.push({ subtype: 'set_permission_mode', mode: pm }); }
-      return asks.every((request, i) => write({ type: 'control_request', request_id: 'set-' + Date.now() + '-' + i, request }));
+      if (c.mode) { const pm = (MODES.claude[c.mode] || [])[1]; if (!pm) return Promise.resolve(false); asks.push({ subtype: 'set_permission_mode', mode: pm }); }
+      if (!asks.length) return Promise.resolve(true);
+      return Promise.all(asks.map((request) => ask(request, 5000))).then((answers) => answers.every((a, i) => a && !a.error && (asks[i].subtype !== 'set_permission_mode' || !a.mode || a.mode === asks[i].mode)));
     } : undefined,
     // Claude only: can the next message go into this live process (input open, waiting between turns)?
     canTake: () => twoWay && child.exitCode === null && child.signalCode === null && !inputEnded && idle && child.stdin.writable,
@@ -488,7 +533,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     rebind: (on2) => { emit = on2; },
     bgTasks: () => bg.slice(),
     stop() {
-      stopping = true; idle = false; clearTimeout(graceTimer);
+      stopping = true; idle = false; clearTimeout(graceTimer); clearTimeout(quiet); quiet = null;
       // Messages sent into the reply that Claude has not read: Claude Code drops them with the interrupt (cancel_queued)
       // and the run hands them back, so the app sends them next, as it did when they waited in its own queue.
       const untaken = sentHere.length ? handBack() : null;

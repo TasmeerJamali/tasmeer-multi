@@ -18,11 +18,17 @@ function sameSettings(a, b) {
   return !changedKeys(a, b).length;
 }
 const WORDS = { accountId: 'the account', mode: 'the mode', model: 'the model', effort: 'the effort', chrome: 'the browser tools', browserTools: 'the browser tools', cwd: 'the folder' };
+const listOf = (changed) => {
+  const what = [...new Set(changed.map((k) => WORDS[k] || k))];
+  return what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'the settings';
+};
 // Why a message waits, in the queue row.
 function queueNote(changed) {
-  const what = [...new Set(changed.map((k) => WORDS[k] || k))];
-  const list = what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'the settings';
-  return `Waits for the helpers to finish (you changed ${list}). Send now stops them.`;
+  return `Waits for the helpers to finish (you changed ${listOf(changed)}). Send now stops them.`;
+}
+// ...or, while the change is being made in the live process (inPlaceChange), until Claude Code has taken it.
+function inPlaceNote(changed) {
+  return `Changing ${listOf(changed)} in the process its helpers run in. It goes in a moment.`;
 }
 // -> 'reuse' | 'queue' | 'new'
 function decideStart({ canTake, held, want, force }) {
@@ -47,4 +53,4 @@ function inPlaceChange(held, want) {
   }
   return c;
 }
-module.exports = { decideStart, sameSettings, changedKeys, queueNote, inPlaceChange, normCwd, KEYS };
+module.exports = { decideStart, sameSettings, changedKeys, queueNote, inPlaceNote, inPlaceChange, normCwd, KEYS };

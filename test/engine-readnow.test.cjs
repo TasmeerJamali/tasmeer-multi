@@ -122,17 +122,41 @@ test('Stop with a message waiting: Claude Code drops it, and the run hands it ba
   assert.deepEqual(r.done().untaken, ['later please']);
 });
 
-test('An error while a message waits: the message is withdrawn and handed back, never answered by the dying run', async () => {
+// Review, Dec 3: withdrawing the message right after a failed turn could race Claude Code taking it as its next turn
+// (answered by the process AND sent again by the app). Now the run waits for that next turn, as after any turn.
+test('An error while a message waits: Claude Code takes it next, in the same run, and it is answered once', async () => {
   const keep = process.env.TM_FAKE_STEP_MS; process.env.TM_FAKE_STEP_MS = '600';
   try {
     const r = start('[STEP][FAIL] a step that ends in an error', (rr) => rr.h.say('then do this'));
     await until(() => r.has('done'));
+    assert.equal(r.events.filter((e) => e.kind === 'text' && !e.partial && /ANSWER then do this/.test(e.text)).length, 1, 'answered once (its finished words)');
+    assert.deepEqual(r.done().untaken || [], []);
+    assert.ok(!r.inbox().some((m) => m.type === 'control_request' && m.request.subtype === 'cancel_async_message'), 'nothing withdrawn');
+  } finally { process.env.TM_FAKE_STEP_MS = keep; }
+});
+
+// Review, Dec 3: a run that waits for a message Claude Code never takes (an echo that does not match, a late withdrawal)
+// stayed "working" forever. After a quiet spell (TM_TURN_GAP_MS, 20 s in use) it withdraws the message and hands it back.
+test('A message Claude Code never takes: after a quiet spell the run ends and hands it back, withdrawn first', async () => {
+  const keep = [process.env.TM_FAKE_STEP_MS, process.env.TM_TURN_GAP_MS]; process.env.TM_FAKE_STEP_MS = '400'; process.env.TM_TURN_GAP_MS = '500';
+  try {
+    const r = start('[STEP][HALT] a step', (rr) => rr.h.say('lost in the echo'));
+    await until(() => r.has('done'), 5000);
+    assert.ok(!r.done().error, 'no error: ' + r.done().error);
+    assert.deepEqual(r.done().untaken, ['lost in the echo']);
+    assert.ok(r.inbox().some((m) => m.type === 'control_request' && m.request.subtype === 'cancel_async_message'), 'withdrawn from Claude Code first');
+    assert.ok(!answered(r, 'lost in the echo'));
+  } finally { [process.env.TM_FAKE_STEP_MS, process.env.TM_TURN_GAP_MS] = keep; }
+});
+
+test('The same after a failed turn: its error shows and the message is handed back', async () => {
+  const keep = [process.env.TM_FAKE_STEP_MS, process.env.TM_TURN_GAP_MS]; process.env.TM_FAKE_STEP_MS = '400'; process.env.TM_TURN_GAP_MS = '500';
+  try {
+    const r = start('[STEP][FAIL][HALT] a step that fails', (rr) => rr.h.say('then do this'));
+    await until(() => r.has('done'), 5000);
     assert.match(String(r.done().error), /overloaded/);
     assert.deepEqual(r.done().untaken, ['then do this']);
-    await until(() => r.inbox().some((m) => m.type === 'control_request' && m.request.subtype === 'cancel_async_message'));
-    await sleep(300);
-    assert.ok(!answered(r, 'then do this'), 'the run that failed did not answer it');
-  } finally { process.env.TM_FAKE_STEP_MS = keep; }
+  } finally { [process.env.TM_FAKE_STEP_MS, process.env.TM_TURN_GAP_MS] = keep; }
 });
 
 test('A run that ends with every message read hands nothing back', async () => {
@@ -151,7 +175,7 @@ test('setLive changes the model, effort and mode of an idle process in place, be
     const r = start('[BG] start a helper');
     await until(() => r.has('done'));
     assert.equal(r.h.canTake(), true, 'idle between turns while its helper works');
-    assert.equal(r.h.setLive({ model: 'sonnet', effort: 'low', mode: 'ask' }), true);
+    assert.equal(await r.h.setLive({ model: 'sonnet', effort: 'low', mode: 'ask' }), true, 'true once Claude Code took all three');
     await until(() => r.inbox().filter((m) => m.type === 'control_request').length === 3);
     const asks = r.inbox().filter((m) => m.type === 'control_request').map((m) => m.request);
     assert.deepEqual(asks, [{ subtype: 'set_model', model: 'sonnet' }, { subtype: 'apply_flag_settings', settings: { effortLevel: 'low' } }, { subtype: 'set_permission_mode', mode: 'default' }]);
@@ -164,10 +188,22 @@ test('setLive changes the model, effort and mode of an idle process in place, be
 
 test('setLive refuses while a reply runs (Claude Code takes a model change only between turns)', async () => {
   let ok = null;
-  const r = start('[STEP] a long step', (rr) => { ok = rr.h.setLive({ model: 'sonnet' }); });
+  const r = start('[STEP] a long step', async (rr) => { ok = await rr.h.setLive({ model: 'sonnet' }); });
   await until(() => ok !== null);
   assert.equal(ok, false);
   r.h.stop();
+});
+
+// Review, Dec 3: a change Claude Code refuses (a model that needs usage-credits consent) was taken as made: the chat then
+// ran on the old model while the window showed the new one.
+test('setLive is false when Claude Code refuses a change', async () => {
+  const keep = process.env.TM_FAKE_STEP_MS; process.env.TM_FAKE_STEP_MS = '400';
+  try {
+    const r = start('[BG] start a helper');
+    await until(() => r.has('done'));
+    assert.equal(await r.h.setLive({ model: 'refuse-me', effort: 'low' }), false);
+    r.h.stop();
+  } finally { process.env.TM_FAKE_STEP_MS = keep; }
 });
 
 // Its helpers never see the user's messages: the note every Claude run gets (src/mcp/run-note.txt) said the app's chat

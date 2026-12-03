@@ -72,3 +72,8 @@ test('a switch to full access, or back to the default model or effort, waits as 
   assert.equal(inPlaceChange({ ...S, model: 'sonnet' }, S), null, 'no model picked: no name to switch to');
   assert.equal(inPlaceChange({ ...S, effort: 'high' }, S), null);
 });
+const { inPlaceNote } = require('../src/reuse.js');
+test('while a change is made in place, the waiting message says what is changing and that it goes in a moment', () => {
+  assert.equal(inPlaceNote(['model', 'effort']), 'Changing the model and the effort in the process its helpers run in. It goes in a moment.');
+  assert.equal(inPlaceNote(['mode']), 'Changing the mode in the process its helpers run in. It goes in a moment.');
+});
