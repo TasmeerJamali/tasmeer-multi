@@ -129,3 +129,45 @@ test('no plan-limit check for a key account: each would be a paid call to the pe
 test('a key account has no sign-in email; it reads as its provider and model', () => {
   assert.equal(engine.accountEmail(tmp, account(OR_CLAUDE)), '');
 });
+
+// ---------- review fixes (Dec 5, 2026) ----------
+test('a model that is not a plain name never reaches the command line, for any account (the default is used instead)', async () => {
+  const acct = account(OR_CLAUDE);
+  const a = await runOnce(acct, { model: 'x & calc' });
+  assert.equal(a.seen.argv[a.seen.argv.indexOf('--model') + 1], 'google/gemini-3-pro');
+  assert.ok(!a.seen.argv.join(' ').includes('calc'));
+  const b = await runOnce(account(OR_CODEX), { model: '--dangerously-bypass-approvals-and-sandbox' });
+  assert.equal(b.seen.argv[b.seen.argv.indexOf('-m') + 1], 'openai/gpt-5');
+});
+
+// Claude Code puts settings.json's "env" above the environment it is started with (tested Dec 5, 2026, Claude Code 2.1.331:
+// a request meant for service A went to the B named in settings.json). The main login's settings.json was shared into
+// every extra account, so a service, model or key helper set there would have taken over a key account.
+test('a Claude key account gets the main settings without what picks the service, key or model; the main file is untouched', async () => {
+  const mainFile = path.join(home, '.claude', 'settings.json');
+  const main = { model: 'opus', apiKeyHelper: 'print-my-key', hooks: { Stop: [] }, permissions: { allow: ['Read'] }, env: { ANTHROPIC_BASE_URL: 'https://elsewhere.example', ANTHROPIC_MODEL: 'x', CLAUDE_CODE_USE_BEDROCK: '1', MY_VAR: 'kept' } };
+  fs.writeFileSync(mainFile, JSON.stringify(main));
+  try {
+    const acct = account(OR_CLAUDE);
+    await runOnce(acct);
+    const f = path.join(engine.accountDir(tmp, acct), 'settings.json');
+    const s = JSON.parse(fs.readFileSync(f, 'utf8'));
+    assert.deepEqual(s, { hooks: { Stop: [] }, permissions: { allow: ['Read'] }, env: { MY_VAR: 'kept' } });
+    assert.notEqual(fs.statSync(f).ino, fs.statSync(mainFile).ino, 'its own file, not a link to the main one');
+    assert.deepEqual(JSON.parse(fs.readFileSync(mainFile, 'utf8')), main, 'the main settings are untouched');
+  } finally { fs.unlinkSync(mainFile); }
+});
+
+test('a Codex key account does not retry another model when its service refuses one (each try would be paid)', async () => {
+  process.env.FAKE_CODEX_EXEC_REFUSE = '1';
+  try {
+    const acct = account(OR_CODEX);
+    const argvFile = path.join(tmp, 'argv-refuse.jsonl'); process.env.TM_FAKE_ARGV_FILE = argvFile;
+    const events = [];
+    engine.run(tmp, { acct, chat: { cwd: tmp, mode: 'edit', ephemeral: true }, prompt: 'hi' }, (e) => events.push(e));
+    await until(() => events.some((e) => e.kind === 'done'));
+    await sleep(400);
+    assert.equal(fs.readFileSync(argvFile, 'utf8').trim().split('\n').length, 1, 'one try');
+    assert.match(String(events.find((e) => e.kind === 'done').error), /model/i);
+  } finally { delete process.env.FAKE_CODEX_EXEC_REFUSE; }
+});

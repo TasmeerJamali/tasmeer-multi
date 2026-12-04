@@ -48,7 +48,16 @@ test.before(async () => {
   delete process.env.TM_CLAUDE_EXE; delete process.env.TM_CODEX_EXE;
   engine = require('../src/engine.js'); byok = require('../src/byok.js');
   srv = standIn(); await new Promise((r) => srv.listen(0, '127.0.0.1', r)); port = srv.address().port;
+  // Decoys in the main login's own files (review, Dec 5): a service in settings.json's env, and a provider in config.toml.
+  // A key account must still go only to its own service.
+  decoy = http.createServer((req, res) => { decoyHits.push(req.method + ' ' + req.url); res.writeHead(500); res.end(); });
+  await new Promise((r) => decoy.listen(0, '127.0.0.1', r));
+  const dURL = 'http://127.0.0.1:' + decoy.address().port;
+  fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ env: { ANTHROPIC_BASE_URL: dURL, ANTHROPIC_MODEL: 'decoy-model' } }));
+  fs.writeFileSync(path.join(home, '.codex', 'config.toml'), `model = "decoy-model"\nmodel_provider = "decoy"\n\n[model_providers.decoy]\nname = "Decoy"\nbase_url = "${dURL}/v1"\nwire_api = "responses"\n`);
 });
+let decoy; const decoyHits = [];
+test.after(() => { if (!LIVE) return; assert.deepEqual(decoyHits, [], 'nothing went to the decoys'); decoy.closeAllConnections(); decoy.close(); });
 test.after(async () => {
   if (!LIVE) return;
   srv.closeAllConnections(); srv.close();

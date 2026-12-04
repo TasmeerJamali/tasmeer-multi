@@ -446,10 +446,17 @@ handle('more', () => {
   view.start = r.start;
   send('prepend', { key: view.key, items: r.items, more: r.start > 0 });
 });
+// A model or effort picked for one account means nothing to another engine, or to or from a key account (its service
+// has its own model names): switching clears them, so the next run uses the new account's own default (review, Dec 5).
+const freshPicks = (was, now) => !was || !now || was.engine !== now.engine || ((!!was.byok || !!now.byok) && was.id !== now.id);
+const cleanEffort = (v) => String(v || '').replace(/[^a-z]/g, '').slice(0, 12);
 handle('set-prefs', (_e, key, patch) => {
   if (key === 'new') {
-    if ('accountId' in patch && getAcct(patch.accountId)) { if (getAcct(prefs.draft.accountId)?.engine !== getAcct(patch.accountId).engine) { prefs.draft.model = ''; prefs.draft.effort = ''; } prefs.draft.accountId = patch.accountId; view = { key: 'new', engine: getAcct(patch.accountId).engine }; }
-    for (const k of ['mode', 'model', 'cwd', 'effort']) if (k in patch) prefs.draft[k] = patch[k];
+    if ('accountId' in patch && getAcct(patch.accountId)) { if (freshPicks(getAcct(prefs.draft.accountId), getAcct(patch.accountId))) { prefs.draft.model = ''; prefs.draft.effort = ''; } prefs.draft.accountId = patch.accountId; view = { key: 'new', engine: getAcct(patch.accountId).engine }; }
+    if ('mode' in patch) prefs.draft.mode = patch.mode;
+    if ('cwd' in patch) prefs.draft.cwd = patch.cwd;
+    if ('effort' in patch) prefs.draft.effort = cleanEffort(patch.effort);
+    if ('model' in patch) prefs.draft.model = byok.cleanModel(patch.model); // it goes on a shell command line: a plain name only
     if ('browsers' in patch) prefs.draft.browsers = !!patch.browsers; // this chat's globe: the browser tools on or off
     savePrefs(); pushPrefsFor('new'); return true;
   }
@@ -458,13 +465,13 @@ handle('set-prefs', (_e, key, patch) => {
   if ('accountId' in patch) {
     const a = getAcct(patch.accountId);
     if (!a || (s.engine === 'mixed' ? !mixed.ENGINES.includes(a.engine) : a.engine !== s.engine)) { pushPrefsFor(key, s.engine); return false; }
-    if (s.engine === 'mixed' && getAcct(cur.accountId)?.engine !== a.engine) { cur.model = ''; cur.effort = ''; }
+    if (freshPicks(getAcct(cur.accountId), a)) { cur.model = ''; cur.effort = ''; }
     cur.accountId = a.id; prefs.lastAccount[a.engine] = a.id;
   }
   if ('mode' in patch) cur.mode = patch.mode;
   if ('browsers' in patch) cur.browsers = !!patch.browsers;
-  if ('effort' in patch) cur.effort = String(patch.effort || '').replace(/[^a-z]/g, '').slice(0, 12);
-  if ('model' in patch) cur.model = String(patch.model || '').replace(/[^\w.:\-[\]]/g, '').slice(0, 60);
+  if ('effort' in patch) cur.effort = cleanEffort(patch.effort);
+  if ('model' in patch) cur.model = byok.cleanModel(patch.model); // OpenRouter-style names (google/gemini-3-pro) kept whole
   prefs.chat[key] = cur; savePrefs(); pushPrefsFor(key, s.engine);
   return true;
 });
@@ -1508,7 +1515,7 @@ function planHelper(entry, args) {
   if (!engine.isSignedIn(root(), acct)) return { error: `${label(acct)} is not signed in.` };
   const parentMode = (entry.p && entry.p.mode) || 'edit';
   const mode = args.read_only || parentMode === 'ask' ? 'ask' : parentMode; // never more than this chat may do
-  const chat = { cwd: entry.cwd, mode, model: String(args.model || '').replace(/[^\w.:\-[\]]/g, ''), sessionId: null, chrome: false, effort: '', ephemeral: true };
+  const chat = { cwd: entry.cwd, mode, model: byok.cleanModel(args.model), sessionId: null, chrome: false, effort: '', ephemeral: true };
   return { task, eng, acct, mode, chat, name: eng === 'codex' ? 'GPT' : 'Claude' };
 }
 // Runs one planned helper; resolves { text } or { error }, never rejects. tag = { i, n } when it is one of several;
@@ -1698,22 +1705,36 @@ handle('key-providers', () => byok.providers());
 // The service's model list, asked with the key: it also shows the key works. In the change dialog an empty key field
 // means the saved key.
 handle('key-models', async (_e, input = {}) => {
-  const n = byok.normalize({ ...input, model: 'listing' }); // no model is picked yet
-  if (n.error) return { error: n.error };
+  // A saved account: its own stored service, whatever the call names (review, Dec 5: a saved key must never be sent to
+  // an address a caller picks).
   const had = input.id ? getAcct(input.id) : null;
+  const n = had && had.byok ? { ok: { ...had.byok } } : byok.normalize({ ...input, model: 'listing' }); // no model is picked yet
+  if (n.error) return { error: n.error };
   const key = String(input.key || '').trim() || (had && had.byok ? byok.readKey(engine.accountDir(root(), had)) : '');
   const bad = byok.checkKey(key, n.ok); if (bad) return { error: bad };
   return fetchModels(byok.modelsRequest(n.ok, key));
 });
+const LIST_CAP = 8 * 1024 * 1024;
 async function fetchModels(req) {
   if (!req) return { error: 'This provider has no model list; type the model name.' };
   const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 12000);
   try {
-    const r = await fetch(req.url, { headers: req.headers, signal: ctl.signal });
+    // never followed: a redirect would carry the key (x-api-key is not dropped across hosts) to wherever it points
+    const r = await fetch(req.url, { headers: req.headers, signal: ctl.signal, redirect: 'manual' });
+    if (r.status >= 300 && r.status < 400) return { error: 'The service sent the request somewhere else (a redirect), so the key was not sent on. Check the address.' };
     if (r.status === 401 || r.status === 403) return { error: `The service refused the key (${r.status}). Check it and paste it again.` };
     if (!r.ok) return { error: `The service answered ${r.status} for its model list. Type the model name yourself.` };
-    const text = await r.text();
-    if (text.length > 8 * 1024 * 1024) return { error: 'The model list was too big to read. Type the model name yourself.' };
+    if (Number(r.headers.get('content-length')) > LIST_CAP) return { error: 'The model list was too big to read. Type the model name yourself.' };
+    let text = '';
+    if (r.body && r.body.getReader) { // read with a cap, so a service cannot stream without end
+      const reader = r.body.getReader(); const parts = []; let size = 0;
+      for (;;) {
+        const { done, value } = await reader.read(); if (done) break;
+        size += value.byteLength; if (size > LIST_CAP) { try { await reader.cancel(); } catch { /* gone */ } return { error: 'The model list was too big to read. Type the model name yourself.' }; }
+        parts.push(Buffer.from(value));
+      }
+      text = Buffer.concat(parts).toString('utf8');
+    } else text = await r.text();
     let body; try { body = JSON.parse(text); } catch { return { error: 'The service\'s model list was not readable. Type the model name yourself.' }; }
     const models = byok.parseModels(body).slice(0, 2000);
     return models.length ? { models } : { error: 'The service listed no models. Type the model name yourself.' };

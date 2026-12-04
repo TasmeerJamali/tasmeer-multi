@@ -52,7 +52,9 @@ API key, with any model"). It works like any other account: same chats, side cha
 "List models" asks the service with your key, which also shows the key works. The key stays in that account's own
 folder on the computer that runs the agent: it is handed to Claude Code or Codex in their environment, never put
 on a command line, never sent to the window or a phone, and left out of exports. Usage is billed by your
-provider, so these accounts show their model instead of plan limits.
+provider, so these accounts show their model instead of plan limits. As with any API key you give Claude Code,
+programs it runs for you (its shell, MCP servers) can read the key from their environment; Codex keeps variables
+named like keys out of its shell.
 
 ### Claude orchestrates, GPT helpers work side by side
 

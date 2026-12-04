@@ -37,7 +37,10 @@ function checkUrl(u) {
   return null;
 }
 const isLocal = (u) => { try { return LOCAL.has(new URL(u).hostname); } catch { return false; } };
-const MODEL_OK = /^[A-Za-z0-9._:\/@+-]{1,120}$/;
+// A model name goes onto a shell command line (--model, -m) for every account: plain characters only, starting with a
+// letter or digit (never a "-" a CLI would read as a flag), with a Claude-style "[1m]" suffix allowed (review, Dec 5).
+const MODEL_OK = /^[A-Za-z0-9][A-Za-z0-9._:\/@+-]{0,119}(\[[A-Za-z0-9]{1,8}\])?$/;
+const cleanModel = (m) => { const s = String(m == null ? '' : m).trim(); return MODEL_OK.test(s) ? s : ''; };
 
 // What the person filled in -> { ok: { provider, engine, baseUrl, model, name } } or { error }. The key is checked apart.
 function normalize(input = {}) {
@@ -118,4 +121,4 @@ function labelOf(byok, name) {
   return `${p ? p.short : 'API key'}, ${byok.model}`;
 }
 
-module.exports = { providers, normalize, checkKey, keyFile, saveKey, readKey, ready, env, codexConfig, modelsRequest, parseModels, labelOf, byId };
+module.exports = { providers, normalize, cleanModel, checkKey, keyFile, saveKey, readKey, ready, env, codexConfig, modelsRequest, parseModels, labelOf, byId };

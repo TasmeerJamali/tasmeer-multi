@@ -188,3 +188,59 @@ test('its menu offers changing the key or model and removing it; removing delete
   assert.equal(got.fileGone, true);
   assert.equal(got.signIns, 0);
 });
+
+// ---------- review fixes (Dec 5, 2026) ----------
+test('the saved key goes only to its own account\'s service, whatever address the call names', () => {
+  const got = inChild(`
+    const other = []; const decoy = http.createServer((req, res) => { other.push(req.headers.authorization || ''); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"x"}]}'); });
+    await new Promise((r) => decoy.listen(0, '127.0.0.1', r));
+    const { id } = await hub.handlers['add-key-account'](null, { provider: 'openai-compatible', baseUrl: BASE, key: KEY, model: 'local-model-a' });
+    const r = await hub.handlers['key-models'](null, { id, provider: 'openai-compatible', baseUrl: 'http://127.0.0.1:' + decoy.address().port + '/v1', key: '' });
+    decoy.closeAllConnections(); decoy.close();
+    return { r, decoySaw: other.length, ownSaw: seen.filter((s) => s.auth === 'Bearer ' + KEY).length };`);
+  assert.deepEqual(got.r, { models: ['local-model-a', 'local-model-b'] }, 'its own service answered');
+  assert.equal(got.decoySaw, 0, 'the other address never got a request');
+  assert.equal(got.ownSaw, 1);
+});
+
+test('a redirect is not followed with the key: the list stops there and says why', () => {
+  const got = inChild(`
+    const other = []; const far = http.createServer((req, res) => { other.push(req.headers['x-api-key'] || req.headers.authorization || ''); res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"x"}]}'); });
+    await new Promise((r) => far.listen(0, '127.0.0.1', r));
+    const hop = http.createServer((req, res) => { res.writeHead(307, { location: 'http://127.0.0.1:' + far.address().port + '/v1/models' }); res.end(); });
+    await new Promise((r) => hop.listen(0, '127.0.0.1', r));
+    const r = await hub.handlers['key-models'](null, { provider: 'anthropic-compatible', baseUrl: 'http://127.0.0.1:' + hop.address().port, key: KEY });
+    for (const s of [far, hop]) { s.closeAllConnections(); s.close(); }
+    return { r, farSaw: other.length };`);
+  assert.match(got.r.error, /redirect/i);
+  assert.equal(got.farSaw, 0, 'the key never reached the address it pointed to');
+});
+
+const CHAT = 'claude:0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+test('model picks keep OpenRouter-style names; a name that is not plain is dropped, for a new chat too', () => {
+  const got = inChild(`
+    await hub.handlers['set-prefs'](null, ${JSON.stringify(CHAT)}, { model: 'google/gemini-3-pro' });
+    const a = ev('chat-prefs').filter((d) => d.key === ${JSON.stringify(CHAT)}).pop();
+    await hub.handlers['set-prefs'](null, 'new', { model: 'x & calc', effort: 'high; rm' });
+    const b = ev('chat-prefs').filter((d) => d.key === 'new').pop();
+    return { kept: a && a.model, newModel: b && b.model, newEffort: b && b.effort };`);
+  assert.equal(got.kept, 'google/gemini-3-pro');
+  assert.equal(got.newModel, '');
+  assert.equal(got.newEffort, 'highrm');
+});
+
+test('switching a chat to or from a key account clears the model and effort picked for the other one', () => {
+  const got = inChild(`
+    const { id } = await hub.handlers['add-key-account'](null, { provider: 'openrouter', key: KEY, model: 'google/gemini-3-pro' });
+    const K = ${JSON.stringify(CHAT)}; const last = () => ev('chat-prefs').filter((d) => d.key === K).pop();
+    await hub.handlers['set-prefs'](null, K, { model: 'claude-opus-5-5', effort: 'max' });
+    await hub.handlers['set-prefs'](null, K, { accountId: id }); const toKey = last();
+    await hub.handlers['set-prefs'](null, K, { model: 'x-ai/grok-4' });
+    await hub.handlers['set-prefs'](null, K, { accountId: 'main-claude' }); const back = last();
+    await hub.handlers['set-prefs'](null, 'new', { model: 'claude-opus-5-5' });
+    await hub.handlers['set-prefs'](null, 'new', { accountId: id }); const fresh = ev('chat-prefs').filter((d) => d.key === 'new').pop();
+    return { toKey: [toKey.model, toKey.effort], back: [back.model, back.effort], fresh: fresh.model };`);
+  assert.deepEqual(got.toKey, ['', '']);
+  assert.deepEqual(got.back, ['', '']);
+  assert.equal(got.fresh, '');
+});

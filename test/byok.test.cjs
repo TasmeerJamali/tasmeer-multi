@@ -124,3 +124,13 @@ test('how a key account reads in the window: its name, else the provider and mod
   assert.equal(byok.labelOf({ provider: 'openrouter', model: 'google/gemini-3-pro' }, ''), 'OpenRouter, google/gemini-3-pro');
   assert.equal(byok.labelOf({ provider: 'openrouter', model: 'x' }, 'Mine'), 'Mine');
 });
+
+// Review, Dec 5: a model name reaches a shell command line (--model, -m), for every account, not only key accounts.
+// One rule for all of them: plain characters, starting with a letter or digit (never a "-" a CLI would read as a flag),
+// with Claude's "[1m]" kind of suffix allowed.
+test('cleanModel: plain model names pass as they are; flags, shell characters and spaces become nothing', () => {
+  for (const ok of ['google/gemini-3-pro', 'claude-opus-5-5[1m]', 'opus', 'gpt-6.2-sol', 'qwen/qwen3-coder@latest', 'llama3.3:70b']) assert.equal(byok.cleanModel(ok), ok);
+  for (const bad of ['-c', '--dangerously-skip-permissions', 'x & calc', 'x; rm -rf ~', 'x|y', 'a b', '$(id)', '`id`', 'x"y', 'x^y', 'x%y%', 'x!y', '[1m]', 'a[1m]b', 'ｆｕｌｌ']) assert.equal(byok.cleanModel(bad), '', bad);
+  assert.equal(byok.cleanModel(undefined), '');
+  assert.ok(byok.normalize({ provider: 'openrouter', model: '-c' }).error, 'a key account\'s model too');
+});

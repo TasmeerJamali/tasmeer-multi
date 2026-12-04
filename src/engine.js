@@ -55,6 +55,7 @@ function prepare(root, acct) {
     }
   }
   for (const f of SHARED_FILES[acct.engine]) {
+    if (acct.byok && acct.engine === 'claude' && f === 'settings.json') continue; // a key account gets its own copy (keySettings)
     const src = path.join(main, f);
     const dst = path.join(dir, f);
     if (!fs.existsSync(src)) continue;
@@ -63,7 +64,23 @@ function prepare(root, acct) {
       if (!b || a.ino !== b.ino) { try { fs.unlinkSync(dst); } catch { /* none */ } fs.linkSync(src, dst); }
     } catch { try { fs.copyFileSync(src, dst); } catch { /* ignore */ } }
   }
+  if (acct.byok && acct.engine === 'claude') keySettings(dir);
   if (acct.engine === 'claude') syncClaudeJson(dir);
+}
+
+// A Claude key account's settings.json (review, Dec 5, 2026): the main login's, without anything that picks the service,
+// the key or the model. Claude Code puts settings.json's "env" above the environment it is started with (tested that
+// day with Claude Code 2.1.331: a request meant for service A went to the B named in settings.json), so a shared main
+// settings.json could have sent a key account, with its key, elsewhere. Rewritten on every run; never written through
+// a link to the main file (an old link is removed first).
+const PICKS_SERVICE = /^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_SUBAGENT_MODEL$|AWS_|GOOGLE_|VERTEX_|CLOUD_ML_)/;
+function keySettings(dir) {
+  let s = {}; try { s = JSON.parse(fs.readFileSync(path.join(MAIN.claude, 'settings.json'), 'utf8')) || {}; } catch { /* none or unreadable */ }
+  for (const k of ['apiKeyHelper', 'model', 'forceLoginMethod', 'awsAuthRefresh', 'awsCredentialExport']) delete s[k];
+  if (s.env && typeof s.env === 'object') { for (const k of Object.keys(s.env)) if (PICKS_SERVICE.test(k)) delete s.env[k]; }
+  const dst = path.join(dir, 'settings.json');
+  try { fs.unlinkSync(dst); } catch { /* none yet */ }
+  fs.writeFileSync(dst, JSON.stringify(s, null, 2));
 }
 
 // ~/.claude.json holds your MCP servers. Give each extra account the same servers, keep its own sign-in data.
@@ -178,7 +195,7 @@ function codexArgs(root, acct, chat) {
   // A model this login can really use: the one picked, else config.toml's if the plan still lists it, else
   // the plan's top listed model. Without this every Codex turn failed on Nov 25, 2026: config.toml said
   // gpt-6.1-sol, which a ChatGPT login is refused ("not in accessible catalog").
-  const cm = chat.model || codexDefaultModel(root, acct);
+  const cm = byok.cleanModel(chat.model) || byok.cleanModel(codexDefaultModel(root, acct)); // a plain name only: it goes on a shell command line
   if (cm) args.push('-m', cm);
   if (chat.ephemeral && !chat.sessionId) args.push('--ephemeral'); // a helper's one-off task: no chat saved
   if (chat.effort && !foreignModel(acct)) args.push('-c', `model_reasoning_effort="${String(chat.effort).replace(/[^a-z]/g, '')}"`);
@@ -215,7 +232,8 @@ let thinkingDisplayOk = true; // an older Claude Code that does not know --think
 // attempt's thread is reported as 'retired' so the app hides it, and its 'session' event is held back
 // until a model really answers.
 function run(root, opts, on) {
-  if (!opts || !opts.acct || opts.acct.engine !== 'codex' || (opts.chat && opts.chat.model)) return runOnce(root, opts, on);
+  // (a key account never retries: it has one model, and each try would be a paid call to its service)
+  if (!opts || !opts.acct || opts.acct.engine !== 'codex' || opts.acct.byok || (opts.chat && opts.chat.model)) return runOnce(root, opts, on);
   const tried = new Set(); let inner = null; let stopped = false;
   const outer = { pid: 0, alive: () => !!(inner && inner.alive()), answer: () => false, say: undefined, stop() { stopped = true; if (inner) inner.stop(); } };
   const attempt = () => {
@@ -249,9 +267,9 @@ function runOnce(root, { acct, chat, prompt }, on) {
     // --replay-user-messages: Claude Code echoes each message from this app the moment it takes it, which is
     // how a message sent into a running reply ("Send now") is known to have reached Claude.
     args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--input-format', 'stream-json', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...MODES.claude[chat.mode || 'edit']];
-    const model = chat.model || defaultClaudeModel(root, acct);
+    const model = byok.cleanModel(chat.model) || byok.cleanModel(defaultClaudeModel(root, acct)); // a plain name only: it goes on a shell command line
     if (model) args.push('--model', model);
-    const effort = foreignModel(acct) ? '' : chat.effort || defaultClaudeEffort(root, acct);
+    const effort = foreignModel(acct) ? '' : String(chat.effort || defaultClaudeEffort(root, acct) || '').replace(/[^a-z]/g, '').slice(0, 12);
     if (effort) args.push('--effort', effort);
     // Claude in Chrome: without --chrome, a headless Claude Code run does not load the browser tools.
     args.push(chat.chrome === false ? '--no-chrome' : '--chrome');
