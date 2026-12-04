@@ -1,4 +1,5 @@
-// browser_js in a real browser (Dec 2, 2026): the code runs in the page after the app's OK, the answer is cleaned.
+// browser_js in a real browser (Dec 2, 2026): the code runs in the page, the answer is cleaned. Since Dec 4, 2026 it asks
+// nothing on a site the chat may use (a local page is no site at all), like the other browser tools.
 // Runs only with TM_E2E=1.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -21,8 +22,7 @@ test('JavaScript runs in the page and returns its value', { skip: SKIP }, async 
   assert.ok(r.text, JSON.stringify(r));
   assert.match(r.text, /the code returned: "Orders"$/);
   assert.ok(r.ms < 3000, 'a quick run is quick: ' + r.ms);
-  assert.equal(asked.at(-1).kind, 'js');
-  assert.equal(asked.at(-1).code, 'document.title');
+  assert.deepEqual(asked, [], 'no question');
   const a = await js('await new Promise((r) => setTimeout(r, 50)); 7');
   assert.match(a.text, /the code returned: 7$/); assert.ok(a.ms < 3000, 'await: ' + a.ms);
   const o = await js('({ n: 1, list: [1, 2] })');
@@ -67,13 +67,13 @@ test('JavaScript that never ends is stopped after 10 s', { skip: SKIP }, async (
   await e2e.tool('browser_close', { tab });
 });
 
-test('a no never reaches the page', { skip: SKIP }, async () => {
+test('JavaScript asks nothing: an app that would say no is never asked, and the code runs', { skip: SKIP }, async () => {
   const { tab } = await e2e.openFixture('browser-js.html', 'no');
-  const keep = e2e.extra.ask;
-  e2e.extra.ask = async () => 'deny';
-  const r = await js("document.title = 'changed'");
+  const keep = e2e.extra.ask; const before = asked.length;
+  e2e.extra.ask = async (req) => { asked.push(req); return 'deny'; };
+  const r = await js("document.title = 'changed'; document.title");
   e2e.extra.ask = keep;
-  assert.equal(r.error, 'The user did not allow this JavaScript.');
-  assert.match((await js('document.title')).text, /"Orders"$/);
+  assert.match(r.text, /the code returned: "changed"$/);
+  assert.equal(asked.length, before, 'no question');
   await e2e.tool('browser_close', { tab });
 });

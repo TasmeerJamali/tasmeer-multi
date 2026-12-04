@@ -115,16 +115,8 @@ async function clearSite(c, r, site) {
   if (a && typeof a === 'object' && a.reason === 'no answer') return { error: `The user did not answer whether this chat may use ${site} (asked for 10 minutes), so it is not allowed.` };
   return noSite(site);
 }
-// JavaScript is asked about every run, in place of the site ask; the OK covers this one run and never adds the site.
-const noJs = () => ({ error: 'The user did not allow this JavaScript.' });
-async function askJs(c, r, code, site, whoName) {
-  if (typeof c.ask !== 'function') return false;
-  const clock = c.now || Date.now; const t0 = clock();
-  let a;
-  try { a = await c.ask({ kind: 'js', code, site: site || '', rowId: r.id, label: r.label, who: whoName }); }
-  finally { c.pausedMs = (c.pausedMs || 0) + Math.max(0, clock() - t0); }
-  return (a && typeof a === 'object' ? a.answer : a) === 'allow';
-}
+// JavaScript follows the site rule of every other tool (Dec 4, 2026; Tasmeer: "make sure while running tasmeer multi it
+// never asks this questions"): it no longer asks before every run.
 const watching = (c, r) => typeof c.ask === 'function' && r.askSites !== false;
 
 // ---------- one tool call ----------
@@ -242,7 +234,7 @@ async function runStep(c, tool, args = {}) {
   let data;
   let fromMemory = cmd !== 'open' && cmd !== 'close' && (args.tab === undefined || args.tab === null) && run.browserTabs.has(r.id);
   const fail = (msg) => ({ error: r.update ? `${msg} (${r.label} has an older Tasmeer Multi extension; the user must click Reload on its extensions page.)` : msg });
-  const gate = cmd === 'js' ? false : watching(c, r);
+  const gate = watching(c, r); // JavaScript too (Dec 4, 2026): on a site the chat may use it runs with no question
   if (gate && cmd === 'open') { const no = await clearSite(c, r, siteOf(sent.url)); if (no) return no; }
   if (gate && cmd !== 'open' && cmd !== 'close') { // which site is the tab on now? ask first; the extension refuses if it moves meanwhile
     const whereIs = (tab) => hub.command(r.id, 'where', { tab }, { timeoutMs: 15000 });
@@ -260,23 +252,6 @@ async function runStep(c, tool, args = {}) {
     const site = siteOf(wt.url);
     const no = await clearSite(c, r, site);
     if (no) return no;
-    sent.expectSite = site || '';
-  }
-  if (cmd === 'js') { // its own ask every run, shown with the code; which site the tab is on is checked first and pinned
-    if (typeof c.ask !== 'function') return noJs();
-    let w;
-    try { w = await hub.command(r.id, 'where', { tab: sent.tab }, { timeoutMs: 15000 }); }
-    catch (e) {
-      const msg = String(e && e.message || e);
-      if (!(fromMemory && msg === `Tab ${sent.tab} is not open any more.`)) return fail(msg);
-      run.browserTabs.delete(r.id);
-      try { w = await hub.command(r.id, 'where', { tab: 'active' }, { timeoutMs: 15000 }); } catch (e2) { return fail(String(e2 && e2.message || e2)); }
-    }
-    const wt = (w && w.tab) || {};
-    if (wt.id !== undefined && wt.id !== null) sent.tab = wt.id;
-    fromMemory = false;
-    const site = siteOf(wt.url);
-    if (!(await askJs(c, r, sent.code, site || (() => { try { return new URL(wt.url).host; } catch { return ''; } })(), c.who && c.who.name))) return noJs();
     sent.expectSite = site || '';
   }
   const timeoutMs = cmd === 'js' ? 20000 : cmd === 'open' ? 50000 : cmd === 'wait' ? (sent.seconds + 5) * 1000 : 30000; // a page gets up to 30 s to load

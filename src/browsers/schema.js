@@ -186,7 +186,7 @@ const BROWSER_TOOLS = [{
   }),
 }, {
   name: 'browser_js',
-  description: "Runs JavaScript in the page itself (top frame only) and answers with what the code returns, as JSON cut at 10,000 characters, or the error it threw; secrets such as passwords and tokens in the answer are hidden. The user is asked to allow every run and sees the code first; the code stops after 10 s. Top-level await works, and a value you want back must be what the code ends with, like document.title. Prefer the other browser tools for reading and clicking; use this only when they cannot do it.",
+  description: "Runs JavaScript in the page itself (top frame only) and answers with what the code returns, as JSON cut at 10,000 characters, or the error it threw; secrets such as passwords and tokens in the answer are hidden. It works on the sites this chat may use, like the other browser tools (where the browser asks before new sites, a new site is asked about once first); the code stops after 10 s. Top-level await works, and a value you want back must be what the code ends with, like document.title. Prefer the other browser tools for reading and clicking; use this only when they cannot do it.",
   inputSchema: obj({
     code: { type: 'string', description: 'The JavaScript to run. Its last expression is the answer.' },
     tab: TAB, browser: BROWSER,

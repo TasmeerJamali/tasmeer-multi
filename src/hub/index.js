@@ -1307,8 +1307,8 @@ handle('browser-connect', async (_e, id) => { if (!browsers) return { error: 'Th
 handle('browser-allow', (_e, id, on) => { if (browsers) browsers.allow(String(id), !!on); });
 handle('browser-ask-sites', (_e, id, on) => { if (browsers) browsers.setAskSites(String(id), !!on); });
 handle('browser-forget-site', (_e, id, site) => { if (browsers) browsers.forgetSite(String(id), String(site)); });
-// The app's own asks to the user (a new site; JavaScript later): one queue per run, shown in that chat's ask slot
-// (live.ask, kinds 'site' and 'js').
+// The app's own asks to the user (a new site): one queue per run, shown in that chat's ask slot (live.ask, kind 'site').
+// JavaScript asked before every run until Dec 4, 2026; it now follows the site rule of every other browser tool.
 // The slot shows a Claude ask over an app ask and brings the app ask back when the Claude ask is gone (asks.js).
 function askSlot(entry) {
   if (!entry.slot) entry.slot = createAskSlot({ render: (a) => { entry.live.ask = a; pushLive(entry.key); pushSessions(); } });
@@ -1319,7 +1319,7 @@ function askInRun(entry, req) {
   if (!entry.asks) {
     entry.asks = createAskQueue({
       show: (a) => {
-        askSlot(entry).appShow({ id: a.id, kind: a.kind, tool: a.kind === 'js' ? 'JavaScript' : 'Site', input: {}, detail: a.code || '', site: a.site || '', label: a.label || '', who: a.who || 'Claude' });
+        askSlot(entry).appShow({ id: a.id, kind: a.kind, tool: 'Site', input: {}, detail: '', site: a.site || '', label: a.label || '', who: a.who || 'Claude' });
         askNotify(entry.key, entry.live);
       },
       clear: (a) => askSlot(entry).appClear(a),
@@ -1639,9 +1639,8 @@ handle('restart', (_e, whenIdle) => {
 handle('answer', (_e, key, id, reply = {}) => {
   let k = key; let r = runs.get(key);
   if (!r || !r.live.ask || r.live.ask.id !== id) for (const [kk, rr] of runs) if (rr.live && rr.live.ask && rr.live.ask.id === id) { k = kk; r = rr; }
-  if (r && r.live.ask && r.live.ask.id === id && (r.live.ask.kind === 'site' || r.live.ask.kind === 'js')) { // the app's own ask: { decision, answer? }
-    const kind = r.live.ask.kind;
-    const answer = reply.decision !== 'allow' ? 'deny' : kind === 'site' ? (reply.answer === 'always' ? 'always' : 'chat') : 'allow';
+  if (r && r.live.ask && r.live.ask.id === id && r.live.ask.kind === 'site') { // the app's own ask: { decision, answer? }
+    const answer = reply.decision !== 'allow' ? 'deny' : reply.answer === 'always' ? 'always' : 'chat';
     return !!(r.asks && r.asks.settle(id, answer));
   }
   if (!r || !r.live.ask || r.live.ask.id !== id || !r.handle || !r.handle.answer) return false;
@@ -1660,7 +1659,7 @@ handle('answer', (_e, key, id, reply = {}) => {
 });
 function askNotify(key, live) {
   if (host.isLooking() && view?.key === key) return;
-  const a = live.ask; const q = a.kind === 'site' ? `${a.who} wants to use ${a.site} in ${a.label}` : a.kind === 'js' ? `${a.who} wants to run JavaScript in ${a.label}` : a.kind === 'question' ? (a.input.questions?.[0]?.question || 'A question for you') : a.kind === 'plan' ? 'A plan is waiting for your OK' : `${a.tool} is waiting for your OK`;
+  const a = live.ask; const q = a.kind === 'site' ? `${a.who} wants to use ${a.site} in ${a.label}` : a.kind === 'question' ? (a.input.questions?.[0]?.question || 'A question for you') : a.kind === 'plan' ? 'A plan is waiting for your OK' : `${a.tool} is waiting for your OK`;
   host.notify({ title: sessions.find((x) => x.key === key)?.title || 'Chat', body: `${live.account} asks: ${q}`.slice(0, 220), onClick: () => showChat(key) });
 }
 // Files a run showed you (send_user_file): open with their app, or show in their folder. Programs and
