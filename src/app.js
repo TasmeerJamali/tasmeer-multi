@@ -280,8 +280,10 @@ function renderAccounts() {
     const row = el('div', 'acct');
     // the engine name sits beside the email, so the usage rows get the full width for their reset times
     const nm = el('span', 'n'); const nl = el('span', 'nl');
-    nl.append(el('span', 'nn', a.label), el('span', 's' + (a.signedIn ? '' : ' off'), a.signedIn ? (ENGINE_NAME[a.engine] || a.engine) : 'sign in'));
+    nl.append(el('span', 'nn', a.label), el('span', 's' + (a.signedIn ? '' : ' off'), a.byok ? (a.signedIn ? 'API key' : 'no key') : a.signedIn ? (ENGINE_NAME[a.engine] || a.engine) : 'sign in'));
     nm.append(nl);
+    // a key account (Dec 5, 2026): no plan limits to show; its model and which agent runs it instead
+    if (a.byok) nm.append(el('span', 'ucheck', `${a.name ? a.byok.model + ', ' : ''}through ${ENGINE_NAME[a.engine] || a.engine}, billed to your key`));
     const ub = usageBars(a.usage); if (ub) nm.append(ub);
     if (a.usage && a.usage.windows) {
       const fresh = !a.usage.failedAt || a.usage.failedAt < a.usage.at;
@@ -290,7 +292,7 @@ function renderAccounts() {
     }
     if (a.sameAs) { const w = el('span', 'same-warn', 'Same limits as ' + a.sameAs + ': probably the same login. Sign this one in again.'); w.title = 'Both logins report identical usage at the same time, so one of them is really the other account. Right-click > Sign in again.'; nm.append(w); }
     row.append(tokenFor(tokens.side, a, 26), nm);
-    row.title = `${a.label}  (${a.engine === 'codex' ? 'Codex' : a.engine === 'antigravity' ? 'Gemini (Antigravity)' : 'Claude Code'}${a.main ? ', your normal login' : ''})\nRight-click: sign in, remove`;
+    row.title = `${a.label}  (${a.engine === 'codex' ? 'Codex' : a.engine === 'antigravity' ? 'Gemini (Antigravity)' : 'Claude Code'}${a.main ? ', your normal login' : a.byok ? ', your API key' : ''})\nRight-click: ${a.byok ? 'change key or model' : 'sign in'}, remove`;
     row.oncontextmenu = (e) => { e.preventDefault(); if (!isPhone()) M.accountMenu(a.id); };
     row.addEventListener('click', () => { if (isPhone()) M.accountMenu(a.id); }); // the phone: a tap opens the account's menu
     row.ondblclick = () => M.accountMenu(a.id);
@@ -320,7 +322,8 @@ function renderSeats() {
     const ws = (a.usage && a.usage.windows) || [];
     const pick = [ws.find((w) => /^5-hour$/i.test(w.label)), ws.find((w) => /^weekly$/i.test(w.label))].filter(Boolean);
     const shown = pick.length ? pick : ws.slice(0, 2);
-    if (!a.signedIn) c.append(el('span', 'sc-sub off', 'not signed in'));
+    if (!a.signedIn) c.append(el('span', 'sc-sub off', a.byok ? 'no key saved' : 'not signed in'));
+    else if (a.byok) c.append(el('span', 'sc-sub', `Your API key, through ${ENGINE_NAME[a.engine] || a.engine}`));
     else if (!shown.length) c.append(el('span', 'sc-sub', ENGINE_NAME[a.engine] || a.engine));
     else {
       const g = el('span', 'sc-usage');
@@ -1211,6 +1214,7 @@ $('#log').addEventListener('click', (e) => {
 let onOk = null;
 function ask({ title, help, value = '', placeholder = '', ok = 'OK', engine = false }, fn) {
   $('#m-title').textContent = title; $('#m-help').textContent = help || ''; $('#m-help').hidden = !help; $('#m-engine').hidden = !engine;
+  $('#m-key').hidden = !engine || !M.addKeyAccount; // adding an account: or one with your own API key
   $('#m-input').value = value; $('#m-input').placeholder = placeholder; $('#m-ok').textContent = ok;
   onOk = fn; $('#modal').hidden = false; setTimeout(() => $('#m-input').focus(), 30);
 }
@@ -1222,8 +1226,72 @@ $('#add-acct').addEventListener('click', () => ask({
   help: 'A window opens where you sign in to that account (your browser handles the password). It shares the same chats as all your other accounts.',
   placeholder: 'A name for now; it shows the email once signed in', ok: 'Add and sign in', engine: true,
 }, (name, eng) => M.addAccount({ engine: eng, name })));
+$('#m-key').addEventListener('click', () => { closeAsk(); openKeyDialog(); });
+// ---------- an account with your own API key, any model (Dec 5, 2026; Tasmeer: "peopel can bring there own keys too,"
+// "of any model they want") ----------
+// The key goes to the hub once, on Add or Save, and is never shown again: the field is a password field, emptied on close;
+// changing an account leaves it empty, which keeps the saved key.
+let keyProv = null; let keyEdit = null; let keyListed = [];
+const keyCur = () => (keyProv || []).find((p) => p.id === $('#k-provider').value) || null;
+function keyMsg(text, bad) { const m = $('#k-msg'); m.textContent = text || ''; m.classList.toggle('bad', !!bad); }
+function keyFill(list) { const dl = $('#k-models'); dl.textContent = ''; for (const id of (list || []).slice(0, 2000)) { const o = document.createElement('option'); o.value = id; dl.append(o); } }
+function keyRender() {
+  const p = keyCur(); if (!p) return;
+  $('#k-help').textContent = p.hint || '';
+  $('#k-engine').hidden = p.engines.length < 2 || !!keyEdit;
+  $('#k-base-row').hidden = !p.custom;
+  $('#k-base').placeholder = p.example || '';
+  $('#k-key').placeholder = keyEdit ? 'Leave empty to keep the saved key' : p.keyOptional ? 'Not needed for a model on this computer' : 'Paste your key';
+  $('#k-model').placeholder = { openrouter: 'Like google/gemini-3-pro', anthropic: 'Like claude-sonnet-5-5', openai: 'Like gpt-6.2-sol' }[p.id] || 'The model\'s name';
+}
+function keyInput() {
+  const p = keyCur(); const two = p && p.engines.length > 1;
+  return { provider: p ? p.id : '', engine: two ? document.querySelector('input[name=keng]:checked').value : p ? p.engines[0] : '', baseUrl: $('#k-base').value.trim(),
+    key: $('#k-key').value, model: $('#k-model').value.trim(), name: $('#k-name').value.trim(), models: keyListed, ...(keyEdit ? { id: keyEdit.id } : {}) };
+}
+async function openKeyDialog(edit = null) {
+  if (!M.keyProviders) return;
+  if (!keyProv) keyProv = await M.keyProviders();
+  if (!keyProv || !keyProv.length) return;
+  keyEdit = edit; keyListed = (edit && edit.byok.models) || [];
+  const sel = $('#k-provider'); sel.textContent = '';
+  for (const p of keyProv) { const o = document.createElement('option'); o.value = p.id; o.textContent = p.label; sel.append(o); }
+  sel.value = edit ? edit.byok.provider : keyProv[0].id; sel.disabled = !!edit;
+  const eng = document.querySelector(`input[name=keng][value=${edit ? edit.byok.engine : 'claude'}]`); if (eng) eng.checked = true;
+  $('#k-base').value = edit ? edit.byok.baseUrl || '' : ''; $('#k-base').disabled = !!edit;
+  $('#k-key').value = ''; $('#k-model').value = edit ? edit.byok.model : ''; $('#k-name').value = edit ? edit.name || '' : '';
+  keyFill(keyListed);
+  $('#k-title').textContent = edit ? 'Change key or model' : 'Add an API key account';
+  $('#k-ok').textContent = edit ? 'Save' : 'Add';
+  keyMsg(''); keyRender();
+  $('#keydlg').hidden = false; setTimeout(() => (edit ? $('#k-model') : $('#k-key')).focus(), 30);
+}
+function closeKeyDialog() { $('#keydlg').hidden = true; keyEdit = null; $('#k-key').value = ''; keyMsg(''); }
+$('#k-provider').addEventListener('change', () => { keyListed = []; keyFill([]); keyMsg(''); keyRender(); });
+$('#k-cancel').addEventListener('click', closeKeyDialog);
+$('#k-list').addEventListener('click', async () => {
+  const b = $('#k-list'); b.disabled = true; keyMsg('Asking the service for its models...');
+  try {
+    const r = await M.keyModels(keyInput());
+    if (r && Array.isArray(r.models)) {
+      keyListed = r.models; keyFill(r.models);
+      keyMsg(`The key works: ${r.models.length} model${r.models.length === 1 ? '' : 's'}. Pick one or type its name.`);
+      if (!$('#k-model').value) $('#k-model').focus();
+    } else keyMsg((r && r.error) || 'The service did not answer.', true);
+  } catch (e) { keyMsg('Could not ask: ' + String(e && e.message || e), true); } finally { b.disabled = false; }
+});
+$('#k-form').addEventListener('submit', async (e) => {
+  e.preventDefault(); const ok = $('#k-ok'); ok.disabled = true;
+  try {
+    const r = keyEdit ? await M.editKeyAccount(keyInput()) : await M.addKeyAccount(keyInput());
+    if (r && r.error) { keyMsg(r.error, true); return; }
+    closeKeyDialog();
+  } catch (err) { keyMsg('Could not save: ' + String(err && err.message || err), true); } finally { ok.disabled = false; }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#keydlg').hidden) { e.preventDefault(); e.stopPropagation(); closeKeyDialog(); } }, true);
 function askFolder(k) { ask({ title: 'New folder', placeholder: 'Folder name', ok: 'Create' }, (v) => M.organise({ kind: 'new-folder', name: v, key: k })); }
-M.onAsk(({ kind, id, name, key: k }) => {
+M.onAsk(({ kind, id, name, key: k, byok: kb }) => {
+  if (kind === 'edit-key' && kb) openKeyDialog({ id, name, byok: kb }); // a key account's menu: change its key or model
   if (kind === 'rename') ask({ title: 'Rename account', value: name, ok: 'Save' }, (v) => M.renameAccount(id, v));
   if (kind === 'rename-chat') ask({ title: 'Rename chat', help: 'Only changes the name shown here. The chat itself is untouched.', value: name, ok: 'Save' }, (v) => M.organise({ kind: 'rename', key: k, title: v }));
   if (kind === 'new-folder') askFolder(k);
