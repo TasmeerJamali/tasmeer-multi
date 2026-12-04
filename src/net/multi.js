@@ -29,6 +29,7 @@
     folders: 'folders', folderCreate: 'folder-create', folderClone: 'folder-clone', ghStatus: 'gh-status', ghSignIn: 'gh-sign-in',
     signinCode: 'signin-code', signinCancel: 'signin-cancel', devices: 'devices', deviceRemove: 'device-remove', serverInfo: 'server-info',
     sideNew: 'side-new', sideMenu: 'side-menu', sideOpen: 'side-open', sideSet: 'side-set', sideDelete: 'side-delete',
+    keyProviders: 'key-providers', keyModels: 'key-models', addKeyAccount: 'add-key-account', editKeyAccount: 'edit-key-account',
   };
   const EVENTS = {
     onAccounts: 'accounts', onSessions: 'sessions', onView: 'view', onAppend: 'append', onPrepend: 'prepend', onLive: 'live',

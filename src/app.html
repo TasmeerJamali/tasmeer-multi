@@ -144,9 +144,32 @@
       <label><input type="radio" name="eng" value="codex"><span class="emark codex"></span> Codex</label>
     </div>
     <input id="m-input" autocomplete="off" spellcheck="false">
+    <button type="button" id="m-key" class="m-key" hidden>Or use your own API key, with any model</button>
     <div class="row end">
       <button type="button" id="m-cancel" class="ghost-btn">Cancel</button>
       <button type="submit" class="primary" id="m-ok">OK</button>
+    </div>
+  </form>
+</div>
+<!-- an account with your own API key, any model (Dec 5, 2026): the key stays on the computer that runs the agent -->
+<div id="keydlg" hidden>
+  <form id="k-form" class="dialog" data-fit autocomplete="off">
+    <h2 id="k-title">Add an API key account</h2>
+    <label class="k-field"><span>Provider</span><select id="k-provider"></select></label>
+    <p id="k-help"></p>
+    <div id="k-engine" class="seg" hidden>
+      <label><input type="radio" name="keng" value="claude" checked><span class="emark claude"></span> Through Claude Code</label>
+      <label><input type="radio" name="keng" value="codex"><span class="emark codex"></span> Through Codex</label>
+    </div>
+    <label class="k-field" id="k-base-row" hidden><span>Address</span><input id="k-base" spellcheck="false"></label>
+    <label class="k-field"><span>API key</span><input id="k-key" type="password" spellcheck="false"></label>
+    <div class="k-field"><span>Model</span><div class="k-model"><input id="k-model" list="k-models" spellcheck="false"><button type="button" id="k-list" class="ghost-btn">List models</button></div></div>
+    <datalist id="k-models"></datalist>
+    <label class="k-field"><span>Name</span><input id="k-name" spellcheck="false" placeholder="Optional"></label>
+    <p id="k-msg" role="status"></p>
+    <div class="row end">
+      <button type="button" id="k-cancel" class="ghost-btn">Cancel</button>
+      <button type="submit" class="primary" id="k-ok">Add</button>
     </div>
   </form>
 </div>

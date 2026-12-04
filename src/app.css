@@ -629,7 +629,21 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 .slash-empty { padding: 10px 12px; color: var(--fg-3); font-size: 12.5px; }
 
 /* ---------- dialog ---------- */
-#modal, #bsetup { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 60; animation: fade 140ms ease-out both; }
+#modal, #bsetup, #keydlg { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 60; animation: fade 140ms ease-out both; }
+/* an account with your own API key (Dec 5, 2026): labelled fields, the model with its list button beside it */
+.m-key { justify-self: start; border: 0; background: none; padding: 0; color: var(--fg-2); font: 13px var(--sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.m-key:hover { color: var(--fg); }
+.k-field { display: grid; gap: 5px; font-size: 12px; color: var(--fg-2); }
+.k-field input, .k-field select { width: 100%; height: 34px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg); color: var(--fg); font: 13.5px var(--sans); outline: none; min-width: 0; }
+.k-field input:focus, .k-field select:focus { border-color: var(--fg-3); }
+.k-field input:disabled, .k-field select:disabled { opacity: .6; }
+.k-model { display: flex; gap: 8px; min-width: 0; }
+.k-model input { flex: 1; }
+.k-model .ghost-btn { flex: none; white-space: nowrap; }
+#k-help { font-size: 12px; }
+#k-msg { font-size: 12.5px; min-height: 1em; }
+#k-msg.bad { color: var(--err); }
+#k-msg:empty { display: none; }
 /* plugging a browser in: three steps, the folder to paste, and the wait for the extension */
 #bsetup .dialog { width: min(460px, 92vw); }
 .bs-body { display: grid; gap: 12px; }
@@ -768,9 +782,13 @@ html.phone .select > .dd-native { pointer-events: auto; top: 0; left: 0; width: 
 html.phone .send { width: 44px; height: 44px; margin-left: 2px; padding: 4px; background-clip: content-box; } /* a 36 px circle inside a 44 px target */
 html.phone .send-now { height: 44px; padding: 0 12px; border-radius: 12px; font-size: 14px; }
 html.phone .usage-line { font-size: 12px; }
-html.phone #modal .dialog, html.phone #bsetup .dialog { width: calc(100vw - 24px); border-radius: 16px; }
-html.phone #m-input { font-size: 16px; height: 44px; }
-html.phone #m-form button { min-height: 44px; }
+html.phone #modal .dialog, html.phone #bsetup .dialog, html.phone #keydlg .dialog { width: calc(100vw - 24px); border-radius: 16px; }
+html.phone #keydlg .dialog { max-height: calc(100dvh - 24px); overflow: auto; }
+html.phone #m-input, html.phone .k-field input, html.phone .k-field select { font-size: 16px; height: 44px; }
+html.phone #m-form button, html.phone #k-form button { min-height: 44px; }
+/* the phone: the whole option card is the tap target (44 px); its highlight shows the pick, so the small dot goes */
+html.phone .seg label { min-height: 44px; position: relative; }
+html.phone .seg input { position: absolute; width: 0; height: 0; opacity: 0; }
 /* the accounts list, in its sheet */
 .tm-panel #acct-panel { max-height: none; border-top: 0; padding-top: 0; }
 html.phone .acct { padding: 10px 8px; border-radius: 12px; }

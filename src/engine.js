@@ -11,6 +11,10 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { BROWSER_TOOL_NAMES } = require('./browsers/schema');
+const byok = require('./byok'); // key accounts: the person's own API key, any model (Dec 5, 2026)
+// A key account whose model is not the maker's own (OpenRouter, a compatible service): Claude or OpenAI effort levels
+// mean nothing there, and a thinking setting it does not know could fail the request.
+const foreignModel = (acct) => !!(acct.byok && acct.byok.provider !== 'anthropic' && acct.byok.provider !== 'openai');
 
 const HOME = os.homedir();
 const MAIN = { claude: path.join(HOME, '.claude'), codex: path.join(HOME, '.codex') };
@@ -51,6 +55,7 @@ function prepare(root, acct) {
     }
   }
   for (const f of SHARED_FILES[acct.engine]) {
+    if (acct.byok && acct.engine === 'claude' && f === 'settings.json') continue; // a key account gets its own copy (keySettings)
     const src = path.join(main, f);
     const dst = path.join(dir, f);
     if (!fs.existsSync(src)) continue;
@@ -59,7 +64,23 @@ function prepare(root, acct) {
       if (!b || a.ino !== b.ino) { try { fs.unlinkSync(dst); } catch { /* none */ } fs.linkSync(src, dst); }
     } catch { try { fs.copyFileSync(src, dst); } catch { /* ignore */ } }
   }
+  if (acct.byok && acct.engine === 'claude') keySettings(dir);
   if (acct.engine === 'claude') syncClaudeJson(dir);
+}
+
+// A Claude key account's settings.json (review, Dec 5, 2026): the main login's, without anything that picks the service,
+// the key or the model. Claude Code puts settings.json's "env" above the environment it is started with (tested that
+// day with Claude Code 2.1.331: a request meant for service A went to the B named in settings.json), so a shared main
+// settings.json could have sent a key account, with its key, elsewhere. Rewritten on every run; never written through
+// a link to the main file (an old link is removed first).
+const PICKS_SERVICE = /^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_SUBAGENT_MODEL$|AWS_|GOOGLE_|VERTEX_|CLOUD_ML_)/;
+function keySettings(dir) {
+  let s = {}; try { s = JSON.parse(fs.readFileSync(path.join(MAIN.claude, 'settings.json'), 'utf8')) || {}; } catch { /* none or unreadable */ }
+  for (const k of ['apiKeyHelper', 'model', 'forceLoginMethod', 'awsAuthRefresh', 'awsCredentialExport']) delete s[k];
+  if (s.env && typeof s.env === 'object') { for (const k of Object.keys(s.env)) if (PICKS_SERVICE.test(k)) delete s.env[k]; }
+  const dst = path.join(dir, 'settings.json');
+  try { fs.unlinkSync(dst); } catch { /* none yet */ }
+  fs.writeFileSync(dst, JSON.stringify(s, null, 2));
 }
 
 // ~/.claude.json holds your MCP servers. Give each extra account the same servers, keep its own sign-in data.
@@ -76,6 +97,7 @@ function syncClaudeJson(dir) {
 }
 
 function isSignedIn(root, acct) {
+  if (acct.byok) return byok.ready(accountDir(root, acct), acct.byok); // its key is saved (none needed on this computer)
   if (acct.engine === 'antigravity') return require('./agy').installed();
   // A main account on Windows is this PC's own login (as before). Elsewhere (a server) it counts only once its
   // login file exists: a fresh server has none until someone signs in.
@@ -92,6 +114,8 @@ function envFor(root, acct) {
   if (acct.engine === 'claude') {
     if (acct.main) delete env.CLAUDE_CONFIG_DIR; else env.CLAUDE_CONFIG_DIR = accountDir(root, acct);
   } else if (acct.main) { delete env.CODEX_HOME; } else { env.CODEX_HOME = accountDir(root, acct); }
+  // A key account: its key (read from its own folder) and its service, in the environment only (src/byok.js)
+  if (acct.byok) Object.assign(env, byok.env(acct.byok, byok.readKey(accountDir(root, acct))));
   return env;
 }
 
@@ -171,11 +195,12 @@ function codexArgs(root, acct, chat) {
   // A model this login can really use: the one picked, else config.toml's if the plan still lists it, else
   // the plan's top listed model. Without this every Codex turn failed on Nov 25, 2026: config.toml said
   // gpt-6.1-sol, which a ChatGPT login is refused ("not in accessible catalog").
-  const cm = chat.model || codexDefaultModel(root, acct);
+  const cm = byok.cleanModel(chat.model) || byok.cleanModel(codexDefaultModel(root, acct)); // a plain name only: it goes on a shell command line
   if (cm) args.push('-m', cm);
   if (chat.ephemeral && !chat.sessionId) args.push('--ephemeral'); // a helper's one-off task: no chat saved
-  if (chat.effort) args.push('-c', `model_reasoning_effort="${String(chat.effort).replace(/[^a-z]/g, '')}"`);
+  if (chat.effort && !foreignModel(acct)) args.push('-c', `model_reasoning_effort="${String(chat.effort).replace(/[^a-z]/g, '')}"`);
   if (chat.browserTools && chat.bridge) args.push(...codexMcpArgs(chat.bridge));
+  if (acct.byok) args.push(...byok.codexConfig(acct.byok)); // a key account's service (its key goes by environment only)
   args.push('-'); // prompt from stdin
   return args;
 }
@@ -207,7 +232,8 @@ let thinkingDisplayOk = true; // an older Claude Code that does not know --think
 // attempt's thread is reported as 'retired' so the app hides it, and its 'session' event is held back
 // until a model really answers.
 function run(root, opts, on) {
-  if (!opts || !opts.acct || opts.acct.engine !== 'codex' || (opts.chat && opts.chat.model)) return runOnce(root, opts, on);
+  // (a key account never retries: it has one model, and each try would be a paid call to its service)
+  if (!opts || !opts.acct || opts.acct.engine !== 'codex' || opts.acct.byok || (opts.chat && opts.chat.model)) return runOnce(root, opts, on);
   const tried = new Set(); let inner = null; let stopped = false;
   const outer = { pid: 0, alive: () => !!(inner && inner.alive()), answer: () => false, say: undefined, stop() { stopped = true; if (inner) inner.stop(); } };
   const attempt = () => {
@@ -241,9 +267,9 @@ function runOnce(root, { acct, chat, prompt }, on) {
     // --replay-user-messages: Claude Code echoes each message from this app the moment it takes it, which is
     // how a message sent into a running reply ("Send now") is known to have reached Claude.
     args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--input-format', 'stream-json', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...MODES.claude[chat.mode || 'edit']];
-    const model = chat.model || defaultClaudeModel(root, acct);
+    const model = byok.cleanModel(chat.model) || byok.cleanModel(defaultClaudeModel(root, acct)); // a plain name only: it goes on a shell command line
     if (model) args.push('--model', model);
-    const effort = chat.effort || defaultClaudeEffort(root, acct);
+    const effort = foreignModel(acct) ? '' : String(chat.effort || defaultClaudeEffort(root, acct) || '').replace(/[^a-z]/g, '').slice(0, 12);
     if (effort) args.push('--effort', effort);
     // Claude in Chrome: without --chrome, a headless Claude Code run does not load the browser tools.
     args.push(chat.chrome === false ? '--no-chrome' : '--chrome');
@@ -267,7 +293,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     env.CLAUDE_CODE_ENABLE_ASK_USER_QUESTION_TOOL = '1'; // the switch the Claude app sets for its own sessions
     env.MCP_TOOL_TIMEOUT = '3600000'; // a helper agent (run_agent) may work for many minutes inside one tool call
   } else {
-    exe = 'codex';
+    exe = process.env.TM_CODEX_EXE || 'codex'; // tests: a fake Codex (test/fixtures/fake-codex.cjs)
     args = codexArgs(root, acct, chat);
   }
   const child = spawn(exe, args, { cwd, env, shell: true, windowsHide: true, ...GROUP });
@@ -610,6 +636,7 @@ function pickCodexModel(root, acct, skip, m) {
   return listed.find(ok) || '';
 }
 function codexDefaultModel(root, acct, skip = new Set()) {
+  if (acct.byok) return acct.byok.model; // a key account answers with the model it was set up with
   try { return pickCodexModel(root, acct, skip, accountModels(root, acct)); } catch { return ''; }
 }
 // run_agent's tasks on its step line: "3 tasks: fix the upload test | fix the avatar test | ..."
@@ -644,7 +671,7 @@ const claudeJsonFor = (root, acct) => (acct.main ? path.join(HOME, '.claude.json
 
 // The email the login actually uses. Read from the login's own files; nothing is sent anywhere.
 function accountEmail(root, acct) {
-  if (acct.engine === 'antigravity') return '';
+  if (acct.engine === 'antigravity' || acct.byok) return '';
   try {
     if (acct.engine === 'claude') return readJson(claudeJsonFor(root, acct))?.oauthAccount?.emailAddress || '';
     const auth = readJson(path.join(accountDir(root, acct), 'auth.json'));
@@ -658,6 +685,13 @@ function accountEmail(root, acct) {
 // Claude: the built-in Opus / Sonnet / Haiku plus any extra ones Claude Code cached for this account (e.g. Fable).
 // Codex: the list Codex cached for this account's plan (models_cache.json), and the default in config.toml.
 function accountModels(root, acct, seenModels = []) {
+  // A key account: the model it was set up with first, then the ones its provider listed when it was set up. Effort
+  // levels only for the makers' own models (Claude through Anthropic, GPT through OpenAI).
+  if (acct.byok) {
+    const ids = [...new Set([acct.byok.model, ...(Array.isArray(acct.byok.models) ? acct.byok.models : [])].filter(Boolean))];
+    const own = ['low', 'medium', 'high'].map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }));
+    return { default: acct.byok.model, defaultLabel: acct.byok.model, options: ids.map((id) => ({ value: id, label: id, desc: id })), efforts: { default: '', options: foreignModel(acct) ? [] : own } };
+  }
   // Antigravity: its own model list and default, as Antigravity names them (read from its local service, kept on disk).
   if (acct.engine === 'antigravity') { const agy = require('./agy'); const d = agy.defaultModel(); return { default: d ? d.value : '', defaultLabel: d ? d.label : 'Antigravity default', options: agy.models() }; }
   if (acct.engine === 'claude') {
@@ -704,8 +738,8 @@ function accountModels(root, acct, seenModels = []) {
 }
 
 const claudeSettings = (root, acct) => readJson(path.join(acct.main ? MAIN.claude : accountDir(root, acct), 'settings.json')) || {};
-const defaultClaudeModel = (root, acct) => claudeSettings(root, acct).model || 'opus';
-const defaultClaudeEffort = (root, acct) => claudeSettings(root, acct).effortLevel || '';
+const defaultClaudeModel = (root, acct) => (acct.byok ? acct.byok.model : claudeSettings(root, acct).model || 'opus');
+const defaultClaudeEffort = (root, acct) => (foreignModel(acct) ? '' : claudeSettings(root, acct).effortLevel || '');
 
 // ---------- slash commands ----------
 // Claude Code itself reports its commands and skills when a run starts. Start a tiny Haiku run, read that
@@ -791,7 +825,7 @@ function parseUsageText(t) {
 }
 function probeUsage(root, acct) {
   return new Promise((resolve) => {
-    if (acct.engine !== 'claude') return resolve(null);
+    if (acct.engine !== 'claude' || acct.byok) return resolve(null); // a key account has no plan limits; a probe would be a paid call
     if (!isSignedIn(root, acct)) return resolve({ error: 'not signed in' });
     prepare(root, acct);
     const child = spawn('claude', ['-p', '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--effort', 'low'], { cwd: HOME, env: envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
@@ -832,6 +866,7 @@ function codexLimitsFrom(r) {
 let appVersion = '0.0.0'; try { appVersion = require(path.join(__dirname, '..', 'package.json')).version || appVersion; } catch { /* unknown */ }
 // One quiet check (about 1 to 4 s, no window, nothing left running): start `codex app-server`, ask, close it.
 function codexLimits(root, acct, { timeoutMs = 30000 } = {}) {
+  if (acct.byok) return Promise.resolve(null); // a key account has no plan limits
   return new Promise((resolve) => {
     let done = false; let buf = '';
     const child = spawn('codex', ['app-server'], { shell: true, windowsHide: true, ...GROUP, env: envFor(root, acct), stdio: ['pipe', 'pipe', 'pipe'] });

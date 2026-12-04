@@ -97,6 +97,31 @@ test('Send now and Stop work from the phone', async () => {
   } finally { await srv.stop(); }
 });
 
+// Dec 5, 2026 (key accounts): a phone can add one with a key; the key stays on the server and never comes back to any
+// phone, in any message; the export leaves keys out.
+test('from the phone: a key account is added with its key, which never comes back in any message', async () => {
+  const KEY = 'sk-test-phone-0123456789'; // made up
+  const srv = await startTestServer();
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() }));
+    await c.call('init');
+    const list = await c.call('key-providers');
+    assert.equal(list.ok, true); assert.equal(list.v[0].id, 'openrouter');
+    const r = await c.call('add-key-account', { provider: 'openrouter', engine: 'claude', key: KEY, model: 'google/gemini-3-pro' });
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.ok(r.v && r.v.id, JSON.stringify(r.v));
+    const acc = await c.waitFor(isEv('accounts', (d) => d.accounts.some((a) => a.id === r.v.id)), 8000, 'the key account in the list');
+    const a = acc.d.accounts.find((x) => x.id === r.v.id);
+    assert.equal(a.signedIn, true); assert.equal(a.label, 'OpenRouter, google/gemini-3-pro');
+    assert.equal((await c.call('edit-key-account', { id: r.v.id, model: 'x-ai/grok-4' })).v.ok, true);
+    await c.waitFor(isEv('accounts', (d) => d.accounts.some((x) => x.id === r.v.id && x.byok.model === 'x-ai/grok-4')), 8000, 'the new model');
+    assert.equal(c.msgs.some((m) => JSON.stringify(m).includes(KEY)), false, 'the key is in no message the phone got');
+  } finally { await srv.stop(); }
+});
+test('the export leaves every key out', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'server', 'export.js'), 'utf8');
+  assert.match(src.match(/const NEVER = \[[^\]]*\]/)[0], /'byok-key'/);
+});
+
 // Dec 3, 2026: a message typed while Claude works goes into the reply; "Read it now" and "Take back" on it.
 test('from the phone: a message typed while Claude works goes into the reply, and Read it now and Take back work', async () => {
   const srv = await startTestServer({ env: { TM_FAKE_STEP_MS: '4000', TM_FAKE_NOW_GRACE_MS: '100' } });

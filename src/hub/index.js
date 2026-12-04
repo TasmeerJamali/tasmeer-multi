@@ -9,6 +9,7 @@ const os = require('os');
 const crypto = require('crypto');
 const http = require('http');
 const engine = require('../engine');
+const byok = require('../byok'); // key accounts: the person's own API key, any model (Dec 5, 2026)
 const history = require('../history');
 const voice = require('../voice');
 const agy = require('../agy');
@@ -83,7 +84,7 @@ let view = null;            // the open chat: { key, engine, id, file, start, en
 const send = (ch, d) => { if (host) host.emit(ch, d); };
 const getAcct = (id) => prefs.accounts.find((a) => a.id === id);
 // Accounts are shown by the email their login really uses.
-const label = (a) => (a && (engine.accountEmail(root(), a) || a.name)) || '';
+const label = (a) => (a && (engine.accountEmail(root(), a) || a.name || (a.byok ? byok.labelOf(a.byok, '') : ''))) || '';
 let seenModels = [];
 function refreshModels() { try { seenModels = history.claudeModelsSeen(); } catch { /* ignore */ } }
 every(() => { refreshModels(); pushAccounts(); }, 10 * 60 * 1000);
@@ -370,7 +371,7 @@ async function refreshGemini(force = false) {
 // holds the limits of whichever login ran last), and the check backs off for 3 minutes.
 let codexBusy = false; let codexNextAt = 0;
 async function refreshCodex(force = false) {
-  const cx = prefs.accounts.filter((a) => a.engine === 'codex' && engine.isSignedIn(root(), a));
+  const cx = prefs.accounts.filter((a) => a.engine === 'codex' && !a.byok && engine.isSignedIn(root(), a)); // a key account has no plan limits
   if (!cx.length || codexBusy || (!force && Date.now() < codexNextAt)) return;
   codexBusy = true;
   try {
@@ -397,7 +398,7 @@ async function refreshUsage(force = false) {
   if (usageBusy) return; usageBusy = true; lastUsageRun = Date.now();
   try {
     // One check at a time (each starts a full Claude Code process), and none while the PC is short of memory.
-    for (const a of prefs.accounts.filter((x) => x.engine === 'claude')) {
+    for (const a of prefs.accounts.filter((x) => x.engine === 'claude' && !x.byok)) { // a key account has no plan limits (a check would be a paid call)
       if (!force && prefs.usage && prefs.usage[a.id] && Date.now() - prefs.usage[a.id].at < 60000) continue; // just updated (a reply, a run)
       if (os.freemem() < 0.8 * 1024 ** 3) {
         const why = 'skipped, PC low on memory (' + (os.freemem() / 1024 ** 3).toFixed(1) + ' GB free)';
@@ -445,10 +446,17 @@ handle('more', () => {
   view.start = r.start;
   send('prepend', { key: view.key, items: r.items, more: r.start > 0 });
 });
+// A model or effort picked for one account means nothing to another engine, or to or from a key account (its service
+// has its own model names): switching clears them, so the next run uses the new account's own default (review, Dec 5).
+const freshPicks = (was, now) => !was || !now || was.engine !== now.engine || ((!!was.byok || !!now.byok) && was.id !== now.id);
+const cleanEffort = (v) => String(v || '').replace(/[^a-z]/g, '').slice(0, 12);
 handle('set-prefs', (_e, key, patch) => {
   if (key === 'new') {
-    if ('accountId' in patch && getAcct(patch.accountId)) { if (getAcct(prefs.draft.accountId)?.engine !== getAcct(patch.accountId).engine) { prefs.draft.model = ''; prefs.draft.effort = ''; } prefs.draft.accountId = patch.accountId; view = { key: 'new', engine: getAcct(patch.accountId).engine }; }
-    for (const k of ['mode', 'model', 'cwd', 'effort']) if (k in patch) prefs.draft[k] = patch[k];
+    if ('accountId' in patch && getAcct(patch.accountId)) { if (freshPicks(getAcct(prefs.draft.accountId), getAcct(patch.accountId))) { prefs.draft.model = ''; prefs.draft.effort = ''; } prefs.draft.accountId = patch.accountId; view = { key: 'new', engine: getAcct(patch.accountId).engine }; }
+    if ('mode' in patch) prefs.draft.mode = patch.mode;
+    if ('cwd' in patch) prefs.draft.cwd = patch.cwd;
+    if ('effort' in patch) prefs.draft.effort = cleanEffort(patch.effort);
+    if ('model' in patch) prefs.draft.model = byok.cleanModel(patch.model); // it goes on a shell command line: a plain name only
     if ('browsers' in patch) prefs.draft.browsers = !!patch.browsers; // this chat's globe: the browser tools on or off
     savePrefs(); pushPrefsFor('new'); return true;
   }
@@ -457,13 +465,13 @@ handle('set-prefs', (_e, key, patch) => {
   if ('accountId' in patch) {
     const a = getAcct(patch.accountId);
     if (!a || (s.engine === 'mixed' ? !mixed.ENGINES.includes(a.engine) : a.engine !== s.engine)) { pushPrefsFor(key, s.engine); return false; }
-    if (s.engine === 'mixed' && getAcct(cur.accountId)?.engine !== a.engine) { cur.model = ''; cur.effort = ''; }
+    if (freshPicks(getAcct(cur.accountId), a)) { cur.model = ''; cur.effort = ''; }
     cur.accountId = a.id; prefs.lastAccount[a.engine] = a.id;
   }
   if ('mode' in patch) cur.mode = patch.mode;
   if ('browsers' in patch) cur.browsers = !!patch.browsers;
-  if ('effort' in patch) cur.effort = String(patch.effort || '').replace(/[^a-z]/g, '').slice(0, 12);
-  if ('model' in patch) cur.model = String(patch.model || '').replace(/[^\w.:\-[\]]/g, '').slice(0, 60);
+  if ('effort' in patch) cur.effort = cleanEffort(patch.effort);
+  if ('model' in patch) cur.model = byok.cleanModel(patch.model); // OpenRouter-style names (google/gemini-3-pro) kept whole
   prefs.chat[key] = cur; savePrefs(); pushPrefsFor(key, s.engine);
   return true;
 });
@@ -1507,7 +1515,7 @@ function planHelper(entry, args) {
   if (!engine.isSignedIn(root(), acct)) return { error: `${label(acct)} is not signed in.` };
   const parentMode = (entry.p && entry.p.mode) || 'edit';
   const mode = args.read_only || parentMode === 'ask' ? 'ask' : parentMode; // never more than this chat may do
-  const chat = { cwd: entry.cwd, mode, model: String(args.model || '').replace(/[^\w.:\-[\]]/g, ''), sessionId: null, chrome: false, effort: '', ephemeral: true };
+  const chat = { cwd: entry.cwd, mode, model: byok.cleanModel(args.model), sessionId: null, chrome: false, effort: '', ephemeral: true };
   return { task, eng, acct, mode, chat, name: eng === 'codex' ? 'GPT' : 'Claude' };
 }
 // Runs one planned helper; resolves { text } or { error }, never rejects. tag = { i, n } when it is one of several;
@@ -1690,8 +1698,94 @@ function watchSignIn(a) {
   let n = 0;
   const t = setInterval(() => { n += 1; if (engine.isSignedIn(root(), a) || n > 600 || !getAcct(a.id)) { clearInterval(t); pushAccounts(); } }, 2000);
 }
+// ---------- key accounts: the person's own API key, any model (Dec 5, 2026; src/byok.js) ----------
+// The key arrives once, from the window or the phone, and goes into the account's own folder; nothing sent back to any
+// window or phone ever holds it (accounts carry the provider, address and model only).
+handle('key-providers', () => byok.providers());
+// The service's model list, asked with the key: it also shows the key works. In the change dialog an empty key field
+// means the saved key.
+handle('key-models', async (_e, input = {}) => {
+  // A saved account: its own stored service, whatever the call names (review, Dec 5: a saved key must never be sent to
+  // an address a caller picks).
+  const had = input.id ? getAcct(input.id) : null;
+  const n = had && had.byok ? { ok: { ...had.byok } } : byok.normalize({ ...input, model: 'listing' }); // no model is picked yet
+  if (n.error) return { error: n.error };
+  const key = String(input.key || '').trim() || (had && had.byok ? byok.readKey(engine.accountDir(root(), had)) : '');
+  const bad = byok.checkKey(key, n.ok); if (bad) return { error: bad };
+  return fetchModels(byok.modelsRequest(n.ok, key));
+});
+const LIST_CAP = 8 * 1024 * 1024;
+async function fetchModels(req) {
+  if (!req) return { error: 'This provider has no model list; type the model name.' };
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 12000);
+  try {
+    // never followed: a redirect would carry the key (x-api-key is not dropped across hosts) to wherever it points
+    const r = await fetch(req.url, { headers: req.headers, signal: ctl.signal, redirect: 'manual' });
+    if (r.status >= 300 && r.status < 400) return { error: 'The service sent the request somewhere else (a redirect), so the key was not sent on. Check the address.' };
+    if (r.status === 401 || r.status === 403) return { error: `The service refused the key (${r.status}). Check it and paste it again.` };
+    if (!r.ok) return { error: `The service answered ${r.status} for its model list. Type the model name yourself.` };
+    if (Number(r.headers.get('content-length')) > LIST_CAP) return { error: 'The model list was too big to read. Type the model name yourself.' };
+    let text = '';
+    if (r.body && r.body.getReader) { // read with a cap, so a service cannot stream without end
+      const reader = r.body.getReader(); const parts = []; let size = 0;
+      for (;;) {
+        const { done, value } = await reader.read(); if (done) break;
+        size += value.byteLength; if (size > LIST_CAP) { try { await reader.cancel(); } catch { /* gone */ } return { error: 'The model list was too big to read. Type the model name yourself.' }; }
+        parts.push(Buffer.from(value));
+      }
+      text = Buffer.concat(parts).toString('utf8');
+    } else text = await r.text();
+    let body; try { body = JSON.parse(text); } catch { return { error: 'The service\'s model list was not readable. Type the model name yourself.' }; }
+    const models = byok.parseModels(body).slice(0, 2000);
+    return models.length ? { models } : { error: 'The service listed no models. Type the model name yourself.' };
+  } catch (e) {
+    const c = e && e.cause; const code = c && (c.code || (Array.isArray(c.errors) && c.errors[0] && c.errors[0].code));
+    const why = ctl.signal.aborted ? 'no answer in 12 s' : String(code || (e && e.message) || e).slice(0, 80);
+    return { error: `Could not reach the service (${why}).` };
+  } finally { clearTimeout(t); }
+}
+const modelList = (list) => (Array.isArray(list) ? byok.parseModels({ data: list.slice(0, 2000).map((id) => ({ id })) }).slice(0, 500) : []);
+handle('add-key-account', async (_e, input = {}) => {
+  const n = byok.normalize(input); if (n.error) return { error: n.error };
+  const key = String(input.key || '').trim();
+  const bad = byok.checkKey(key, n.ok); if (bad) return { error: bad };
+  const models = modelList(input.models);
+  const a = { id: newId(), engine: n.ok.engine, name: n.ok.name, byok: { provider: n.ok.provider, engine: n.ok.engine, baseUrl: n.ok.baseUrl, model: n.ok.model, ...(models.length ? { models } : {}) } };
+  try { engine.prepare(root(), a); byok.saveKey(engine.accountDir(root(), a), key); }
+  catch (e) { return { error: 'Could not save the key: ' + String(e && e.message || e).slice(0, 120) }; }
+  prefs.accounts.push(a); savePrefs(); pushAccounts();
+  return { id: a.id };
+});
+// Change a key account: another model (from its list, or typed), a new key (empty keeps the saved one), its name.
+handle('edit-key-account', async (_e, input = {}) => {
+  const a = getAcct(input.id); if (!a || !a.byok) return { error: 'That key account is not here any more.' };
+  const next = { ...a.byok };
+  if (input.model !== undefined && String(input.model).trim()) {
+    const n = byok.normalize({ provider: next.provider, engine: next.engine, baseUrl: next.baseUrl, model: input.model });
+    if (n.error) return { error: n.error };
+    next.model = n.ok.model;
+  }
+  const models = modelList(input.models); if (models.length) next.models = models;
+  const key = String(input.key || '').trim();
+  if (key) { const bad = byok.checkKey(key, next); if (bad) return { error: bad }; }
+  if (key) { try { byok.saveKey(engine.accountDir(root(), a), key); } catch (e) { return { error: 'Could not save the key: ' + String(e && e.message || e).slice(0, 120) }; } }
+  if (input.name !== undefined) a.name = String(input.name).trim().slice(0, 40);
+  a.byok = next; savePrefs(); pushAccounts();
+  return { ok: true };
+});
 handle('account-menu', (_e, id) => {
   const a = getAcct(id); if (!a) return;
+  if (a.byok) { // a key account: no sign-in; its key or model can change
+    host.menu([
+      { label: label(a), enabled: false },
+      { type: 'separator' },
+      { label: 'Change key or model...', click: () => send('ask', { kind: 'edit-key', id: a.id, name: a.name || '', byok: { ...a.byok } }) },
+      ...(host.caps.files ? [{ label: 'Open its folder', click: () => host.openPath(engine.accountDir(root(), a)) }] : []),
+      { type: 'separator' },
+      { label: 'Remove...', click: () => removeAccount(a) },
+    ]);
+    return;
+  }
   host.menu([
     { label: label(a), enabled: false },
     { type: 'separator' },
@@ -1705,7 +1799,7 @@ handle('rename-account', (_e, id, name) => { const a = getAcct(id); if (a && Str
 async function removeAccount(a) {
   const r = await host.message({
     type: 'warning', buttons: ['Cancel', 'Remove'], defaultId: 0, cancelId: 0, message: `Remove "${label(a)}"?`,
-    detail: 'This deletes its sign-in from this PC. Your chats are not touched.',
+    detail: a.byok ? 'This deletes its key from this computer. Your chats are not touched.' : 'This deletes its sign-in from this PC. Your chats are not touched.',
   });
   if (r.response !== 1) return;
   const dir = engine.accountDir(root(), a);

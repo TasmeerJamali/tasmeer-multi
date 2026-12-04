@@ -14,7 +14,9 @@
 // Reads an interrupt control request as "stop now" (send_now and cancel_queued: see interrupt() below). Exits when
 // stdin ends and no task is left.
 // TM_FAKE_ARGV_FILE: each start adds one line { argv, pid } to that file (how the app started it, and its pid).
-if (process.env.TM_FAKE_ARGV_FILE) require('fs').appendFileSync(process.env.TM_FAKE_ARGV_FILE, JSON.stringify({ argv: process.argv.slice(2), pid: process.pid }) + '\n');
+// With it, the variables a key account sets (Dec 5, 2026; test keys are made up).
+const ENV_SEEN = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CONFIG_DIR', 'TM_BYOK_KEY'];
+if (process.env.TM_FAKE_ARGV_FILE) require('fs').appendFileSync(process.env.TM_FAKE_ARGV_FILE, JSON.stringify({ argv: process.argv.slice(2), pid: process.pid, env: Object.fromEntries(ENV_SEEN.filter((k) => k in process.env).map((k) => [k, process.env[k]])) }) + '\n');
 const HELPER_MS = Number(process.env.TM_FAKE_HELPER_MS) || 1200;
 // TM_FAKE_HOME_WRITE=1: like the real Claude Code, keep the chat in <config dir>/projects/<folder>/<session>.jsonl
 // (a session id of its own, or the one it resumes), so the app lists the chat and reads the answer back.

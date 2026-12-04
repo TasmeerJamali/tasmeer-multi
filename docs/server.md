@@ -66,8 +66,12 @@ Tap the account token at the top of the chat list, then +.
 
 - **Claude:** "Open the sign-in page", sign in with the account you want, then paste the code it shows you.
 - **Codex:** a device code: open the page and type the code there.
+- **Your own API key, any model:** "Or use your own API key, with any model": OpenRouter (hundreds of models),
+  Anthropic, OpenAI, or any compatible service by its address. Paste the key, pick the model ("List models" asks
+  the service and shows the key works).
 
-The sign-in stays in that account's own folder on the server and never reaches your phone. To sign in your
+The sign-in (or the key) stays in that account's own folder on the server and never reaches your phone, and the
+export leaves it out. To sign in your
 main Claude and Codex accounts, use "Sign in again" in their menu (long-press the account).
 
 ## 5. Folders, repos and GitHub

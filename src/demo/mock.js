@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long' };
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -471,6 +471,23 @@
     setPrefs: (k, patch) => { calls('setPrefs', [k, patch]); return setPrefs(k, patch); }, setCollapsed: (c) => { collapsed = c; return Promise.resolve(); },
     pickFolder: () => {}, reveal: () => {}, send: (k, t) => Promise.race([send(k, t), wait(20)]).then((x) => x || 'sent'),
     saveAttachment: (name) => Promise.resolve(HOME + '\\AppData\\Roaming\\Tasmeer Multi\\attachments\\' + Date.now() + '-3f9c2a-' + name),
+    // key accounts (Dec 5, 2026): the same providers as src/byok.js; a model list for any key; no network, no real keys
+    keyProviders: () => Promise.resolve([
+      { id: 'openrouter', label: 'OpenRouter (any model)', short: 'OpenRouter', engines: ['claude', 'codex'], hint: 'One key for hundreds of models: Claude, GPT, Gemini, Grok, DeepSeek, Llama, Qwen and more. Model names look like google/gemini-3-pro.' },
+      { id: 'anthropic', label: 'Anthropic API', short: 'Anthropic', engines: ['claude'], hint: 'A key from console.anthropic.com. Claude models.' },
+      { id: 'openai', label: 'OpenAI API', short: 'OpenAI', engines: ['codex'], hint: 'A key from platform.openai.com. GPT models, through Codex.' },
+      { id: 'anthropic-compatible', label: 'Another service with an Anthropic-style API', short: 'Anthropic-style', engines: ['claude'], custom: true, example: 'https://api.deepseek.com/anthropic', hint: 'Any service that speaks Anthropic\'s Messages API.' },
+      { id: 'openai-compatible', label: 'Another service with an OpenAI-style API', short: 'OpenAI-style', engines: ['codex'], custom: true, keyOptional: true, example: 'http://localhost:11434/v1', hint: 'Any service that speaks OpenAI\'s Responses API, or a model on this computer.' },
+    ]),
+    keyModels: (input) => { (window.__keyListed ||= []).push({ ...input, key: input.key ? 'typed' : '' }); return Promise.resolve(input.key || input.id ? { models: ['google/gemini-3-pro', 'openai/gpt-5', 'x-ai/grok-4'] } : { error: 'Paste your API key.' }); },
+    addKeyAccount: (input) => {
+      (window.__keyAdded ||= []).push(input);
+      const short = { openrouter: 'OpenRouter', anthropic: 'Anthropic', openai: 'OpenAI' }[input.provider] || 'API key';
+      accounts.push({ id: 'key-' + accounts.length, engine: input.engine || 'claude', name: input.name || '', label: input.name || `${short}, ${input.model}`, signedIn: true, usage: null,
+        byok: { provider: input.provider, engine: input.engine || 'claude', baseUrl: 'https://openrouter.ai/api', model: input.model, models: input.models || [] }, models: { default: input.model, options: [{ value: input.model, label: input.model }], efforts: { default: '', options: [] } } });
+      emit('accounts', { accounts }); return Promise.resolve({ id: 'key-' + (accounts.length - 1) });
+    },
+    editKeyAccount: (input) => { (window.__keyEdited ||= []).push(input); return Promise.resolve({ ok: true }); },
     pathOf: () => '', stop: (k) => { (window.__stopped ||= []).push(k); }, addAccount: () => {}, accountMenu: () => {}, renameAccount: () => {}, openExternal: () => {},
     // your answer to what a run asked: recorded for the tests, and the card goes away like in the app
     answer: (key, id, reply) => {
@@ -572,6 +589,51 @@
     return new Promise((r) => c.toBlob((b) => r(new File([b], label + '.png', { type: 'image/png' })), 'image/png'));
   }
   const STEPS = {
+    // ---------- key accounts (Dec 5, 2026): your own API key, any model ----------
+    // the dialog open on OpenRouter, a key typed (hidden), its models listed and one picked: for the pictures
+    byok: async () => {
+      $('#add-acct').click(); await wait(150); $('#m-key').click(); await wait(300);
+      $('#k-key').value = 'sk-or-v1-made-up-key-0123456789'; $('#k-list').click(); await wait(250);
+      $('#k-model').value = 'google/gemini-3-pro';
+    },
+    // the whole flow, checked step by step: results in window.__byokResult
+    'byok-test': async () => {
+      const r = {}; const vis = (s) => { const e = $(s); if (!e || e.hidden) return false; const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; }; // fixed dialogs have no offsetParent
+      $('#add-acct').click(); await wait(150);
+      r.linkShown = vis('#m-key') && /API key/.test($('#m-key').textContent);
+      $('#m-key').click(); await wait(300);
+      r.signInClosed = $('#modal').hidden; r.dialogOpen = vis('#keydlg');
+      const opts = [...$('#k-provider').options].map((o) => o.value);
+      r.providers = JSON.stringify(opts) === JSON.stringify(['openrouter', 'anthropic', 'openai', 'anthropic-compatible', 'openai-compatible']);
+      r.openRouterAsksWhichAgent = vis('#k-engine') && !vis('#k-base-row') && /hundreds of models/.test($('#k-help').textContent);
+      r.keyHidden = $('#k-key').type === 'password';
+      const pick = (v) => { $('#k-provider').value = v; $('#k-provider').dispatchEvent(new Event('change')); };
+      pick('anthropic-compatible'); await wait(50);
+      r.customAsksAddress = vis('#k-base-row') && !vis('#k-engine') && $('#k-base').placeholder === 'https://api.deepseek.com/anthropic';
+      pick('openrouter'); await wait(50);
+      $('#k-list').click(); await wait(150);
+      r.noKeyNoList = $('#k-msg').classList.contains('bad') && /key/i.test($('#k-msg').textContent);
+      $('#k-key').value = 'sk-or-v1-made-up-key-0123456789'; $('#k-list').click(); await wait(200);
+      r.listed = [...$('#k-models').options].map((o) => o.value).join(',') === 'google/gemini-3-pro,openai/gpt-5,x-ai/grok-4' && /3 models/.test($('#k-msg').textContent);
+      document.querySelector('input[name=keng][value=codex]').checked = true;
+      $('#k-model').value = 'openai/gpt-5';
+      $('#k-form').requestSubmit(); await wait(250);
+      const added = (window.__keyAdded || [])[0] || {};
+      r.added = added.provider === 'openrouter' && added.engine === 'codex' && added.model === 'openai/gpt-5' && added.key === 'sk-or-v1-made-up-key-0123456789' && (added.models || []).length === 3;
+      r.closedAndCleared = $('#keydlg').hidden && $('#k-key').value === '';
+      const row = [...document.querySelectorAll('#accounts .acct')].find((x) => x.textContent.includes('OpenRouter, openai/gpt-5'));
+      r.rowSaysKey = !!row && /API key/.test(row.textContent) && !row.textContent.includes('sk-or');
+      // its menu's "Change key or model...": the same dialog, its provider fixed, the key left empty to keep the saved one
+      emit('ask', { kind: 'edit-key', id: 'key-x', name: '', byok: { provider: 'openrouter', engine: 'codex', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-5', models: ['openai/gpt-5', 'x-ai/grok-4'] } }); await wait(300);
+      r.editOpens = vis('#keydlg') && $('#k-title').textContent === 'Change key or model' && $('#k-provider').disabled && $('#k-model').value === 'openai/gpt-5' && $('#k-key').value === '' && /keep/.test($('#k-key').placeholder) && $('#k-ok').textContent === 'Save';
+      $('#k-model').value = 'x-ai/grok-4'; $('#k-form').requestSubmit(); await wait(200);
+      const ed = (window.__keyEdited || [])[0] || {};
+      r.edited = ed.id === 'key-x' && ed.model === 'x-ai/grok-4' && ed.key === '' && $('#keydlg').hidden;
+      $('#add-acct').click(); await wait(150); $('#m-key').click(); await wait(250);
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(100);
+      r.escapeCloses = $('#keydlg').hidden;
+      window.__byokResult = r; console.log('BYOK ' + JSON.stringify(r));
+    },
     // ---------- Claude reads what you send while it works (Dec 3, 2026): a long step, one message that waits for it
     // (Read it now, Take back) and one sent now ----------
     readnow: async () => {
@@ -628,6 +690,7 @@
     },
     // ---------- phone-* (Dec 3, 2026): what each shows, and the phone's own self-test ----------
     'phone-chat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
+    'phone-byok': async () => { await STEPS.byok(); }, // the API key dialog on the phone
     'phone-readnow': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); await STEPS.readnow(); }, // a message waiting behind a long step, on the phone
     'phone-sidechat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); await STEPS.sidechat(); }, // a side chat answering, on its own screen
     'phone-working': async () => { $('#chats .chat[data-key="claude:desk"]')?.click(); await wait(300); await typeInto('also add the release date', 4); },

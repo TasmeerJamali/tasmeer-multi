@@ -38,6 +38,24 @@ did. Claude can also put GPT to work as helpers (next section).
 
 ![A chat Claude and GPT share: GPT's reply under its own name, and the picker offering Claude Code and Codex accounts for the next message](docs/mixed-chat.png)
 
+### Your own API key, any model
+
+No subscription needed: add an account with your own API key instead ("Add an account", then "Or use your own
+API key, with any model"). It works like any other account: same chats, side chats, helpers, the phone.
+
+- **OpenRouter:** one key for hundreds of models (Claude, GPT, Gemini, Grok, DeepSeek, Llama, Qwen and more),
+  run through Claude Code or Codex, your choice.
+- **Anthropic** (Claude Code) or **OpenAI** (Codex), with your key from their consoles.
+- **Any other service** with an Anthropic-style API (Claude Code) or an OpenAI-style Responses API (Codex), by its
+  address, including a model running on your own computer.
+
+"List models" asks the service with your key, which also shows the key works. The key stays in that account's own
+folder on the computer that runs the agent: it is handed to Claude Code or Codex in their environment, never put
+on a command line, never sent to the window or a phone, and left out of exports. Usage is billed by your
+provider, so these accounts show their model instead of plan limits. As with any API key you give Claude Code,
+programs it runs for you (its shell, MCP servers) can read the key from their environment; Codex keeps variables
+named like keys out of its shell.
+
 ### Claude orchestrates, GPT helpers work side by side
 
 In a Claude chat, ask Claude to hand parts of a job to helpers: GPT (Codex), or Claude on another of
