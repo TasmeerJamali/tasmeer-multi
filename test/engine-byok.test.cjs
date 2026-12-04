@@ -11,11 +11,15 @@ const path = require('node:path');
 process.env.TM_CLAUDE_EXE = `node "${path.resolve(__dirname, 'fixtures', 'fake-claude.cjs')}"`;
 process.env.TM_CODEX_EXE = `node "${path.resolve(__dirname, 'fixtures', 'fake-codex.cjs')}"`;
 process.env.TM_BG_GRACE_MS = '200';
-const engine = require('../src/engine.js');
-const byok = require('../src/byok.js');
-
 const KEY = 'sk-test-0123456789abcdef'; // made up
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-engbyok-'));
+// A home of its own, set before the engine loads: an extra account links the home's ~/.claude and ~/.codex folders into
+// its own folder (shared history), and those must never be the real ones in a test.
+const home = path.join(tmp, 'home'); fs.mkdirSync(path.join(home, '.claude'), { recursive: true }); fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+process.env.HOME = home; process.env.USERPROFILE = home;
+const engine = require('../src/engine.js');
+const byok = require('../src/byok.js');
+assert.equal(require('node:os').homedir(), home, 'the engine sees the test home');
 // A guard: a plain `claude` or `codex` found on PATH from here is a stand-in that ends at once (exit 97), so nothing in
 // these tests can ever reach the real CLIs and the person's real accounts.
 const shims = path.join(tmp, 'bin'); fs.mkdirSync(shims);
@@ -38,7 +42,11 @@ async function runOnce(acct, chat = {}) {
   const seen = fs.readFileSync(argvFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l))[0];
   return { events, seen, done: events.find((e) => e.kind === 'done') };
 }
-test.after(async () => { await sleep(300); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* busy */ } });
+// cleanup: every link an account folder holds is removed first (never followed), then the folder
+function unlinkAll(d, depth = 0) { let names = []; try { names = fs.readdirSync(d); } catch { return; }
+  for (const n of names) { const p = path.join(d, n); let st; try { st = fs.lstatSync(p); } catch { continue; }
+    if (st.isSymbolicLink()) { try { fs.rmdirSync(p); } catch { try { fs.unlinkSync(p); } catch { /* gone */ } } } else if (st.isDirectory() && depth < 6) unlinkAll(p, depth + 1); } }
+test.after(async () => { await sleep(300); unlinkAll(path.join(tmp, 'accounts')); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* busy */ } });
 
 const OR_CLAUDE = { provider: 'openrouter', engine: 'claude', baseUrl: 'https://openrouter.ai/api', model: 'google/gemini-3-pro' };
 const OR_CODEX = { provider: 'openrouter', engine: 'codex', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-5' };
