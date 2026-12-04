@@ -24,7 +24,8 @@ const { goodHost } = require('./static');
 const ALLOWED = new Set(['refresh-usage', 'commands', 'init', 'open', 'agent-liveness', 'mark-all-read', 'more', 'set-prefs', 'set-collapsed',
   'organise', 'chat-menu', 'delete-chat', 'export-chat', 'folder-menu', 'pick-folder', 'send', 'send-now', 'queue-send-now', 'unqueue', 'stop',
   'read-now', 'take-back', 'answer', 'restart', 'add-account', 'account-menu', 'rename-account',
-  'side-new', 'side-menu', 'side-open', 'side-set', 'side-delete']);
+  'side-new', 'side-menu', 'side-open', 'side-set', 'side-delete',
+  'key-providers', 'key-models', 'add-key-account', 'edit-key-account']); // key accounts (Dec 5, 2026): the key goes in once and never comes back
 const PROOF_MS = Number(process.env.TM_PROOF_MS) || 15e3; // a device that has not proved its key by then is asked to try again
 const PING_MS = 25e3;
 const HOST_MS = 5 * 60e3; // a question nobody answers ends as Cancel after 5 minutes

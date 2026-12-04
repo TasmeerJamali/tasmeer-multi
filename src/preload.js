@@ -49,6 +49,11 @@ contextBridge.exposeInMainWorld('multi', {
   sendNow: (key, text, files) => ipcRenderer.invoke('send-now', key, text, files),
   queueSendNow: (key, id) => ipcRenderer.invoke('queue-send-now', key, id),
   readNow: (key) => ipcRenderer.invoke('read-now', key), // a message waiting behind a step: Claude reads it now
+  // key accounts (Dec 5, 2026): the person's own API key, any model; the key goes in once and never comes back
+  keyProviders: () => ipcRenderer.invoke('key-providers'),
+  keyModels: (input) => ipcRenderer.invoke('key-models', input),
+  addKeyAccount: (input) => ipcRenderer.invoke('add-key-account', input),
+  editKeyAccount: (input) => ipcRenderer.invoke('edit-key-account', input),
   takeBack: (key, id) => ipcRenderer.invoke('take-back', key, id), // a message Claude has not read: back to the box
   answer: (key, id, reply) => ipcRenderer.invoke('answer', key, id, reply),
   onUpdate: on('update'),

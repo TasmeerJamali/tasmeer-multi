@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const NEVER = ['devices.json', 'pairing.json', '.credentials.json', 'auth.json', '.tm-oauth-token', 'runs', '*.log', 'accounts'];
+const NEVER = ['devices.json', 'pairing.json', '.credentials.json', 'auth.json', '.tm-oauth-token', 'byok-key', 'runs', '*.log', 'accounts'];
 
 function exportArchive({ home, dataDir, out }) {
   const inside = (p) => p === home || p.startsWith(home + path.sep);
