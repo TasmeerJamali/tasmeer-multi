@@ -5,7 +5,21 @@
 //   thread/fork        -> { thread: { id: FAKE_CODEX_FORK_ID or 'fork-1' } }, or an error when FAKE_CODEX_FORK_ERROR is set
 //   thread/unsubscribe -> { status: 'unsubscribed' }; thread/delete and the rest -> {}
 const fs = require('fs');
-if (process.argv[2] !== 'app-server') { process.stderr.write('fake codex: only app-server\n'); process.exit(2); }
+// `codex exec --json ... -` (Dec 5, 2026, key accounts): writes { argv, env } to TM_FAKE_ARGV_FILE (the variables a key
+// account sets; test keys are made up), reads the prompt, answers "ANSWER <prompt>" as Codex 0.155's JSON lines do.
+if (process.argv[2] === 'exec') {
+  const ENV_SEEN = ['TM_BYOK_KEY', 'CODEX_HOME', 'OPENAI_API_KEY'];
+  if (process.env.TM_FAKE_ARGV_FILE) fs.appendFileSync(process.env.TM_FAKE_ARGV_FILE, JSON.stringify({ argv: process.argv.slice(2), env: Object.fromEntries(ENV_SEEN.filter((k) => k in process.env).map((k) => [k, process.env[k]])) }) + '\n');
+  let prompt = ''; process.stdin.on('data', (d) => { prompt += d; });
+  process.stdin.on('end', () => {
+    const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+    out({ type: 'thread.started', thread_id: 'fake-thread-1' }); out({ type: 'turn.started' });
+    out({ type: 'item.completed', item: { id: 'item_1', type: 'agent_message', text: 'ANSWER ' + prompt.trim() } });
+    out({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });
+  });
+  return;
+}
+if (process.argv[2] !== 'app-server') { process.stderr.write('fake codex: only app-server or exec\n'); process.exit(2); }
 const log = (m) => { if (process.env.TM_FAKE_ARGV_FILE) fs.appendFileSync(process.env.TM_FAKE_ARGV_FILE, JSON.stringify({ method: m.method, params: m.params || null }) + '\n'); };
 const answer = (id, result) => process.stdout.write(JSON.stringify({ id, result }) + '\n');
 const refuse = (id, message) => process.stdout.write(JSON.stringify({ id, error: { code: -32600, message } }) + '\n');
