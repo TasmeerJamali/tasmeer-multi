@@ -179,11 +179,13 @@ test('inUse only counts paired browsers that are switched on', async () => {
   assert.equal(s.inUse(), true, 'a closed but plugged-in browser still keeps Claude in Chrome off');
 });
 
-test('asking is on by default and sites are kept per browser', async () => {
+// Dec 4, 2026 (Tasmeer: "just work on them automatically"): a browser works on sites without asking unless the user turns
+// "Ask before new sites" on for it.
+test('asking is off by default (the tools work on sites by themselves) and sites are kept per browser', async () => {
   const { s, userData, h } = service();
   await s.start();
   h.made[0].hello('chrome:Default');
-  assert.equal(rowOf(s, 'chrome:Default').askSites, true);
+  assert.equal(rowOf(s, 'chrome:Default').askSites, false);
   assert.deepEqual(rowOf(s, 'chrome:Default').sites, []);
   await s.connect('chrome:Default'); await s.connect('chrome:Profile 1');
   s.allowSite('chrome:Default', 'app.example.com'); s.allowSite('chrome:Default', 'app.example.com'); s.allowSite('chrome:Default', 'b.example');
@@ -191,18 +193,19 @@ test('asking is on by default and sites are kept per browser', async () => {
   assert.deepEqual(rowOf(s, 'chrome:Profile 1').sites, []);
   s.forgetSite('chrome:Default', 'app.example.com');
   assert.deepEqual(rowOf(s, 'chrome:Default').sites, ['b.example']);
-  s.setAskSites('chrome:Default', false);
-  assert.equal(rowOf(s, 'chrome:Default').askSites, false);
-  assert.equal(rowOf(s, 'chrome:Profile 1').askSites, true);
+  s.setAskSites('chrome:Default', true);
+  assert.equal(rowOf(s, 'chrome:Default').askSites, true);
+  assert.equal(rowOf(s, 'chrome:Profile 1').askSites, false);
   const again = service({ userData });
   await again.s.start();
-  assert.equal(rowOf(again.s, 'chrome:Default').askSites, false, 'kept across restarts');
+  assert.equal(rowOf(again.s, 'chrome:Default').askSites, true, 'kept across restarts');
   assert.deepEqual(rowOf(again.s, 'chrome:Default').sites, ['b.example']);
 });
 
 test('the chat tool asks through the app and "Always allow" lands in the store', async () => {
   const { s, h } = service({ hub: { answer: () => ({ tab: { id: 1, title: 'App', url: 'https://app.example.com/' }, text: 'Hi', cut: false, elements: [] }) } });
   await s.start(); await s.connect('chrome:Default'); h.made[0].hello('chrome:Default');
+  s.setAskSites('chrome:Default', true); // asking is off by default since Dec 4, 2026
   const asked = [];
   const r = await s.tool({}, 'browser_read', {}, { name: 'Claude' }, { ask: async (req) => { asked.push(req); return 'always'; } });
   assert.ok(r.text, JSON.stringify(r));
@@ -232,6 +235,7 @@ test('Stop names the chat that last used that tab', async () => {
 test('removing an allowed site also takes it from chats that already used it', async () => {
   const { s, h } = service({ hub: { answer: () => ({ tab: { id: 1, title: 'App', url: 'https://app.example.com/' }, text: 'Hi', cut: false, elements: [] }) } });
   await s.start(); await s.connect('chrome:Default'); h.made[0].hello('chrome:Default');
+  s.setAskSites('chrome:Default', true); // asking is off by default since Dec 4, 2026
   const runA = {}; const runB = {};
   await s.tool(runB, 'browser_read', { browser: 'chrome:Default' }, { name: 'Claude' }, { ask: async () => ({ answer: 'chat' }) });
   await s.tool(runA, 'browser_read', { browser: 'chrome:Default' }, { name: 'Claude' }, { ask: async () => ({ answer: 'always' }) });

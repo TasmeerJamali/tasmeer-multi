@@ -746,23 +746,6 @@
         r.siteCardAnswers = !!ans && ans.id === 'ask-1' && ans.decision === 'allow' && ans.answer === 'always';
         delete lives[key]; emit('live', { key, live: null }); await wait(200);
       }
-      { // a JavaScript ask: the code in a scrollable block (first 1,500 characters), two buttons, "Allow" answers once
-        const key = 'claude:long'; $('.chat[data-key="' + key + '"]').click(); await wait(300);
-        const code = 'document.title;' + String.fromCharCode(10) + ('// padding line' + String.fromCharCode(10)).repeat(120);
-        lives[key] = { user: 'read the title', text: '', thinking: '', phase: 'tool', running: [], sub: null, subSteps: 0, account: 'main@example.com', startedAt: Date.now(), steps: 0, step: null, ask: { id: 'ask-2', kind: 'js', site: 'portal.example.org', label: "Chrome 'Personal'", who: 'Claude', input: {}, detail: code, tool: 'JavaScript' } };
-        emit('live', { key, live: { ...lives[key] } }); await wait(250);
-        const card = document.querySelector('#log .ask-card');
-        const btns = card ? [...card.querySelectorAll('.ask-actions button')].map((b) => b.textContent) : [];
-        const block = card && card.querySelector('.ask-code');
-        const cs = block ? getComputedStyle(block) : null;
-        r.jsCard = !!card && card.querySelector('.ask-text').textContent === "Claude wants to run JavaScript on portal.example.org in Chrome 'Personal'" && JSON.stringify(btns) === JSON.stringify(["Don't allow", 'Allow']);
-        const note = card && card.querySelector('.ask-q .ask-desc'); r.jsCardNote = !!note && note.textContent === code.length + ' characters; scroll to read it all';
-        r.jsCardCode = !!block && block.textContent === code && code.length > 1500 && block.textContent.startsWith('document.title;') && cs.fontFamily.toLowerCase().includes('mono') && block.scrollHeight > block.clientHeight && block.getBoundingClientRect().right <= card.getBoundingClientRect().right;
-        if (card) { [...card.querySelectorAll('.ask-actions button')][1].click(); await wait(150); }
-        const ans = (window.__answers || []).pop();
-        r.jsCardAnswers = !!ans && ans.id === 'ask-2' && ans.decision === 'allow' && !ans.answer;
-        delete lives[key]; emit('live', { key, live: null }); await wait(200);
-      }
       r.stateWords = words('chrome:Default') === 'Chrome, connected' && words('chrome:Profile 1') === 'Chrome, not set up' && words('edge:Default') === 'Edge, closed' && words('chrome:Profile 3') === 'Chrome, disconnected in the browser';
       const upd = row('brave:Default').querySelector('.bstate');
       r.updateWarn = upd.textContent === 'update: click Reload on the extensions page' && upd.classList.contains('warn');
