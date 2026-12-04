@@ -44,7 +44,7 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     const e = store.profiles[p.id];
     const live = !!(hub && hub.isConnected(p.id));
     const st = !e || !e.key || (!e.seenAt && !live) ? 'new' : live ? 'connected' : e.pausedAt ? 'paused' : 'closed';
-    return { id: p.id, browser: p.browser, profile: p.name, label: labelOf(p), state: st, allowed: !e || e.allowed !== false, paired: !!(e && e.seenAt), askSites: !e || e.askSites !== false, sites: (e && Array.isArray(e.sites)) ? [...e.sites] : [], update: st === 'connected' && older(hub.versionOf(p.id), manifest.version) };
+    return { id: p.id, browser: p.browser, profile: p.name, label: labelOf(p), state: st, allowed: !e || e.allowed !== false, paired: !!(e && e.seenAt), askSites: !!(e && e.askSites === true), sites: (e && Array.isArray(e.sites)) ? [...e.sites] : [], update: st === 'connected' && older(hub.versionOf(p.id), manifest.version) };
   }
   function state() { return { rows: profiles.map(rowOf), note, codex: CODEX_BROWSER_TOOLS }; }
   const changed = () => { try { onChange(state()); } catch (e) { log('browsers: ' + e.message); } };
@@ -90,7 +90,8 @@ function createBrowsers({ userData, srcExtDir, findProfiles, clipboard, launch, 
     save(); changed();
   }
 
-  // Ask before new sites (Dec 2, 2026): a switch per browser (on by default) and the sites always allowed in it
+  // Ask before new sites (Dec 2, 2026): a switch per browser and the sites always allowed in it. Off unless turned on
+  // (Dec 4, 2026; Tasmeer: "just work on them automatically"): the tools then work on any site with no question.
   function setAskSites(id, on) {
     const e = store.profiles[id];
     if (!e) return;

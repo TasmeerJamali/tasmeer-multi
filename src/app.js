@@ -1456,10 +1456,10 @@ function sitesBox(r) {
   const box = el('div', 'bsites');
   const line = el('div', 'bsites-line'); line.append(el('span', 'bsites-label', 'Ask before new sites'));
   const sw = el('button', 'switch'); sw.type = 'button'; sw.setAttribute('role', 'switch');
-  const on = r.askSites !== false;
+  const on = r.askSites === true; // off unless turned on (Dec 4, 2026)
   sw.setAttribute('aria-checked', String(on)); sw.setAttribute('aria-label', `Ask before a chat uses a new site in ${r.label}`);
   sw.title = on ? 'A chat asks you before it reads or acts on a site it has not used yet. Click to stop asking.' : 'Chats use any site here without asking. Click to ask first.';
-  sw.onclick = () => { r.askSites = !(r.askSites !== false); sw.setAttribute('aria-checked', String(r.askSites)); M.browserAskSites(r.id, r.askSites); };
+  sw.onclick = () => { r.askSites = !(r.askSites === true); sw.setAttribute('aria-checked', String(r.askSites)); M.browserAskSites(r.id, r.askSites); };
   line.append(sw); box.append(line);
   const chips = el('div', 'bchips');
   for (const site of r.sites || []) {
