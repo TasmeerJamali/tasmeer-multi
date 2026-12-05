@@ -3,7 +3,7 @@
 // which account a chat moves to.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { LEFT, lowWindow, roomOf, pickAccount } = require('../src/autoswitch');
+const { LEFT, lowWindow, roomOf, pickAccount, planLimit } = require('../src/autoswitch');
 
 const NOW = Date.UTC(2026, 11, 6, 10, 0); // Dec 6, 2026, 10:00 UTC
 const HOUR = 3600e3;
@@ -41,6 +41,18 @@ test('room is the least left of the 5-hour and the weekly limit; unknown is null
   assert.equal(roomOf(u(w('5-hour', 100, NOW - 1), w('Weekly', 55)), NOW), 45);
   assert.equal(roomOf(u(w('Week Fable', 10)), NOW), null);
   assert.equal(roomOf(undefined, NOW), null);
+});
+
+test('a watched limit without a number makes the room unknown (review, Dec 6): such an account is not picked', () => {
+  assert.equal(roomOf(u(w('5-hour', 10), { label: 'Weekly', used: null, resetsAt: NOW + HOUR }), NOW), null);
+  const accounts = [A('main-claude', 'claude', { main: true }), A('c2')];
+  const usage = { 'main-claude': u(w('5-hour', 99)), c2: u(w('5-hour', 10), { label: 'Weekly', used: null, resetsAt: NOW + HOUR }) };
+  assert.equal(pickAccount({ from: accounts[0], accounts, usage, now: NOW, signedIn: yes }), null);
+});
+
+test('a used-up plan reads as one (Claude Code and Codex wording); a passing 429 or an overload does not', () => {
+  for (const t of ["You've hit your limit · resets 4pm (Asia/Karachi)", 'Claude AI usage limit reached|1733500800', "You've hit your usage limit. Try again in 2 days 3 hours.", 'You are out of usage for this week']) assert.equal(planLimit(t), true, t);
+  for (const t of ['API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}', 'API Error: overloaded', 'Too many requests', '', null]) assert.equal(planLimit(t), false, String(t));
 });
 
 const A = (id, engine = 'claude', more = {}) => ({ id, engine, ...more });

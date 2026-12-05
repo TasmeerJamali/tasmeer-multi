@@ -968,8 +968,9 @@ function movedNote(m) {
   const limit = m.window === 'Weekly' ? 'weekly limit' : (m.window || '5-hour') + ' limit';
   const back = m.resetsAt ? `, which ${resetText(m.resetsAt)}` : '';
   n.append(el('span', null, m.why === 'low' ? `Moved here from ${m.from}: it has ${m.left}% left of its ${limit}${back}.`
-    : m.resent ? `${m.from} hit its limit, so this chat moved to ${m.to} and sent your message again.`
-      : `${m.from} hit its limit partway, so this chat moved to ${m.to}. Send your next message to carry on there.`));
+    : m.resent && m.carry ? `${m.from} ran out partway, so this chat moved to ${m.to} and carried on from where it stopped.`
+      : m.resent ? `${m.from} hit its limit, so this chat moved to ${m.to} and sent your message again.`
+        : `${m.from} hit its limit, so this chat moved to ${m.to}. Send your next message to carry on there.`));
   return n;
 }
 const atBottom = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 160;

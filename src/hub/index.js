@@ -899,7 +899,7 @@ function promptOf(text, files) { // your words, plus the paths of anything you a
 handle('send', (_e, key, text, files) => {
   const prompt = promptOf(text, files);
   if (!prompt) return;
-  if (key === 'new' && !runs.has('new')) { const mk = newMixedChat(prompt); if (mk) { startRun(mk, prompt); openChat(mk); send('select', mk); return 'sent'; } }
+  if (key === 'new' && !runs.has('new')) { const mk = newMixedChat(prompt); if (mk) { startRun(mk, prompt, { fromDraft: true }); openChat(mk); send('select', mk); return 'sent'; } }
   if (runs.has(key) || queueOf(key).length) {
     if (key === 'new') return;
     // Claude is working (Dec 3, 2026, Tasmeer: "new mesg and a force msg claude ona curent task it should and must read
@@ -1009,39 +1009,58 @@ function moveBeforeRun(acct, exclude) {
   const pick = low ? roomiest(acct, exclude) : null;
   return pick ? { to: pick.account, low } : null;
 }
-// The chat answers on `to` from now on (its model and effort stay: same engine, both plans), and so do the new-chat
-// picker when it was on the old account, and the default for new chats and helpers, as when you pick an account yourself.
-function moveChatTo(key, p, from, to) {
+// The chat answers on `to` from now on (its model and effort stay: same engine, both plans), and so does the default for
+// new chats and helpers, as when you pick an account yourself. The new-chat picker moves only when this message came from
+// it (`draft`): a chat started by a tool never changes it (review, Dec 6).
+function moveChatTo(key, p, from, to, { draft = false } = {}) {
   p.accountId = to.id;
   if (key !== 'new' && !key.startsWith('new:')) {
     const eng = isMixed(key) ? 'mixed' : (sessions.find((x) => x.key === key) || {}).engine;
     if (eng) { prefs.chat[key] = { ...chatPrefs(key, eng), accountId: to.id }; pushPrefsFor(key, eng); }
   }
-  if (prefs.draft && (key === 'new' || prefs.draft.accountId === from.id)) { prefs.draft.accountId = to.id; pushPrefsFor('new'); }
+  if (prefs.draft && (key === 'new' || draft) && prefs.draft.accountId === from.id) { prefs.draft.accountId = to.id; pushPrefsFor('new'); }
   prefs.lastAccount[to.engine] = to.id;
   savePrefs();
 }
+// The account the chat is set to answer on now (null for one not named yet): one picked while a reply ran wins.
+function chatAccountOf(key) {
+  if (!key || key === 'new' || key.startsWith('new:')) return null;
+  if (isMixed(key)) return chatPrefs(key, 'mixed').accountId;
+  const s = sessions.find((x) => x.key === key); return s ? chatPrefs(key, s.engine).accountId : null;
+}
 // A message that waits for the helpers of the chat's live process, which run on the account it just moved off.
 const movedQueueNote = (m) => `Waits for the helpers to finish: they work on ${m.from}, which has ${m.left}% left, and this message goes to ${m.to}. Send now stops them.`;
-// A reply that failed on a limit: the chat moves to the account of its kind with the most room that this message has not
-// tried yet. A reply that had done nothing (no step, no words) goes again there by itself; one that did some work waits
-// for your next message, as sending it again could do that work twice. -> { moved, resent } or null (nowhere to go).
+// What the chat is told when its account ran out partway through a reply: carry on, not start over (what was done stays done).
+const carryNote = (m) => `[Tasmeer Multi: ${m.from} ran out of usage partway through the last message, so this chat moved to ${m.to}. Carry on from where you stopped. Background agents that were still working on ${m.from} could not reach the model once it ran out: check what they finished and start again any that did not.]`;
+// A reply that failed because its plan is used up (Dec 6, 2026; Tasmeer: "at 2% is swaps like butter no stoppage needed"):
+// the chat moves to the account of its kind with the most room that this message has not tried yet, and goes on by itself
+// there. A reply that had done nothing yet (no step, no words) is sent again; one that did some work is told to carry on
+// from where it stopped. Agents still working in the old process are never stopped ("dont want it to ... stop all its
+// agents mid way"): the message then waits for that process to end, which is soon, as its account is out.
+// -> { moved, resent, queued } or null (switched off, or nowhere with room).
 function moveAfterLimit(entry) {
   const acct = entry.acct; const key = entry.key; const live = entry.live;
   if (!autoSwitchOn() || acct.byok || key === 'new' || key.startsWith('new:')) return null;
   const tried = [...new Set([...(entry.tried || []), acct.id])];
   const pick = roomiest(acct, tried); if (!pick) return null;
   const to = pick.account;
-  moveChatTo(key, { ...(entry.p || {}) }, acct, to);
-  const moved = { from: label(acct), to: label(to), why: 'limit', window: '', left: 0, resetsAt: 0, resent: false };
-  const untouched = !live.steps && !String(entry.reply || '').trim() && !String(live.text || '').trim() && !!String(live.user || '').trim() && !P.helpersOf(key);
-  usageLog(`auto-switch: ${label(acct)} (${acct.id}) hit its limit; chat ${key} moves to ${label(to)} (${to.id})${untouched ? ', message sent again' : ''}`);
-  if (untouched) {
-    const again = { ...moved, resent: true };
-    const st = startRun(key, live.user, { from: entry.from, hop: entry.hop, reportBack: entry.reportBack, message: entry.message, tried, moved: again });
-    if (!st.error) return { moved: again, resent: true };
+  moveChatTo(key, { ...(entry.p || {}) }, acct, to, { draft: !!entry.fromDraft });
+  const untouched = !live.steps && !live.subSteps && !String(entry.reply || '').trim() && !String(live.text || '').trim()
+    && !(live.said || []).some((m) => m.taken) && !!String(live.user || '').trim();
+  const moved = { from: label(acct), to: label(to), why: 'limit', window: '', left: 0, resetsAt: 0, resent: true, carry: !untouched };
+  const prompt = untouched ? live.user : carryNote(moved);
+  const opts = { from: entry.from, hop: entry.hop, reportBack: entry.reportBack, message: entry.message, tried, moved, fromDraft: !!entry.fromDraft };
+  const busy = P.helpersOf(key);
+  usageLog(`auto-switch: ${label(acct)} (${acct.id}) hit its limit; chat ${key} moves to ${label(to)} (${to.id}), ${untouched ? 'message sent again' : 'carries on'}${busy ? ' once its agents end' : ''}`);
+  if (busy) {
+    P.block(key);
+    const q = enqueue(key, { prompt, by: 'you', ...opts, note: `Goes to ${moved.to} as soon as the agents still working on ${moved.from} end (that account is out of usage). Send now stops them.` });
+    if (!q.error) return { moved, resent: true, queued: true };
+  } else {
+    const st = startRun(key, prompt, opts);
+    if (!st.error) return { moved, resent: true, queued: !!st.queued };
   }
-  return { moved, resent: false };
+  return { moved: { ...moved, resent: false, carry: false }, resent: false };
 }
 function startRun(key, prompt, opts = {}) {
   prompt = String(prompt || '').trim();
@@ -1055,12 +1074,20 @@ function startRun(key, prompt, opts = {}) {
   else { s = sessions.find((x) => x.key === key); if (!s) return { error: 'That chat is not in the list any more.' }; p = chatPrefs(key, s.engine); }
   let acct = getAcct(p.accountId); if (!acct) return { error: 'No account is set for this chat.' };
   // Near a limit (Dec 6, 2026): the chat moves to the account of its kind with the most room before this message goes.
+  // Not while the chat's live process can take the message (its agents still work between turns): it goes into that run
+  // at once, nothing waits and no agent is stopped (Tasmeer: "i dont want it to hold and stop ... its agents mid way");
+  // the move comes with the first message after that process ends, or when its account runs out (moveAfterLimit).
+  // An account a tool named on purpose (start_chat) is kept.
   let moved = opts.moved || null;
-  const mv = moveBeforeRun(acct, opts.tried);
-  if (mv) {
+  const sidNow = mx ? mx.sessions[acct.engine] : null;
+  const liveNow = procs.get(mx && sidNow && acct.engine === 'claude' ? 'claude:' + sidNow : key);
+  const takesNow = !!(liveNow && P.of(liveNow) && liveNow.canTake && liveNow.canTake());
+  const mv = opts.stay ? null : moveBeforeRun(acct, opts.tried);
+  if (mv && takesNow) usageLog(`auto-switch: ${label(acct)} (${acct.id}) has ${mv.low.left}% left, but chat ${key} still has agents working in its live run: the message goes into it, the move waits`);
+  else if (mv) {
     moved = { from: label(acct), to: label(mv.to), why: 'low', window: mv.low.label, left: mv.low.left, resetsAt: mv.low.resetsAt || 0, resent: false };
     usageLog(`auto-switch: ${label(acct)} (${acct.id}) has ${mv.low.left}% left of its ${mv.low.label} limit; chat ${key} moves to ${label(mv.to)} (${mv.to.id})`);
-    moveChatTo(key, p, acct, mv.to); acct = mv.to;
+    moveChatTo(key, p, acct, mv.to, { draft: !!opts.fromDraft }); acct = mv.to;
   }
   // phase / step / running / steps let the window say what a long run is doing right now
   // ("Running Bash: node ...", "Thinking", 31m, 112 steps), `from` who sent it when it was another chat, and `moved`
@@ -1106,13 +1133,13 @@ function startRun(key, prompt, opts = {}) {
       });
     }
     if (opts.id) return { error: 'busy' }; // a message already waiting: it stays where it is
-    const note = mv && changed.includes('accountId') ? movedQueueNote(moved) : inPlace && pinfo.switching ? inPlaceNote(changed) : queueNote(changed);
-    const q = enqueue(key, { prompt, by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note });
+    const note = moved && moved.why === 'low' && changed.includes('accountId') ? movedQueueNote(moved) : inPlace && pinfo.switching ? inPlaceNote(changed) : queueNote(changed);
+    const q = enqueue(key, { prompt, by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note, tried: opts.tried, moved: opts.moved, fromDraft: opts.fromDraft });
     return q.error ? { error: q.error } : { queued: true };
   }
   P.unblock(key);
   if (fresh) browserTabs.delete(key); // a new chat starts without another new chat's last tab
-  const entry = { live, handle: null, key, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: opts.tried || [] };
+  const entry = { live, handle: null, key, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: opts.tried || [], fromDraft: !!opts.fromDraft };
   if (mx) { // the turn is logged now (so its replies know who wrote them) and completed when the run ends
     entry.mixed = { id: mx.id, engine: acct.engine, sid: chat.sessionId };
     entry.turn = { at: live.startedAt, engine: acct.engine, accountId: acct.id, account: label(acct), model: p.model || (acct.engine === 'codex' ? engine.codexDefaultModel(root(), acct) : ''), sid: chat.sessionId, user: prompt.slice(0, 6000), reply: '', steps: [], stepCount: 0, pending: true };
@@ -1330,14 +1357,17 @@ function finishRun(entry, ev) {
   if (ev.error && ev.error !== 'Stopped.') {
     live.error = ev.error; live.errorDetail = ev.detail && ev.detail !== ev.error ? String(ev.detail).slice(0, 2000) : '';
     if (engine.looksLikeLimit(ev.error)) {
-      // auto-switch (Dec 6, 2026): the chat moves by itself, and the message goes again when nothing was done yet
-      const after = moveAfterLimit(entry);
-      if (after && after.resent) { // the new run carries on in this chat: no error, no "done" mark, nothing reported back yet
+      // auto-switch (Dec 6, 2026): on a used-up plan the chat moves by itself and goes on there (moveAfterLimit). A passing
+      // rate limit (a 429) moves nothing, and neither does anything when you picked another account while this reply ran.
+      const mine = chatAccountOf(key); const pickedOther = !!(mine && mine !== acct.id);
+      const after = !pickedOther && autoswitch.planLimit(ev.error) ? moveAfterLimit(entry) : null;
+      if (after && after.resent) { // it carries on in this chat: no error, no "done" mark, nothing reported back yet
+        if (!runs.has(key)) send('live', { key, live: null }); // it waits for the old process's agents: its queue row says so
         if (acct.engine === 'claude') setTimeout(() => engine.probeUsage(root(), acct).then((u) => { if (u && u.windows) setUsage(acct.id, u); }), 1500);
         return;
       }
       if (after) live.moved = after.moved;
-      else { // nowhere with room: the old button, for an account this message has not tried
+      else if (!pickedOther) { // nowhere with room (or switched off): the old button, for an account this message has not tried
         const tried = [...(entry.tried || []), acct.id];
         const next = prefs.accounts.find((a) => a.engine === acct.engine && !tried.includes(a.id) && engine.isSignedIn(root(), a));
         if (next) live.suggest = { accountId: next.id, name: label(next) };
@@ -1557,7 +1587,7 @@ async function startChatTool(entry, args) {
   const newChat = { accountId: acct.id, cwd, mode: (entry.p && entry.p.mode) || 'edit', model: same ? (entry.p && entry.p.model) || '' : '', effort: same ? (entry.p && entry.p.effort) || '' : '', title: String(args.title || '').trim() };
   const head = `[Tasmeer Multi: message from the chat "${headTitle(fromTitle)}" (${me}), which started this chat for this task.${reportBack ? ' Your final reply goes back to it automatically when you finish.' : ''}]`;
   relays.push(Date.now());
-  const st = startRun('new:' + newId(), head + '\n\n' + prompt, { newChat, from: { key: me, title: fromTitle }, hop: entry.hop + 1, reportBack, message: prompt.slice(0, 300) });
+  const st = startRun('new:' + newId(), head + '\n\n' + prompt, { newChat, from: { key: me, title: fromTitle }, hop: entry.hop + 1, reportBack, message: prompt.slice(0, 300), stay: !!args.account }); // a named account is kept
   if (st.error) return { error: st.error };
   const key = await new Promise((res) => { st.entry.waiters.push(res); setTimeout(() => res(null), 25000); });
   const name = newChat.title || 'a new chat';
@@ -1645,7 +1675,9 @@ function enqueue(key, item) {
   if (!prefs.queue) prefs.queue = {};
   const q = prefs.queue[key] || (prefs.queue[key] = []);
   if (q.length >= 20) return { error: 'That chat already has 20 messages waiting.' };
-  const it = { id: newId(), at: Date.now(), by: item.by || 'chat', prompt: item.prompt, from: item.from || null, hop: item.hop || 0, reportBack: !!item.reportBack, message: item.message || '', note: item.note || '' };
+  const it = { id: newId(), at: Date.now(), by: item.by || 'chat', prompt: item.prompt, from: item.from || null, hop: item.hop || 0, reportBack: !!item.reportBack, message: item.message || '', note: item.note || '',
+    // auto-switch (Dec 6, 2026): the accounts this message already ran out on, the note for the window, the new-chat picker
+    ...(Array.isArray(item.tried) && item.tried.length ? { tried: item.tried.slice(0, 20) } : {}), ...(item.moved ? { moved: item.moved } : {}), ...(item.fromDraft ? { fromDraft: true } : {}) };
   q.push(it); savePrefs(); pushQueue(key); pushSessions(); setTimeout(pumpQueue, 50);
   return { queued: q.length, item: it };
 }

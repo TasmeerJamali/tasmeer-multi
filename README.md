@@ -29,14 +29,22 @@ back over a change; the app writes the change again until the Claude app has bee
 Add as many Claude Code and Codex logins as you have. Each gets its own login folder, linked to your one
 shared history, so a chat started on one account resumes on another.
 
-**It switches accounts by itself near a limit.** Before a message goes, a chat whose account has 2% or less
-left of its 5-hour or weekly limit moves to the account of the same kind (Claude to Claude, Codex to Codex)
-with the most room, and says so above the reply: "Moved here from ...: it has 2% left of its weekly limit".
-If a reply still fails on a limit, the chat moves the same way, and the message goes again by itself when the
-reply had done nothing yet (after some work it waits for your next message, so nothing is done twice). New
-chats and helpers start on the new account too. It never moves a chat to an account that uses your own API key
-(that is billed per message) and stays put when no other account has room. It is on unless you untick "Switch
-accounts at 2% left" in any Claude or Codex account's right-click menu.
+**It switches accounts by itself near a limit, without stopping anything.** Before a message goes, a chat whose
+account has 2% or less left of its 5-hour or weekly limit moves to the account of the same kind (Claude to
+Claude, Codex to Codex) with the most room, and says so above the reply: "Moved here from ...: it has 2% left of
+its weekly limit". While the chat's agents are still working between turns, a message goes straight into that run
+instead (nothing waits, no agent is stopped) and the move comes with the first message after it. If a reply runs
+out of usage anyway, the chat moves the same way and goes on by itself: a reply that had done nothing yet is sent
+again, one that did some work is told to carry on from where it stopped, so nothing is done twice. Agents still at
+work on the old account are never stopped; that carry-on waits for them, which is seconds once that account is
+out. A passing rate limit (an API 429) moves nothing, and an account you pick yourself always wins. New chats and
+helpers start on the new account too. It never moves a chat to an account that uses your own API key (that is
+billed per message) and stays put when no other account has room. It is on unless you untick "Switch accounts at
+2% left" in any Claude or Codex account's right-click menu.
+
+A running Claude Code or Codex process is signed in as one account, so a reply cannot change accounts in the
+middle of a step: the switch happens between steps of the conversation, as above. Like any change to the app, it
+starts working once the app restarts: "Update ready" waits until no chat is working before it restarts.
 
 A chat you start in the app can even switch between Claude and GPT (Codex) from one message to the next:
 each engine keeps its own session for the chat, and the one that answers is first told what the other

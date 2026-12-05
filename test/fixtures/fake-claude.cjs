@@ -90,8 +90,24 @@ function onUser(text) {
       out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'tool_use', id: 'toolu_lim', name: 'Bash', input: { command: 'echo half' } }] } });
       out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_lim', content: 'half' }] } });
     }
-    result("You've hit your limit · resets 4pm (Asia/Karachi)", true); return;
+    // TM_FAKE_LIMIT_DELAY_MS: the limit comes that long after the step (time for something to change meanwhile)
+    setTimeout(() => result("You've hit your limit · resets 4pm (Asia/Karachi)", true), Number(process.env.TM_FAKE_LIMIT_DELAY_MS) || 0); return;
   }
+  // [BGLIMIT]: a background agent starts, then the turn fails on the limit while the agent is still working (it ends
+  // HELPER_MS later, as in [BG]). [E429]: a passing rate-limit error (an API 429), not a used-up plan.
+  if (text.includes('[BGLIMIT]') && outOfUsage()) {
+    msgStart();
+    out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'tool_use', id: 'toolu_agent1', name: 'Agent', input: { run_in_background: true, description: 'sleeper' } }] } });
+    setTasks([T1]);
+    sys('task_started', { task_id: 'agent1', run_id: 'r1', tool_use_id: 'toolu_agent1', description: 'sleeper', subagent_type: 'general-purpose', is_backgrounded: true, task_type: 'local_agent' });
+    out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_agent1', content: 'Async agent launched successfully.' }] }, tool_use_result: { isAsync: true, status: 'async_launched', agentId: 'agent1' } });
+    result("You've hit your limit · resets 4pm (Asia/Karachi)", true);
+    setTimeout(() => { sys('task_updated', { task_id: 'agent1', run_id: 'r1', patch: { status: 'completed', end_time: Date.now() } }); setTasks([]); }, HELPER_MS);
+    return;
+  }
+  if (text.includes('[E429]')) { result('API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}', true); return; }
+  // [RATE99]: Claude Code reports, mid-run, that this account has used 99% of its 5-hour limit (a rate_limit_event)
+  if (text.includes('[RATE99]')) out({ type: 'rate_limit_event', session_id: SID, rate_limit_info: { status: 'allowed_warning', unifiedWindows: { five_hour: { utilization: 0.99, resetsAt: Math.floor(Date.now() / 1000) + 3600, status: 'allowed_warning' } } } });
   // [STAMP]: its first words carry the time they were written (STAMP:<ms>); the reply ends 700 ms later, as a
   // real reply keeps streaming, so the app shows the words while it works
   if (text.includes('[STAMP]')) {

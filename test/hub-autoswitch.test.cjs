@@ -61,6 +61,11 @@ function inChild(body, { usage = {}, prefs = {}, env: extra = {} } = {}) {
     const lives = () => ev('live').filter((d) => d.key && d.key.startsWith('mixed:'));
     const ended = () => lives().some((d) => d.live === null || (d.live && d.live.done));
     const lastMenu = () => rec.filter(([c]) => c === '(menu)').pop()[1];
+    // the settings file stops changing (its writes wait 250 ms): read it only then, never after a fixed pause
+    const settled = async () => { const f = path.join(DATA, 'prefs.json'); let last = -1; let since = Date.now(); const t0 = Date.now();
+      while (Date.now() - t0 < 8000) { let m = 0; try { m = fs.statSync(f).mtimeMs; } catch { /* not yet */ } if (m !== last) { last = m; since = Date.now(); } else if (Date.now() - since > 700) return; await wait(50); } };
+    const mkey = () => (lives()[0] || {}).key;
+    const userOf = (pred) => (lives().map((d) => d.live).filter(Boolean).find(pred) || {}).user || '';
     const post = (port, body) => new Promise((res, rej) => { const req = http.request({ host: '127.0.0.1', port: Number(port), path: '/tool', method: 'POST', headers: { 'content-type': 'application/json' } }, (r) => { let d = ''; r.on('data', (c) => { d += c; }); r.on('end', () => { try { res(JSON.parse(d)); } catch (e) { rej(e); } }); }); req.on('error', rej); req.end(JSON.stringify(body)); });
     const state = () => {
       const p = JSON.parse(fs.readFileSync(path.join(DATA, 'prefs.json'), 'utf8'));
@@ -89,7 +94,7 @@ const sendAndWait = (text, draft = 'main-claude') => `
     await hub.handlers.send(null, 'new', ${JSON.stringify(text)});
     await until(() => argvs().length > 0, 10000, 'a run');
     await until(ended, 15000, 'the reply to end');
-    await wait(400);`;
+    await settled();`;
 const pick = (o, keys) => (o ? Object.fromEntries(keys.map((k) => [k, o[k]])) : o);
 
 test('a Claude chat whose account has 2% left of its 5-hour limit moves to the Claude account with room before the message goes', () => {
@@ -143,7 +148,7 @@ test('a reply that fails on a limit before doing anything goes again by itself o
     await hub.handlers.send(null, 'new', '[LIMIT] hello there');
     await until(() => argvs().length >= 2, 15000, 'the second run');
     await until(ended, 15000, 'the reply to end');
-    await wait(400);
+    await settled();
     return state();`, { env: { TM_FAKE_LIMIT_FOR: 'main' } });
   assert.deepEqual(got.runs, ['claude:main', 'claude:c-two']);
   assert.equal(got.chatAccount, 'c-two');
@@ -157,7 +162,7 @@ test('the same for Codex', () => {
     await hub.handlers.send(null, 'new', 'hello there');
     await until(() => argvs().length >= 2, 15000, 'the second run');
     await until(ended, 15000, 'the reply to end');
-    await wait(400);
+    await settled();
     return state();`, { env: { FAKE_CODEX_EXEC_LIMIT_FOR: 'main' } });
   assert.deepEqual(got.runs, ['codex:main', 'codex:x-two']);
   assert.equal(got.chatAccount, 'x-two');
@@ -165,18 +170,94 @@ test('the same for Codex', () => {
   assert.equal(got.moved.why, 'limit');
 });
 
-test('a reply that fails on a limit after a step moves the chat but does not send it again; it says so, with no button to press', () => {
+test('a reply that runs out partway carries on by itself on the account with room, from where it stopped (Dec 6: "no stoppage needed")', () => {
   const got = inChild(`
     await hub.handlers['set-prefs'](null, 'new', { accountId: 'main-claude' });
     await hub.handlers.send(null, 'new', '[LIMITSTEP] hello there');
+    await until(() => argvs().length >= 2, 15000, 'the second run');
+    await until(ended, 15000, 'the reply to end');
+    await settled();
+    return { ...state(), carryText: userOf((l) => l.moved && l.moved.carry) };`, { env: { TM_FAKE_LIMIT_FOR: 'main' } });
+  assert.deepEqual(got.runs, ['claude:main', 'claude:c-two']);
+  assert.equal(got.chatAccount, 'c-two');
+  assert.deepEqual(got.errors, [], 'no error to read, no button to press');
+  assert.deepEqual(pick(got.moved, ['from', 'to', 'why', 'resent', 'carry']), { from: 'Claude', to: 'Claude two', why: 'limit', resent: true, carry: true });
+  assert.match(got.carryText, /carry on from where you stopped/i, 'not the whole message again: what was done stays done');
+  assert.doesNotMatch(got.carryText, /hello there/);
+});
+
+test('a reply that runs out while its agent still works: the agent is never stopped, and the chat carries on on the other account once it ends', () => {
+  const got = inChild(`
+    await hub.handlers['set-prefs'](null, 'new', { accountId: 'main-claude' });
+    const T0 = Date.now();
+    await hub.handlers.send(null, 'new', '[BGLIMIT] hello there');
+    await until(() => argvs().length >= 1, 10000, 'the first run');
+    await until(() => argvs().length >= 2, 20000, 'the carry-on run');
+    const startedAfterMs = Date.now() - T0;
+    await until(ended, 15000, 'the reply to end');
+    await settled();
+    return { ...state(), startedAfterMs, stopped: ev('agent-live').some((d) => (d.tasks || []).some((t) => t.status === 'killed' || t.status === 'stopped')) };`,
+  { env: { TM_FAKE_LIMIT_FOR: 'main', TM_FAKE_HELPER_MS: '2500' } });
+  assert.deepEqual(got.runs, ['claude:main', 'claude:c-two']);
+  assert.ok(got.startedAfterMs >= 2300, 'the carry-on waited for the agent to finish (' + got.startedAfterMs + ' ms)');
+  assert.equal(got.stopped, false);
+  assert.equal(got.chatAccount, 'c-two');
+  assert.equal(got.moved.carry, true);
+});
+
+test('at 2% left while the chat still has an agent working: the message goes into that run at once, nothing waits and nothing stops; the move comes once it is free', () => {
+  const got = inChild(`
+    await hub.handlers['set-prefs'](null, 'new', { accountId: 'main-claude' });
+    await hub.handlers.send(null, 'new', '[BG][RATE99] start a helper');
+    await until(() => lives().some((d) => d.live && /LAUNCHED/.test(d.live.text || '')) || ended(), 10000, 'the helper to launch');
+    await until(() => !hub.handlers['agent-liveness'] || ev('agent-live').some((d) => (d.tasks || []).length), 5000, 'the helper to show');
+    const k = mkey();
+    const r2 = await hub.handlers.send(null, k, 'second message');
+    await until(() => ev('queue').some((d) => d.key === k) || lives().filter((d) => d.live === null).length >= 2, 10000, 'the second answer');
+    const queuedNote = (ev('queue').filter((d) => d.key === k).pop() || { items: [] }).items.map((i) => i.note).join(' ');
+    const runsAfterSecond = runs();
+    await until(() => ev('agent-live').some((d) => d.key === k && !(d.tasks || []).length), 15000, 'the helper to end');
+    await wait(1500); // the process ends after its helper (grace 300 ms) and its own turn
+    await hub.handlers.send(null, k, 'third message');
+    await until(() => argvs().length >= 2, 15000, 'a run on the other account');
+    await until(ended, 15000, 'the reply to end');
+    await settled();
+    return { r2, queuedNote, runsAfterSecond, ...state() };`, { env: { TM_FAKE_HELPER_MS: '1500' } });
+  assert.notEqual(got.r2, 'queued', 'it did not wait');
+  assert.equal(got.queuedNote, '');
+  assert.deepEqual(got.runsAfterSecond, ['claude:main'], 'the second message went into the live run on the same account');
+  assert.deepEqual(got.runs, ['claude:main', 'claude:c-two'], 'the third message started on the account with room');
+  assert.equal(got.chatAccount, 'c-two');
+});
+
+test('a passing 429 (not a used-up plan) moves nothing and keeps the old button', () => {
+  const got = inChild(`
+    await hub.handlers['set-prefs'](null, 'new', { accountId: 'main-claude' });
+    await hub.handlers.send(null, 'new', '[E429] hello there');
     await until(() => lives().some((d) => d.live && d.live.done && d.live.error), 15000, 'the error');
-    await wait(1500);
-    return state();`, { env: { TM_FAKE_LIMIT_FOR: 'main' } });
-  assert.deepEqual(got.runs, ['claude:main'], 'it was not sent again');
-  assert.equal(got.chatAccount, 'c-two', 'the next message goes to the account with room');
-  assert.match(got.errors[0], /hit your limit/);
-  assert.deepEqual(pick(got.moved, ['from', 'to', 'why', 'resent']), { from: 'Claude', to: 'Claude two', why: 'limit', resent: false });
-  assert.equal(got.suggest, false);
+    await wait(800);
+    await settled();
+    return state();`);
+  assert.deepEqual(got.runs, ['claude:main']);
+  assert.equal(got.chatAccount, 'main-claude');
+  assert.equal(got.last.claude, 'main-claude', 'new chats and helpers stay where they were');
+  assert.equal(got.moved, null);
+  assert.equal(got.suggest, true);
+});
+
+test('an account you picked while the reply ran is kept when that reply then runs out on the old one', () => {
+  const got = inChild(`
+    await hub.handlers['set-prefs'](null, 'new', { accountId: 'main-claude' });
+    await hub.handlers.send(null, 'new', '[LIMITSTEP] hello there');
+    await until(() => argvs().length >= 1 && mkey(), 10000, 'the run');
+    await hub.handlers['set-prefs'](null, mkey(), { accountId: 'c-two' }); // you pick c-two while it works
+    await until(() => lives().some((d) => d.live && d.live.done && d.live.error), 15000, 'the error');
+    await wait(1200);
+    await settled();
+    return state();`, { env: { TM_FAKE_LIMIT_FOR: 'main', TM_FAKE_LIMIT_DELAY_MS: '1500' } });
+  assert.deepEqual(got.runs, ['claude:main'], 'nothing was sent for you: you chose where the next message goes');
+  assert.equal(got.chatAccount, 'c-two');
+  assert.equal(got.moved, null);
 });
 
 test('switched off, a limit error keeps the old button and moves nothing', () => {
@@ -221,7 +302,7 @@ test('the switch is in each plan account\'s menu, on by default; turning it off 
   const got = inChild(`
     hub.handlers['account-menu'](null, 'main-claude');
     const box = lastMenu().find((x) => x.type === 'checkbox');
-    const before = box.checked; const label = box.label; box.click(); await wait(400);
+    const before = box.checked; const label = box.label; box.click(); await settled();
     hub.handlers['account-menu'](null, 'x-two');
     const after = lastMenu().find((x) => x.type === 'checkbox').checked;
     return { label, before, after, saved: JSON.parse(fs.readFileSync(path.join(DATA, 'prefs.json'), 'utf8')).autoSwitch };`);

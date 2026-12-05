@@ -25,12 +25,22 @@ function lowWindow(usage, now = Date.now(), left = LEFT) {
   return worst;
 }
 
-// The least left across the watched windows, or null when none has a number.
+// The least left across the watched windows, or null when unknown: none has a number, or one of them has none (review,
+// Dec 6: a weekly limit with no number could be used up).
 function roomOf(usage, now = Date.now()) {
   let room = null;
-  for (const w of windowsOf(usage)) { const l = leftOf(w, now); if (l != null) room = room == null ? l : Math.min(room, l); }
+  for (const w of windowsOf(usage)) {
+    if (!w || !WATCHED.includes(w.label)) continue;
+    const l = leftOf(w, now); if (l == null) return null;
+    room = room == null ? l : Math.min(room, l);
+  }
   return room;
 }
+
+// A reply that failed because the plan's usage is used up, in Claude Code's or Codex's words. A passing rate limit (an
+// API 429, "too many requests") or an overload is not one: the chat stays, as before (review, Dec 6).
+const PLAN_LIMIT = /usage limit|limit reached|hit your (usage )?limit|out of (credits|usage)|(5-hour|weekly) limit/i;
+const planLimit = (msg) => PLAN_LIMIT.test(String(msg || ''));
 
 // The account a chat on `from` moves to: the same engine, a plan of its own (never a key account, billed per message,
 // nor a login that is not on a subscription), signed in, not tried already, with its numbers known and more than LEFT
@@ -50,4 +60,4 @@ function pickAccount({ from, accounts, usage = {}, now = Date.now(), signedIn, e
   return best;
 }
 
-module.exports = { LEFT, WATCHED, lowWindow, roomOf, pickAccount };
+module.exports = { LEFT, WATCHED, lowWindow, roomOf, pickAccount, planLimit };
