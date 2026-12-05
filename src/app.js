@@ -939,6 +939,7 @@ function liveNodes() {
     who.append(m);
   }
   box.append(who);
+  if (live.moved && !live.error) box.append(movedNote(live.moved)); // auto-switch (Dec 6, 2026): the account it moved off, and why
   if (start != null) {
     // from its own message, so the first fold times itself from it ("Worked for 5m", as it will read once done)
     const from = start > 0 && cur.items[start - 1].role === 'user' ? start - 1 : start;
@@ -949,6 +950,7 @@ function liveNodes() {
   if (asking) box.append(askCard(k, live));
   else if (working) box.append(...activityNodes(live));
   if (live.error) { const er = el('div', 'error', live.error); if (live.errorDetail) er.title = live.errorDetail; box.append(er); }
+  if (live.moved && live.error) box.append(movedNote(live.moved)); // after a limit: the error first, then where the chat went
   if (live.suggest) { // only switches the account; never sends anything by itself
     const s = el('div', 'suggest'); s.append(el('span', null, 'This account looks out of usage.'));
     const btn = el('button', 'primary', 'Switch to ' + live.suggest.name); btn.type = 'button';
@@ -958,6 +960,17 @@ function liveNodes() {
   enterOnce(box, 'a:' + k + ':' + (live.user || ''), 'enter', 260);
   out.push(box);
   return out;
+}
+// Auto-switch (Dec 6, 2026): the chat moved to another account of its kind because its own was near or at a limit
+// (src/autoswitch.js). Nothing to press: the chat is already on the new account, and the line says which and why.
+function movedNote(m) {
+  const n = el('div', 'moved'); n.append(iconEl('forward', 12));
+  const limit = m.window === 'Weekly' ? 'weekly limit' : (m.window || '5-hour') + ' limit';
+  const back = m.resetsAt ? `, which ${resetText(m.resetsAt)}` : '';
+  n.append(el('span', null, m.why === 'low' ? `Moved here from ${m.from}: it has ${m.left}% left of its ${limit}${back}.`
+    : m.resent ? `${m.from} hit its limit, so this chat moved to ${m.to} and sent your message again.`
+      : `${m.from} hit its limit partway, so this chat moved to ${m.to}. Send your next message to carry on there.`));
+  return n;
 }
 const atBottom = (log) => log.scrollHeight - log.scrollTop - log.clientHeight < 160;
 function finishLog(log, stick) {

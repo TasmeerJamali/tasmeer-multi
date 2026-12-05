@@ -58,7 +58,7 @@
   };
 
   // ---------- a menu (the desktop's native menu) ----------
-  // items: { id, label, type: 'separator'|'radio', checked, enabled, copy, sub }; resolves the tapped id
+  // items: { id, label, type: 'separator'|'radio'|'checkbox', checked, enabled, copy, sub }; resolves the tapped id
   function sheet(items, { title, host = false } = {}) {
     return new Promise((resolve) => {
       const { layer, box } = sheetLayer((v) => resolve(v === undefined ? null : v), { label: title || 'Menu', host });
@@ -68,10 +68,12 @@
         const body = el('div', 'tm-body'); body.setAttribute('role', 'menu');
         for (const it of list || []) {
           if (it.type === 'separator') { body.append(el('div', 'tm-sep')); continue; }
-          const b = btn('tm-item' + (it.type === 'radio' && it.checked ? ' on' : ''), null);
-          b.setAttribute('role', it.type === 'radio' ? 'menuitemradio' : 'menuitem');
+          const ticks = it.type === 'radio' || it.type === 'checkbox'; // a checkbox (Dec 6, 2026): the auto-switch in an account's menu
+          const b = btn('tm-item' + (ticks && it.checked ? ' on' : ''), null);
+          b.setAttribute('role', it.type === 'radio' ? 'menuitemradio' : it.type === 'checkbox' ? 'menuitemcheckbox' : 'menuitem');
+          if (ticks) b.setAttribute('aria-checked', String(!!it.checked));
           b.append(el('span', 'tm-label', it.label || ''));
-          if (it.type === 'radio' && it.checked) b.append(ic('check', 18));
+          if (ticks && it.checked) b.append(ic('check', 18));
           else if (it.sub) b.append(ic('chevronRight', 18));
           if (it.enabled === false) b.disabled = true;
           b.onclick = () => {
