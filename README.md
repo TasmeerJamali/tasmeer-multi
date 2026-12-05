@@ -27,8 +27,16 @@ back over a change; the app writes the change again until the Claude app has bee
 ### Any account answers any chat, Claude or GPT
 
 Add as many Claude Code and Codex logins as you have. Each gets its own login folder, linked to your one
-shared history, so a chat started on one account resumes on another. When a reply fails on a usage
-limit, the app offers the next account.
+shared history, so a chat started on one account resumes on another.
+
+**It switches accounts by itself near a limit.** Before a message goes, a chat whose account has 2% or less
+left of its 5-hour or weekly limit moves to the account of the same kind (Claude to Claude, Codex to Codex)
+with the most room, and says so above the reply: "Moved here from ...: it has 2% left of its weekly limit".
+If a reply still fails on a limit, the chat moves the same way, and the message goes again by itself when the
+reply had done nothing yet (after some work it waits for your next message, so nothing is done twice). New
+chats and helpers start on the new account too. It never moves a chat to an account that uses your own API key
+(that is billed per message) and stays put when no other account has room. It is on unless you untick "Switch
+accounts at 2% left" in any Claude or Codex account's right-click menu.
 
 A chat you start in the app can even switch between Claude and GPT (Codex) from one message to the next:
 each engine keeps its own session for the chat, and the one that answers is first told what the other
@@ -217,6 +225,10 @@ there (your browser handles the password, the app never sees it).
   result.
 - **Usage:** Claude Code's `/usage`, the limits Claude Code reports during runs, Codex's own session
   files, and Antigravity's local quota service.
+- **Auto-switch:** `src/autoswitch.js` decides from those same numbers, so it is as fresh as the account
+  list (checked every few minutes, after each reply and live during runs). The 5-hour and the weekly
+  limit count; a one-model weekly limit (such as Fable's) does not. A window whose reset time has passed
+  counts as full again. Each move is written to `usage.log`.
 
 ## Privacy
 
