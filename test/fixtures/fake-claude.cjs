@@ -9,6 +9,7 @@
 //   [ERR]      an error result.
 //   [STAMP]    first words 'STAMP:<ms>' (when written), the reply ends 700 ms later.
 //   [ASK]      asks with AskUserQuestion ('Pick one': Red / Blue), answers 'PICKED <answer>'.
+//   [LIMIT]    on an account TM_FAKE_LIMIT_FOR names: out of usage at once ([LIMITSTEP]: after one step).
 // Any other message: init, echo, "ANSWER <text>", result. Every message taken is echoed (isReplay).
 //   [STEP]     a long step: messages sent meanwhile wait for it (see step() below).
 // Reads an interrupt control request as "stop now" (send_now and cancel_queued: see interrupt() below). Exits when
@@ -68,6 +69,10 @@ function say(text) {
   keep('assistant', { role: 'assistant', model: 'fake', content: [{ type: 'text', text }] });
 }
 const result = (text, err) => out({ type: 'result', subtype: err ? 'error_during_execution' : 'success', is_error: !!err, result: text, num_turns: ++turns, total_cost_usd: 0, session_id: SID });
+function outOfUsage() {
+  const dir = process.env.CLAUDE_CONFIG_DIR || '';
+  return String(process.env.TM_FAKE_LIMIT_FOR || '').split(',').filter(Boolean).some((p) => (p === 'main' ? !dir : dir.includes(p)));
+}
 const echo = (text) => { out({ type: 'user', isReplay: true, session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: text } }); keep('user', { role: 'user', content: text }); };
 
 function onUser(text) {
@@ -76,6 +81,17 @@ function onUser(text) {
   // [ARGV]: first says how it was started (its arguments and its own pid), then carries on with the rest of the tags
   if (text.includes('[ARGV]')) say('ARGV ' + JSON.stringify(process.argv.slice(2)) + ' PID ' + process.pid);
   if (text.includes('[ERR]')) { say('boom'); result('boom', true); return; }
+  // [LIMIT] (Dec 6, 2026): on an account that TM_FAKE_LIMIT_FOR names (a comma list of parts of its CLAUDE_CONFIG_DIR, or
+  // "main" for the main login) the turn fails at once, before any step or word, in Claude Code's words for an account out
+  // of usage. [LIMITSTEP]: the same after one step. On any other account both answer as usual.
+  if ((text.includes('[LIMIT]') || text.includes('[LIMITSTEP]')) && outOfUsage()) {
+    if (text.includes('[LIMITSTEP]')) {
+      msgStart();
+      out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'tool_use', id: 'toolu_lim', name: 'Bash', input: { command: 'echo half' } }] } });
+      out({ type: 'user', session_id: SID, parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_lim', content: 'half' }] } });
+    }
+    result("You've hit your limit · resets 4pm (Asia/Karachi)", true); return;
+  }
   // [STAMP]: its first words carry the time they were written (STAMP:<ms>); the reply ends 700 ms later, as a
   // real reply keeps streaming, so the app shows the words while it works
   if (text.includes('[STAMP]')) {

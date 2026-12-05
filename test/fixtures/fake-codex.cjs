@@ -16,6 +16,12 @@ if (process.argv[2] === 'exec') {
     out({ type: 'thread.started', thread_id: 'fake-thread-1' }); out({ type: 'turn.started' });
     // FAKE_CODEX_EXEC_REFUSE: the service refuses the model, as Codex reports it (a refusal the app may retry around)
     if (process.env.FAKE_CODEX_EXEC_REFUSE) { out({ type: 'turn.failed', error: { message: 'The model does not exist or you do not have access to it.' } }); process.exitCode = 1; return; }
+    // FAKE_CODEX_EXEC_LIMIT_FOR (Dec 6, 2026): on an account it names (a comma list of parts of CODEX_HOME, or "main" for
+    // the main login) the turn fails at once, as Codex says it when the plan's usage is used up
+    const home = process.env.CODEX_HOME || '';
+    if (String(process.env.FAKE_CODEX_EXEC_LIMIT_FOR || '').split(',').filter(Boolean).some((p) => (p === 'main' ? !home : home.includes(p)))) {
+      out({ type: 'turn.failed', error: { message: "You've hit your usage limit. Try again in 2 days 3 hours." } }); process.exitCode = 1; return;
+    }
     out({ type: 'item.completed', item: { id: 'item_1', type: 'agent_message', text: 'ANSWER ' + prompt.trim() } });
     out({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });
   });
