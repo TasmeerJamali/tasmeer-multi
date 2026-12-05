@@ -46,6 +46,9 @@ jobs:
           test/byok.test.cjs
           test/engine-byok.test.cjs
           test/hub-byok.test.cjs
+          test/autoswitch.test.cjs
+          test/hub-autoswitch.test.cjs
+          test/server-host-menu.test.cjs
   # the one-line install, from the checkout, in a fresh Ubuntu container on both processors: no systemd, no
   # Tailscale (CI has neither); then the server must answer on 127.0.0.1
   install:

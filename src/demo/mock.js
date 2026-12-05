@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-acctmenu': 'accounts' };
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -266,6 +266,10 @@
     'claude:err': { user: null, text: '', tools: [], account: 'team@example.com', done: true, suggest: { accountId: 'c-tc', name: 'work@example.com' },
       error: 'Claude usage limit reached. Your limit resets at 4:30 PM (Europe/London). Switch to another account to keep going in this same chat.' },
   };
+  // auto-switch (Dec 6, 2026): moved off an account with 2% left before the message went; and moved after a limit hit partway
+  if (state === 'moved') lives['claude:desk'].moved = { from: 'team.second.account.with.a.long.name@example-company.com', to: 'work@example.com', why: 'low', window: 'Weekly', left: 2, resetsAt: now + 17.5 * HOUR, resent: false };
+  if (state === 'moved-limit') Object.assign(lives['claude:err'], { suggest: null, error: "You've hit your limit · resets 4pm (Europe/London)",
+    moved: { from: 'team@example.com', to: 'work@example.com', why: 'limit', window: '', left: 0, resetsAt: 0, resent: false } });
   if (state === 'run-think') Object.assign(lives['claude:desk'], { phase: 'thinking', running: [], thinking: 'The sweep found 2 PRs with no reviewer. Before drafting anything, check whether Dana already picked up #3184: read the review log for Nov 23 first, then the PR, then decide whether the nudge goes to Dana or to Lee.' });
   if (state === 'helpers') {
     Object.assign(sessions.find((x) => x.key === 'claude:team'), { running: true, updated: now - 5e3 });
@@ -359,14 +363,14 @@
     'claude:long': { accountId: 'c-main', mode: 'full', model: '', effort: '' },
     'mixed:demo': { accountId: 'x-main', mode: 'full', model: '', effort: '' },
     'claude:desk': { accountId: 'c-tc', mode: 'full', model: '', effort: 'high' },
-    'claude:err': { accountId: 'c-team', mode: 'full', model: '', effort: '' },
+    'claude:err': { accountId: state === 'moved-limit' ? 'c-tc' : 'c-team', mode: 'full', model: '', effort: '' }, // moved-limit: the hub moved it to work@
     'antigravity:voice': { accountId: 'g-main', mode: 'full', model: '', effort: '' },
   };
   const prefsFor = (k, eng) => prefsBy[k] || (prefsBy[k] = { accountId: accounts.find((a) => a.engine === eng && a.main)?.id, mode: 'full', model: '', effort: '' });
 
   // ---------- what the app asks for ----------
   if (state === 'empty') { accounts = []; sessions = []; }
-  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice' }[state] || 'claude:long';
+  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice', moved: 'claude:desk', 'moved-limit': 'claude:err' }[state] || 'claude:long';
   let firstOpen = true; let view = null;
   function open(key) {
     if (firstOpen && key === 'new') key = START;
@@ -574,7 +578,8 @@
       signinCode: () => {}, signinCancel: () => {},
       chatMenu: (key) => { (window.__menuCalls ||= []).push(key); return window.tmUI.sheet(chatItems(key)).then((id) => { const m = /^side\.(\d+)$/.exec(String(id || '')); if (m) makeSide(key, Number(m[1])); return id; }); },
       folderMenu: (id) => window.tmUI.sheet([{ id: '0', label: 'Rename folder...' }, { id: '1', label: 'Move up' }, { id: '2', label: 'Move down' }, { type: 'separator' }, { id: '4', label: 'Delete folder (chats go back to their projects)' }]),
-      accountMenu: () => window.tmUI.sheet([{ id: '0', label: 'claude.second.account.with.a.long.address@example-company.com', enabled: false }, { type: 'separator' }, { id: '2', label: 'Sign in...' }, { type: 'separator' }, { id: '4', label: 'Remove...' }]),
+      accountMenu: () => window.tmUI.sheet([{ id: '0', label: 'claude.second.account.with.a.long.address@example-company.com', enabled: false }, { type: 'separator' }, { id: '2', label: 'Sign in...' },
+        { type: 'separator' }, { id: '4', label: 'Switch accounts at 2% left', type: 'checkbox', checked: true }, { type: 'separator' }, { id: '6', label: 'Remove...' }]),
       pickFolder: () => window.tmUI.folders(FOLDERS),
     });
   }
@@ -698,6 +703,8 @@
     'phone-ask': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
     'phone-menu': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); $('#chat-more').click(); await wait(350); [...document.querySelectorAll('.tm-item')].find((b) => /Move to folder/.test(b.textContent))?.click(); },
     'phone-accounts': async () => { $('#phone-accts').click(); },
+    'phone-moved': async () => { $('#chats .chat[data-key="claude:desk"]')?.click(); }, // auto-switch (Dec 6, 2026): the note above the reply
+    'phone-acctmenu': async () => { $('#phone-accts').click(); await wait(400); window.multi.accountMenu('c-tc'); }, // its switch in an account's menu
     'phone-signin': async () => { window.tmUI.signin({ flow: 'f1', kind: 'claude', label: 'claude.second.account@example-company.com', step: 'link', url: 'https://claude.ai/oauth/authorize?demo=1', paste: true }); },
     'phone-folders': async () => { $('#new').click(); await wait(400); window.multi.pickFolder(); },
     'phone-settings': async () => { $('#phone-more').click(); },

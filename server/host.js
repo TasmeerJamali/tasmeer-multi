@@ -11,7 +11,7 @@ function serialize(items, clicks, prefix = '') {
     const id = prefix + i;
     if (it.type === 'separator') return { type: 'separator' };
     const out = { id, label: String(it.label || '') };
-    if (it.type === 'radio') { out.type = 'radio'; out.checked = !!it.checked; }
+    if (it.type === 'radio' || it.type === 'checkbox') { out.type = it.type; out.checked = !!it.checked; } // checkbox: the auto-switch (Dec 6, 2026)
     if (it.enabled === false) out.enabled = false;
     if (it.copy !== undefined) out.copy = String(it.copy);
     if (it.submenu) out.sub = serialize(it.submenu, clicks, id + '.');

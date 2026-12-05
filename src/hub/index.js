@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const http = require('http');
 const engine = require('../engine');
 const byok = require('../byok'); // key accounts: the person's own API key, any model (Dec 5, 2026)
+const autoswitch = require('../autoswitch'); // a chat moves to another account of its kind near a limit (Dec 6, 2026)
 const history = require('../history');
 const voice = require('../voice');
 const agy = require('../agy');
@@ -898,7 +899,7 @@ function promptOf(text, files) { // your words, plus the paths of anything you a
 handle('send', (_e, key, text, files) => {
   const prompt = promptOf(text, files);
   if (!prompt) return;
-  if (key === 'new' && !runs.has('new')) { const mk = newMixedChat(prompt); if (mk) { startRun(mk, prompt); openChat(mk); send('select', mk); return 'sent'; } }
+  if (key === 'new' && !runs.has('new')) { const mk = newMixedChat(prompt); if (mk) { startRun(mk, prompt, { fromDraft: true }); openChat(mk); send('select', mk); return 'sent'; } }
   if (runs.has(key) || queueOf(key).length) {
     if (key === 'new') return;
     // Claude is working (Dec 3, 2026, Tasmeer: "new mesg and a force msg claude ona curent task it should and must read
@@ -993,6 +994,74 @@ handle('stop', (_e, key) => { runs.get(key)?.handle?.stop(); for (const rec of P
 // One run = one message answered in one chat: one you typed, one from the queue, or one another chat
 // sent (send_message / start_chat). Returns { entry } or { error }.
 const renamed = new Map(); // a new chat's temporary key -> its real key, once Claude Code / Codex named it
+// ---------- auto-switch near a limit (Dec 6, 2026) ----------
+// Tasmeer: "when 5 hour limit is at 2 percent, and weekly, it swtiches to other plan, (native obv, claude for claude codex
+// for codex)". Before a message goes, a chat whose account has 2% or less left of its 5-hour or weekly limit moves to the
+// account of the same kind (Claude to Claude, Codex to Codex) with the most room, never to a key account (src/autoswitch.js).
+// A reply that fails on a limit moves the chat too, and goes again there when it had done nothing yet. On unless switched
+// off in an account's menu.
+const autoSwitchOn = () => prefs.autoSwitch !== false;
+const roomiest = (from, exclude) => autoswitch.pickAccount({ from, accounts: prefs.accounts, usage: prefs.usage || {}, now: Date.now(), signedIn: (a) => engine.isSignedIn(root(), a), exclude: exclude || [] });
+// Where a run on `acct` should go instead before it starts: { to, low } or null.
+function moveBeforeRun(acct, exclude) {
+  if (!autoSwitchOn() || !acct || acct.byok || !mixed.ENGINES.includes(acct.engine)) return null;
+  const low = autoswitch.lowWindow((prefs.usage || {})[acct.id], Date.now());
+  const pick = low ? roomiest(acct, exclude) : null;
+  return pick ? { to: pick.account, low } : null;
+}
+// The chat answers on `to` from now on (its model and effort stay: same engine, both plans), and so does the default for
+// new chats and helpers, as when you pick an account yourself. The new-chat picker moves only when this message came from
+// it (`draft`): a chat started by a tool never changes it (review, Dec 6).
+function moveChatTo(key, p, from, to, { draft = false } = {}) {
+  p.accountId = to.id;
+  if (key !== 'new' && !key.startsWith('new:')) {
+    const eng = isMixed(key) ? 'mixed' : (sessions.find((x) => x.key === key) || {}).engine;
+    if (eng) { prefs.chat[key] = { ...chatPrefs(key, eng), accountId: to.id }; pushPrefsFor(key, eng); }
+  }
+  if (prefs.draft && (key === 'new' || draft) && prefs.draft.accountId === from.id) { prefs.draft.accountId = to.id; pushPrefsFor('new'); }
+  prefs.lastAccount[to.engine] = to.id;
+  savePrefs();
+}
+// The account the chat is set to answer on now (null for one not named yet): one picked while a reply ran wins.
+function chatAccountOf(key) {
+  if (!key || key === 'new' || key.startsWith('new:')) return null;
+  if (isMixed(key)) return chatPrefs(key, 'mixed').accountId;
+  const s = sessions.find((x) => x.key === key); return s ? chatPrefs(key, s.engine).accountId : null;
+}
+// A message that waits for the helpers of the chat's live process, which run on the account it just moved off.
+const movedQueueNote = (m) => `Waits for the helpers to finish: they work on ${m.from}, which has ${m.left}% left, and this message goes to ${m.to}. Send now stops them.`;
+// What the chat is told when its account ran out partway through a reply: carry on, not start over (what was done stays done).
+const carryNote = (m) => `[Tasmeer Multi: ${m.from} ran out of usage partway through the last message, so this chat moved to ${m.to}. Carry on from where you stopped. Background agents that were still working on ${m.from} could not reach the model once it ran out: check what they finished and start again any that did not.]`;
+// A reply that failed because its plan is used up (Dec 6, 2026; Tasmeer: "at 2% is swaps like butter no stoppage needed"):
+// the chat moves to the account of its kind with the most room that this message has not tried yet, and goes on by itself
+// there. A reply that had done nothing yet (no step, no words) is sent again; one that did some work is told to carry on
+// from where it stopped. Agents still working in the old process are never stopped ("dont want it to ... stop all its
+// agents mid way"): the message then waits for that process to end, which is soon, as its account is out.
+// -> { moved, resent, queued } or null (switched off, or nowhere with room).
+function moveAfterLimit(entry) {
+  const acct = entry.acct; const key = entry.key; const live = entry.live;
+  if (!autoSwitchOn() || acct.byok || key === 'new' || key.startsWith('new:')) return null;
+  const tried = [...new Set([...(entry.tried || []), acct.id])];
+  const pick = roomiest(acct, tried); if (!pick) return null;
+  const to = pick.account;
+  moveChatTo(key, { ...(entry.p || {}) }, acct, to, { draft: !!entry.fromDraft });
+  const untouched = !live.steps && !live.subSteps && !String(entry.reply || '').trim() && !String(live.text || '').trim()
+    && !(live.said || []).some((m) => m.taken) && !!String(live.user || '').trim();
+  const moved = { from: label(acct), to: label(to), why: 'limit', window: '', left: 0, resetsAt: 0, resent: true, carry: !untouched };
+  const prompt = untouched ? live.user : carryNote(moved);
+  const opts = { from: entry.from, hop: entry.hop, reportBack: entry.reportBack, message: entry.message, tried, moved, fromDraft: !!entry.fromDraft };
+  const busy = P.helpersOf(key);
+  usageLog(`auto-switch: ${label(acct)} (${acct.id}) hit its limit; chat ${key} moves to ${label(to)} (${to.id}), ${untouched ? 'message sent again' : 'carries on'}${busy ? ' once its agents end' : ''}`);
+  if (busy) {
+    P.block(key);
+    const q = enqueue(key, { prompt, by: 'you', ...opts, note: `Goes to ${moved.to} as soon as the agents still working on ${moved.from} end (that account is out of usage). Send now stops them.` });
+    if (!q.error) return { moved, resent: true, queued: true };
+  } else {
+    const st = startRun(key, prompt, opts);
+    if (!st.error) return { moved, resent: true, queued: !!st.queued };
+  }
+  return { moved: { ...moved, resent: false, carry: false }, resent: false };
+}
 function startRun(key, prompt, opts = {}) {
   prompt = String(prompt || '').trim();
   if (!prompt) return { error: 'Nothing to send.' };
@@ -1003,10 +1072,27 @@ function startRun(key, prompt, opts = {}) {
   else if (fresh) p = { ...(opts.newChat || {}) };
   else if (isMixed(key)) { mx = mixedOf(key); if (!mx) return { error: 'That chat is not in the list any more.' }; p = chatPrefs(key, 'mixed'); }
   else { s = sessions.find((x) => x.key === key); if (!s) return { error: 'That chat is not in the list any more.' }; p = chatPrefs(key, s.engine); }
-  const acct = getAcct(p.accountId); if (!acct) return { error: 'No account is set for this chat.' };
+  let acct = getAcct(p.accountId); if (!acct) return { error: 'No account is set for this chat.' };
+  // Near a limit (Dec 6, 2026): the chat moves to the account of its kind with the most room before this message goes.
+  // Not while the chat's live process can take the message (its agents still work between turns): it goes into that run
+  // at once, nothing waits and no agent is stopped (Tasmeer: "i dont want it to hold and stop ... its agents mid way");
+  // the move comes with the first message after that process ends, or when its account runs out (moveAfterLimit).
+  // An account a tool named on purpose (start_chat) is kept.
+  let moved = opts.moved || null;
+  const sidNow = mx ? mx.sessions[acct.engine] : null;
+  const liveNow = procs.get(mx && sidNow && acct.engine === 'claude' ? 'claude:' + sidNow : key);
+  const takesNow = !!(liveNow && P.of(liveNow) && liveNow.canTake && liveNow.canTake());
+  const mv = opts.stay ? null : moveBeforeRun(acct, opts.tried);
+  if (mv && takesNow) usageLog(`auto-switch: ${label(acct)} (${acct.id}) has ${mv.low.left}% left, but chat ${key} still has agents working in its live run: the message goes into it, the move waits`);
+  else if (mv) {
+    moved = { from: label(acct), to: label(mv.to), why: 'low', window: mv.low.label, left: mv.low.left, resetsAt: mv.low.resetsAt || 0, resent: false };
+    usageLog(`auto-switch: ${label(acct)} (${acct.id}) has ${mv.low.left}% left of its ${mv.low.label} limit; chat ${key} moves to ${label(mv.to)} (${mv.to.id})`);
+    moveChatTo(key, p, acct, mv.to, { draft: !!opts.fromDraft }); acct = mv.to;
+  }
   // phase / step / running / steps let the window say what a long run is doing right now
-  // ("Running Bash: node ...", "Thinking", 31m, 112 steps), and `from` who sent it when it was another chat.
-  const live = { user: prompt, text: '', thinking: '', phase: 'starting', prep: '', account: label(acct), engine: acct.engine, error: null, suggest: null, startedAt: Date.now(), step: null, running: [], sub: null, steps: 0, subSteps: 0, said: [], from: opts.from ? { key: opts.from.key, title: opts.from.title } : null };
+  // ("Running Bash: node ...", "Thinking", 31m, 112 steps), `from` who sent it when it was another chat, and `moved`
+  // which account the chat just moved off and why.
+  const live = { user: prompt, text: '', thinking: '', phase: 'starting', prep: '', account: label(acct), engine: acct.engine, error: null, suggest: null, startedAt: Date.now(), step: null, running: [], sub: null, steps: 0, subSteps: 0, said: [], from: opts.from ? { key: opts.from.key, title: opts.from.title } : null, moved };
   const fail = (msg) => { live.error = msg; runs.set(key, { live, handle: null, key }); pushLive(key); runs.delete(key); return { error: msg }; };
   if (s && s.legacyPb) return fail('This older Antigravity chat can only be continued in Antigravity itself.');
   if (!engine.isSignedIn(root(), acct)) return fail(`${label(acct)} is not signed in yet. Right-click it under Accounts and choose "Sign in".`);
@@ -1047,13 +1133,13 @@ function startRun(key, prompt, opts = {}) {
       });
     }
     if (opts.id) return { error: 'busy' }; // a message already waiting: it stays where it is
-    const note = inPlace && pinfo.switching ? inPlaceNote(changed) : queueNote(changed);
-    const q = enqueue(key, { prompt, by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note });
+    const note = moved && moved.why === 'low' && changed.includes('accountId') ? movedQueueNote(moved) : inPlace && pinfo.switching ? inPlaceNote(changed) : queueNote(changed);
+    const q = enqueue(key, { prompt, by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note, tried: opts.tried, moved: opts.moved, fromDraft: opts.fromDraft });
     return q.error ? { error: q.error } : { queued: true };
   }
   P.unblock(key);
   if (fresh) browserTabs.delete(key); // a new chat starts without another new chat's last tab
-  const entry = { live, handle: null, key, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false };
+  const entry = { live, handle: null, key, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: opts.tried || [], fromDraft: !!opts.fromDraft };
   if (mx) { // the turn is logged now (so its replies know who wrote them) and completed when the run ends
     entry.mixed = { id: mx.id, engine: acct.engine, sid: chat.sessionId };
     entry.turn = { at: live.startedAt, engine: acct.engine, accountId: acct.id, account: label(acct), model: p.model || (acct.engine === 'codex' ? engine.codexDefaultModel(root(), acct) : ''), sid: chat.sessionId, user: prompt.slice(0, 6000), reply: '', steps: [], stepCount: 0, pending: true };
@@ -1271,8 +1357,21 @@ function finishRun(entry, ev) {
   if (ev.error && ev.error !== 'Stopped.') {
     live.error = ev.error; live.errorDetail = ev.detail && ev.detail !== ev.error ? String(ev.detail).slice(0, 2000) : '';
     if (engine.looksLikeLimit(ev.error)) {
-      const next = prefs.accounts.find((a) => a.engine === acct.engine && a.id !== acct.id && engine.isSignedIn(root(), a));
-      if (next) live.suggest = { accountId: next.id, name: label(next) };
+      // auto-switch (Dec 6, 2026): on a used-up plan the chat moves by itself and goes on there (moveAfterLimit). A passing
+      // rate limit (a 429) moves nothing, and neither does anything when you picked another account while this reply ran.
+      const mine = chatAccountOf(key); const pickedOther = !!(mine && mine !== acct.id);
+      const after = !pickedOther && autoswitch.planLimit(ev.error) ? moveAfterLimit(entry) : null;
+      if (after && after.resent) { // it carries on in this chat: no error, no "done" mark, nothing reported back yet
+        if (!runs.has(key)) send('live', { key, live: null }); // it waits for the old process's agents: its queue row says so
+        if (acct.engine === 'claude') setTimeout(() => engine.probeUsage(root(), acct).then((u) => { if (u && u.windows) setUsage(acct.id, u); }), 1500);
+        return;
+      }
+      if (after) live.moved = after.moved;
+      else if (!pickedOther) { // nowhere with room (or switched off): the old button, for an account this message has not tried
+        const tried = [...(entry.tried || []), acct.id];
+        const next = prefs.accounts.find((a) => a.engine === acct.engine && !tried.includes(a.id) && engine.isSignedIn(root(), a));
+        if (next) live.suggest = { accountId: next.id, name: label(next) };
+      }
     }
     send('live', { key, live: { ...live, user: null, text: '', thinking: '', running: [], done: true } });
   } else send('live', { key, live: null });
@@ -1488,11 +1587,11 @@ async function startChatTool(entry, args) {
   const newChat = { accountId: acct.id, cwd, mode: (entry.p && entry.p.mode) || 'edit', model: same ? (entry.p && entry.p.model) || '' : '', effort: same ? (entry.p && entry.p.effort) || '' : '', title: String(args.title || '').trim() };
   const head = `[Tasmeer Multi: message from the chat "${headTitle(fromTitle)}" (${me}), which started this chat for this task.${reportBack ? ' Your final reply goes back to it automatically when you finish.' : ''}]`;
   relays.push(Date.now());
-  const st = startRun('new:' + newId(), head + '\n\n' + prompt, { newChat, from: { key: me, title: fromTitle }, hop: entry.hop + 1, reportBack, message: prompt.slice(0, 300) });
+  const st = startRun('new:' + newId(), head + '\n\n' + prompt, { newChat, from: { key: me, title: fromTitle }, hop: entry.hop + 1, reportBack, message: prompt.slice(0, 300), stay: !!args.account }); // a named account is kept
   if (st.error) return { error: st.error };
   const key = await new Promise((res) => { st.entry.waiters.push(res); setTimeout(() => res(null), 25000); });
   const name = newChat.title || 'a new chat';
-  return { text: `Started ${key ? `"${name}" (${key})` : name} in ${cwd}, answered by ${label(acct)}. It is working now${reportBack ? '; its final reply comes back to this chat as a new message after it finishes (after this turn ends)' : ''}.` };
+  return { text: `Started ${key ? `"${name}" (${key})` : name} in ${cwd}, answered by ${label(st.entry ? st.entry.acct : acct)}. It is working now${reportBack ? '; its final reply comes back to this chat as a new message after it finishes (after this turn ends)' : ''}.` };
 }
 // ---------- helpers: another engine as a sub-agent (run_agent) ----------
 // Claude orchestrates, and hands a self-contained task to GPT (Codex) or to Claude on another account; the
@@ -1510,8 +1609,9 @@ function planHelper(entry, args) {
   const named = args.account ? findAccount(args.account) : null; const want = String(args.engine || '').toLowerCase();
   const eng = /claude|anthropic/.test(want) ? 'claude' : /codex|gpt|openai/.test(want) ? 'codex' : named ? named.engine : 'codex';
   if (eng !== 'codex' && eng !== 'claude') return { error: 'A helper can be GPT (Codex) or Claude.' };
-  const acct = args.account ? named : getAcct(prefs.lastAccount[eng]) || prefs.accounts.find((a) => a.engine === eng);
+  let acct = args.account ? named : getAcct(prefs.lastAccount[eng]) || prefs.accounts.find((a) => a.engine === eng);
   if (!acct || acct.engine !== eng) return { error: `No ${eng === 'codex' ? 'Codex (GPT)' : 'Claude'} account${args.account ? ' "' + args.account + '"' : ''}. The accounts are: ${prefs.accounts.map((a) => label(a) + ' (' + (ENGINE_LABEL[a.engine] || a.engine) + ')').join(', ')}.` };
+  if (!args.account) { const mv = moveBeforeRun(acct); if (mv) acct = mv.to; } // none named: near a limit, the one of its kind with room (Dec 6, 2026)
   if (!engine.isSignedIn(root(), acct)) return { error: `${label(acct)} is not signed in.` };
   const parentMode = (entry.p && entry.p.mode) || 'edit';
   const mode = args.read_only || parentMode === 'ask' ? 'ask' : parentMode; // never more than this chat may do
@@ -1575,7 +1675,9 @@ function enqueue(key, item) {
   if (!prefs.queue) prefs.queue = {};
   const q = prefs.queue[key] || (prefs.queue[key] = []);
   if (q.length >= 20) return { error: 'That chat already has 20 messages waiting.' };
-  const it = { id: newId(), at: Date.now(), by: item.by || 'chat', prompt: item.prompt, from: item.from || null, hop: item.hop || 0, reportBack: !!item.reportBack, message: item.message || '', note: item.note || '' };
+  const it = { id: newId(), at: Date.now(), by: item.by || 'chat', prompt: item.prompt, from: item.from || null, hop: item.hop || 0, reportBack: !!item.reportBack, message: item.message || '', note: item.note || '',
+    // auto-switch (Dec 6, 2026): the accounts this message already ran out on, the note for the window, the new-chat picker
+    ...(Array.isArray(item.tried) && item.tried.length ? { tried: item.tried.slice(0, 20) } : {}), ...(item.moved ? { moved: item.moved } : {}), ...(item.fromDraft ? { fromDraft: true } : {}) };
   q.push(it); savePrefs(); pushQueue(key); pushSessions(); setTimeout(pumpQueue, 50);
   return { queued: q.length, item: it };
 }
@@ -1791,6 +1893,9 @@ handle('account-menu', (_e, id) => {
     { type: 'separator' },
     { label: a.main ? 'Sign in again (your normal login)' : 'Sign in...', click: () => { host.signIn(a); watchSignIn(a); } },
     ...(host.caps.files ? [{ label: 'Open its folder', enabled: !a.main, click: () => host.openPath(engine.accountDir(root(), a)) }] : []),
+    // one setting for every Claude and Codex plan (Dec 6, 2026): a chat moves to another account of its kind near a limit
+    ...(mixed.ENGINES.includes(a.engine) ? [{ type: 'separator' }, { label: 'Switch accounts at 2% left', type: 'checkbox', checked: autoSwitchOn(),
+      click: () => { prefs.autoSwitch = !autoSwitchOn(); savePrefs(); usageLog('auto-switch ' + (prefs.autoSwitch ? 'on' : 'off')); } }] : []),
     { type: 'separator' },
     { label: 'Remove...', enabled: !a.main, click: () => removeAccount(a) },
   ]);

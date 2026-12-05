@@ -27,8 +27,24 @@ back over a change; the app writes the change again until the Claude app has bee
 ### Any account answers any chat, Claude or GPT
 
 Add as many Claude Code and Codex logins as you have. Each gets its own login folder, linked to your one
-shared history, so a chat started on one account resumes on another. When a reply fails on a usage
-limit, the app offers the next account.
+shared history, so a chat started on one account resumes on another.
+
+**It switches accounts by itself near a limit, without stopping anything.** Before a message goes, a chat whose
+account has 2% or less left of its 5-hour or weekly limit moves to the account of the same kind (Claude to
+Claude, Codex to Codex) with the most room, and says so above the reply: "Moved here from ...: it has 2% left of
+its weekly limit". While the chat's agents are still working between turns, a message goes straight into that run
+instead (nothing waits, no agent is stopped) and the move comes with the first message after it. If a reply runs
+out of usage anyway, the chat moves the same way and goes on by itself: a reply that had done nothing yet is sent
+again, one that did some work is told to carry on from where it stopped, so nothing is done twice. Agents still at
+work on the old account are never stopped; that carry-on waits for them, which is seconds once that account is
+out. A passing rate limit (an API 429) moves nothing, and an account you pick yourself always wins. New chats and
+helpers start on the new account too. It never moves a chat to an account that uses your own API key (that is
+billed per message) and stays put when no other account has room. It is on unless you untick "Switch accounts at
+2% left" in any Claude or Codex account's right-click menu.
+
+A running Claude Code or Codex process is signed in as one account, so a reply cannot change accounts in the
+middle of a step: the switch happens between steps of the conversation, as above. Like any change to the app, it
+starts working once the app restarts: "Update ready" waits until no chat is working before it restarts.
 
 A chat you start in the app can even switch between Claude and GPT (Codex) from one message to the next:
 each engine keeps its own session for the chat, and the one that answers is first told what the other
@@ -217,6 +233,10 @@ there (your browser handles the password, the app never sees it).
   result.
 - **Usage:** Claude Code's `/usage`, the limits Claude Code reports during runs, Codex's own session
   files, and Antigravity's local quota service.
+- **Auto-switch:** `src/autoswitch.js` decides from those same numbers, so it is as fresh as the account
+  list (checked every few minutes, after each reply and live during runs). The 5-hour and the weekly
+  limit count; a one-model weekly limit (such as Fable's) does not. A window whose reset time has passed
+  counts as full again. Each move is written to `usage.log`.
 
 ## Privacy
 
