@@ -311,3 +311,57 @@ test('the switch is in each plan account\'s menu, on by default; turning it off 
   assert.equal(got.after, false);
   assert.equal(got.saved, false);
 });
+
+// Dec 7, 2026, 1:36 AM PKT (live): a chat on an account at 99% kept going in its live process and then stopped with "You've
+// hit your org's monthly spend limit": nothing moved. These pin the stop's words, and when a busy chat moves.
+for (const tag of ['[SPEND]', '[SPENDOK]']) {
+  test(`the org's monthly spend limit stop moves the chat and sends again (${tag === '[SPEND]' ? 'end flagged as an error' : 'end not flagged'})`, () => {
+    const got = inChild(`
+      await hub.handlers['set-prefs'](null, 'new', { accountId: 'main-claude' });
+      await hub.handlers.send(null, 'new', '${tag} hello there');
+      await until(() => argvs().length >= 2, 15000, 'the second run');
+      await until(ended, 15000, 'the reply to end');
+      await settled();
+      return state();`, { env: { TM_FAKE_LIMIT_FOR: 'main' } });
+    assert.deepEqual(got.runs, ['claude:main', 'claude:c-two']);
+    assert.equal(got.chatAccount, 'c-two');
+    assert.deepEqual(got.errors, []);
+    assert.deepEqual(pick(got.moved, ['from', 'to', 'why', 'resent']), { from: 'Claude', to: 'Claude two', why: 'limit', resent: true });
+  });
+}
+
+test('at 2% left while the chat\'s process is only idling (no agents): the next message starts on the account with room at once', () => {
+  const got = inChild(`
+    await hub.handlers['set-prefs'](null, 'new', { accountId: 'main-claude' });
+    await hub.handlers.send(null, 'new', '[RATE99] hello there');
+    await until(ended, 10000, 'the first reply');
+    const k = mkey();
+    const r2 = await hub.handlers.send(null, k, 'second message'); // well inside the idle wait (TM_BG_GRACE_MS)
+    await until(() => argvs().length >= 2, 10000, 'a run on the other account');
+    await until(() => lives().filter((d) => d.live === null).length >= 2, 10000, 'the second reply');
+    await settled();
+    return { r2, ...state() };`, { env: { TM_BG_GRACE_MS: '8000' } });
+  assert.equal(got.r2, 'sent', 'it did not wait');
+  assert.deepEqual(got.runs, ['claude:main', 'claude:c-two']);
+  assert.equal(got.chatAccount, 'c-two');
+  assert.equal(got.moved && got.moved.why, 'low');
+});
+
+test('out of usage (0% left) while agents still run in the old process: the message moves now and waits only for that process, never sent into it', () => {
+  const got = inChild(`
+    await hub.handlers['set-prefs'](null, 'new', { accountId: 'main-claude' });
+    await hub.handlers.send(null, 'new', '[BG][RATE100] start a helper');
+    await until(ended, 10000, 'the helper to launch');
+    await until(() => ev('agent-live').some((d) => (d.tasks || []).length), 5000, 'the helper to show');
+    const k = mkey();
+    const r2 = await hub.handlers.send(null, k, 'second message');
+    const note = ((ev('queue').filter((d) => d.key === k).pop() || { items: [] }).items[0] || {}).note || '';
+    await until(() => argvs().length >= 2, 15000, 'the run on the other account');
+    await until(() => lives().filter((d) => d.live === null).length >= 2, 15000, 'its reply');
+    await settled();
+    return { r2, note, ...state() };`, { env: { TM_FAKE_HELPER_MS: '1500' } });
+  assert.equal(got.r2, 'queued');
+  assert.match(got.note, /out of usage/);
+  assert.deepEqual(got.runs, ['claude:main', 'claude:c-two'], 'never sent into the used-up account');
+  assert.equal(got.chatAccount, 'c-two');
+});
