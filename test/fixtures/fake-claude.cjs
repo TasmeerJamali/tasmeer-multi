@@ -106,8 +106,17 @@ function onUser(text) {
     return;
   }
   if (text.includes('[E429]')) { result('API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}', true); return; }
-  // [RATE99]: Claude Code reports, mid-run, that this account has used 99% of its 5-hour limit (a rate_limit_event)
-  if (text.includes('[RATE99]')) out({ type: 'rate_limit_event', session_id: SID, rate_limit_info: { status: 'allowed_warning', unifiedWindows: { five_hour: { utilization: 0.99, resetsAt: Math.floor(Date.now() / 1000) + 3600, status: 'allowed_warning' } } } });
+  // [SPEND] (Dec 7, 2026, seen live at 1:36 AM PKT): a Team plan out of its 5-hour usage with the org's extra-usage cap
+  // reached. Claude Code writes a <synthetic> reply tagged error "rate_limit" (apiError usage_limit_reached in the chat
+  // file) in these words; the turn then ends flagged as an error. [SPENDOK]: the same words, the end not flagged.
+  if ((text.includes('[SPEND]') || text.includes('[SPENDOK]')) && outOfUsage()) {
+    const words = "You've hit your org's monthly spend limit · run /usage-credits to ask your admin for a higher limit · your 5-hour limit resets 2:40am (Asia/Karachi)";
+    out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, error: 'rate_limit', message: { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: words }] } });
+    keep('assistant', { role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: words }] });
+    result(words, text.includes('[SPEND]')); return;
+  }
+  // [RATE99] / [RATE100]: Claude Code reports, mid-run, that this account has used 99% (100%) of its 5-hour limit
+  for (const [tag, used] of [['[RATE99]', 0.99], ['[RATE100]', 1]]) if (text.includes(tag)) out({ type: 'rate_limit_event', session_id: SID, rate_limit_info: { status: 'allowed_warning', unifiedWindows: { five_hour: { utilization: used, resetsAt: Math.floor(Date.now() / 1000) + 3600, status: 'allowed_warning' } } } });
   // [STAMP]: its first words carry the time they were written (STAMP:<ms>); the reply ends 700 ms later, as a
   // real reply keeps streaming, so the app shows the words while it works
   if (text.includes('[STAMP]')) {

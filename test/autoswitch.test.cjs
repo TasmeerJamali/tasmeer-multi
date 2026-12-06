@@ -51,7 +51,10 @@ test('a watched limit without a number makes the room unknown (review, Dec 6): s
 });
 
 test('a used-up plan reads as one (Claude Code and Codex wording); a passing 429 or an overload does not', () => {
-  for (const t of ["You've hit your limit · resets 4pm (Asia/Karachi)", 'Claude AI usage limit reached|1733500800', "You've hit your usage limit. Try again in 2 days 3 hours.", 'You are out of usage for this week']) assert.equal(planLimit(t), true, t);
+  for (const t of ["You've hit your limit · resets 4pm (Asia/Karachi)", 'Claude AI usage limit reached|1733500800', "You've hit your usage limit. Try again in 2 days 3 hours.", 'You are out of usage for this week',
+    // Dec 7, 2026, 1:36 AM PKT: a Team plan out of its 5-hour usage with the org's extra-usage cap reached (missed, so nothing moved)
+    "You've hit your org's monthly spend limit · run /usage-credits to ask your admin for a higher limit · your 5-hour limit resets 2:40am (Asia/Karachi)",
+    "You've hit your org's monthly spend limit · run /usage-credits to ask your admin for a higher limit"]) assert.equal(planLimit(t), true, t);
   for (const t of ['API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"Number of request tokens has exceeded your per-minute rate limit"}}', 'API Error: overloaded', 'Too many requests', '', null]) assert.equal(planLimit(t), false, String(t));
 });
 

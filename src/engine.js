@@ -321,6 +321,10 @@ function runOnce(root, { acct, chat, prompt }, on) {
   else child.stdin.end(prompt);
 
   let buf = ''; let errText = ''; let finished = false; let partial = ''; let thinking = '';
+  // Claude Code's own limit stop as the turn's last words (Dec 7, 2026): a <synthetic> reply, tagged error "rate_limit",
+  // e.g. "You've hit your org's monthly spend limit ...". The turn then ends as that error even when its end is not
+  // flagged as one, so the app moves the chat (auto-switch) instead of taking it for an answer.
+  let limitText = null;
   // Messages sent into the running reply ("Send now") and which ones Claude has taken: each is echoed when taken.
   // Tested Nov 25, 2026, Claude Code 2.1.331: a message written while
   // a step runs is read at the next step, inside the same reply; one written while Claude writes its last
@@ -427,6 +431,11 @@ function runOnce(root, { acct, chat, prompt }, on) {
       else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') { partial += ev.delta.text; emit({ kind: 'text', text: partial, partial: true }); }
     } else if (m.type === 'assistant') {
       const sub = m.parent_tool_use_id || null;
+      if (!sub) { // the main conversation's latest words: Claude Code's limit stop, or a real reply after it
+        const words = (m.message?.content || []).filter((c) => c && c.type === 'text').map((c) => c.text || '').join('\n').trim();
+        if ((m.error || m.message?.model === '<synthetic>') && looksLikeLimit(words)) limitText = words;
+        else if (m.message?.model !== '<synthetic>') limitText = null;
+      }
       for (const c of m.message?.content || []) {
         if (c.type === 'thinking' && c.thinking && !sub && !thinking) emit({ kind: 'thinking', text: c.thinking.slice(-1200) }); // words that came only with the finished block
         // Claude Code's own cut-off line is not the chat's answer (history shows it as "Stopped here"); other <synthetic> text (an error) stays visible
@@ -454,17 +463,19 @@ function runOnce(root, { acct, chat, prompt }, on) {
       // A message sent late is answered next, in this same run: Claude Code takes it as its next turn by itself, after a
       // turn that ended, a step stopped for it (Read it now: error_during_execution) or a turn that failed. The run waits
       // for that turn; with no sign of one for TURN_GAP_MS it hands the message back (quietEnd).
+      const stopText = limitText; limitText = null;
+      const turnError = m.is_error ? (m.result || stopText || m.subtype) : stopText; // a limit stop is an error, flagged or not
       if (sentHere.length && !stopping) {
-        readingNow = false; lastEnd = { error: m.is_error ? (m.result || m.subtype) : null, cost: m.total_cost_usd };
+        readingNow = false; lastEnd = { error: turnError || null, cost: m.total_cost_usd };
         emit({ kind: 'turn-end' });
         if (quiet) clearTimeout(quiet);
         quiet = setTimeout(quietEnd, TURN_GAP_MS);
         return;
       }
       readingNow = false;
-      const keepOpen = !m.is_error && !stopping; // keep input open: helpers may still work, or a follow-up may come
+      const keepOpen = !turnError && !stopping; // keep input open: helpers may still work, or a follow-up may come
       idle = keepOpen; // set before `done` goes out, so the app sees canTake() when it handles the end of the turn
-      finish({ error: m.is_error ? (m.result || m.subtype) : null, cost: m.total_cost_usd });
+      finish({ error: turnError || null, cost: m.total_cost_usd });
       if (!keepOpen) endInput(); // the turn failed or was stopped: closing input lets Claude Code exit
       else if (!bg.length) startGrace();
     }
@@ -661,8 +672,8 @@ function cleanErr(s) {
 function lastLines(s) {
   return s.split(/\r?\n/).filter((l) => l.trim() && !/^Reading additional input/.test(l)).slice(-4).join('\n');
 }
-function looksLikeLimit(msg) {
-  return /usage limit|rate limit|limit reached|out of (credits|usage)|quota|too many requests|429|hit your limit/i.test(msg || '');
+function looksLikeLimit(msg) { // "spend limit": the org's monthly extra-usage cap (Dec 7, 2026, missed until then)
+  return /usage limit|rate limit|limit reached|out of (credits|usage)|quota|too many requests|429|hit your limit|spend limit/i.test(msg || '');
 }
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };

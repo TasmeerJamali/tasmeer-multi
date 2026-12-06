@@ -32,10 +32,12 @@ shared history, so a chat started on one account resumes on another.
 **It switches accounts by itself near a limit, without stopping anything.** Before a message goes, a chat whose
 account has 2% or less left of its 5-hour or weekly limit moves to the account of the same kind (Claude to
 Claude, Codex to Codex) with the most room, and says so above the reply: "Moved here from ...: it has 2% left of
-its weekly limit". While the chat's agents are still working between turns, a message goes straight into that run
-instead (nothing waits, no agent is stopped) and the move comes with the first message after it. If a reply runs
-out of usage anyway, the chat moves the same way and goes on by itself: a reply that had done nothing yet is sent
-again, one that did some work is told to carry on from where it stopped, so nothing is done twice. Agents still at
+its weekly limit". While the chat's agents are still working between turns (and the account is not used up), a
+message goes straight into that run instead (nothing waits, no agent is stopped) and the move comes with the first
+message after it; a run that is only idling after its turn does not count. If a reply runs out of usage anyway
+(any of Claude Code's or Codex's stops for it, including "You've hit your org's monthly spend limit"), the chat
+moves the same way and goes on by itself: a reply that had done nothing yet is sent again, one that did some work
+is told to carry on from where it stopped, so nothing is done twice. Agents still at
 work on the old account are never stopped; that carry-on waits for them, which is seconds once that account is
 out. A passing rate limit (an API 429) moves nothing, and an account you pick yourself always wins. New chats and
 helpers start on the new account too. It never moves a chat to an account that uses your own API key (that is

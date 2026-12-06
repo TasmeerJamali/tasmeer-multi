@@ -39,7 +39,9 @@ function roomOf(usage, now = Date.now()) {
 
 // A reply that failed because the plan's usage is used up, in Claude Code's or Codex's words. A passing rate limit (an
 // API 429, "too many requests") or an overload is not one: the chat stays, as before (review, Dec 6).
-const PLAN_LIMIT = /usage limit|limit reached|hit your (usage )?limit|out of (credits|usage)|(5-hour|weekly) limit/i;
+// Dec 7, 2026: "You've hit your org's monthly spend limit · run /usage-credits ..." (a Team plan out of its 5-hour usage
+// with the org's extra-usage cap reached) was missed, so nothing moved: "spend limit" counts too.
+const PLAN_LIMIT = /usage limit|limit reached|hit your (usage )?limit|out of (credits|usage)|(5-hour|weekly) limit|spend limit/i;
 const planLimit = (msg) => PLAN_LIMIT.test(String(msg || ''));
 
 // The account a chat on `from` moves to: the same engine, a plan of its own (never a key account, billed per message,

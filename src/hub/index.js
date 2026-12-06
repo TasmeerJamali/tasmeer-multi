@@ -1029,7 +1029,9 @@ function chatAccountOf(key) {
   const s = sessions.find((x) => x.key === key); return s ? chatPrefs(key, s.engine).accountId : null;
 }
 // A message that waits for the helpers of the chat's live process, which run on the account it just moved off.
-const movedQueueNote = (m) => `Waits for the helpers to finish: they work on ${m.from}, which has ${m.left}% left, and this message goes to ${m.to}. Send now stops them.`;
+// A message that waits for the agents of the chat's live process, which run on the account it just moved off (used up: they
+// cannot reach the model any more, so the wait is short).
+const movedQueueNote = (m) => `Goes to ${m.to} as soon as the agents still working on ${m.from} end (${m.left > 0 ? `it has ${m.left}% left` : 'it is out of usage, so they cannot reach the model'}). Send now stops them.`;
 // What the chat is told when its account ran out partway through a reply: carry on, not start over (what was done stays done).
 const carryNote = (m) => `[Tasmeer Multi: ${m.from} ran out of usage partway through the last message, so this chat moved to ${m.to}. Carry on from where you stopped. Background agents that were still working on ${m.from} could not reach the model once it ran out: check what they finished and start again any that did not.]`;
 // A reply that failed because its plan is used up (Dec 6, 2026; Tasmeer: "at 2% is swaps like butter no stoppage needed"):
@@ -1078,16 +1080,21 @@ function startRun(key, prompt, opts = {}) {
   // at once, nothing waits and no agent is stopped (Tasmeer: "i dont want it to hold and stop ... its agents mid way");
   // the move comes with the first message after that process ends, or when its account runs out (moveAfterLimit).
   // An account a tool named on purpose (start_chat) is kept.
-  let moved = opts.moved || null;
+  // Dec 7, 2026 (live: a chat at 99% kept going in its live process for 10 minutes, then stopped): only agents really at
+  // work keep a message in the old run, and only while that account is not used up. A process that is just idling
+  // after its turn has nothing to lose: the message starts on the new account at once, and the idle process ends.
+  let moved = opts.moved || null; let forceNew = false;
   const sidNow = mx ? mx.sessions[acct.engine] : null;
   const liveNow = procs.get(mx && sidNow && acct.engine === 'claude' ? 'claude:' + sidNow : key);
   const takesNow = !!(liveNow && P.of(liveNow) && liveNow.canTake && liveNow.canTake());
+  const agentsNow = takesNow ? P.helpersOf(key) : 0;
   const mv = opts.stay ? null : moveBeforeRun(acct, opts.tried);
-  if (mv && takesNow) usageLog(`auto-switch: ${label(acct)} (${acct.id}) has ${mv.low.left}% left, but chat ${key} still has agents working in its live run: the message goes into it, the move waits`);
+  if (mv && agentsNow > 0 && mv.low.left > 0) usageLog(`auto-switch: ${label(acct)} (${acct.id}) has ${mv.low.left}% left, but chat ${key} still has agents working in its live run: the message goes into it, the move waits`);
   else if (mv) {
     moved = { from: label(acct), to: label(mv.to), why: 'low', window: mv.low.label, left: mv.low.left, resetsAt: mv.low.resetsAt || 0, resent: false };
     usageLog(`auto-switch: ${label(acct)} (${acct.id}) has ${mv.low.left}% left of its ${mv.low.label} limit; chat ${key} moves to ${label(mv.to)} (${mv.to.id})`);
     moveChatTo(key, p, acct, mv.to, { draft: !!opts.fromDraft }); acct = mv.to;
+    if (takesNow && !agentsNow) forceNew = true; // only idling: nothing in it to wait for
   }
   // phase / step / running / steps let the window say what a long run is doing right now
   // ("Running Bash: node ...", "Thinking", 31m, 112 steps), `from` who sent it when it was another chat, and `moved`
@@ -1115,7 +1122,7 @@ function startRun(key, prompt, opts = {}) {
   const prevKey = mx && chat.sessionId && acct.engine === 'claude' ? acct.engine + ':' + chat.sessionId : key;
   const prev = procs.get(prevKey); const pinfo = prev ? P.of(prev) : null;
   const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: p.effort || '', chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd) };
-  let decision = decideStart({ canTake: !!(pinfo && prev.canTake && prev.canTake()), held: pinfo && pinfo.settings, want: settings, force: !!opts.force });
+  let decision = decideStart({ canTake: !!(pinfo && prev.canTake && prev.canTake()), held: pinfo && pinfo.settings, want: settings, force: !!opts.force || forceNew });
   if (decision === 'queue') {
     P.block(key);
     // Dec 3, 2026: a changed model, effort or mode is made in the live process itself (src/reuse.js inPlaceChange): the
