@@ -556,6 +556,12 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 #sc-resizer:hover::before, #sc-resizer.on::before { background: var(--fg-3); }
 #sidechat { grid-column: 5; grid-row: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
 #sidechat[hidden], #sc-resizer[hidden] { display: none; }
+/* side chats take files (Dec 7, 2026): their own chips above the box, their own paperclip, their own drop target */
+#sidechat { position: relative; }
+#sc-attach { margin: 0 0 8px; }
+#sc-attach .file-chip { max-width: 100%; }
+#sc-attach-btn { flex: none; }
+#sidechat.dropping::after { content: "Drop files for the side chat"; position: absolute; inset: 10px; border: 1.5px dashed var(--fg-3); border-radius: 14px; display: grid; place-items: center; font-size: 14px; color: var(--fg-2); background: color-mix(in srgb, var(--bg) 86%, transparent); z-index: 4; pointer-events: none; }
 #sc-head { display: flex; align-items: center; gap: 4px; height: 44px; flex: none; padding: 0 8px 0 6px; border-bottom: 1px solid var(--line); }
 .sc-titles { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; padding: 0 2px; }
 .sc-title { font-size: 13px; font-weight: 600; color: var(--fg); }

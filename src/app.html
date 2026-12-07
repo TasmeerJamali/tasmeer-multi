@@ -126,11 +126,14 @@
     <section id="sc-log" aria-live="polite"><div class="sc-hist"></div><div class="sc-live"></div></section>
     <form id="sc-box" data-fit>
       <div id="sc-note" class="sc-note"></div>
+      <div id="sc-attach" class="attach" hidden></div>
       <div class="sc-row">
+        <button type="button" id="sc-attach-btn" class="icon-btn" title="Attach files to the side chat (or paste a screenshot, or drop files on this panel)" aria-label="Attach files to the side chat"><span data-icon="clip"></span></button>
         <select id="sc-mode" aria-label="What the side chat may do"><option value="ask">Ask</option><option value="edit">Edit</option></select>
         <textarea id="sc-input" rows="1" placeholder="Ask the side chat..." spellcheck="true"></textarea>
         <button id="sc-go" class="send" type="submit" aria-label="Send" disabled></button>
       </div>
+      <input type="file" id="sc-file-pick" multiple hidden>
     </form>
   </aside>
 </div>

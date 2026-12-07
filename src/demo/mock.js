@@ -662,6 +662,53 @@
         startedAt: Date.now() - 23000, running: [step], step, steps: 3, said: [] };
       emit('live', { key, live: { ...lives[key] } });
     },
+    // side chats take screenshots and files like the main box (Dec 7, 2026; Tasmeer: "in the Side chat, it doent take the
+    // things that main chat does, 1 screnehsots, 2 docs and stuff")
+    'side-attach': async () => {
+      makeSide('claude:long', 120); await wait(300);
+      const dt = new DataTransfer(); dt.items.add(await picture(1600, 900, 'Screenshot 2026-12-07 214455'));
+      $('#sc-input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); await wait(200);
+      const d2 = new DataTransfer(); d2.items.add(new File([new Uint8Array(48213)], 'Vendor agreement - Acme Hosting - signed renewal (August).pdf', { type: 'application/pdf' }));
+      $('#sidechat').dispatchEvent(new DragEvent('drop', { dataTransfer: d2, bubbles: true, cancelable: true })); await wait(200);
+      const box = $('#sc-input'); box.value = 'does this match the contract?'; box.dispatchEvent(new Event('input', { bubbles: true }));
+    },
+    'side-attach-test': async () => {
+      const fails = []; const check = (ok, what) => { if (!ok) fails.push(what); };
+      const key = makeSide('claude:long', 120); await wait(300);
+      const chips = (sel) => document.querySelectorAll(sel + ' .file-chip').length;
+      check(!!$('#sc-attach-btn') && $('#sc-attach-btn').getBoundingClientRect().width > 0, 'the side box has its own attach button');
+      const dt = new DataTransfer(); dt.items.add(await picture(1200, 700, 'Screenshot 2026-12-07 214455'));
+      $('#sc-input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); await wait(250);
+      check(chips('#sc-attach') === 1 && !!$('#sc-attach .file-chip img'), 'a pasted screenshot shows as a picture in the side box');
+      check(chips('#attach') === 0, 'not in the main box');
+      const d2 = new DataTransfer(); d2.items.add(new File([new Uint8Array(2048)], 'notes.pdf', { type: 'application/pdf' }));
+      $('#sc-log').dispatchEvent(new DragEvent('drop', { dataTransfer: d2, bubbles: true, cancelable: true })); await wait(250);
+      check(chips('#sc-attach') === 2 && chips('#attach') === 0, 'a file dropped on the side panel goes to the side box only');
+      check(!$('#sc-go').disabled, 'files alone can be sent');
+      [...document.querySelectorAll('#sc-attach .file-chip')].find((c) => /notes\.pdf/.test(c.textContent)).querySelector('button').click(); await wait(100);
+      check(chips('#sc-attach') === 1, 'a file can be taken off');
+      const sent = []; const realSend = window.multi.send;
+      window.multi.send = (k, t, f) => { sent.push([k, t, f]); return Promise.resolve('sent'); };
+      const box = $('#sc-input'); box.value = 'what is on this screen?'; box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await wait(250);
+      check(sent.length === 1 && sent[0][0] === key && sent[0][1] === 'what is on this screen?' && Array.isArray(sent[0][2]) && sent[0][2].length === 1 && /Screenshot 2026-12-07 214455/.test(sent[0][2][0]), 'sent to the side chat with its file: ' + JSON.stringify(sent));
+      check(chips('#sc-attach') === 0 && $('#sc-attach').hidden && box.value === '', 'the side box is empty after sending');
+      const d3 = new DataTransfer(); d3.items.add(new File([new Uint8Array(10)], 'only-a-file.txt', { type: 'text/plain' }));
+      $('#sidechat').dispatchEvent(new DragEvent('drop', { dataTransfer: d3, bubbles: true, cancelable: true })); await wait(250);
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await wait(250);
+      check(sent.length === 2 && sent[1][1] === '' && sent[1][2].length === 1, 'a file with no words goes too');
+      window.multi.send = (k, t, f) => { sent.push([k, t, f]); return Promise.resolve('refused'); };
+      const d4 = new DataTransfer(); d4.items.add(new File([new Uint8Array(10)], 'kept.txt', { type: 'text/plain' }));
+      $('#sidechat').dispatchEvent(new DragEvent('drop', { dataTransfer: d4, bubbles: true, cancelable: true })); await wait(250);
+      box.value = 'refused one'; box.dispatchEvent(new Event('input', { bubbles: true }));
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await wait(300);
+      check(chips('#sc-attach') === 1 && box.value === 'refused one', 'a refused send gives the words and the file back');
+      window.multi.send = realSend;
+      const d5 = new DataTransfer(); d5.items.add(new File([new Uint8Array(10)], 'main.txt', { type: 'text/plain' }));
+      $('#main').dispatchEvent(new DragEvent('drop', { dataTransfer: d5, bubbles: true, cancelable: true })); await wait(250);
+      check(chips('#attach') === 1 && chips('#sc-attach') === 1, 'a drop on the main chat still goes to the main box');
+      if (fails.length) console.error('SIDE-ATTACH-TEST FAILED: ' + fails.join(' | ')); else console.log('SIDE-ATTACH-TEST OK');
+    },
     'sidechat-test': async () => {
       const r = {}; const vis = (s) => { const n = $(s); return !!n && !n.hidden && n.getBoundingClientRect().width > 0; };
       window.__calls = [];

@@ -1719,9 +1719,10 @@ $('#speaker').addEventListener('contextmenu', (e) => { e.preventDefault(); if (c
 // ---------- attach, paste and drop files ----------
 let attachments = []; // the open chat's files: { path, name, ext, size, thumb, dims }, kept per chat (saveFiles)
 const fmtSize = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B');
-function renderAttach() {
-  const box = $('#attach'); box.textContent = ''; box.hidden = !attachments.length;
-  attachments.forEach((f, i) => {
+// The files waiting in a message box as chips (the main box's #attach, a side chat's #sc-attach, Dec 7, 2026).
+function renderChips(box, list, remove) {
+  box.textContent = ''; box.hidden = !list.length;
+  list.forEach((f, i) => {
     const chip = el('span', 'file-chip' + (f.thumb ? ' pic' : '')); chip.title = f.path;
     // a picture shows whole, 64 px tall, the way the Claude app shows it before you send; a click opens it
     if (f.thumb) { const im = document.createElement('img'); im.src = f.thumb; im.alt = ''; im.title = 'See it bigger'; im.onclick = () => showPicture(f.path); chip.append(im); }
@@ -1729,10 +1730,11 @@ function renderAttach() {
     const info = el('span', 'file-info'); info.append(el('span', 'file-name', f.name), el('span', 'file-meta', [f.ext, f.dims, f.size != null ? fmtSize(f.size) : ''].filter(Boolean).join(', ')));
     chip.append(info);
     const x = el('button', 'icon-btn'); x.type = 'button'; x.title = 'Remove'; x.setAttribute('aria-label', 'Remove ' + f.name); x.innerHTML = icon('close', 12);
-    x.onclick = () => { attachments.splice(i, 1); renderAttach(); renderSend(); saveFiles(); };
+    x.onclick = () => remove(i);
     chip.append(x); box.append(chip);
   });
 }
+function renderAttach() { renderChips($('#attach'), attachments, (i) => { attachments.splice(i, 1); renderAttach(); renderSend(); saveFiles(); }); }
 // A preview (max 256 px, sharp at 64 px tall on a 2x screen) so the chip shows the picture, without keeping the
 // full image in memory.
 function thumbOf(file) {
@@ -1751,8 +1753,9 @@ function thumbOf(file) {
 }
 // k: the chat the files were added in. Saving a pasted picture takes a moment; if you switch chats meanwhile,
 // the files still go to the chat you added them in, not to the one now open.
-async function addFiles(fileList, k = key()) {
-  if (!M.saveAttachment) return; // the phone sends files from phase 2 on
+// Each file as a chip's data: { path, name, ext, size, thumb, dims }. A pasted picture or screenshot has no file on disk
+// yet, so it is saved first. Shared by the main box and side chats (Dec 7, 2026).
+async function attachRecords(fileList) {
   const add = [];
   for (const f of fileList) {
     let p = M.pathOf(f);
@@ -1766,6 +1769,11 @@ async function addFiles(fileList, k = key()) {
       add.push({ path: p, name, ext: (name.includes('.') ? name.split('.').pop() : (f.type.split('/')[1] || '')).toUpperCase().slice(0, 5), size: f.size, thumb: t && t.thumb, dims: t && t.dims });
     }
   }
+  return add;
+}
+async function addFiles(fileList, k = key()) {
+  if (!M.saveAttachment) return; // the phone sends files from phase 2 on
+  const add = await attachRecords(fileList);
   const open = key() === k; const list = open ? attachments : loadFiles(k);
   for (const a of add) if (!list.some((x) => x.path === a.path)) list.push(a);
   if (open) { renderAttach(); renderSend(); input.focus(); }
@@ -1781,9 +1789,17 @@ input.addEventListener('paste', (e) => {
 // file let go over the sidebar went to Electron, which opens it in place of the app.)
 const dropZone = $('#main');
 const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
-document.addEventListener('dragover', (e) => { if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; dropZone.classList.add('dropping'); });
-document.addEventListener('dragleave', (e) => { if (hasFiles(e) && !e.relatedTarget) dropZone.classList.remove('dropping'); });
-document.addEventListener('drop', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dropZone.classList.remove('dropping'); addFiles([...e.dataTransfer.files]); });
+// Over an open side chat they go to the side chat instead (Dec 7, 2026: they used to land in the main chat's box).
+const sideDrop = (e) => !!(sideCur && e.target && e.target.closest && e.target.closest('#sidechat'));
+document.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+  const side = sideDrop(e); $('#sidechat').classList.toggle('dropping', side); dropZone.classList.toggle('dropping', !side);
+});
+document.addEventListener('dragleave', (e) => { if (hasFiles(e) && !e.relatedTarget) { dropZone.classList.remove('dropping'); $('#sidechat').classList.remove('dropping'); } });
+document.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return; e.preventDefault(); dropZone.classList.remove('dropping'); $('#sidechat').classList.remove('dropping');
+  if (sideDrop(e)) addSideFiles([...e.dataTransfer.files]); else addFiles([...e.dataTransfer.files]);
+});
 
 $('#acct-toggle').addEventListener('click', () => { collapsed.__accounts = !collapsed.__accounts; M.setCollapsed(collapsed); renderSide(); });
 
@@ -1993,7 +2009,7 @@ if (window.visualViewport) {
 }
 // What this place has: a control whose call is missing is not here (Explorer, voice, local files; Claude in
 // Chrome needs the person's own Chrome, which a server does not have).
-for (const [sel, f] of [['#reveal', 'reveal'], ['#mic', 'voiceType'], ['#speaker', 'speakLast'], ['#attach-btn', 'saveAttachment'], ['#viewer-folder', 'revealFile']]) if (typeof M[f] !== 'function') $(sel).classList.add('not-here');
+for (const [sel, f] of [['#reveal', 'reveal'], ['#mic', 'voiceType'], ['#speaker', 'speakLast'], ['#attach-btn', 'saveAttachment'], ['#sc-attach-btn', 'saveAttachment'], ['#viewer-folder', 'revealFile']]) if (typeof M[f] !== 'function') $(sel).classList.add('not-here');
 if (M.where === 'server') $('#chrome').classList.add('not-here');
 phoneMQ.addEventListener('change', applyPhone);
 applyPhone();
@@ -2036,8 +2052,24 @@ function renderSideHead() {
 function renderSideNote() {
   $('#sc-note').textContent = $('#sc-mode').value === 'edit' ? 'Edit mode: it can change files in this folder, like the main chat.' : 'Ask mode: it reads and answers, it changes no files.';
 }
+// A side chat's own files (Dec 7, 2026; Tasmeer: "in the Side chat, it doent take the things that main chat does, 1
+// screnehsots, 2 docs and stuff"): pasted screenshots, dropped or picked files, as chips in its box like the main one's,
+// kept per side chat until sent (saveFiles / loadFiles with its key), given back if a send is refused.
+let sideFiles = [];
+function renderSideAttach() {
+  renderChips($('#sc-attach'), sideFiles, (i) => { sideFiles.splice(i, 1); renderSideAttach(); renderSideSend(); if (sideCur) saveFiles(sideCur.key, sideFiles); });
+}
+async function addSideFiles(fileList) {
+  if (!M.saveAttachment || !sideCur || !fileList.length) return; // the phone sends files from phase 2 on
+  const k = sideCur.key;
+  const add = await attachRecords(fileList);
+  const open = !!(sideCur && sideCur.key === k); const list = open ? sideFiles : loadFiles(k);
+  for (const a of add) if (!list.some((x) => x.path === a.path)) list.push(a);
+  if (open) { renderSideAttach(); renderSideSend(); scInput.focus(); }
+  saveFiles(k, list);
+}
 function renderSideSend() {
-  const go = $('#sc-go'); const typed = !!scInput.value.trim(); const stop = sideRunning() && !typed;
+  const go = $('#sc-go'); const typed = !!scInput.value.trim() || sideFiles.length > 0; const stop = sideRunning() && !typed;
   go.classList.toggle('stop', stop);
   const want = stop ? 'stop' : 'send'; if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); }
   go.title = stop ? 'Stop' : sideRunning() ? 'Queue: it goes when this reply finishes (Enter)' : 'Send (Enter)';
@@ -2100,7 +2132,7 @@ if (M.onSides) {
     if (cur && v.parent !== cur.key) return; // a side chat of another chat is not shown beside this one
     const fresh = !sideCur || sideCur.key !== v.key;
     sideCur = { ...v, items: (v.items || []).slice(), justOpened: fresh || (sideCur && sideCur.justOpened) };
-    if (fresh) scInput.value = '';
+    if (fresh) { scInput.value = ''; sideFiles = loadFiles(v.key); renderSideAttach(); } // its own files, kept until sent
     showSidePanel({ again: !!v.again });
   });
   M.onSideAppend((d) => { if (!sideCur || d.key !== sideCur.key) return; sideCur.items.push(...(d.items || [])); renderSideHist(); });
@@ -2136,14 +2168,23 @@ $('#sc-switch').addEventListener('change', (e) => { if (e.target.value) M.sideOp
 $('#sc-mode').addEventListener('change', (e) => { if (sideCur) M.setPrefs(sideCur.key, { mode: e.target.value }); renderSideNote(); });
 function scGrow() { scInput.style.height = 'auto'; scInput.style.height = Math.min(scInput.scrollHeight, window.innerHeight * 0.3) + 'px'; renderSideSend(); }
 function scSubmit() {
-  if (!sideCur) return; const text = scInput.value.trim(); if (!text) return;
-  const k = sideCur.key; scInput.value = ''; scGrow();
-  const back = () => { if (!scInput.value.trim()) { scInput.value = text; scGrow(); } };
-  M.send(k, text, []).then((r) => { if (r === 'refused') back(); }, (e) => { back(); if (window.tmUI) window.tmUI.toast('Could not send: ' + String(e && e.message || e)); });
+  if (!sideCur) return; const text = scInput.value.trim(); const sent = sideFiles; if (!text && !sent.length) return;
+  const k = sideCur.key; scInput.value = ''; sideFiles = []; renderSideAttach(); saveFiles(k, []); scGrow();
+  const back = () => { // never sent: the words and the files come back to this side chat
+    const open = !!(sideCur && sideCur.key === k);
+    if (open && !scInput.value.trim()) { scInput.value = text; scGrow(); }
+    const have = open ? sideFiles : loadFiles(k); const merged = [...sent, ...have.filter((x) => !sent.some((y) => y.path === x.path))];
+    if (open) { sideFiles = merged; renderSideAttach(); renderSideSend(); }
+    saveFiles(k, merged);
+  };
+  M.send(k, text, sent.map((f) => f.path)).then((r) => { if (r === 'refused') back(); }, (e) => { back(); if (window.tmUI) window.tmUI.toast('Could not send: ' + String(e && e.message || e)); });
 }
+scInput.addEventListener('paste', (e) => { const files = [...(e.clipboardData?.files || [])]; if (files.length) { e.preventDefault(); addSideFiles(files); } });
+$('#sc-attach-btn').addEventListener('click', () => $('#sc-file-pick').click());
+$('#sc-file-pick').addEventListener('change', (e) => { const files = [...e.target.files]; e.target.value = ''; if (files.length) addSideFiles(files); });
 scInput.addEventListener('input', scGrow);
 scInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); scSubmit(); } });
-$('#sc-box').addEventListener('submit', (e) => { e.preventDefault(); if (sideRunning() && !scInput.value.trim()) M.stop(sideCur.key); else scSubmit(); });
+$('#sc-box').addEventListener('submit', (e) => { e.preventDefault(); if (sideRunning() && !scInput.value.trim() && !sideFiles.length) M.stop(sideCur.key); else scSubmit(); });
 $('#sc-log').addEventListener('click', (e) => { const c = e.target.closest('.reply-copy'); if (c && c._text) navigator.clipboard.writeText(c._text).catch(() => {}); });
 setInterval(() => { if (sideCur && !document.hidden) renderSideHead(); }, 5000); // the time left
 // its width: dragged, kept with the app's settings (double-click: back to 420 px)
