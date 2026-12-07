@@ -8,6 +8,7 @@ const fs = require('fs');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(__dirname, 'shots');
 const STATES = [ // [state, width, height]
+  ['side-attach', 1280, 860], ['side-attach', 1100, 860], ['side-attach-test', 1280, 860], // side chats take files (Dec 7, 2026)
   ['moved', 1280, 860], ['moved', 720, 860], ['moved-limit', 1280, 860], // auto-switch near a limit (Dec 6, 2026)
   ['autoswitch', 1280, 860], ['autoswitch', 720, 860], ['autoswitch-test', 1280, 860], // ...set in the account switcher (Dec 7, 2026)
   ['sidechat', 1100, 860], ['sidechat', 1440, 900], ['readnow', 1280, 860], ['readnow', 720, 860], ['byok', 1280, 860], ['byok', 720, 860], // your own API key, any model (Dec 5, 2026) // a message waiting for a long step: Read it now, Take back (Dec 3, 2026) // side chats (Dec 3, 2026): the chat at its narrowest next to the panel, then roomy (the picture kept)
