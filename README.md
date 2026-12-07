@@ -55,6 +55,10 @@ A running Claude Code or Codex process is signed in as one account, so a reply c
 middle of a step: the switch happens between steps of the conversation, as above. Like any change to the app, it
 starts working once the app restarts: "Update ready" waits until no chat is working before it restarts.
 
+![The account picker with Auto-switch open: when main@ has 10% of its 5-hour or 2% of its week left, its chats move to work@](docs/auto-switch.png)
+
+![A chat that moved by itself: "Moved here from ...: it has 2% left of its weekly limit, which resets in 17h 30m"](docs/auto-switch-note.png)
+
 A chat you start in the app can even switch between Claude and GPT (Codex) from one message to the next:
 each engine keeps its own session for the chat, and the one that answers is first told what the other
 did. Claude can also put GPT to work as helpers (next section).
@@ -139,7 +143,13 @@ or 1 week. Then it is deleted for good, unless you keep it as a normal chat from
 (it reads and answers, it changes no files); one tap switches it to Edit. Deleting a side chat removes the
 conversation, not the changes it made to files. The chat it came from is never touched.
 
+A side chat takes screenshots and files like the main box: paste a screenshot into its box, drop files on the
+side panel, or use its own paperclip. They show as chips, go with your message (words optional), and stay with
+that side chat until you send them. A file dropped on the side panel goes to the side chat, not to the chat beside it.
+
 ![A side chat beside its chat on the desktop, answering in Ask mode while the chat stays as it was](docs/side-chat.png)
+
+<img src="docs/side-chat-files.png" width="420" alt="A side chat's box with a pasted screenshot and a PDF ready to send, and its own paperclip">
 
 <img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
 

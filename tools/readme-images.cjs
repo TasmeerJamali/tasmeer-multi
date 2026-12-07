@@ -1,5 +1,5 @@
 // The README's pictures, cut from the gallery's demo shots (made-up data only).
-// usage: npx electron tools/shoot.cjs chat-working new accounts ask relay chat-long mixed-menu helpers browser-chat browser-setup agents browser-ask
+// usage: npx electron tools/shoot.cjs chat-working new accounts ask relay chat-long mixed-menu helpers browser-chat browser-setup agents browser-ask autoswitch moved side-attach
 //        npx electron tools/readme-images.cjs
 const { app, nativeImage } = require('electron');
 const fs = require('fs');
@@ -19,6 +19,11 @@ const CUTS = [ // [file in docs/, gallery shot, crop (null = whole window)]
   ['browser-setup.png', 'browser-setup-dark.png', { x: 409, y: 257, width: 462, height: 346 }],
   ['agents.png', 'agents-dark.png', { x: 400, y: 398, width: 770, height: 324 }],
   ['browser-ask.png', 'browser-ask-dark.png', { x: 400, y: 56, width: 780, height: 228 }],
+  // Dec 7, 2026: auto-switch (its panel in the account picker, and the line a chat shows when it moved) and side chats with files
+  // (shots: npx electron tools/shoot.cjs autoswitch moved side-attach; each state's 1280 px shot is taken last)
+  ['auto-switch.png', 'autoswitch-dark.png', { x: 400, y: 318, width: 790, height: 512 }],
+  ['auto-switch-note.png', 'moved-dark.png', { x: 400, y: 245, width: 780, height: 200 }],
+  ['side-chat-files.png', 'side-attach-dark.png', { x: 860, y: 520, width: 420, height: 340 }],
 ];
 // name pictures to cut only those (npx electron tools/readme-images.cjs browsers.png); none: all of them
 const ONLY = process.argv.slice(2).filter((a) => a.endsWith('.png'));
