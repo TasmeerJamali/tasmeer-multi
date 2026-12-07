@@ -44,15 +44,26 @@
         for (const o of child.children) addOption(o);
       } else addOption(child);
     }
+    // An optional panel under the list (Dec 7, 2026: the account switcher's auto-switch): sel.ddFooter({ close, place })
+    // returns it; its own controls handle their clicks, and `place` sets the list again when the panel opens or shuts.
+    let foot = null;
+    const place = () => { // open upward when the box sits low on the screen (the composer usually does)
+      const r = m.btn.getBoundingClientRect();
+      pop.style.maxHeight = ''; pop.style.minWidth = Math.max(r.width, 180) + 'px';
+      // below when it fits, else above when it fits, else on the side with more room, scrolling inside (Dec 7, 2026: on a
+      // small phone the account list with its open auto-switch panel fitted neither and ran off the bottom)
+      const want = Math.min(pop.scrollHeight + 2, window.innerHeight * (foot ? 0.85 : 0.6));
+      const above = r.top - 14; const below = window.innerHeight - r.bottom - 14;
+      const up = want > below && (want <= above || above > below);
+      const h = Math.max(60, Math.min(want, up ? above : below));
+      pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+      pop.style.top = Math.max(8, up ? r.top - h - 6 : r.bottom + 6) + 'px';
+      pop.style.maxHeight = h + 'px';
+    };
+    foot = typeof sel.ddFooter === 'function' ? sel.ddFooter({ close, place }) : null;
+    if (foot) { foot.classList.add('dd-foot'); pop.append(foot); }
     document.body.append(pop);
-    // place it: open upward when the box sits low on the screen (the composer usually does)
-    const r = m.btn.getBoundingClientRect();
-    const h = Math.min(pop.scrollHeight + 2, window.innerHeight * 0.6);
-    const up = r.bottom + h + 8 > window.innerHeight && r.top > h;
-    pop.style.left = Math.min(r.left, window.innerWidth - pop.offsetWidth - 8) + 'px';
-    pop.style.top = (up ? r.top - h - 6 : r.bottom + 6) + 'px';
-    pop.style.maxHeight = h + 'px';
-    pop.style.minWidth = Math.max(r.width, 180) + 'px';
+    place();
     m.btn.classList.add('open');
     open = { sel, pop };
     pop.querySelector('.dd-item.on')?.scrollIntoView({ block: 'nearest' });

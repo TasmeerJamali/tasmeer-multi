@@ -1132,6 +1132,94 @@ function renderSend() {
 }
 const key = () => (cur ? cur.key : 'new');
 $('#acct').addEventListener('change', async (e) => { applyChrome(); await M.setPrefs(key(), { accountId: e.target.value }); $('#input').focus(); });
+
+// ---------- auto-switch, inside the account switcher (Dec 7, 2026) ----------
+// Tasmeer: "a slider asking us when to swithc and whcih whcih account to ... tucked isnide theAccount switcher". Under the
+// account list, one quiet line: Auto-switch, on or off for every chat, and the picked account's rule in a few words. It
+// opens to that account's own rule: how much of its 5-hour and of its week may be left before its chats move, and to
+// which account (src/autoswitch.js does the moving; the hub keeps the rules, handler "auto-switch").
+let asOpen = false; // open or shut, kept between openings of the list
+// what is left of an account's tighter window, 5-hour or week (the room the app ranks targets by), or null
+const roomPct = (a) => {
+  const ws = ((a && a.usage && a.usage.windows) || []).filter((w) => (w.label === '5-hour' || w.label === 'Weekly') && typeof w.used === 'number');
+  return ws.length ? Math.max(0, Math.min(...ws.map((w) => (w.resetsAt && w.resetsAt <= Date.now() ? 100 : 100 - w.used)))) : null;
+};
+function autoSwitchPanel({ place }) {
+  if (!M.autoSwitch) return null;
+  const A = org.autoSwitch || { on: true, rules: {}, range: { fiveHour: [0, 50], weekly: [0, 25] }, defaults: { fiveHour: 2, weekly: 2, to: 'any' } };
+  const acct = acctById($('#acct').value);
+  const plan = !!(acct && !acct.byok && (acct.engine === 'claude' || acct.engine === 'codex'));
+  const targets = plan ? accounts.filter((x) => x.engine === acct.engine && x.id !== acct.id && !x.byok) : [];
+  const rule = { ...A.defaults, ...((plan && A.rules && A.rules[acct.id]) || {}) };
+  if (rule.to !== 'any' && !targets.some((t) => t.id === rule.to)) rule.to = 'any';
+  let on = A.on !== false;
+  const nameOf = (id) => (targets.find((t) => t.id === id) || {}).label || 'the one with the most room';
+  const summary = () => (!on ? 'Off for every chat' : !acct ? '' : acct.byok ? 'Not for an API-key account' : !plan ? 'Only between Claude or Codex plans'
+    : `at ${rule.fiveHour}% of 5-hour or ${rule.weekly}% of week, to ${rule.to === 'any' ? 'most room' : nameOf(rule.to)}`);
+
+  const box = el('div', 'as'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Auto-switch');
+  const head = el('div', 'as-head');
+  const openBtn = el('button', 'as-open'); openBtn.type = 'button'; openBtn.disabled = !plan;
+  const title = el('span', 'as-title'); title.append(iconEl('forward', 12), el('span', null, 'Auto-switch'));
+  const sum = el('span', 'as-sum', summary()); sum.title = sum.textContent;
+  const chev = el('span', 'as-chev'); chev.append(iconEl('chevronDown', 14));
+  openBtn.append(title, sum, chev);
+  const sw = el('button', 'switch'); sw.type = 'button'; sw.setAttribute('role', 'switch'); sw.setAttribute('aria-label', 'Auto-switch, for every chat');
+  sw.title = 'Auto-switch for every chat: a chat moves to another account of its kind when this one runs low';
+  head.append(openBtn, sw); box.append(head);
+
+  const body = el('div', 'as-body');
+  const note = el('div', 'as-note', 'Never to an account on your own API key. At 0% it waits until the account is out.');
+  const save = async (patch) => {
+    try {
+      const r = await M.autoSwitch(patch);
+      note.classList.toggle('err', !!(r && r.error));
+      note.textContent = r && r.error ? r.error : 'Saved. Never to an account on your own API key. At 0% it waits until the account is out.';
+    } catch (e) { note.classList.add('err'); note.textContent = 'Could not save: ' + String((e && e.message) || e); }
+  };
+  const show = () => { sum.textContent = summary(); sum.title = sum.textContent; sw.setAttribute('aria-checked', String(on)); body.classList.toggle('off', !on); };
+  const toggle = (want) => { asOpen = want; body.hidden = !asOpen; openBtn.setAttribute('aria-expanded', String(asOpen)); place(); if (asOpen) body.scrollIntoView({ block: 'nearest' }); };
+  sw.onclick = () => { on = !on; show(); save({ on }); };
+  openBtn.onclick = () => toggle(!asOpen);
+
+  if (plan) {
+    const q = el('div', 'as-q'); q.append(document.createTextNode('When '), el('b', null, acct.label), document.createTextNode(' has this much left:'));
+    q.querySelector('b').title = acct.label;
+    body.append(q);
+    for (const [k, lab, word] of [['fiveHour', '5-hour', 'its 5-hour limit'], ['weekly', 'Weekly', 'its weekly limit']]) {
+      const row = el('label', 'as-row');
+      const range = document.createElement('input'); range.type = 'range'; range.min = String(A.range[k][0]); range.max = String(A.range[k][1]); range.step = '1'; range.value = String(rule[k]);
+      range.setAttribute('aria-label', `Switch when ${word} has this much left`);
+      const val = el('output', 'as-val', rule[k] + '% left');
+      const paint = () => { rule[k] = Number(range.value); val.textContent = rule[k] + '% left'; range.setAttribute('aria-valuetext', val.textContent); range.style.setProperty('--fill', ((rule[k] - A.range[k][0]) / (A.range[k][1] - A.range[k][0])) * 100 + '%'); show(); };
+      range.oninput = paint; range.onchange = () => save({ account: acct.id, rule: { [k]: rule[k] } });
+      paint(); row.append(el('span', 'as-lab', lab), range, val); body.append(row);
+    }
+    body.append(el('div', 'as-q', 'and move its chats to:'));
+    const group = el('div', 'as-to'); group.setAttribute('role', 'radiogroup'); group.setAttribute('aria-label', 'Move its chats to');
+    const opts = [];
+    const option = (id, text, meta, level, disabled) => {
+      const b = el('button', 'dd-item as-opt'); b.type = 'button'; b.setAttribute('role', 'radio'); b.disabled = !!disabled;
+      if (id !== 'any') { const a = targets.find((t) => t.id === id); const s = el('i', 'dd-swatch'); s.style.background = T.hueOf(a); b.append(s); }
+      const t = el('span', 'dd-text', text); t.title = text; b.append(t);
+      if (meta) b.append(el('span', 'dd-meta' + (level ? ' ' + level : ''), meta));
+      const mark = () => { const yes = rule.to === id; b.classList.toggle('on', yes); b.setAttribute('aria-checked', String(yes)); };
+      b.onclick = () => { rule.to = id; for (const o of opts) o(); show(); save({ account: acct.id, rule: { to: id } }); };
+      opts.push(mark); mark(); group.append(b);
+    };
+    option('any', 'The one with the most room');
+    for (const t of targets) {
+      const r = roomPct(t);
+      option(t.id, t.label, !t.signedIn ? 'not signed in' : r == null ? '' : r + '% left', !t.signedIn || (r != null && r <= 10) ? 'crit' : r != null && r <= 30 ? 'low' : '', !t.signedIn);
+    }
+    if (!targets.length) group.append(el('div', 'as-none', `No other ${ENGINE_NAME[acct.engine]} account yet: add one under Accounts.`));
+    body.append(group, note);
+  }
+  body.hidden = !(asOpen && plan); openBtn.setAttribute('aria-expanded', String(asOpen && plan));
+  box.append(body); show();
+  return box;
+}
+$('#acct').ddFooter = autoSwitchPanel;
 $('#mode').addEventListener('change', (e) => M.setPrefs(key(), { mode: e.target.value }));
 $('#model').addEventListener('change', (e) => M.setPrefs(key(), { model: e.target.value }));
 // The model list comes from the picked account itself, so it is always that login's current models.

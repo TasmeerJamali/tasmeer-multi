@@ -26,7 +26,9 @@ const ROOMY = {
   'main-codex': use(win('5-hour', 15), win('Weekly', 35, 60)), 'x-two': use(win('5-hour', 25), win('Weekly', 45, 80)),
 };
 
-function inChild(body, { usage = {}, prefs = {}, env: extra = {} } = {}) {
+// a third Claude login, for the cases that pick between two targets (Dec 7: the account switcher's "move the chat to")
+const C3 = { id: 'c-three', engine: 'claude', name: 'Claude three' };
+function inChild(body, { usage = {}, prefs = {}, env: extra = {}, more = [] } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-hubauto-'));
   const home = path.join(tmp, 'home'); const data = path.join(tmp, 'data'); const shims = path.join(tmp, 'bin'); const mark = path.join(tmp, 'real-cli-started');
   fs.cpSync(path.join(__dirname, 'fixtures', 'home'), home, { recursive: true });
@@ -37,10 +39,11 @@ function inChild(body, { usage = {}, prefs = {}, env: extra = {} } = {}) {
   }
   // the logins (made up): the main ones in the home, the second ones in their own account folders
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{}'); fs.writeFileSync(path.join(home, '.codex', 'auth.json'), '{}');
-  for (const [eng, id, file] of [['claude', 'c-two', '.credentials.json'], ['codex', 'x-two', 'auth.json']]) {
+  for (const [eng, id, file] of [['claude', 'c-two', '.credentials.json'], ['codex', 'x-two', 'auth.json'], ...more.filter((a) => !a.byok).map((a) => [a.engine, a.id, a.engine === 'claude' ? '.credentials.json' : 'auth.json'])]) {
     fs.mkdirSync(path.join(data, 'accounts', eng, id), { recursive: true }); fs.writeFileSync(path.join(data, 'accounts', eng, id, file), '{}');
   }
-  fs.writeFileSync(path.join(data, 'prefs.json'), JSON.stringify({ accounts: ACCOUNTS, usage: { ...ROOMY, ...usage }, ...prefs }));
+  for (const a of more.filter((x) => x.byok)) { fs.mkdirSync(path.join(data, 'accounts', a.engine, a.id), { recursive: true }); fs.writeFileSync(path.join(data, 'accounts', a.engine, a.id, 'byok-key'), 'sk-test-made-up-0123456789'); }
+  fs.writeFileSync(path.join(data, 'prefs.json'), JSON.stringify({ accounts: [...ACCOUNTS, ...more], usage: { ...ROOMY, ...usage }, ...prefs }));
   const argvFile = path.join(tmp, 'argv.jsonl');
   const script = `
     const fs = require('fs'); const path = require('path'); const http = require('http');
@@ -306,7 +309,7 @@ test('the switch is in each plan account\'s menu, on by default; turning it off 
     hub.handlers['account-menu'](null, 'x-two');
     const after = lastMenu().find((x) => x.type === 'checkbox').checked;
     return { label, before, after, saved: JSON.parse(fs.readFileSync(path.join(DATA, 'prefs.json'), 'utf8')).autoSwitch };`);
-  assert.match(got.label, /2% left/);
+  assert.match(got.label, /near a limit/);
   assert.equal(got.before, true);
   assert.equal(got.after, false);
   assert.equal(got.saved, false);
@@ -364,4 +367,42 @@ test('out of usage (0% left) while agents still run in the old process: the mess
   assert.match(got.note, /out of usage/);
   assert.deepEqual(got.runs, ['claude:main', 'claude:c-two'], 'never sent into the used-up account');
   assert.equal(got.chatAccount, 'c-two');
+});
+
+// Dec 7, 2026 (Tasmeer: "a slider asking us when to swithc and whcih whcih account to ... tucked isnide theAccount
+// switcher"): an account's own rule, set from the account switcher (the "auto-switch" call).
+test('an account\'s own rule: at 20% left of its 5-hour, its chats move to the account picked for it, not the one with the most room', () => {
+  const got = inChild(sendAndWait('hello there') + 'return state();', { more: [C3],
+    usage: { 'main-claude': use(win('5-hour', 81), win('Weekly', 40, 50)), 'c-two': use(win('5-hour', 5), win('Weekly', 5, 70)), 'c-three': use(win('5-hour', 40), win('Weekly', 30, 70)) },
+    prefs: { autoSwitchRules: { 'main-claude': { fiveHour: 20, weekly: 2, to: 'c-three' } } } });
+  assert.deepEqual(got.runs, ['claude:c-three']);
+  assert.equal(got.chatAccount, 'c-three');
+  assert.deepEqual(pick(got.moved, ['from', 'to', 'window', 'left']), { from: 'Claude', to: 'Claude three', window: '5-hour', left: 19 });
+});
+
+test('above its own line (21% left of a 20% rule) the chat stays', () => {
+  const got = inChild(sendAndWait('hello there') + 'return state();', { usage: { 'main-claude': use(win('5-hour', 79), win('Weekly', 40, 50)) },
+    prefs: { autoSwitchRules: { 'main-claude': { fiveHour: 20, weekly: 2, to: 'any' } } } });
+  assert.deepEqual(got.runs, ['claude:main']);
+  assert.equal(got.moved, null);
+});
+
+test('the switcher saves a rule and the on/off; it keeps values in range and refuses a target of another kind, a key account, or itself; the window gets them', () => {
+  const KEY = { id: 'c-key', engine: 'claude', name: 'Key', byok: { provider: 'anthropic', engine: 'claude', baseUrl: 'https://api.anthropic.com', model: 'claude-x' } };
+  const got = inChild(`
+    const ok = await hub.handlers['auto-switch'](null, { account: 'main-claude', rule: { fiveHour: 99, weekly: 3, to: 'c-two' } });
+    const codexTarget = await hub.handlers['auto-switch'](null, { account: 'main-claude', rule: { to: 'x-two' } });
+    const keyTarget = await hub.handlers['auto-switch'](null, { account: 'main-claude', rule: { to: 'c-key' } });
+    const self = await hub.handlers['auto-switch'](null, { account: 'main-claude', rule: { to: 'main-claude' } });
+    const keyRule = await hub.handlers['auto-switch'](null, { account: 'c-key', rule: { fiveHour: 10 } });
+    const off = await hub.handlers['auto-switch'](null, { on: false });
+    await settled();
+    const p = JSON.parse(fs.readFileSync(path.join(DATA, 'prefs.json'), 'utf8'));
+    const org = ev('org').pop() || {};
+    return { ok, codexTarget, keyTarget, self, keyRule, off, saved: p.autoSwitchRules, on: p.autoSwitch, orgAuto: org.autoSwitch };`, { more: [KEY] });
+  assert.equal(got.ok.ok, true);
+  assert.deepEqual(got.saved, { 'main-claude': { fiveHour: 50, weekly: 3, to: 'c-two' } }, 'kept in range; the refused ones changed nothing');
+  for (const r of [got.codexTarget, got.keyTarget, got.self, got.keyRule]) assert.ok(r.error, JSON.stringify(r));
+  assert.equal(got.on, false);
+  assert.deepEqual(got.orgAuto, { on: false, rules: { 'main-claude': { fiveHour: 50, weekly: 3, to: 'c-two' } }, range: { fiveHour: [0, 50], weekly: [0, 25] }, defaults: { fiveHour: 2, weekly: 2, to: 'any' } });
 });

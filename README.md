@@ -41,8 +41,15 @@ is told to carry on from where it stopped, so nothing is done twice. Agents stil
 work on the old account are never stopped; that carry-on waits for them, which is seconds once that account is
 out. A passing rate limit (an API 429) moves nothing, and an account you pick yourself always wins. New chats and
 helpers start on the new account too. It never moves a chat to an account that uses your own API key (that is
-billed per message) and stays put when no other account has room. It is on unless you untick "Switch accounts at
-2% left" in any Claude or Codex account's right-click menu.
+billed per message) and stays put when no other account has room.
+
+**Set it in the account picker.** Open the account picker in the message box: under the accounts, "Auto-switch"
+shows the picked account's rule in one line and opens to it. Two sliders set how much may be left before its
+chats move: of the 5-hour limit (0 to 50%) and of the week (0 to 25%), 2% each until you change them (0 waits until
+the account is out). Below them, where its chats move: an account you pick, or the one with the most room (a pick
+that is out of usage itself, or signed out, gives way to the one with the most room). Each account keeps its own
+rule. The switch on that line turns auto-switch off or on for every chat (also in any Claude or Codex account's
+right-click menu).
 
 A running Claude Code or Codex process is signed in as one account, so a reply cannot change accounts in the
 middle of a step: the switch happens between steps of the conversation, as above. Like any change to the app, it

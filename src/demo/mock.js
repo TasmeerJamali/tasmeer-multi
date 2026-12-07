@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-acctmenu': 'accounts' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long' };
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -106,6 +106,8 @@
     folders: [{ id: 'f1', name: 'Research', order: ['claude:u1', 'claude:u2'] }],
     pinOrder: ['claude:pin1', 'codex:pin2'],
     theme: q.get('theme') || 'dark', readAloud: false, chrome: true, sideWidth: 300, sideHidden: state === 'hidden',
+    // auto-switch (Dec 7, 2026): main@ moves at 10% of its 5-hour, to work@
+    autoSwitch: { on: true, rules: { 'c-main': { fiveHour: 10, weekly: 2, to: 'c-tc' } }, range: { fiveHour: [0, 50], weekly: [0, 25] }, defaults: { fiveHour: 2, weekly: 2, to: 'any' } },
   };
   let collapsed = state === 'tucked' ? { __accounts: true } : {};
   if (/^(dnd|dnd-test|reorder|reorder-test|side-test|side-idle)$/.test(state)) { org.pinOrder = []; org.folders = []; } // a list with nothing pinned and no folders
@@ -493,6 +495,9 @@
     },
     editKeyAccount: (input) => { (window.__keyEdited ||= []).push(input); return Promise.resolve({ ok: true }); },
     pathOf: () => '', stop: (k) => { (window.__stopped ||= []).push(k); }, addAccount: () => {}, accountMenu: () => {}, renameAccount: () => {}, openExternal: () => {},
+    // the account switcher's auto-switch panel: kept here as the hub would, every call written down for the self-test
+    autoSwitch: async (p) => { (window.__autoSwitchCalls ||= []).push(p); const A = org.autoSwitch; if ('on' in p) A.on = !!p.on;
+      if (p.account) A.rules[p.account] = { ...A.defaults, ...(A.rules[p.account] || {}), ...(p.rule || {}) }; return { ok: true }; },
     // your answer to what a run asked: recorded for the tests, and the card goes away like in the app
     answer: (key, id, reply) => {
       (window.__answers ||= []).push({ key, id, ...reply });
@@ -704,6 +709,28 @@
     'phone-menu': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); $('#chat-more').click(); await wait(350); [...document.querySelectorAll('.tm-item')].find((b) => /Move to folder/.test(b.textContent))?.click(); },
     'phone-accounts': async () => { $('#phone-accts').click(); },
     'phone-moved': async () => { $('#chats .chat[data-key="claude:desk"]')?.click(); }, // auto-switch (Dec 6, 2026): the note above the reply
+    // auto-switch inside the account switcher (Dec 7, 2026): the list open with its panel open
+    autoswitch: async () => { $('.acct-pick .dd-btn').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
+    'phone-autoswitch': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); $('.acct-pick .dd-btn').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
+    // its self-test: a slider, a target and the switch each save what they show; a failure is a console error (the gallery counts them)
+    'autoswitch-test': async () => {
+      const fails = []; const check = (ok, what) => { if (!ok) fails.push(what); };
+      $('.acct-pick .dd-btn').click(); await wait(300);
+      check($('.as-sum') && /10% of 5-hour or 2% of week, to work@example\.com/.test($('.as-sum').textContent), 'summary shows the saved rule: ' + ($('.as-sum') || {}).textContent);
+      if (!$('.as-open[aria-expanded="true"]')) $('.as-open').click(); await wait(200);
+      const range = document.querySelectorAll('.as-row input[type=range]')[0];
+      range.value = '25'; range.dispatchEvent(new Event('input')); range.dispatchEvent(new Event('change')); await wait(50);
+      check(/25% left/.test(range.parentElement.querySelector('.as-val').textContent), 'the slider shows its value');
+      check(/at 25% of 5-hour/.test($('.as-sum').textContent), 'the summary follows the slider');
+      const anyOpt = [...document.querySelectorAll('.as-opt')].find((b) => /most room/.test(b.textContent)); anyOpt.click(); await wait(50);
+      check(anyOpt.getAttribute('aria-checked') === 'true' && document.querySelectorAll('.as-opt[aria-checked="true"]').length === 1, 'one target is picked');
+      $('.as-head .switch').click(); await wait(50);
+      check($('.as-head .switch').getAttribute('aria-checked') === 'false' && /Off/.test($('.as-sum').textContent), 'the switch turns it off');
+      const calls = JSON.stringify(window.__autoSwitchCalls || []);
+      check(calls === JSON.stringify([{ account: 'c-main', rule: { fiveHour: 25 } }, { account: 'c-main', rule: { to: 'any' } }, { on: false }]), 'saved calls: ' + calls);
+      check(!!$('.dd-pop'), 'the list stayed open while the panel was used');
+      if (fails.length) console.error('AUTOSWITCH-TEST FAILED: ' + fails.join(' | ')); else console.log('AUTOSWITCH-TEST OK');
+    },
     'phone-acctmenu': async () => { $('#phone-accts').click(); await wait(400); window.multi.accountMenu('c-tc'); }, // its switch in an account's menu
     'phone-signin': async () => { window.tmUI.signin({ flow: 'f1', kind: 'claude', label: 'claude.second.account@example-company.com', step: 'link', url: 'https://claude.ai/oauth/authorize?demo=1', paste: true }); },
     'phone-folders': async () => { $('#new').click(); await wait(400); window.multi.pickFolder(); },
