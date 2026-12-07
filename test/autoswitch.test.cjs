@@ -3,7 +3,7 @@
 // which account a chat moves to.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { LEFT, lowWindow, roomOf, pickAccount, planLimit } = require('../src/autoswitch');
+const { LEFT, lowWindow, roomOf, pickAccount, planLimit, ruleOf, RANGE } = require('../src/autoswitch');
 
 const NOW = Date.UTC(2026, 11, 6, 10, 0); // Dec 6, 2026, 10:00 UTC
 const HOUR = 3600e3;
@@ -102,4 +102,34 @@ test('a candidate whose 5-hour limit reset since its last check has its weekly r
   const usage = { 'main-claude': u(w('5-hour', 99)), c2: u(w('5-hour', 100, NOW - HOUR), w('Weekly', 70)) };
   const got = pickAccount({ from: accounts[0], accounts, usage, now: NOW, signedIn: yes });
   assert.equal(got.account.id, 'c2'); assert.equal(got.room, 30);
+});
+
+// Dec 7, 2026 (Tasmeer: "a slider asking us when to swithc and whcih whcih account to ... tucked isnide theAccount
+// switcher"): each account's own rule, set in the account switcher.
+test('a rule: its own 5-hour and weekly lines, kept in range, and where to go; anything missing is the default', () => {
+  assert.deepEqual(ruleOf({}, 'a'), { fiveHour: 2, weekly: 2, to: 'any' });
+  assert.deepEqual(ruleOf({ a: { fiveHour: 20, weekly: 5, to: 'b' } }, 'a'), { fiveHour: 20, weekly: 5, to: 'b' });
+  assert.deepEqual(ruleOf({ a: { fiveHour: 99, weekly: -4, to: 7 } }, 'a'), { fiveHour: RANGE.fiveHour[1], weekly: 0, to: 'any' });
+  assert.deepEqual(ruleOf({ a: { fiveHour: '12.6', weekly: 'x' } }, 'a'), { fiveHour: 13, weekly: 2, to: 'any' });
+  assert.deepEqual(RANGE, { fiveHour: [0, 50], weekly: [0, 25] });
+});
+
+test('with a rule, each window has its own line: 20% left of the 5-hour, 2% of the week', () => {
+  const rule = { fiveHour: 20, weekly: 2 };
+  assert.deepEqual(lowWindow(u(w('5-hour', 80), w('Weekly', 40)), NOW, rule), { label: '5-hour', left: 20, resetsAt: NOW + HOUR });
+  assert.equal(lowWindow(u(w('5-hour', 79), w('Weekly', 40)), NOW, rule), null);
+  assert.equal(lowWindow(u(w('5-hour', 10), w('Weekly', 97)), NOW, rule), null, '3% of the week is above its 2% line');
+  assert.equal(lowWindow(u(w('5-hour', 10), w('Weekly', 100)), NOW, { fiveHour: 0, weekly: 0 }).left, 0, 'at 0 it waits until the account is out');
+});
+
+test('a target must be above its own line, and the account picked as "move to" wins over the one with the most room', () => {
+  const accounts = [A('main-claude', 'claude', { main: true }), A('c2'), A('c3')];
+  const usage = { 'main-claude': u(w('5-hour', 99)), c2: u(w('5-hour', 10), w('Weekly', 10)), c3: u(w('5-hour', 60), w('Weekly', 30)) };
+  assert.equal(pickAccount({ from: accounts[0], accounts, usage, now: NOW, signedIn: yes }).account.id, 'c2', 'most room');
+  assert.equal(pickAccount({ from: accounts[0], accounts, usage, now: NOW, signedIn: yes, prefer: 'c3' }).account.id, 'c3', 'the picked one');
+  // c3 would itself switch at 45% left of its 5-hour (40% left now): it is no target
+  assert.equal(pickAccount({ from: accounts[0], accounts, usage, now: NOW, signedIn: yes, prefer: 'c3', rules: { c3: { fiveHour: 45, weekly: 2 } } }).account.id, 'c2');
+  // the picked one signed out, of another kind, or already tried: the one with the most room
+  assert.equal(pickAccount({ from: accounts[0], accounts, usage, now: NOW, signedIn: (a) => a.id !== 'c3', prefer: 'c3' }).account.id, 'c2');
+  assert.equal(pickAccount({ from: accounts[0], accounts, usage, now: NOW, signedIn: yes, prefer: 'c3', exclude: ['c3'] }).account.id, 'c2');
 });

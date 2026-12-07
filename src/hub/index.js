@@ -109,7 +109,9 @@ function pushAccounts() {
   for (const a of list) { const s = sig(a.usage); if (!s) continue; const twin = list.find((b) => b !== a && b.engine === a.engine && sig(b.usage) === s && Math.abs(b.usage.at - a.usage.at) < 15 * 60000); if (twin) a.sameAs = twin.label; }
   send('accounts', { accounts: list });
 }
-function pushOrg() { send('org', { meta: prefs.meta, folders: prefs.folders, pinOrder: prefs.pinOrder, listOrder: prefs.listOrder || null, theme: prefs.theme, readAloud: !!prefs.readAloud, chrome: chromeOn(), sideWidth: prefs.sideWidth || 300, sideHidden: !!prefs.sideHidden, sideChatWidth: prefs.sideChatWidth || 420 }); }
+function pushOrg() { send('org', { meta: prefs.meta, folders: prefs.folders, pinOrder: prefs.pinOrder, listOrder: prefs.listOrder || null, theme: prefs.theme, readAloud: !!prefs.readAloud, chrome: chromeOn(), sideWidth: prefs.sideWidth || 300, sideHidden: !!prefs.sideHidden, sideChatWidth: prefs.sideChatWidth || 420,
+  // auto-switch (Dec 7, 2026): for the account switcher's panel: on or off, each account's rule, the sliders' range
+  autoSwitch: { on: prefs.autoSwitch !== false, rules: prefs.autoSwitchRules || {}, range: autoswitch.RANGE, defaults: autoswitch.ruleOf({}, '') } }); }
 let wasActive = new Set(); let lastPushed = '';
 function markRead(key) { if (prefs.unread && prefs.unread[key]) { delete prefs.unread[key]; savePrefs(); pushSessions(); } }
 function pushSessions() {
@@ -1000,12 +1002,16 @@ const renamed = new Map(); // a new chat's temporary key -> its real key, once C
 // account of the same kind (Claude to Claude, Codex to Codex) with the most room, never to a key account (src/autoswitch.js).
 // A reply that fails on a limit moves the chat too, and goes again there when it had done nothing yet. On unless switched
 // off in an account's menu.
+// Dec 7, 2026: each account may have its own rule, set in the account switcher (its 5-hour and weekly lines, and the
+// account its chats move to; handler "auto-switch" below). Without one: 2% and 2%, to the account with the most room.
 const autoSwitchOn = () => prefs.autoSwitch !== false;
-const roomiest = (from, exclude) => autoswitch.pickAccount({ from, accounts: prefs.accounts, usage: prefs.usage || {}, now: Date.now(), signedIn: (a) => engine.isSignedIn(root(), a), exclude: exclude || [] });
+const ruleFor = (acct) => autoswitch.ruleOf(prefs.autoSwitchRules, acct && acct.id);
+const roomiest = (from, exclude) => autoswitch.pickAccount({ from, accounts: prefs.accounts, usage: prefs.usage || {}, now: Date.now(), signedIn: (a) => engine.isSignedIn(root(), a),
+  exclude: exclude || [], rules: prefs.autoSwitchRules || {}, prefer: ruleFor(from).to });
 // Where a run on `acct` should go instead before it starts: { to, low } or null.
 function moveBeforeRun(acct, exclude) {
   if (!autoSwitchOn() || !acct || acct.byok || !mixed.ENGINES.includes(acct.engine)) return null;
-  const low = autoswitch.lowWindow((prefs.usage || {})[acct.id], Date.now());
+  const low = autoswitch.lowWindow((prefs.usage || {})[acct.id], Date.now(), ruleFor(acct));
   const pick = low ? roomiest(acct, exclude) : null;
   return pick ? { to: pick.account, low } : null;
 }
@@ -1901,11 +1907,31 @@ handle('account-menu', (_e, id) => {
     { label: a.main ? 'Sign in again (your normal login)' : 'Sign in...', click: () => { host.signIn(a); watchSignIn(a); } },
     ...(host.caps.files ? [{ label: 'Open its folder', enabled: !a.main, click: () => host.openPath(engine.accountDir(root(), a)) }] : []),
     // one setting for every Claude and Codex plan (Dec 6, 2026): a chat moves to another account of its kind near a limit
-    ...(mixed.ENGINES.includes(a.engine) ? [{ type: 'separator' }, { label: 'Switch accounts at 2% left', type: 'checkbox', checked: autoSwitchOn(),
-      click: () => { prefs.autoSwitch = !autoSwitchOn(); savePrefs(); usageLog('auto-switch ' + (prefs.autoSwitch ? 'on' : 'off')); } }] : []),
+    ...(mixed.ENGINES.includes(a.engine) ? [{ type: 'separator' }, { label: 'Auto-switch near a limit (set when in the account picker)', type: 'checkbox', checked: autoSwitchOn(),
+      click: () => { prefs.autoSwitch = !autoSwitchOn(); savePrefs(); pushOrg(); usageLog('auto-switch ' + (prefs.autoSwitch ? 'on' : 'off')); } }] : []),
     { type: 'separator' },
     { label: 'Remove...', enabled: !a.main, click: () => removeAccount(a) },
   ]);
+});
+// The account switcher's auto-switch panel (Dec 7, 2026; Tasmeer: "a slider asking us when to swithc and whcih whcih account
+// to ... tucked isnide theAccount switcher"): on or off for every chat, and one account's rule: its 5-hour and weekly lines
+// (kept in the sliders' range) and the account its chats move to (another plan account of its own kind, or any).
+handle('auto-switch', (_e, patch) => {
+  const p = patch && typeof patch === 'object' ? patch : {};
+  if (p.account != null) {
+    const a = getAcct(String(p.account));
+    if (!a || a.byok || !mixed.ENGINES.includes(a.engine)) return { error: 'Auto-switch is for Claude Code and Codex plan accounts.' };
+    const want = { ...((prefs.autoSwitchRules || {})[a.id] || {}), ...(p.rule && typeof p.rule === 'object' ? p.rule : {}) };
+    const r = autoswitch.ruleOf({ x: want }, 'x');
+    const t = r.to === 'any' ? null : getAcct(r.to);
+    if (r.to !== 'any' && (!t || t.id === a.id || t.engine !== a.engine || t.byok)) return { error: 'A chat can only move to another plan account of the same kind.' };
+    if (!prefs.autoSwitchRules) prefs.autoSwitchRules = {};
+    prefs.autoSwitchRules[a.id] = r;
+    usageLog(`auto-switch rule for ${label(a)} (${a.id}): ${r.fiveHour}% of 5-hour, ${r.weekly}% of week, to ${t ? label(t) : 'most room'}`);
+  }
+  if ('on' in p) { prefs.autoSwitch = !!p.on; usageLog('auto-switch ' + (prefs.autoSwitch ? 'on' : 'off')); }
+  savePrefs(); pushOrg();
+  return { ok: true, on: autoSwitchOn(), rules: prefs.autoSwitchRules || {} };
 });
 handle('rename-account', (_e, id, name) => { const a = getAcct(id); if (a && String(name).trim()) { a.name = String(name).trim().slice(0, 40); savePrefs(); pushAccounts(); } });
 async function removeAccount(a) {
@@ -1922,6 +1948,8 @@ async function removeAccount(a) {
     fs.rmSync(dir, { recursive: true, force: true });
   } catch (e) { console.error('remove failed', e); }
   prefs.accounts = prefs.accounts.filter((x) => x.id !== a.id);
+  const rules = prefs.autoSwitchRules || {}; delete rules[a.id]; // its auto-switch rule goes; rules that sent chats to it send them anywhere
+  for (const r of Object.values(rules)) if (r && r.to === a.id) r.to = 'any';
   if (prefs.draft.accountId === a.id) prefs.draft.accountId = `main-${a.engine}`;
   savePrefs(); pushAccounts(); if (view) pushPrefsFor(view.key, view.engine);
 }

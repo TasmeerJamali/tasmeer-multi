@@ -62,6 +62,7 @@ contextBridge.exposeInMainWorld('multi', {
   revealFile: (p) => ipcRenderer.invoke('reveal-file', p),
   addAccount: (o) => ipcRenderer.invoke('add-account', o),
   accountMenu: (id) => ipcRenderer.invoke('account-menu', id),
+  autoSwitch: (patch) => ipcRenderer.invoke('auto-switch', patch), // the account switcher's auto-switch panel (Dec 7, 2026)
   renameAccount: (id, name) => ipcRenderer.invoke('rename-account', id, name),
   sideNew: (key, minutes) => ipcRenderer.invoke('side-new', key, minutes),
   sideMenu: (key) => ipcRenderer.invoke('side-menu', key),
