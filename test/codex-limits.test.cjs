@@ -53,6 +53,15 @@ test('reads the limits through codex app-server, hidden, and closes it', async (
   assert.ok(Math.abs(u.at - Date.now()) < 5000);
 });
 
+test('the same check brings the account\'s resets, so the account row needs no second Codex start (Dec 8, 2026)', async () => {
+  const credit = { id: 'cr_1', resetType: 'codexRateLimits', status: 'available', grantedAt: 1794524201, expiresAt: 4102444800, title: 'Full reset', description: null };
+  reply = (method) => (method === 'initialize' ? {} : method === 'account/rateLimits/read' ? { ...WEEKLY_ONLY, rateLimitResetCredits: { availableCount: 1, credits: [credit] } } : undefined);
+  const before = started.length;
+  const u = await engine.codexLimits('C:\\root', { id: 'main-codex', engine: 'codex', main: true });
+  assert.equal(started.length - before, 1, 'one Codex start for both');
+  assert.deepEqual(u.resets.items.map((i) => [i.id, i.title, i.usableNow, i.expiresAt]), [['cr_1', 'Full reset', true, 4102444800000]]);
+});
+
 test('an error reply becomes an error result, never a throw', async () => {
   reply = (method) => (method === 'initialize' ? {} : { error: { code: -32600, message: 'not signed in' } });
   const before = started.length;

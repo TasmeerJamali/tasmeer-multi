@@ -11,6 +11,7 @@ const http = require('http');
 const engine = require('../engine');
 const byok = require('../byok'); // key accounts: the person's own API key, any model (Dec 5, 2026)
 const autoswitch = require('../autoswitch'); // a chat moves to another account of its kind near a limit (Dec 6, 2026)
+const resets = require('../resets'); // limit resets an account holds, seen and used from here (Dec 8, 2026)
 const history = require('../history');
 const voice = require('../voice');
 const agy = require('../agy');
@@ -89,7 +90,8 @@ const label = (a) => (a && (engine.accountEmail(root(), a) || a.name || (a.byok 
 let seenModels = [];
 function refreshModels() { try { seenModels = history.claudeModelsSeen(); } catch { /* ignore */ } }
 every(() => { refreshModels(); pushAccounts(); }, 10 * 60 * 1000);
-const accountsOut = () => prefs.accounts.map((a) => ({ ...a, email: engine.accountEmail(root(), a), label: label(a), signedIn: engine.isSignedIn(root(), a), usage: (prefs.usage || {})[a.id] || null, models: engine.accountModels(root(), a, seenModels) }));
+const accountsOut = () => prefs.accounts.map((a) => ({ ...a, email: engine.accountEmail(root(), a), label: label(a), signedIn: engine.isSignedIn(root(), a), usage: (prefs.usage || {})[a.id] || null, models: engine.accountModels(root(), a, seenModels),
+  resets: (prefs.resets || {})[a.id] || null })); // { count, soonest, at }: the account row's "3 resets" (Dec 8, 2026)
 function chatPrefs(key, eng) {
   if (key === 'new') return prefs.draft;
   const p = prefs.chat[key] || {};
@@ -380,6 +382,7 @@ async function refreshCodex(force = false) {
   try {
     for (const a of cx) {
       const q = await engine.codexLimits(root(), a);
+      if (q && q.resets) { noteResets(a, q.resets); delete q.resets; } // the account row's reset count, from the same answer (Dec 8, 2026)
       const have = prefs.usage && prefs.usage[a.id];
       if (q && q.windows && q.windows.length) {
         codexNextAt = 0;
@@ -1908,7 +1911,8 @@ handle('account-menu', (_e, id) => {
     ...(host.caps.files ? [{ label: 'Open its folder', enabled: !a.main, click: () => host.openPath(engine.accountDir(root(), a)) }] : []),
     // one setting for every Claude and Codex plan (Dec 6, 2026): a chat moves to another account of its kind near a limit
     ...(mixed.ENGINES.includes(a.engine) ? [{ type: 'separator' }, { label: 'Auto-switch near a limit (set when in the account picker)', type: 'checkbox', checked: autoSwitchOn(),
-      click: () => { prefs.autoSwitch = !autoSwitchOn(); savePrefs(); pushOrg(); usageLog('auto-switch ' + (prefs.autoSwitch ? 'on' : 'off')); } }] : []),
+      click: () => { prefs.autoSwitch = !autoSwitchOn(); savePrefs(); pushOrg(); usageLog('auto-switch ' + (prefs.autoSwitch ? 'on' : 'off')); } },
+      { label: 'Resets...', click: () => send('ask', { kind: 'resets', id: a.id }) }] : []), // the limit resets it holds (Dec 8, 2026)
     { type: 'separator' },
     { label: 'Remove...', enabled: !a.main, click: () => removeAccount(a) },
   ]);
@@ -1933,6 +1937,67 @@ handle('auto-switch', (_e, patch) => {
   savePrefs(); pushOrg();
   return { ok: true, on: autoSwitchOn(), rules: prefs.autoSwitchRules || {} };
 });
+// ---------- limit resets (Dec 8, 2026) ----------
+// Tasmeer: "I want to see and when I want to activate it, I want to activate it from over here, whether that's the
+// five-hour one or weekly one, whether that's for Codex or for Claude". The window lists an account's resets and uses
+// one only on a click (use-reset). The account rows' counts are only ever read: Claude's every 15 minutes, Codex's with
+// its usage check each minute (the same answer). Codex goes through Codex itself; Claude through its account service
+// with the account's own sign-in (src/engine.js).
+function noteResets(a, s) {
+  if (!s || s.error) return;
+  if (!prefs.resets) prefs.resets = {};
+  const was = prefs.resets[a.id]; const now = { count: resets.countOf(s.items), soonest: resets.soonest(s.items), at: Date.now() };
+  prefs.resets[a.id] = now;
+  if (!was || was.count !== now.count || was.soonest !== now.soonest) { savePrefs(); pushAccounts(); } // Codex's comes every minute: saved only when it changed
+}
+async function readResets(a, { renew = true } = {}) {
+  let s = a.engine === 'codex' ? await engine.codexResets(root(), a) : await engine.claudeResets(root(), a);
+  if (s && s.stale && renew) { // the sign-in needs renewing: Claude Code renews it on its own usage check, then once more
+    const u = await engine.probeUsage(root(), a); if (u && u.windows) setUsage(a.id, u);
+    s = await engine.claudeResets(root(), a);
+  }
+  return s || { items: [], note: '', error: 'No answer.' };
+}
+const noResets = (a) => (!a ? { error: 'That account is not here any more.' }
+  : a.byok ? { engine: a.engine, items: [], note: 'An account on your own API key has no plan limits, so it has no resets.' }
+    : !mixed.ENGINES.includes(a.engine) ? { engine: a.engine, items: [], note: 'Gemini (Antigravity) has no resets to use.' } : null);
+handle('resets', async (_e, id) => {
+  const a = getAcct(String(id || '')); const none = noResets(a); if (none) return none;
+  if (!engine.isSignedIn(root(), a)) return { engine: a.engine, items: [], note: '', error: label(a) + ' is not signed in.' };
+  const s = await readResets(a); noteResets(a, s);
+  return { engine: a.engine, account: label(a), items: s.items || [], note: s.note || '', error: s.error || '' };
+});
+const resetBusy = new Set(); // one reset at a time per account: a double click never uses two
+handle('use-reset', async (_e, id, itemId) => {
+  const a = getAcct(String(id || '')); const none = noResets(a); if (none) return { ok: false, ...none, error: none.error || none.note };
+  if (resetBusy.has(a.id)) return { ok: false, error: 'A reset for this account is already on its way.' };
+  resetBusy.add(a.id);
+  try {
+    const before = await readResets(a); // the list as it is now: a reset used elsewhere is not tried again
+    if (before.error) return { ok: false, error: before.error, items: before.items || [] };
+    const item = (before.items || []).find((i) => i.id === String(itemId == null ? '' : itemId));
+    if (!item || !item.usableNow) return { ok: false, error: 'That reset is not available any more.', items: before.items || [] };
+    const r = (a.engine === 'codex' ? await engine.codexUseReset(root(), a, item.id) : await engine.claudeUseReset(root(), a, item)) || {};
+    const ok = resets.succeeded(a.engine, r);
+    const text = r.error && !r.result && !r.outcome ? 'Could not use the reset: ' + r.error : resets.outcomeText(a.engine, r);
+    usageLog(`reset ${ok ? 'USED' : 'not used'}: ${label(a)} (${a.id}) "${item.title}" -> ${r.outcome || r.result || r.error || 'no answer'}`);
+    if (a.engine === 'codex') refreshCodex(true); // the limits as they are now
+    else engine.probeUsage(root(), a).then((u) => { if (u && u.windows) setUsage(a.id, u); }).catch(() => {});
+    const after = await readResets(a, { renew: false }); noteResets(a, after);
+    return { ok, text, items: after.items || [], note: after.note || '' };
+  } finally { resetBusy.delete(a.id); }
+});
+let resetsRefreshing = false;
+async function refreshResets() { // the Claude rows' counts: read only, an expired sign-in is left for Claude Code to renew
+  if (resetsRefreshing) return; resetsRefreshing = true;
+  try {
+    for (const a of prefs.accounts) { // Codex's come with its usage check every minute (refreshCodex): no second start
+      if (a.byok || a.engine !== 'claude' || !engine.isSignedIn(root(), a)) continue;
+      try { noteResets(a, await readResets(a, { renew: false })); } catch { /* the next round */ }
+    }
+  } finally { resetsRefreshing = false; }
+}
+atStart.push(() => { setTimeout(refreshResets, 20000); setInterval(refreshResets, 15 * 60 * 1000); });
 handle('rename-account', (_e, id, name) => { const a = getAcct(id); if (a && String(name).trim()) { a.name = String(name).trim().slice(0, 40); savePrefs(); pushAccounts(); } });
 async function removeAccount(a) {
   const r = await host.message({
@@ -1948,6 +2013,7 @@ async function removeAccount(a) {
     fs.rmSync(dir, { recursive: true, force: true });
   } catch (e) { console.error('remove failed', e); }
   prefs.accounts = prefs.accounts.filter((x) => x.id !== a.id);
+  if (prefs.resets) delete prefs.resets[a.id]; // its resets count goes with it
   const rules = prefs.autoSwitchRules || {}; delete rules[a.id]; // its auto-switch rule goes; rules that sent chats to it send them anywhere
   for (const r of Object.values(rules)) if (r && r.to === a.id) r.to = 'any';
   if (prefs.draft.accountId === a.id) prefs.draft.accountId = `main-${a.engine}`;

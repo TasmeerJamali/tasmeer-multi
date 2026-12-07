@@ -105,6 +105,17 @@ the same account signed in twice.
 
 ![The account list: a Codex account flagged as a likely duplicate login, and Gemini's two model groups](docs/usage.png)
 
+### Limit resets
+
+Some plans hand out resets: one use clears a limit early (Claude's 5-hour and weekly limits, Codex's
+limits). An account's row shows how many it can use now, amber when one ends within a week and red
+within two days. Click it, or Resets... in the account's menu, to see each one: what it clears, how many are left
+and the date it must be used by. Use asks once more right there; nothing is used without that second
+click. Claude's are read with the account's own sign-in (kept in memory, never shown or saved), Codex's
+through Codex itself. Gemini and accounts on your own API key have none.
+
+![A Claude account's resets: a full reset that ends in two days, and two Fable resets, one of them cooling down](docs/resets.png)
+
 ### Runs you can follow
 
 A reply in progress is one block: everything it did so far, in order, and a last line that always says

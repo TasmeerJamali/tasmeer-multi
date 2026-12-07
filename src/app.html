@@ -176,6 +176,15 @@
     </div>
   </form>
 </div>
+<div id="resetdlg" hidden><!-- an account's limit resets: see them, use one (Dec 8, 2026) -->
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rs-title" data-fit>
+    <h2 id="rs-title">Resets</h2>
+    <p id="rs-lead"></p>
+    <div id="rs-list" class="rs-list" role="list"></div>
+    <p id="rs-msg" role="status"></p>
+    <div class="row end"><button type="button" id="rs-close" class="ghost-btn">Close</button></div>
+  </div>
+</div>
 <div id="bsetup" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bs-title" data-fit>
     <h2 id="bs-title"></h2>

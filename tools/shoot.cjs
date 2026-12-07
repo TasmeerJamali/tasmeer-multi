@@ -10,6 +10,7 @@ const OUT = path.join(__dirname, 'shots');
 const STATES = [ // [state, width, height]
   ['side-attach', 1100, 860], ['side-attach', 1280, 860], ['side-attach-test', 1280, 860], // side chats take files (Dec 7, 2026; the README's cut is the 1280 one, shot last)
   ['moved', 720, 860], ['moved', 1280, 860], ['moved-limit', 1280, 860], // auto-switch near a limit (Dec 6, 2026; 1280 last: the README's cut)
+  ['resets', 720, 860], ['resets', 1280, 860], ['resets-test', 1280, 860], // limit resets (Dec 8, 2026; 1280 last: the README's cut)
   ['autoswitch', 720, 860], ['autoswitch', 1280, 860], ['autoswitch-test', 1280, 860], // ...set in the account switcher (Dec 7, 2026; 1280 last: the README's cut)
   ['sidechat', 1100, 860], ['sidechat', 1440, 900], ['readnow', 1280, 860], ['readnow', 720, 860], ['byok', 1280, 860], ['byok', 720, 860], // your own API key, any model (Dec 5, 2026) // a message waiting for a long step: Read it now, Take back (Dec 3, 2026) // side chats (Dec 3, 2026): the chat at its narrowest next to the panel, then roomy (the picture kept)
   ['chat-long', 1280, 860], ['chat-working', 1280, 860], ['new', 1280, 860], ['slash', 1280, 860],
@@ -19,7 +20,7 @@ const STATES = [ // [state, width, height]
   ['run-think', 1280, 860], ['run-agent', 1280, 860], ['agents', 1280, 860], ['agents-after', 1280, 860], ['agents-quiet', 1280, 860], ['relay', 1280, 860], ['now', 720, 860], ['mixed', 1280, 860], ['mixed-menu', 1280, 860], ['helpers', 1280, 860], ['sent-files', 1280, 860], ['drafts', 1280, 860], ['viewer', 1280, 860], ['browsers', 1280, 860], ['browser-setup', 1280, 860], ['browser-chat', 1280, 860], ['browser-ask', 1280, 860],
 ];
 // the phone (Dec 3, 2026): each phone-* state at three common phone sizes (a small Android, an iPhone, a large Android)
-const PHONE_STATES = ['phone-list', 'phone-chat', 'phone-working', 'phone-new', 'phone-ask', 'phone-menu', 'phone-accounts', 'phone-signin', 'phone-folders', 'phone-settings', 'phone-pair', 'phone-offline', 'phone-inactive', 'phone-sidechat', 'phone-readnow', 'phone-byok', 'phone-moved', 'phone-acctmenu', 'phone-autoswitch'];
+const PHONE_STATES = ['phone-list', 'phone-chat', 'phone-working', 'phone-new', 'phone-ask', 'phone-menu', 'phone-accounts', 'phone-signin', 'phone-folders', 'phone-settings', 'phone-pair', 'phone-offline', 'phone-inactive', 'phone-sidechat', 'phone-readnow', 'phone-byok', 'phone-moved', 'phone-acctmenu', 'phone-autoswitch', 'phone-resets'];
 for (const s of PHONE_STATES) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 const THEMES = ['dark', 'light'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
