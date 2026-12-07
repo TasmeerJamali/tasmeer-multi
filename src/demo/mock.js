@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts' };
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -46,13 +46,13 @@
     { label: 'Weekly', used: week, resetsAt: now + 3.9 * DAY },
   ], ...extra });
   let accounts = [
-    { id: 'c-main', engine: 'claude', main: true, label: 'main@example.com', signedIn: true, models: claudeModels, usage: usage(15, 78) },
-    { id: 'c-tc', engine: 'claude', label: 'work@example.com', signedIn: true, models: claudeModels, usage: usage(21, 40) },
+    { id: 'c-main', engine: 'claude', main: true, label: 'main@example.com', signedIn: true, models: claudeModels, usage: usage(15, 78), resets: { count: 2, soonest: now + 40 * HOUR } }, // the row counts what can be used now: 2 of its 3
+    { id: 'c-tc', engine: 'claude', label: 'work@example.com', signedIn: true, models: claudeModels, usage: usage(21, 40), resets: { count: 2, soonest: now + 90 * DAY } },
     { id: 'c-team', engine: 'claude', label: 'team@example.com', signedIn: true, models: claudeModels,
       usage: { ...usage(93, 10), failedAt: now - MIN, failReason: 'skipped: under 0.8 GB free' } },
     { id: 'c-long', engine: 'claude', label: 'a.very.long.address.for.testing@holdings-international.example.com', signedIn: false, models: claudeModels },
     { id: 'x-main', engine: 'codex', main: true, label: 'main@example.com', signedIn: true, models: codexModels,
-      usage: { at: now - 11 * MIN, windows: [{ label: '5-hour', used: 34, resetsAt: now + 4.1 * HOUR }, { label: 'Weekly', used: 12, resetsAt: now + 6 * DAY }, { label: 'Weekly (code review)', used: 3, resetsText: 'Mon 9:00 AM' }] } },
+      usage: { at: now - 11 * MIN, windows: [{ label: '5-hour', used: 34, resetsAt: now + 4.1 * HOUR }, { label: 'Weekly', used: 12, resetsAt: now + 6 * DAY }, { label: 'Weekly (code review)', used: 3, resetsText: 'Mon 9:00 AM' }] }, resets: { count: 2, soonest: now + 4 * DAY } },
     { id: 'x-ops', engine: 'codex', label: 'ops@example.com', signedIn: true, models: codexModels, sameAs: 'main@example.com', usage: { at: now - 11 * MIN, windows: [{ label: '5-hour', used: 34, resetsAt: now + 4.1 * HOUR }, { label: 'Weekly', used: 12, resetsAt: now + 6 * DAY }] } },
     { id: 'g-main', engine: 'antigravity', main: true, label: 'main@example.com', signedIn: true, models: geminiModels,
       usage: { at: now - 20e3, source: 'antigravity', extra: 'Antigravity: the models in a group share a 5-hour and a weekly limit', windows: [
@@ -101,6 +101,18 @@
     S('codex:g9', 'Model retirement check across every app', 19 * DAY, HOME + '\\code\\ops'),
     S('claude:g10', 'Disk space on C: and the bad blocks warning', 26 * DAY, HOME),
   ];
+  // limit resets (Dec 8, 2026): what Claude's and Codex's answers look like, made up (one ends within two days)
+  const resetsHeld = {
+    'c-main': [
+      { id: 'full-reset-2611', program: 'cedar_ember', title: 'One full limit reset (November 2026)', detail: '', clears: 'Clears the 5-hour and the weekly limit', left: 1, total: 1, usableNow: true, why: '', expiresAt: now + 40 * HOUR },
+      { id: 'launch-2610-fable', program: 'cedar_ember', title: 'New model launch: one Fable reset for Max, Team Premium and Enterprise Premium', detail: '', clears: 'Clears the 5-hour limit and gives back what Fable used this week', left: 1, total: 1, usableNow: true, why: '', expiresAt: now + 91 * DAY },
+      { id: 'launch-2610-fable-6mo', program: 'cedar_ember', title: "New model launch: one more Fable reset at 6 months' tenure", detail: '', clears: 'Clears the 5-hour limit and gives back what Fable used this week', left: 1, total: 1, usableNow: false, why: 'cooling down after the last reset', expiresAt: now + 91 * DAY },
+    ],
+    'x-main': [
+      { id: 'cr_1', program: 'codex', title: 'Full reset', detail: "Thanks for using Codex! You've been granted one free rate limit reset.", clears: "Clears Codex's limits", left: 1, total: 1, usableNow: true, why: '', expiresAt: now + 4 * DAY },
+      { id: 'cr_2', program: 'codex', title: 'Full reset', detail: "Thanks for using Codex! You've been granted one free rate limit reset.", clears: "Clears Codex's limits", left: 1, total: 1, usableNow: true, why: '', expiresAt: now + 18 * DAY },
+    ],
+  };
   const org = {
     meta: { 'claude:long': { star: true }, 'claude:emoji': { star: true }, 'codex:g6': { archived: true } },
     folders: [{ id: 'f1', name: 'Research', order: ['claude:u1', 'claude:u2'] }],
@@ -496,6 +508,12 @@
     editKeyAccount: (input) => { (window.__keyEdited ||= []).push(input); return Promise.resolve({ ok: true }); },
     pathOf: () => '', stop: (k) => { (window.__stopped ||= []).push(k); }, addAccount: () => {}, accountMenu: () => {}, renameAccount: () => {}, openExternal: () => {},
     // the account switcher's auto-switch panel: kept here as the hub would, every call written down for the self-test
+    // limit resets (Dec 8, 2026): made-up resets as Claude and Codex describe them; each use written down for the self-test
+    resets: async (id) => { await wait(120); return { engine: id.startsWith('x-') ? 'codex' : 'claude', items: (resetsHeld[id] || []).slice(), note: '' }; },
+    useReset: async (id, itemId) => { (window.__resetUses ||= []).push([id, itemId]); await wait(150); const list = resetsHeld[id] || [];
+      const i = list.findIndex((x) => x.id === itemId); if (i < 0) return { ok: false, error: 'That reset is not available any more.', items: list };
+      list.splice(i, 1); const a = accounts.find((x) => x.id === id); if (a && a.resets) a.resets.count = list.length;
+      return { ok: true, text: 'Reset used: the 5-hour and the weekly limit are back. 0 of this kind left.', items: list.slice() }; },
     autoSwitch: async (p) => { (window.__autoSwitchCalls ||= []).push(p); const A = org.autoSwitch; if ('on' in p) A.on = !!p.on;
       if (p.account) A.rules[p.account] = { ...A.defaults, ...(A.rules[p.account] || {}), ...(p.rule || {}) }; return { ok: true }; },
     // your answer to what a run asked: recorded for the tests, and the card goes away like in the app
@@ -759,6 +777,37 @@
     // auto-switch inside the account switcher (Dec 7, 2026): the list open with its panel open
     autoswitch: async () => { $('.acct-pick .dd-btn').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
     'phone-autoswitch': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); $('.acct-pick .dd-btn').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
+    // limit resets (Dec 8, 2026): an account's resets open from its row's chip
+    resets: async () => { $('#accounts .reset-chip')?.click(); await wait(500); },
+    'phone-resets': async () => {
+      $('#phone-accts').click(); await wait(400); document.querySelector('.reset-chip')?.click(); await wait(500);
+      // opened from the accounts sheet, the resets must sit on top of it: what a tap in the dialog's middle reaches is the dialog
+      const d = $('#resetdlg .dialog').getBoundingClientRect(); const hit = document.elementFromPoint(d.left + d.width / 2, d.top + 40);
+      if ($('#resetdlg').hidden || !hit || !hit.closest('#resetdlg')) console.error('PHONE-RESETS FAILED: the resets dialog is under ' + (hit ? (hit.className || hit.tagName) : 'nothing'));
+    },
+    // its self-test: the chip, the list, Use asking once more (Cancel sends nothing), the use, the list after; a failure is a console error
+    'resets-test': async () => {
+      const fails = []; const check = (ok, what) => { if (!ok) fails.push(what); };
+      const chip = $('#accounts .reset-chip');
+      check(chip && /^2 resets, one ends /.test(chip.textContent) && chip.classList.contains('soon'), 'the row says 2 resets (usable now), one ending soon: ' + (chip && chip.textContent));
+      chip.click(); await wait(500);
+      const rows = () => [...document.querySelectorAll('#rs-list .rs-item')];
+      check(!$('#resetdlg').hidden && rows().length === 3, 'the dialog lists the 3 resets');
+      check(/Not now: cooling down/.test(rows()[2].textContent) && !rows()[2].querySelector('.rs-use'), 'one not usable says why, with no Use');
+      check(/Use by .*\(in \d+ h\)/.test(rows()[0].querySelector('.rs-ends').textContent) && rows()[0].querySelector('.rs-ends').classList.contains('soon'), 'the one ending within two days says so');
+      window.__resetUses = [];
+      rows()[0].querySelector('.rs-use').click(); await wait(50);
+      check(/Use it now\?/.test(rows()[0].textContent), 'Use asks once more');
+      [...rows()[0].querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click(); await wait(50);
+      check(window.__resetUses.length === 0 && !!rows()[0].querySelector('.rs-use'), 'Cancel uses nothing');
+      rows()[0].querySelector('.rs-use').click(); await wait(50);
+      [...rows()[0].querySelectorAll('button')].find((b) => b.textContent === 'Use reset').click(); await wait(400);
+      check(JSON.stringify(window.__resetUses) === JSON.stringify([['c-main', 'full-reset-2611']]), 'one use, of that reset: ' + JSON.stringify(window.__resetUses));
+      check(/Reset used/.test($('#rs-msg').textContent) && $('#rs-msg').classList.contains('ok') && rows().length === 2, 'it says what happened and lists what is left');
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(50);
+      check($('#resetdlg').hidden, 'Escape closes it');
+      if (fails.length) console.error('RESETS-TEST FAILED: ' + fails.join(' | ')); else console.log('RESETS-TEST OK');
+    },
     // its self-test: a slider, a target and the switch each save what they show; a failure is a console error (the gallery counts them)
     'autoswitch-test': async () => {
       const fails = []; const check = (ok, what) => { if (!ok) fails.push(what); };

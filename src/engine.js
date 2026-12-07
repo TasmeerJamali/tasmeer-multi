@@ -12,6 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { BROWSER_TOOL_NAMES } = require('./browsers/schema');
 const byok = require('./byok'); // key accounts: the person's own API key, any model (Dec 5, 2026)
+const resets = require('./resets'); // limit resets: what each service says an account holds (Dec 8, 2026)
 // A key account whose model is not the maker's own (OpenRouter, a compatible service): Claude or OpenAI effort levels
 // mean nothing there, and a thinking setting it does not know could fail the request.
 const foreignModel = (acct) => !!(acct.byok && acct.byok.provider !== 'anthropic' && acct.byok.provider !== 'openai');
@@ -408,6 +409,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     if ((m.type === 'system' && m.subtype === 'init') || (m.type === 'user' && m.isReplay) || m.type === 'control_request'
       || ((m.type === 'assistant' || m.type === 'stream_event') && !m.parent_tool_use_id)) turnActive();
     if (m.type === 'system' && m.subtype === 'init') {
+      if (typeof m.claude_code_version === 'string' && /^\d+\.\d+\.\d+$/.test(m.claude_code_version)) claudeVersion = m.claude_code_version; // resets ask as this Claude Code
       emit({ kind: 'session', id: m.session_id });
       if (idle) { // a turn Claude started by itself (a helper's notice): init only ever comes for the main conversation
         idle = false; finished = false; clearTimeout(graceTimer);
@@ -896,11 +898,75 @@ function codexLimits(root, acct, { timeoutMs = 30000 } = {}) {
         if (m.id === 0) {
           if (m.error) { finish({ error: String(m.error.message || 'Codex refused to start the usage check') }); return; }
           send({ method: 'initialized' }); send({ method: 'account/rateLimits/read', id: 1 });
-        } else if (m.id === 1) finish(m.error ? { error: String(m.error.message || 'Codex refused the usage check') } : { at: Date.now(), ...codexLimitsFrom(m.result), source: 'codex' });
+        } else if (m.id === 1) finish(m.error ? { error: String(m.error.message || 'Codex refused the usage check') } : { at: Date.now(), ...codexLimitsFrom(m.result), source: 'codex', resets: resets.fromCodex(m.result) }); // its resets come in the same answer (Dec 8, 2026)
       }
     });
     send({ method: 'initialize', id: 0, params: { clientInfo: { name: 'tasmeer-multi', title: 'Tasmeer Multi', version: appVersion } } });
   });
+}
+// ---------- limit resets (Dec 8, 2026) ----------
+// Tasmeer: "I want to see and when I want to activate it, I want to activate it from over here, whether that's the
+// five-hour one or weekly one, whether that's for Codex or for Claude". src/resets.js reads the answers; here they are
+// fetched and a reset is used, only ever on a click in the window (the hub's use-reset).
+// Codex: through its own app server, as the account (Codex signs in by itself; this app never sees the login).
+function codexResets(root, acct) {
+  if (acct.byok || acct.engine !== 'codex') return Promise.resolve({ engine: 'codex', items: [], note: '' });
+  return require('./sidechat').appServer([() => ({ method: 'account/rateLimits/read', params: {} })], { env: envFor(root, acct), keepHome: true })
+    .then((r) => (r && r.error ? { engine: 'codex', items: [], note: '', error: r.error } : resets.fromCodex(r)));
+}
+function codexUseReset(root, acct, creditId) { // a new idempotency key per click: a retry of the same click is the caller's
+  const params = { idempotencyKey: crypto.randomUUID(), ...(creditId ? { creditId: String(creditId) } : {}) };
+  return require('./sidechat').appServer([() => ({ method: 'account/rateLimitResetCredit/consume', params })], { env: envFor(root, acct), keepHome: true });
+}
+// Claude: Claude Code offers its resets only on its own interactive screen (/limit-reset), so the app asks Claude's
+// account service itself, as Claude Code does, with the account's own sign-in (Tasmeer chose this, Dec 8, 2026). The
+// sign-in is read from the account's login file for the one request and goes nowhere else: not to the window, a log,
+// a file, or any address but Anthropic's (a stand-in for tests must be on this computer). It is never renewed or written
+// here: an expired one is renewed by Claude Code itself (the hub runs the account's usage check first).
+const CLAUDE_API = () => { const b = process.env.TM_CLAUDE_API_BASE; return b && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(b) ? b : 'https://api.anthropic.com'; };
+let claudeVersion = '2.1.331'; // the installed Claude Code's, once a run reports it (its init message)
+const ORG_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function claudeSignIn(root, acct) {
+  const cred = readJson(path.join(acct.main ? MAIN.claude : accountDir(root, acct), '.credentials.json'));
+  const o = cred && cred.claudeAiOauth; const cj = readJson(claudeJsonFor(root, acct)) || {};
+  const org = cj.oauthAccount && cj.oauthAccount.organizationUuid;
+  return { token: (o && typeof o.accessToken === 'string' && o.accessToken) || '', expiresAt: Number(o && o.expiresAt) || 0, org: ORG_ID.test(String(org || '')) ? org : '' };
+}
+function claudeApi(method, pathq, token, body) {
+  return new Promise((resolve) => {
+    const u = new URL(CLAUDE_API() + pathq); const lib = u.protocol === 'http:' ? require('http') : require('https');
+    const data = body ? JSON.stringify(body) : null;
+    const req = lib.request(u, { method, timeout: 25000, headers: { Authorization: 'Bearer ' + token, 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': `claude-cli/${claudeVersion} (external, cli)`, Accept: 'application/json', ...(data ? { 'Content-Type': 'application/json' } : {}) } }, (res) => {
+      let b = ''; res.setEncoding('utf8'); res.on('data', (d) => { if (b.length < 2e6) b += d; });
+      res.on('end', () => { let json = null; try { json = JSON.parse(b); } catch { /* not json */ } resolve({ status: res.statusCode, json }); });
+    });
+    req.on('timeout', () => req.destroy(new Error('no answer in 25 s')));
+    req.on('error', (e) => resolve({ status: 0, json: null, error: String(e.message || e).slice(0, 120) }));
+    if (data) req.write(data); req.end();
+  });
+}
+const STALE = { error: "This account's sign-in needs renewing: open a chat on it (or wait for its next usage check), then try again.", stale: true };
+async function claudeResets(root, acct) {
+  if (acct.byok || acct.engine !== 'claude') return { engine: 'claude', items: [], note: '' };
+  const s = claudeSignIn(root, acct);
+  if (!s.token) return { engine: 'claude', items: [], note: '', error: 'This account is not signed in.' };
+  if (s.expiresAt && s.expiresAt < Date.now() + 60000) return { engine: 'claude', items: [], note: '', ...STALE };
+  const r = await claudeApi('GET', '/api/oauth/usage?cedar_ember=1&skip_spend=1', s.token);
+  if (r.status === 401) return { engine: 'claude', items: [], note: '', ...STALE };
+  if (r.status !== 200 || !r.json) return { engine: 'claude', items: [], note: '', error: 'Claude did not answer' + (r.error ? ': ' + r.error : ' (' + r.status + ')') + '.' };
+  return resets.fromClaude(r.json);
+}
+async function claudeUseReset(root, acct, item) {
+  const s = claudeSignIn(root, acct);
+  if (!s.token || !s.org) return { result: 'auth_error' };
+  if (s.expiresAt && s.expiresAt < Date.now() + 60000) return { result: 'auth_error', ...STALE };
+  const body = item.program === 'juniper_tide' ? { program: 'juniper_tide' } : resets.GRANT_ID.test(String(item.id)) ? { program: 'cedar_ember', grant_id: item.id, request_id: resets.newRequestId() } : null;
+  if (!body) return { result: 'error' };
+  const r = await claudeApi('POST', `/api/organizations/${s.org}/reset_rate_limits`, s.token, body);
+  if (r.status === 429) return { result: 'rate_limited' };
+  if (r.status === 401 || r.status === 403) return { result: 'auth_error' };
+  if (r.status !== 200 || !r.json || typeof r.json.result !== 'string') return { result: 'error' };
+  return r.json;
 }
 function codexUsage(file) {
   try {
@@ -919,4 +985,5 @@ function codexUsage(file) {
   } catch { return null; }
 }
 
-module.exports = { codexArgs, codexMcpArgs, codexItemEvent, claudeBrowserArgs, mcpConfigFile, envFor, parseUsageText, probeUsage, codexUsage, codexLimits, codexLimitsFrom, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal };
+module.exports = { codexArgs, codexMcpArgs, codexItemEvent, claudeBrowserArgs, mcpConfigFile, envFor, parseUsageText, probeUsage, codexUsage, codexLimits, codexLimitsFrom, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal,
+  codexResets, codexUseReset, claudeResets, claudeUseReset };

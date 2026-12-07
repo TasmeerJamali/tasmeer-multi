@@ -63,6 +63,8 @@ contextBridge.exposeInMainWorld('multi', {
   addAccount: (o) => ipcRenderer.invoke('add-account', o),
   accountMenu: (id) => ipcRenderer.invoke('account-menu', id),
   autoSwitch: (patch) => ipcRenderer.invoke('auto-switch', patch), // the account switcher's auto-switch panel (Dec 7, 2026)
+  resets: (id) => ipcRenderer.invoke('resets', id), // an account's limit resets (Dec 8, 2026)
+  useReset: (id, itemId) => ipcRenderer.invoke('use-reset', id, itemId), // ...used only on the window's second click
   renameAccount: (id, name) => ipcRenderer.invoke('rename-account', id, name),
   sideNew: (key, minutes) => ipcRenderer.invoke('side-new', key, minutes),
   sideMenu: (key) => ipcRenderer.invoke('side-menu', key),

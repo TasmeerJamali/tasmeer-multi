@@ -290,6 +290,14 @@ function renderAccounts() {
       const at = new Date(a.usage.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
       nm.append(fresh ? freshness('ucheck', a.usage.at, 'checked ') : el('span', 'ucheck stale', 'numbers from ' + at + '; last check ' + (/skipped/.test(a.usage.failReason || '') ? a.usage.failReason : 'failed')));
     }
+    // its limit resets (Dec 8, 2026): "3 resets", the first to run out named when that is within a week; a click opens them
+    if (a.resets && a.resets.count > 0 && M.resets) {
+      const days = a.resets.soonest ? (a.resets.soonest - Date.now()) / 86400e3 : Infinity;
+      const chip = el('button', 'reset-chip' + (days < 2 ? ' soon' : days < 7 ? ' week' : ''));
+      chip.type = 'button'; chip.append(iconEl('refresh', 11), el('span', null, `${a.resets.count} reset${a.resets.count === 1 ? '' : 's'}` + (days < 7 ? ', one ends ' + shortWhen(a.resets.soonest) : '')));
+      chip.title = 'Limit resets this account holds: see them, or use one'; chip.onclick = (e) => { e.stopPropagation(); openResets(a.id); };
+      nm.append(chip);
+    }
     if (a.sameAs) { const w = el('span', 'same-warn', 'Same limits as ' + a.sameAs + ': probably the same login. Sign this one in again.'); w.title = 'Both logins report identical usage at the same time, so one of them is really the other account. Right-click > Sign in again.'; nm.append(w); }
     row.append(tokenFor(tokens.side, a, 26), nm);
     row.title = `${a.label}  (${a.engine === 'codex' ? 'Codex' : a.engine === 'antigravity' ? 'Gemini (Antigravity)' : 'Claude Code'}${a.main ? ', your normal login' : a.byok ? ', your API key' : ''})\nRight-click: ${a.byok ? 'change key or model' : 'sign in'}, remove`;
@@ -1392,7 +1400,66 @@ $('#k-form').addEventListener('submit', async (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#keydlg').hidden) { e.preventDefault(); e.stopPropagation(); closeKeyDialog(); } }, true);
 function askFolder(k) { ask({ title: 'New folder', placeholder: 'Folder name', ok: 'Create' }, (v) => M.organise({ kind: 'new-folder', name: v, key: k })); }
+// ---------- limit resets (Dec 8, 2026) ----------
+// Tasmeer: "I want to see and when I want to activate it, I want to activate it from over here, whether that's the
+// five-hour one or weekly one, whether that's for Codex or for Claude". Each reset with what it clears, how many are
+// left and when it ends; Use asks once more right there, and nothing is ever used without that second click.
+function shortWhen(ms) { return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } // hoisted: account rows draw before this line runs
+function untilWords(ms) { const h = (ms - Date.now()) / 3600e3; return h < 1 ? 'within the hour' : h < 48 ? `in ${Math.round(h)} h` : `in ${Math.round(h / 24)} days`; }
+let rsAcct = null; let rsBusy = false;
+async function openResets(id) {
+  if (!M.resets) return;
+  const a = acctById(id); rsAcct = id; rsBusy = false;
+  $('#rs-title').textContent = 'Resets'; $('#rs-lead').textContent = a ? `${a.label}, ${ENGINE_NAME[a.engine] || a.engine}` : '';
+  const list = $('#rs-list'); list.textContent = ''; list.append(el('p', 'rs-wait', 'Checking with ' + (ENGINE_NAME[a && a.engine] || 'the service') + '...'));
+  rsMsg(''); $('#resetdlg').hidden = false; $('#rs-close').focus();
+  let r; try { r = await M.resets(id); } catch (e) { r = { items: [], error: String((e && e.message) || e) }; }
+  if (rsAcct === id && !$('#resetdlg').hidden) renderResets(id, r || {});
+}
+function rsMsg(text, cls = '') { const m = $('#rs-msg'); m.textContent = text; m.className = cls; }
+function renderResets(id, r) {
+  const list = $('#rs-list'); list.textContent = '';
+  if (r.error) rsMsg(r.error, 'err');
+  const items = Array.isArray(r.items) ? r.items : [];
+  if (!items.length) { list.append(el('p', 'rs-wait', r.note || (r.error ? '' : 'No resets on this account right now.'))); return; }
+  if (r.note) list.append(el('p', 'rs-wait', r.note));
+  for (const it of items) {
+    const row = el('div', 'rs-item'); row.setAttribute('role', 'listitem');
+    const top = el('div', 'rs-top'); top.append(el('b', 'rs-name', it.title), el('span', 'rs-left', it.total > 1 || it.left > 1 ? `${it.left} of ${it.total} left` : '1 left'));
+    row.append(top, el('div', 'rs-clears', it.clears));
+    if (it.detail) row.append(el('div', 'rs-detail', it.detail));
+    const foot = el('div', 'rs-foot');
+    if (it.expiresAt) { const h = (it.expiresAt - Date.now()) / 3600e3; foot.append(el('span', 'rs-ends' + (h < 48 ? ' soon' : h < 168 ? ' week' : ''), `Use by ${shortWhen(it.expiresAt)} (${untilWords(it.expiresAt)})`)); }
+    else foot.append(el('span', 'rs-ends', it.usableNow ? 'No end date' : ''));
+    const act = el('span', 'rs-act');
+    if (!it.usableNow) act.append(el('span', 'rs-why', 'Not now: ' + (it.why || 'not available') + (it.nextAt > Date.now() ? `. The next one comes ${shortWhen(it.nextAt)}` : '')));
+    else {
+      const use = el('button', 'primary rs-use', 'Use'); use.type = 'button';
+      use.onclick = () => { // the second click, right there: it cannot be undone
+        act.textContent = ''; act.append(el('span', 'rs-sure', 'Use it now?'));
+        const no = el('button', 'ghost-btn', 'Cancel'); no.type = 'button'; no.onclick = () => renderResets(id, r);
+        const yes = el('button', 'primary', 'Use reset'); yes.type = 'button';
+        yes.onclick = async () => {
+          if (rsBusy) return; rsBusy = true; yes.disabled = no.disabled = true; yes.textContent = 'Using...';
+          let out; try { out = await M.useReset(id, it.id); } catch (e) { out = { ok: false, error: String((e && e.message) || e) }; }
+          rsBusy = false;
+          if (rsAcct !== id) return;
+          renderResets(id, { items: out.items || items, note: out.note || '' });
+          rsMsg(out.text || out.error || '', out.ok ? 'ok' : 'err');
+        };
+        act.append(no, yes); yes.focus();
+      };
+      act.append(use);
+    }
+    foot.append(act); row.append(foot); list.append(row);
+  }
+}
+function closeResets() { $('#resetdlg').hidden = true; rsAcct = null; }
+$('#rs-close').addEventListener('click', closeResets);
+$('#resetdlg').addEventListener('mousedown', (e) => { if (e.target.id === 'resetdlg') closeResets(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#resetdlg').hidden) { e.preventDefault(); e.stopPropagation(); closeResets(); } }, true);
 M.onAsk(({ kind, id, name, key: k, byok: kb }) => {
+  if (kind === 'resets' && id) openResets(id); // an account's menu: its limit resets
   if (kind === 'edit-key' && kb) openKeyDialog({ id, name, byok: kb }); // a key account's menu: change its key or model
   if (kind === 'rename') ask({ title: 'Rename account', value: name, ok: 'Save' }, (v) => M.renameAccount(id, v));
   if (kind === 'rename-chat') ask({ title: 'Rename chat', help: 'Only changes the name shown here. The chat itself is untouched.', value: name, ok: 'Save' }, (v) => M.organise({ kind: 'rename', key: k, title: v }));

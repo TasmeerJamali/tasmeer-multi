@@ -43,6 +43,10 @@ process.stdin.on('data', (d) => {
     else if (m.method === 'thread/turns/list') answer(m.id, { data: JSON.parse(process.env.FAKE_CODEX_TURNS || '[]'), nextCursor: null, backwardsCursor: null });
     else if (m.method === 'thread/fork') { if (process.env.FAKE_CODEX_FORK_ERROR) refuse(m.id, process.env.FAKE_CODEX_FORK_ERROR); else answer(m.id, { thread: { id: process.env.FAKE_CODEX_FORK_ID || 'fork-1' } }); }
     else if (m.method === 'thread/unsubscribe') answer(m.id, { status: 'unsubscribed' });
+    // limit resets (Dec 8, 2026), as Codex 0.155 answers them: FAKE_CODEX_RESETS = the rateLimitResetCredits block
+    // (JSON); a consume answers FAKE_CODEX_CONSUME (default "reset") and is logged with its params like every call
+    else if (m.method === 'account/rateLimits/read') answer(m.id, { rateLimits: { planType: 'prolite', primary: { usedPercent: 48, windowDurationMins: 10080, resetsAt: 1796925085 } }, rateLimitResetCredits: JSON.parse(process.env.FAKE_CODEX_RESETS || 'null') });
+    else if (m.method === 'account/rateLimitResetCredit/consume') answer(m.id, { outcome: process.env.FAKE_CODEX_CONSUME || 'reset' });
     else answer(m.id, {});
   }
 });

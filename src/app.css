@@ -675,7 +675,33 @@ html.phone .as-head .switch[aria-checked="true"]::after { transform: translateX(
 .slash-empty { padding: 10px 12px; color: var(--fg-3); font-size: 12.5px; }
 
 /* ---------- dialog ---------- */
-#modal, #bsetup, #keydlg { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 60; animation: fade 140ms ease-out both; }
+#modal, #bsetup, #keydlg, #resetdlg { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 60; animation: fade 140ms ease-out both; }
+/* limit resets (Dec 8, 2026): one row per reset, what it clears, when it ends; Use asks once more in place */
+#resetdlg { z-index: 72; } /* on the phone it opens from the accounts sheet (.tm-layer, 70): above it, under the toasts (75) */
+#resetdlg .dialog { width: min(480px, 92vw); max-height: calc(100vh - 48px); overflow: auto; }
+.rs-list { display: flex; flex-direction: column; gap: 8px; }
+.rs-item { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); min-width: 0; }
+.rs-top { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.rs-name { font-size: 13px; font-weight: 600; color: var(--fg); min-width: 0; overflow-wrap: anywhere; }
+.rs-left { margin-left: auto; flex: none; font-size: 11.5px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.rs-clears { font-size: 12px; color: var(--fg-2); }
+.rs-detail { font-size: 11.5px; color: var(--fg-3); line-height: 1.4; overflow-wrap: anywhere; }
+.rs-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; min-height: 30px; }
+.rs-ends { font-size: 11.5px; color: var(--fg-3); }
+.rs-ends.week { color: var(--warn); } .rs-ends.soon { color: var(--err); font-weight: 600; }
+.rs-act { margin-left: auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.rs-why { font-size: 11.5px; color: var(--fg-3); }
+.rs-sure { font-size: 12.5px; color: var(--fg); font-weight: 600; }
+.rs-wait { font-size: 12.5px; color: var(--fg-3); }
+#rs-msg { font-size: 12.5px; min-height: 0; }
+#rs-msg:empty { display: none; }
+#rs-msg.ok { color: var(--done); } #rs-msg.err { color: var(--err); }
+.reset-chip { align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; margin-top: 3px; padding: 2px 8px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; color: var(--fg-2); font: 10.5px var(--sans); cursor: pointer; max-width: 100%; }
+.reset-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.reset-chip svg { flex: none; color: var(--fg-3); }
+.reset-chip:hover { background: var(--sel); color: var(--fg); }
+.reset-chip.week { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line-2)); }
+.reset-chip.soon { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--line-2)); }
 /* an account with your own API key (Dec 5, 2026): labelled fields, the model with its list button beside it */
 .m-key { justify-self: start; border: 0; background: none; padding: 0; color: var(--fg-2); font: 13px var(--sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .m-key:hover { color: var(--fg); }
@@ -828,7 +854,15 @@ html.phone .select > .dd-native { pointer-events: auto; top: 0; left: 0; width: 
 html.phone .send { width: 44px; height: 44px; margin-left: 2px; padding: 4px; background-clip: content-box; } /* a 36 px circle inside a 44 px target */
 html.phone .send-now { height: 44px; padding: 0 12px; border-radius: 12px; font-size: 14px; }
 html.phone .usage-line { font-size: 12px; }
-html.phone #modal .dialog, html.phone #bsetup .dialog, html.phone #keydlg .dialog { width: calc(100vw - 24px); border-radius: 16px; }
+html.phone #modal .dialog, html.phone #bsetup .dialog, html.phone #keydlg .dialog, html.phone #resetdlg .dialog { width: calc(100vw - 24px); border-radius: 16px; }
+html.phone #resetdlg .dialog { max-height: calc(100dvh - 24px); }
+html.phone .rs-act button, html.phone #rs-close { min-height: 44px; min-width: 44px; }
+/* the chip on the phone: a 44 px target that still looks like the 28 px chip (the pill is drawn inside, like .send) */
+html.phone .reset-chip { position: relative; isolation: isolate; min-height: 44px; margin: -6px 0 -8px; padding: 0 10px; border-color: transparent; font-size: 12px; }
+html.phone .reset-chip::before { content: ""; position: absolute; z-index: -1; inset: 8px 0; border: 1px solid var(--line-2); border-radius: 999px; pointer-events: none; }
+html.phone .reset-chip.week::before { border-color: color-mix(in srgb, var(--warn) 45%, var(--line-2)); }
+html.phone .reset-chip.soon::before { border-color: color-mix(in srgb, var(--err) 45%, var(--line-2)); }
+html.phone .reset-chip:hover { background: transparent; } html.phone .reset-chip:active::before { background: var(--sel); }
 html.phone #keydlg .dialog { max-height: calc(100dvh - 24px); overflow: auto; }
 html.phone #m-input, html.phone .k-field input, html.phone .k-field select { font-size: 16px; height: 44px; }
 html.phone #m-form button, html.phone #k-form button { min-height: 44px; }

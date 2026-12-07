@@ -1,5 +1,5 @@
 // The README's pictures, cut from the gallery's demo shots (made-up data only).
-// usage: npx electron tools/shoot.cjs chat-working new accounts ask relay chat-long mixed-menu helpers browser-chat browser-setup agents browser-ask autoswitch moved side-attach
+// usage: npx electron tools/shoot.cjs chat-working new accounts ask relay chat-long mixed-menu helpers browser-chat browser-setup agents browser-ask autoswitch moved side-attach resets
 //        npx electron tools/readme-images.cjs
 const { app, nativeImage } = require('electron');
 const fs = require('fs');
@@ -24,6 +24,8 @@ const CUTS = [ // [file in docs/, gallery shot, crop (null = whole window)]
   ['auto-switch.png', 'autoswitch-dark.png', { x: 400, y: 318, width: 790, height: 512 }],
   ['auto-switch-note.png', 'moved-dark.png', { x: 400, y: 245, width: 780, height: 200 }],
   ['side-chat-files.png', 'side-attach-dark.png', { x: 860, y: 520, width: 420, height: 340 }],
+  // Dec 8, 2026: an account's limit resets (shots: npx electron tools/shoot.cjs resets; its 1280 px shot is taken last)
+  ['resets.png', 'resets-dark.png', { x: 392, y: 184, width: 496, height: 492 }],
 ];
 // name pictures to cut only those (npx electron tools/readme-images.cjs browsers.png); none: all of them
 const ONLY = process.argv.slice(2).filter((a) => a.endsWith('.png'));

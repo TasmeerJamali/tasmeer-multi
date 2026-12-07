@@ -71,9 +71,10 @@ function codexForkPoint(turns) {
 
 // One codex app-server: initialize, then the steps in order (each gets the answers so far and returns its request,
 // or { done } to stop with that result). Ends its input and resolves once the server exits by itself.
-function appServer(steps, { spawnFn = spawn, env = process.env, timeoutMs = 30000 } = {}) {
+// keepHome (Dec 8, 2026, limit resets): run as the account whose CODEX_HOME the env names, not as ~/.codex.
+function appServer(steps, { spawnFn = spawn, env = process.env, timeoutMs = 30000, keepHome = false } = {}) {
   return new Promise((resolve) => {
-    const e = { ...env }; delete e.CODEX_HOME; // the chats this app lists are in ~/.codex
+    const e = { ...env }; if (!keepHome) delete e.CODEX_HOME; // the chats this app lists are in ~/.codex
     const exe = e.TM_CODEX_EXE || 'codex'; // tests: a made-up app-server (test/fixtures/fake-codex.cjs)
     const child = spawnFn(exe + ' app-server', { shell: true, windowsHide: true, ...GROUP, env: e, stdio: ['pipe', 'pipe', 'pipe'] });
     let buf = ''; let result = null; let i = 0; let settled = false; const answers = [];
@@ -120,4 +121,4 @@ async function forkCodex(threadId, opts = {}) {
   return forkId ? { id: forkId } : { error: 'Codex made no copy' };
 }
 
-module.exports = { KEEP, claudeForkPoint, codexForkPoint, forkCodex };
+module.exports = { KEEP, claudeForkPoint, codexForkPoint, forkCodex, appServer };
