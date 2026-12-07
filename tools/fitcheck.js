@@ -139,6 +139,16 @@ function fitCheck(root = document.body, { mark = false } = {}) {
       }
     }
   }
+  // a floating list or panel must stay on the screen (Dec 7, 2026: on a phone the account list grew to fit a long email
+  // and ran off the right edge, hiding the auto-switch switch and its values)
+  for (const p of (root.ownerDocument || document).querySelectorAll(".dd-pop, .pop")) {
+    if (hidden(p)) continue;
+    const r = p.getBoundingClientRect(); const W = window.innerWidth; const H = window.innerHeight;
+    if (r.left < -TOL || r.top < -TOL || r.right > W + TOL || r.bottom > H + TOL) {
+      issues.push({ kind: "offscreen", el: label(p), text: (p.textContent || "").trim().slice(0, 40), box: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)], screen: [W, H] });
+      if (mark) p.style.outline = "2px solid #e5484d";
+    }
+  }
   // the phone (Dec 3, 2026): every tap target at least 44 x 44 px (Apple's minimum; Android asks 48 dp). A link
   // inside a sentence is exempt (WCAG 2.5.8), and the native picker under a drawn dropdown is its button's size.
   const page = (root.ownerDocument || document).documentElement;

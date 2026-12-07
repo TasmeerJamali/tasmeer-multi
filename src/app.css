@@ -615,7 +615,11 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 .dd-group:not(:first-child) { border-top: 1px solid var(--line); margin-top: 4px; }
 .dd-item { position: relative; display: flex; align-items: center; gap: 8px; text-align: left; border: 0; background: transparent; color: var(--fg); font: 13px var(--sans); padding: 6px 12px 6px 28px; border-radius: 7px; cursor: pointer; white-space: nowrap; flex: none; }
 .dd-swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
-.dd-meta { margin-left: auto; padding-left: 18px; color: var(--fg-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.dd-meta { margin-left: auto; padding-left: 18px; color: var(--fg-3); font-size: 11.5px; font-variant-numeric: tabular-nums; flex: none; }
+/* a list never runs off the screen (Dec 7, 2026: a long email did, on a phone): it is at most the screen's width, and a
+   long name ends in "..." so its "% left" stays in view */
+.dd-pop { max-width: calc(100vw - 16px); }
+.dd-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dd-meta.low { color: var(--warn); } .dd-meta.crit { color: var(--err); }
 .dd-item:hover { background: var(--sel); }
 .dd-item.on { font-weight: 600; }
@@ -646,8 +650,14 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 .as-none { font-size: 12px; color: var(--fg-3); padding: 4px 6px; }
 .as-note { font-size: 11px; color: var(--fg-3); line-height: 1.4; }
 .as-note.err { color: var(--err); }
-html.phone .as-open, html.phone .as-opt { min-height: 44px; }
-html.phone .as-row input[type="range"] { height: 36px; }
+/* the phone: every row of a list 44 px; the switch a 44 x 44 target with the same track drawn inside it; sliders 44 px */
+html.phone .dd-item, html.phone .as-open { min-height: 44px; }
+html.phone .as-row input[type="range"] { height: 44px; }
+html.phone .as-head .switch, html.phone .as-head .switch[aria-checked="true"] { width: 44px; height: 44px; border-radius: 10px; background: transparent; }
+html.phone .as-head .switch::before { content: ""; position: absolute; left: 4px; top: 11px; width: 36px; height: 22px; border-radius: 11px; background: var(--line-2); transition: background-color 140ms; }
+html.phone .as-head .switch[aria-checked="true"]::before { background: var(--fg); }
+html.phone .as-head .switch::after { z-index: 1; top: 14px; left: 7px; width: 16px; height: 16px; }
+html.phone .as-head .switch[aria-checked="true"]::after { transform: translateX(14px); }
 .slash { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); max-height: 46vh; overflow-x: hidden; }
 .slash-item { display: flex; flex-direction: column; gap: 1px; text-align: left; border: 0; background: transparent; color: var(--fg); padding: 7px 10px; border-radius: 7px; cursor: pointer; font: inherit; min-width: 0; flex: none; }
 .slash-item.on, .slash-item:hover { background: var(--sel); }

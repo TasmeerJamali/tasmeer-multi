@@ -50,8 +50,12 @@
     const place = () => { // open upward when the box sits low on the screen (the composer usually does)
       const r = m.btn.getBoundingClientRect();
       pop.style.maxHeight = ''; pop.style.minWidth = Math.max(r.width, 180) + 'px';
-      const h = Math.min(pop.scrollHeight + 2, window.innerHeight * (foot ? 0.85 : 0.6));
-      const up = r.bottom + h + 8 > window.innerHeight && r.top > h;
+      // below when it fits, else above when it fits, else on the side with more room, scrolling inside (Dec 7, 2026: on a
+      // small phone the account list with its open auto-switch panel fitted neither and ran off the bottom)
+      const want = Math.min(pop.scrollHeight + 2, window.innerHeight * (foot ? 0.85 : 0.6));
+      const above = r.top - 14; const below = window.innerHeight - r.bottom - 14;
+      const up = want > below && (want <= above || above > below);
+      const h = Math.max(60, Math.min(want, up ? above : below));
       pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
       pop.style.top = Math.max(8, up ? r.top - h - 6 : r.bottom + 6) + 'px';
       pop.style.maxHeight = h + 'px';
