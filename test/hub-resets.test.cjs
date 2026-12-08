@@ -74,9 +74,11 @@ function inChild(body, { staleTwo = false, codexOnPath = false, claudeOnPath = f
     const DATA = ${JSON.stringify(data)}; const ARGV = ${JSON.stringify(argvFile)};
     const TOK = ${JSON.stringify(TOK)}; const ORG = ${JSON.stringify(ORG)};
     const codexCalls = () => { try { return fs.readFileSync(ARGV, 'utf8').trim().split('\\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.method && x.method.startsWith('account/')); } catch { return []; } };
-    // the stand-in account service: Claude's answers of Dec 8, 2026, per sign-in; a used grant has none left after
-    const seen = []; const used = new Set();
-    const grants = (who) => [
+    // the stand-in account service: Claude's answers of Dec 8, 2026, per sign-in; a used grant has none left after, and
+    // for a moment after a use (FAKE_COOL_MS, 60 s unless set) the others cannot be used ("cooldown"), as seen live
+    const seen = []; const used = new Set(); const coolUntil = {}; const COOL_MS = Number(process.env.FAKE_COOL_MS || 60000);
+    const grants = (who) => grantsOf(who).map((g) => (Date.now() < (coolUntil[who] || 0) && g.resets_left > 0 ? { ...g, usable_now: false, blocking: ['cooldown'], unavailable_reason: 'cooldown' } : g));
+    const grantsOf = (who) => [
       { id: 'full-reset-2611', label: 'One full limit reset (November 2026)', resets_total: 1, resets_left: used.has(who + ':full-reset-2611') ? 0 : 1, starts_at: '2026-11-10T21:30:00+00:00', ends_at: '2099-12-10T22:00:00+00:00', clears: ['five_hour', 'seven_day', 'seven_day_overage_included'], paused: false, usable_now: true, use_requires_limit: false, blocking: [], type: 'full', unavailable_reason: null, gives_back_weekly: false },
       { id: 'launch-2610-fable', label: 'New model launch: one Fable reset', resets_total: 1, resets_left: 1, starts_at: '2026-11-09T18:00:00+00:00', ends_at: '2099-03-09T07:59:00+00:00', clears: ['five_hour', 'seven_day_overage_included'], paused: false, usable_now: true, use_requires_limit: false, blocking: [], type: 'full', unavailable_reason: null, gives_back_weekly: true },
     ];
@@ -89,7 +91,7 @@ function inChild(body, { staleTwo = false, codexOnPath = false, claudeOnPath = f
       const m = /^\\/api\\/organizations\\/([0-9a-f-]{36})\\/reset_rate_limits$/.exec(req.url);
       if (req.method === 'POST' && m) { if (m[1] !== ORG[who]) return send(403, { error: { type: 'permission_error' } });
         const g = JSON.parse(b || '{}'); const k = who + ':' + g.grant_id; if (used.has(k)) return send(200, { result: 'already_used' });
-        used.add(k); return send(200, { result: 'reset', resets_left: 0, cleared: ['five_hour', 'seven_day'], weekly_resets_at: null }); }
+        used.add(k); coolUntil[who] = Date.now() + COOL_MS; return send(200, { result: 'reset', resets_left: 0, cleared: ['five_hour', 'seven_day'], weekly_resets_at: null }); }
       send(404, { error: { type: 'not_found_error' } }); }); });
     const hub = createAppHub({ root: DATA, host, opts: { where: 'desktop', browsers: false } });
     hub.start();
@@ -198,6 +200,33 @@ test('a Claude account whose sign-in had run out gets its count right after its 
   assert.equal(got.resets && got.resets.count, 2, JSON.stringify(got));
   assert.ok(got.gets.includes('two'), 'read with the renewed sign-in');
   assert.deepEqual(leaks(got), []);
+});
+
+// Dec 8, 2026: a reset used on a live account worked, but its row then said 0 while 2 were left: right after a use
+// Claude reports the others cooling down for a moment, and the row counted only what could be used that minute.
+test('right after a use the others cool down for a moment: the row still counts every reset held, and that none is usable now', () => {
+  const got = inChild(`
+    const u = await hub.handlers['use-reset'](null, 'main-claude', 'full-reset-2611');
+    const acc = (ev('accounts').pop() || { accounts: [] }).accounts.find((a) => a.id === 'main-claude');
+    return { ok: u.ok, items: u.items.map((i) => [i.id, i.usableNow, i.why]), resets: acc && acc.resets };`);
+  assert.equal(got.ok, true);
+  assert.deepEqual(got.items, [['launch-2610-fable', false, 'cooling down after the last reset']]);
+  assert.equal(got.resets && got.resets.count, 1, JSON.stringify(got.resets));
+  assert.equal(got.resets.usable, 0);
+});
+
+test('after a use the count is read again with the next usage check, so the row shows when the cooldown is over', () => {
+  const got = inChild(`
+    const row = () => (ev('accounts').pop() || { accounts: [] }).accounts.find((a) => a.id === 'main-claude');
+    await hub.handlers['use-reset'](null, 'main-claude', 'full-reset-2611');
+    const right = row().resets;
+    await wait(500); // the stand-in's cooldown (FAKE_COOL_MS) is over
+    await hub.handlers['refresh-usage']();
+    for (let i = 0; i < 80 && !(row().resets && row().resets.usable === 1); i++) await wait(100);
+    return { right, later: row().resets };`, { claudeOnPath: true, env: { FAKE_COOL_MS: '300' } });
+  assert.equal(got.right && got.right.usable, 0, JSON.stringify(got.right));
+  assert.equal(got.later && got.later.usable, 1, JSON.stringify(got.later));
+  assert.equal(got.later.count, 1);
 });
 
 test('Codex says the limits had room: the reset is kept, and the window says so', () => {

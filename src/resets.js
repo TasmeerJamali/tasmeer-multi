@@ -73,8 +73,11 @@ function fromCodex(result, now = Date.now()) {
   return out;
 }
 
-const countOf = (items) => (items || []).reduce((n, i) => n + (i.usableNow ? i.left : 0), 0);
-const soonest = (items) => (items || []).filter((i) => i.usableNow && i.expiresAt).reduce((m, i) => (m == null || i.expiresAt < m ? i.expiresAt : m), null);
+const countOf = (items) => (items || []).reduce((n, i) => n + (i.usableNow ? i.left : 0), 0); // usable this minute
+// every reset held, usable now or not (Dec 8, 2026: for a moment after a use Claude reports the others cooling down;
+// a row that counted only the usable ones said 0 and looked as if the use had taken them all)
+const heldOf = (items) => (items || []).reduce((n, i) => n + (i.left > 0 ? i.left : 0), 0);
+const soonest = (items) => (items || []).filter((i) => i.left > 0 && i.expiresAt).reduce((m, i) => (m == null || i.expiresAt < m ? i.expiresAt : m), null);
 const succeeded = (engine, r) => !!r && (engine === 'codex' ? r.outcome === 'reset' : r.result === 'reset');
 
 // What happened, in plain words.
@@ -96,4 +99,4 @@ function outcomeText(engine, r) {
 
 const newRequestId = () => crypto.randomUUID(); // [0-9a-f-]{36}: within Claude Code's own /^[A-Za-z0-9_-]{1,64}$/
 
-module.exports = { GRANT_ID, fromClaude, fromCodex, countOf, soonest, succeeded, outcomeText, clearsText, newRequestId };
+module.exports = { GRANT_ID, fromClaude, fromCodex, countOf, heldOf, soonest, succeeded, outcomeText, clearsText, newRequestId };

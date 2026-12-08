@@ -290,12 +290,16 @@ function renderAccounts() {
       const at = new Date(a.usage.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
       nm.append(fresh ? freshness('ucheck', a.usage.at, 'checked ') : el('span', 'ucheck stale', 'numbers from ' + at + '; last check ' + (/skipped/.test(a.usage.failReason || '') ? a.usage.failReason : 'failed')));
     }
-    // its limit resets (Dec 8, 2026): "3 resets", the first to run out named when that is within a week; a click opens them
+    // its limit resets (Dec 8, 2026): "3 resets" held, the first to run out named when that is within a week; a click
+    // opens them. Dimmed while none can be used this minute (for a moment after a use the others cool down).
     if (a.resets && a.resets.count > 0 && M.resets) {
       const days = a.resets.soonest ? (a.resets.soonest - Date.now()) / 86400e3 : Infinity;
-      const chip = el('button', 'reset-chip' + (days < 2 ? ' soon' : days < 7 ? ' week' : ''));
+      const usable = Number.isInteger(a.resets.usable) ? a.resets.usable : a.resets.count; // older counts: all usable
+      const chip = el('button', 'reset-chip' + (days < 2 ? ' soon' : days < 7 ? ' week' : '') + (usable === 0 ? ' later' : ''));
       chip.type = 'button'; chip.append(iconEl('refresh', 11), el('span', null, `${a.resets.count} reset${a.resets.count === 1 ? '' : 's'}` + (days < 7 ? ', one ends ' + shortWhen(a.resets.soonest) : '')));
-      chip.title = 'Limit resets this account holds: see them, or use one'; chip.onclick = (e) => { e.stopPropagation(); openResets(a.id); };
+      chip.title = usable === 0 ? 'Limit resets this account holds. None can be used right now: open them to see why.'
+        : usable < a.resets.count ? `Limit resets this account holds, ${usable} usable right now: see them, or use one` : 'Limit resets this account holds: see them, or use one';
+      chip.onclick = (e) => { e.stopPropagation(); openResets(a.id); };
       nm.append(chip);
     }
     if (a.sameAs) { const w = el('span', 'same-warn', 'Same limits as ' + a.sameAs + ': probably the same login. Sign this one in again.'); w.title = 'Both logins report identical usage at the same time, so one of them is really the other account. Right-click > Sign in again.'; nm.append(w); }

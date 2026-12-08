@@ -702,6 +702,8 @@ html.phone .as-head .switch[aria-checked="true"]::after { transform: translateX(
 .reset-chip:hover { background: var(--sel); color: var(--fg); }
 .reset-chip.week { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line-2)); }
 .reset-chip.soon { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, var(--line-2)); }
+.reset-chip.later { border-style: dashed; opacity: .7; } /* held, none usable this minute (Dec 8, 2026) */
+html.phone .reset-chip.later::before { border-style: dashed; }
 /* an account with your own API key (Dec 5, 2026): labelled fields, the model with its list button beside it */
 .m-key { justify-self: start; border: 0; background: none; padding: 0; color: var(--fg-2); font: 13px var(--sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .m-key:hover { color: var(--fg); }

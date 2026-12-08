@@ -91,7 +91,7 @@ let seenModels = [];
 function refreshModels() { try { seenModels = history.claudeModelsSeen(); } catch { /* ignore */ } }
 every(() => { refreshModels(); pushAccounts(); }, 10 * 60 * 1000);
 const accountsOut = () => prefs.accounts.map((a) => ({ ...a, email: engine.accountEmail(root(), a), label: label(a), signedIn: engine.isSignedIn(root(), a), usage: (prefs.usage || {})[a.id] || null, models: engine.accountModels(root(), a, seenModels),
-  resets: (prefs.resets || {})[a.id] || null })); // { count, soonest, at }: the account row's "3 resets" (Dec 8, 2026)
+  resets: (prefs.resets || {})[a.id] || null })); // { count (held), usable (this minute), soonest, at }: the account row's "3 resets" (Dec 8, 2026)
 function chatPrefs(key, eng) {
   if (key === 'new') return prefs.draft;
   const p = prefs.chat[key] || {};
@@ -1946,9 +1946,9 @@ handle('auto-switch', (_e, patch) => {
 function noteResets(a, s) {
   if (!s || s.error) return;
   if (!prefs.resets) prefs.resets = {};
-  const was = prefs.resets[a.id]; const now = { count: resets.countOf(s.items), soonest: resets.soonest(s.items), at: Date.now() };
+  const was = prefs.resets[a.id]; const now = { count: resets.heldOf(s.items), usable: resets.countOf(s.items), soonest: resets.soonest(s.items), at: Date.now() };
   prefs.resets[a.id] = now;
-  if (!was || was.count !== now.count || was.soonest !== now.soonest) { savePrefs(); pushAccounts(); } // Codex's comes every minute: saved only when it changed
+  if (!was || was.count !== now.count || was.usable !== now.usable || was.soonest !== now.soonest) { savePrefs(); pushAccounts(); } // Codex's comes every minute: saved only when it changed
 }
 async function readResets(a, { renew = true } = {}) {
   let s = a.engine === 'codex' ? await engine.codexResets(root(), a) : await engine.claudeResets(root(), a);
@@ -1984,6 +1984,8 @@ handle('use-reset', async (_e, id, itemId) => {
     if (a.engine === 'codex') refreshCodex(true); // the limits as they are now
     else engine.probeUsage(root(), a).then((u) => { if (u && u.windows) setUsage(a.id, u); }).catch(() => {});
     const after = await readResets(a, { renew: false }); noteResets(a, after);
+    // right after a use Claude reports the others cooling down for a moment: read again with the next usage check
+    if (ok && prefs.resets && prefs.resets[a.id]) prefs.resets[a.id].at = 0;
     return { ok, text, items: after.items || [], note: after.note || '' };
   } finally { resetBusy.delete(a.id); }
 });
