@@ -25,17 +25,27 @@ const CODEX_RESETS = { availableCount: 2, credits: [
   { id: 'cr_2', resetType: 'codexRateLimits', status: 'available', grantedAt: 1795736869, expiresAt: 4102444800, title: 'Full reset', description: null },
 ] };
 
-// codexOnPath: the `codex` the usage check starts (it does not use TM_CODEX_EXE) is the fake Codex app server too
-function inChild(body, { staleTwo = false, codexOnPath = false, env: extra = {} } = {}) {
+// codexOnPath: the `codex` the usage check starts (it does not use TM_CODEX_EXE) is the fake Codex app server too.
+// claudeOnPath: the `claude` the usage check starts answers /usage the way Claude Code does, and like it first renews a
+// sign-in that has run out (a fresh expiry in the account's .credentials.json).
+const CLAUDE_USAGE = `const fs = require('fs'); const path = require('path');
+const dir = process.env.CLAUDE_CONFIG_DIR;
+if (dir) { const f = path.join(dir, '.credentials.json'); try { const c = JSON.parse(fs.readFileSync(f, 'utf8'));
+  if (c.claudeAiOauth.expiresAt < Date.now() + 300e3) { c.claudeAiOauth.expiresAt = Date.now() + 8 * 3600e3; fs.writeFileSync(f, JSON.stringify(c)); } } catch { /* no sign-in */ } }
+process.stdin.resume(); process.stdin.on('end', () => process.stdout.write(JSON.stringify({ type: 'result',
+  result: 'Current session: 13% used \\u00b7 resets 12:10am (Asia/Karachi)\\nCurrent week (all models): 25% used \\u00b7 resets Dec 13, 4pm (Asia/Karachi)\\nsubscription' }) + '\\n'));`;
+function inChild(body, { staleTwo = false, codexOnPath = false, claudeOnPath = false, env: extra = {} } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-hubresets-'));
   const home = path.join(tmp, 'home'); const data = path.join(tmp, 'data'); const shims = path.join(tmp, 'bin'); const mark = path.join(tmp, 'real-cli-started');
   fs.cpSync(path.join(__dirname, 'fixtures', 'home'), home, { recursive: true });
   fs.mkdirSync(shims); fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
   const fake = path.join(__dirname, 'fixtures', 'fake-codex.cjs');
+  const usage = path.join(tmp, 'claude-usage.cjs'); fs.writeFileSync(usage, CLAUDE_USAGE);
   for (const c of ['claude', 'codex']) {
-    if (c === 'codex' && codexOnPath) {
-      fs.writeFileSync(path.join(shims, 'codex.cmd'), `@node "${fake}" %*\r\n`);
-      fs.writeFileSync(path.join(shims, 'codex'), `#!/bin/sh\nexec node "${fake}" "$@"\n`, { mode: 0o755 });
+    if ((c === 'codex' && codexOnPath) || (c === 'claude' && claudeOnPath)) {
+      const to = c === 'codex' ? fake : usage;
+      fs.writeFileSync(path.join(shims, c + '.cmd'), `@node "${to}" %*\r\n`);
+      fs.writeFileSync(path.join(shims, c), `#!/bin/sh\nexec node "${to}" "$@"\n`, { mode: 0o755 });
       continue;
     }
     fs.writeFileSync(path.join(shims, c + '.cmd'), `@echo ${c} [%CLAUDE_CONFIG_DIR%%CODEX_HOME%] %*>> "${mark}"\r\n@exit /b 97\r\n`);
@@ -174,6 +184,20 @@ test('a Codex account\'s count comes with its usage check: Codex is not started 
   assert.equal(got.resets && got.resets.count, 2, JSON.stringify(got));
   assert.ok(got.usage && got.usage.windows && !('resets' in got.usage), 'the usage numbers carry no list: ' + JSON.stringify(got.usage));
   assert.ok(got.calls.length && got.calls.every((m) => m === 'account/rateLimits/read'), 'only the usage check asked Codex: ' + got.calls);
+});
+
+// Dec 8, 2026: after the update one account's row stayed empty. Its sign-in had run out overnight, the first read
+// (20 s after the start) found it so and left it for the next 15-minute round; its usage check renewed it 13 s later.
+test('a Claude account whose sign-in had run out gets its count right after its usage check renews it, not 15 minutes later', () => {
+  const got = inChild(`
+    const row = (id) => (ev('accounts').pop() || { accounts: [] }).accounts.find((a) => a.id === id);
+    await hub.handlers['refresh-usage']();
+    for (let i = 0; i < 100 && !(row('c-two') && row('c-two').resets); i++) await wait(100);
+    return { resets: row('c-two') && row('c-two').resets, usage: row('c-two') && row('c-two').usage, gets: seen.filter((s) => s.method === 'GET').map((s) => s.who) };`, { staleTwo: true, claudeOnPath: true });
+  assert.ok(got.usage && got.usage.windows && got.usage.windows.length, 'its usage check ran: ' + JSON.stringify(got.usage));
+  assert.equal(got.resets && got.resets.count, 2, JSON.stringify(got));
+  assert.ok(got.gets.includes('two'), 'read with the renewed sign-in');
+  assert.deepEqual(leaks(got), []);
 });
 
 test('Codex says the limits had room: the reset is kept, and the window says so', () => {
