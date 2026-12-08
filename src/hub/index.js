@@ -415,7 +415,7 @@ async function refreshUsage(force = false) {
       await (async () => {
       const t0 = Date.now();
       const u = await engine.probeUsage(root(), a);
-      if (u && u.windows) { setUsage(a.id, u); usageLog(label(a) + ' (' + a.id + '): ' + u.windows.map((w) => w.label + ' ' + w.used + '% used, resets ' + (w.resetsText || '?')).join('; ') + ' [' + Math.round((Date.now() - t0) / 1000) + ' s]'); }
+      if (u && u.windows) { setUsage(a.id, u); usageLog(label(a) + ' (' + a.id + '): ' + u.windows.map((w) => w.label + ' ' + w.used + '% used, resets ' + (w.resetsText || '?')).join('; ') + ' [' + Math.round((Date.now() - t0) / 1000) + ' s]'); resetsAfterCheck(a); }
       else {
         usageLog(label(a) + ' (' + a.id + '): FAILED ' + (u && u.error ? u.error : 'no result'));
         if (prefs.usage && prefs.usage[a.id]) { prefs.usage[a.id].failedAt = Date.now(); prefs.usage[a.id].failReason = (u && u.error) || ''; savePrefs(); pushAccounts(); }
@@ -1987,6 +1987,14 @@ handle('use-reset', async (_e, id, itemId) => {
     return { ok, text, items: after.items || [], note: after.note || '' };
   } finally { resetBusy.delete(a.id); }
 });
+// Right after Claude Code ran as an account (its usage check) the account's sign-in is fresh: the moment to read its
+// resets when the count is missing or 15 minutes old. Without it, a sign-in that ran out overnight kept the row empty
+// until the next 15-minute round (Dec 8, 2026: the first read came 20 s after the start, the renewal 13 s later).
+function resetsAfterCheck(a) {
+  const r = prefs.resets && prefs.resets[a.id];
+  if (r && Date.now() - (r.at || 0) < 15 * 60000) return;
+  readResets(a, { renew: false }).then((s) => noteResets(a, s), () => {});
+}
 let resetsRefreshing = false;
 async function refreshResets() { // the Claude rows' counts: read only, an expired sign-in is left for Claude Code to renew
   if (resetsRefreshing) return; resetsRefreshing = true;
