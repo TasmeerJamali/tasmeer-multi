@@ -128,3 +128,34 @@ test('the desktop menus, export, delete and the finished notification work throu
     assert.deepEqual(run.lines.filter((l) => l.startsWith('RENDERER-ERROR')), []);
   } finally { await run.cleanup(); }
 });
+
+// Dec 10, 2026 (Tasmeer: "add option to fork the chats end to end please"): Fork, picked in the real chat menu
+test('Fork in the chat menu, in the real app: a copy named "(fork)" joins the list and opens; the original stays', { skip: !process.env.TM_E2E && 'set TM_E2E=1 (starts the real app)', timeout: 90000 }, async () => {
+  const first = "document.querySelector('#chats .chat').dataset.key";
+  // (no "||" in a step: the steps reach the app joined by it)
+  const rows = "[...document.querySelectorAll('#chats .chat')].map((c) => ({ key: c.dataset.key, title: c.querySelector('.tt') ? c.querySelector('.tt').textContent : c.textContent, on: c.classList.contains('on') }))";
+  const steps = [
+    "window.multi.open('new').then(() => 'open')",
+    "window.multi.send('new', 'fork smoke').then(() => 'sent')",
+    `new Promise((r) => setTimeout(() => r(${rows}), 2000))`,
+    `window.multi.chatMenu(${first}).then(() => 'chat menu: fork')`,
+    `new Promise((r) => setTimeout(() => r(${rows}), 2500))`,
+  ];
+  const run = await runApp(steps, { TM_TEST_MENU_ANSWERS: 'Fork' });
+  try {
+    assert.ok(run.lines.includes('HOOK ready'), 'nothing reaches the screen');
+    assert.equal(run.how, 'done', 'every step ran\n' + run.out.slice(-2000));
+    const before = JSON.parse(run.step(2)); const after = JSON.parse(run.step(4));
+    assert.equal(before.length, 1, 'one chat to start with');
+    assert.equal(after.length, 2, 'the fork joined the list\n' + run.step(4));
+    const forked = after.find((c) => c.key !== before[0].key);
+    assert.equal(forked.title, before[0].title + ' (fork)');
+    assert.equal(forked.on, true, 'the fork is the chat open now');
+    assert.ok(after.some((c) => c.key === before[0].key), 'the original is still there');
+    const files = []; const walk = (d) => { for (const e of fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }) : []) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.jsonl')) files.push(p); } };
+    walk(path.join(run.home, '.claude', 'projects'));
+    assert.equal(files.length, 2, "the chat's history and its copy");
+    assert.deepEqual(run.lines.filter((l) => l.startsWith('MENU-MISS')), []);
+    assert.deepEqual(run.lines.filter((l) => l.startsWith('RENDERER-ERROR')), []);
+  } finally { await run.cleanup(); }
+});
