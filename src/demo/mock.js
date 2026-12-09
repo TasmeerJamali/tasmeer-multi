@@ -46,8 +46,8 @@
     { label: 'Weekly', used: week, resetsAt: now + 3.9 * DAY },
   ], ...extra });
   let accounts = [
-    { id: 'c-main', engine: 'claude', main: true, label: 'main@example.com', signedIn: true, models: claudeModels, usage: usage(15, 78), resets: { count: 2, soonest: now + 40 * HOUR } }, // the row counts what can be used now: 2 of its 3
-    { id: 'c-tc', engine: 'claude', label: 'work@example.com', signedIn: true, models: claudeModels, usage: usage(21, 40), resets: { count: 2, soonest: now + 90 * DAY } },
+    { id: 'c-main', engine: 'claude', main: true, label: 'main@example.com', signedIn: true, models: claudeModels, usage: usage(15, 78), resets: { count: 3, usable: 2, soonest: now + 40 * HOUR } }, // the row counts every reset held: 3, 2 of them usable now
+    { id: 'c-tc', engine: 'claude', label: 'work@example.com', signedIn: true, models: claudeModels, usage: usage(21, 40), resets: { count: 2, usable: 0, soonest: now + 90 * DAY } }, // held, none usable this minute (just after a use): dimmed
     { id: 'c-team', engine: 'claude', label: 'team@example.com', signedIn: true, models: claudeModels,
       usage: { ...usage(93, 10), failedAt: now - MIN, failReason: 'skipped: under 0.8 GB free' } },
     { id: 'c-long', engine: 'claude', label: 'a.very.long.address.for.testing@holdings-international.example.com', signedIn: false, models: claudeModels },
@@ -792,7 +792,9 @@
     'resets-test': async () => {
       const fails = []; const check = (ok, what) => { if (!ok) fails.push(what); };
       const chip = $('#accounts .reset-chip');
-      check(chip && /^2 resets, one ends /.test(chip.textContent) && chip.classList.contains('soon'), 'the row says 2 resets (usable now), one ending soon: ' + (chip && chip.textContent));
+      check(chip && /^3 resets, one ends /.test(chip.textContent) && chip.classList.contains('soon') && !chip.classList.contains('later'), 'the row says 3 resets held, one ending soon: ' + (chip && chip.textContent));
+      const held = [...document.querySelectorAll('#accounts .reset-chip')].find((c) => c.textContent === '2 resets');
+      check(held && held.classList.contains('later') && /None can be used/.test(held.title), 'a row holding resets none of which can be used this minute is dimmed and says why');
       chip.click(); await wait(500);
       const rows = () => [...document.querySelectorAll('#rs-list .rs-item')];
       check(!$('#resetdlg').hidden && rows().length === 3, 'the dialog lists the 3 resets');

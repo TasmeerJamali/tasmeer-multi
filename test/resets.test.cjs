@@ -46,6 +46,10 @@ test('Claude: a grant already used, paused, not started or past its end is not c
   ] }), NOW);
   assert.deepEqual(s.items.map((i) => [i.id, i.usableNow, i.why]), [['paused', false, 'paused for now'], ['cool', false, 'cooling down after the last reset']]);
   assert.equal(R.countOf(s.items), 0);
+  // Dec 8, 2026: right after a use Claude reports the others cooling down for a moment; they are still held, and the
+  // account row counts what is held (a row that said 0 looked as if the use had taken them all)
+  assert.equal(R.heldOf(s.items), 2);
+  assert.equal(R.soonest(s.items), Date.parse(g.ends_at), 'a held reset that cannot be used this minute still ends');
 });
 
 test('Claude: an account that may not use resets says why, with nothing to use', () => {
