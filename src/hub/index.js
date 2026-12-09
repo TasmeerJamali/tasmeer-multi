@@ -25,6 +25,7 @@ const { createAskQueue, createAskSlot } = require('../browsers/asks');
 const { findProfiles } = require('../browsers/profiles');
 const originals = require('../originals'); // changes go to the chats' own homes
 const sidechat = require('../sidechat'); // side chats: their keep times and how a chat is copied (Dec 3, 2026)
+const fork = require('../fork'); // a chat's copy under a new chat, carried on separately (Dec 10, 2026)
 const { killTreeSync } = require('../kill-tree');
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
 const mixedOf = (k) => (isMixed(k) ? mixed.get(k.slice(6)) : null);
@@ -583,6 +584,7 @@ handle('chat-menu', (_e, key) => {
   host.menu([
     { label: 'Open', click: () => { openChat(key); send('select', key); } },
     ...(canSide(s) ? [{ label: 'Side chat', submenu: keepItems((min) => newSideFrom(key, min)) }] : []), // how long to keep it
+    ...(canSide(s) ? [{ label: 'Fork', click: () => forkFromMenu(key) }] : []), // a copy in the list, carried on separately (Dec 10, 2026)
     { type: 'separator' },
     { label: mt.pin ? 'Unpin' : 'Pin to top', click: () => organise({ kind: 'pin', key, on: !mt.pin }) },
     { label: starred ? 'Remove star' : 'Star', click: () => organise({ kind: 'star', key, on: !starred }) },
@@ -856,6 +858,65 @@ function newSideFrom(parentKey, min) { // made from a menu: its chat comes up wi
 }
 const canSide = (s) => s && ['claude', 'codex', 'mixed'].includes(s.engine) && !isSideKey(s.key);
 handle('side-new', async (_e, parentKey, minutes) => { const r = await createSide(String(parentKey || ''), minutes); if (r.key) openSide(r.key); return r; });
+// ---------- fork a chat (Dec 10, 2026) ----------
+// Tasmeer: "add option to fork the chats end to end please". A fork is a copy of the chat so far, as a new chat in the
+// list named "<name> (fork)", carried on separately; the original is never touched. Claude: its history file is copied
+// beside the original (src/fork.js), so it runs in the same folder; Codex: Codex copies its own thread and the copy
+// gets its name in Codex's own list; a mixed chat: each part so, in a new record with its finished turns. A reply still
+// being written is not part of the copy. The fork keeps the chat's account, model and folder, and opens at once.
+const NOTHING_TO_FORK = 'Nothing in this chat to copy yet. Wait for its first reply to finish, then fork it.';
+async function forkChat(key) {
+  if (!key || key === 'new' || key.startsWith('new:')) return { error: 'Send the first message, then fork the chat.' };
+  const s = sessions.find((x) => x.key === key);
+  if (!s) return { error: 'That chat is not in the list any more.' };
+  if (!canSide(s)) return { error: 'Forking works in Claude and GPT chats.' };
+  const pm = s.engine === 'mixed' ? mixedOf(key) : null;
+  if (s.engine === 'mixed' && !pm) return { error: 'That chat is not in the list any more.' };
+  const name = fork.title((prefs.meta[key] && prefs.meta[key].title) || (pm && pm.title) || s.title);
+  const run = runs.get(key); const runningOn = run && !run.done ? run.acct.engine : null;
+  const copyClaude = async (file) => { // the new chat's id, or null when nothing in it has finished yet
+    const at = file ? sidechat.claudeForkPoint(file, { running: runningOn === 'claude' }) : null;
+    if (!at) return null;
+    const id = crypto.randomUUID();
+    await fork.copyClaude(file, { id, title: name, upTo: at });
+    return id;
+  };
+  let newKey;
+  try {
+    if (s.engine === 'claude') {
+      const id = await copyClaude(s.file); if (!id) return { error: NOTHING_TO_FORK };
+      newKey = 'claude:' + id;
+    } else if (s.engine === 'codex') {
+      const r = await sidechat.forkCodex(s.id);
+      if (!r.id) return { error: r.error === 'Nothing finished in that chat yet' ? NOTHING_TO_FORK : 'Could not copy this GPT chat: ' + r.error };
+      history.rename('codex', r.id, null, name);
+      newKey = 'codex:' + r.id;
+    } else {
+      const own = {};
+      for (const [eng, sid] of Object.entries(pm.sessions)) {
+        if (eng === 'claude') { const id = await copyClaude(((s.parts || []).find((x) => x.engine === 'claude') || {}).file || history.findFile('claude', sid)); if (id) own.claude = id; }
+        else if (eng === 'codex') { const r = await sidechat.forkCodex(sid); if (r.id) own.codex = r.id; }
+      }
+      const forkOf = {}; // a part the chat itself still copies on its first message there: the fork does the same
+      for (const [eng, f] of Object.entries(pm.forkOf || {})) if (!own[eng] && f && f.from) forkOf[eng] = { ...f };
+      if (!Object.keys(own).length && !Object.keys(forkOf).length) return { error: NOTHING_TO_FORK };
+      const m = mixed.create({ cwd: pm.cwd || s.cwd || os.homedir(), title: name, turns: pm.turns.filter((t) => !t.pending).map((t) => ({ ...t })), ...(Object.keys(forkOf).length ? { forkOf } : {}) });
+      for (const [eng, sid] of Object.entries(own)) mixed.setSession(m, eng, sid);
+      newKey = 'mixed:' + m.id;
+    }
+  } catch (e) { return { error: 'Could not fork this chat: ' + String((e && e.message) || e) }; }
+  prefs.chat[newKey] = { ...chatPrefs(key, s.engine) }; // the same account, model and settings
+  const folder = prefs.meta[key] && prefs.meta[key].folder; // and the same folder, just after the original
+  if (folder) { const f = prefs.folders.find((x) => x.id === folder); setFolder(newKey, folder, f && f.order.includes(key) ? f.order.indexOf(key) + 1 : undefined); }
+  savePrefs(); pushOrg();
+  for (let i = 0; i < 20 && !sessions.some((x) => x.key === newKey); i += 1) { refreshSessions(); if (!sessions.some((x) => x.key === newKey)) await new Promise((r) => setTimeout(r, 150)); }
+  if (sessions.some((x) => x.key === newKey)) { openChat(newKey); send('select', newKey); }
+  return { key: newKey, title: name };
+}
+function forkFromMenu(key) {
+  forkChat(key).then((r) => { if (r && r.error) host.message({ type: 'info', message: 'Not forked', detail: r.error }); }, (e) => host.message({ type: 'info', message: 'Not forked', detail: String((e && e.message) || e) }));
+}
+handle('fork-chat', (_e, key) => forkChat(String(key || '')));
 handle('side-open', (_e, key) => openSide(key ? String(key) : null));
 handle('side-set', (_e, key, o) => setSide(String(key || ''), o || {}));
 handle('side-delete', (_e, key) => deleteSide(String(key || ''), 'deleted'));

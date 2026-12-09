@@ -162,6 +162,15 @@ that side chat until you send them. A file dropped on the side panel goes to the
 
 <img src="docs/side-chat-files.png" width="420" alt="A side chat's box with a pasted screenshot and a PDF ready to send, and its own paperclip">
 
+### Fork a chat
+
+Fork in a chat's menu (right-click it, or long-press on the phone) makes a copy of the chat up to its last finished
+reply: a new chat in the list named "<name> (fork)", opened at once, that you carry on separately. It keeps the
+chat's account, model and folder, and the original is never touched. A Claude chat is copied the way the Claude
+app's own fork does (Claude Code then resumes the copy like any chat); Codex copies a GPT chat itself, and the copy
+shows under its fork name in Codex too. A chat that mixes Claude and GPT forks both parts. Unlike a side chat, a
+fork stays until you delete it.
+
 <img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
 
 ### Your own browsers, in any chat

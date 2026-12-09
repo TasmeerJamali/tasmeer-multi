@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts' };
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -583,6 +583,7 @@
     const chatItems = (key) => [
       { id: '0', label: 'Open' },
       { id: '1', label: 'Side chat', sub: [{ id: 'side.30', label: '30 minutes' }, { id: 'side.120', label: '2 hours' }, { id: 'side.1440', label: '1 day' }, { id: 'side.10080', label: '1 week' }] },
+      { id: '1f', label: 'Fork' }, // a copy in the list, carried on separately (Dec 10, 2026)
       { type: 'separator' },
       { id: '2', label: 'Pin to top' }, { id: '3', label: 'Star' }, { id: '4', label: 'Rename...' },
       { id: '5', label: 'Move to folder', sub: [
@@ -771,6 +772,8 @@
     'phone-working': async () => { $('#chats .chat[data-key="claude:desk"]')?.click(); await wait(300); await typeInto('also add the release date', 4); },
     'phone-new': async () => { $('#new').click(); },
     'phone-ask': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
+    // Fork in a chat's menu (Dec 10, 2026): the menu's first level, Fork just after Side chat; a failure is a console error
+    'phone-fork': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); $('#chat-more').click(); await wait(350); const labels = [...document.querySelectorAll('.tm-item .tm-label')].map((x) => x.textContent); if (labels.indexOf('Fork') !== labels.indexOf('Side chat') + 1 || labels.indexOf('Fork') < 1) console.error('PHONE-FORK FAILED: ' + labels.join(' | ')); },
     'phone-menu': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); $('#chat-more').click(); await wait(350); [...document.querySelectorAll('.tm-item')].find((b) => /Move to folder/.test(b.textContent))?.click(); },
     'phone-accounts': async () => { $('#phone-accts').click(); },
     'phone-moved': async () => { $('#chats .chat[data-key="claude:desk"]')?.click(); }, // auto-switch (Dec 6, 2026): the note above the reply

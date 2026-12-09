@@ -20,7 +20,7 @@ const STATES = [ // [state, width, height]
   ['run-think', 1280, 860], ['run-agent', 1280, 860], ['agents', 1280, 860], ['agents-after', 1280, 860], ['agents-quiet', 1280, 860], ['relay', 1280, 860], ['now', 720, 860], ['mixed', 1280, 860], ['mixed-menu', 1280, 860], ['helpers', 1280, 860], ['sent-files', 1280, 860], ['drafts', 1280, 860], ['viewer', 1280, 860], ['browsers', 1280, 860], ['browser-setup', 1280, 860], ['browser-chat', 1280, 860], ['browser-ask', 1280, 860],
 ];
 // the phone (Dec 3, 2026): each phone-* state at three common phone sizes (a small Android, an iPhone, a large Android)
-const PHONE_STATES = ['phone-list', 'phone-chat', 'phone-working', 'phone-new', 'phone-ask', 'phone-menu', 'phone-accounts', 'phone-signin', 'phone-folders', 'phone-settings', 'phone-pair', 'phone-offline', 'phone-inactive', 'phone-sidechat', 'phone-readnow', 'phone-byok', 'phone-moved', 'phone-acctmenu', 'phone-autoswitch', 'phone-resets'];
+const PHONE_STATES = ['phone-list', 'phone-chat', 'phone-working', 'phone-new', 'phone-ask', 'phone-menu', 'phone-accounts', 'phone-signin', 'phone-folders', 'phone-settings', 'phone-pair', 'phone-offline', 'phone-inactive', 'phone-sidechat', 'phone-readnow', 'phone-byok', 'phone-moved', 'phone-acctmenu', 'phone-autoswitch', 'phone-resets', 'phone-fork'];
 for (const s of PHONE_STATES) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 const THEMES = ['dark', 'light'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
