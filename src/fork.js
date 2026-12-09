@@ -26,6 +26,7 @@ async function copyClaude(src, { id, title: name, upTo = null } = {}) {
   const nameLine = JSON.stringify({ type: 'custom-title', customTitle: String(name || title('')), sessionId: id });
   const out = fs.createWriteStream(tmp, { flags: 'wx', encoding: 'utf8' });
   const outError = new Promise((_, reject) => out.on('error', reject));
+  outError.catch(() => {}); // a copy given up while its file still opened errors its writes: already handled below
   const write = (s) => (out.write(s + '\n') ? null : new Promise((resolve) => out.once('drain', resolve)));
   let lines = 0; let reached = !upTo; let held = []; // lines that did not read as JSON: kept only if more lines follow
   const input = size > 0 ? fs.createReadStream(src, { encoding: 'utf8', start: 0, end: size - 1 }) : null;
@@ -53,7 +54,8 @@ async function copyClaude(src, { id, title: name, upTo = null } = {}) {
     return { file, lines };
   } catch (e) {
     if (input) input.destroy();
-    out.destroy();
+    // the half file goes only once its stream has closed: one given up while still opening would come back after
+    await new Promise((resolve) => { if (out.closed) { resolve(); return; } out.once('close', resolve); out.destroy(); });
     await fs.promises.rm(tmp, { force: true }).catch(() => {});
     throw e;
   }

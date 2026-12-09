@@ -63,6 +63,24 @@ test('a line still being written at the end is left out; an unknown point copies
   assert.equal(fs.existsSync(path.join(path.dirname(src2), NEW_ID + '.jsonl')), false);
 });
 
+// CI on Linux, Dec 10, 2026: a copy that stopped early (an unknown point) destroyed its output while the file was still
+// opening, which raised "Cannot call write after a stream was destroyed" with nothing listening, and could leave the
+// half file behind once it opened. Many early stops in a row: none may leave a file or a stray error.
+test('a copy that stops early leaves nothing behind and no stray error', async () => {
+  const stray = []; const onStray = (e) => stray.push(String((e && e.code) || e));
+  process.on('unhandledRejection', onStray); process.on('uncaughtException', onStray);
+  try {
+    for (let i = 0; i < 40; i += 1) {
+      const src = chatFile(LINES); const id = `9f9f9f9f-1111-4222-8333-${String(i).padStart(12, '0')}`;
+      await assert.rejects(fork.copyClaude(src, { id, title: 'T (fork)', upTo: 'nope' }), /not in that chat/);
+      await new Promise((r) => setTimeout(r, 20));
+      assert.deepEqual(fs.readdirSync(path.dirname(src)), [SRC_ID + '.jsonl'], 'nothing left beside the chat');
+    }
+    await new Promise((r) => setTimeout(r, 100));
+    assert.deepEqual(stray, []);
+  } finally { process.off('unhandledRejection', onStray); process.off('uncaughtException', onStray); }
+});
+
 test('it never writes over a chat that is already there, and an id that is not a chat id is refused', async () => {
   const src = chatFile(LINES); const there = path.join(path.dirname(src), NEW_ID + '.jsonl');
   fs.writeFileSync(there, 'keep me');
