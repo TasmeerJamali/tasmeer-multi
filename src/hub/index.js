@@ -26,8 +26,11 @@ const { findProfiles } = require('../browsers/profiles');
 const originals = require('../originals'); // changes go to the chats' own homes
 const sidechat = require('../sidechat'); // side chats: their keep times and how a chat is copied (Dec 3, 2026)
 const fork = require('../fork'); // a chat's copy under a new chat, carried on separately (Dec 10, 2026)
+const dots = require('../dots'); // Dot, OpenAI's agent in ChatGPT: each one a chat here (Dec 11, 2026)
 const { killTreeSync } = require('../kill-tree');
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
+const isDotKey = (k) => typeof k === 'string' && k.startsWith('dot:');
+const envMs = (name, dflt) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : dflt; }; // test runs only
 const mixedOf = (k) => (isMixed(k) ? mixed.get(k.slice(6)) : null);
 
 // Set by the shell (createAppHub): where the data lives, how to reach the person, and what to run.
@@ -86,8 +89,8 @@ let view = null;            // the open chat: { key, engine, id, file, start, en
 
 const send = (ch, d) => { if (host) host.emit(ch, d); };
 const getAcct = (id) => prefs.accounts.find((a) => a.id === id);
-// Accounts are shown by the email their login really uses.
-const label = (a) => (a && (engine.accountEmail(root(), a) || a.name || (a.byok ? byok.labelOf(a.byok, '') : ''))) || '';
+// Accounts are shown by the email their login really uses. A Dot answers as itself (its name).
+const label = (a) => (a && a.engine === 'dot' ? a.name || 'Dot' : (a && (engine.accountEmail(root(), a) || a.name || (a.byok ? byok.labelOf(a.byok, '') : ''))) || '');
 let seenModels = [];
 function refreshModels() { try { seenModels = history.claudeModelsSeen(); } catch { /* ignore */ } }
 every(() => { refreshModels(); pushAccounts(); }, 10 * 60 * 1000);
@@ -95,6 +98,7 @@ const accountsOut = () => prefs.accounts.map((a) => ({ ...a, email: engine.accou
   resets: (prefs.resets || {})[a.id] || null })); // { count (held), usable (this minute), soonest, at }: the account row's "3 resets" (Dec 8, 2026)
 function chatPrefs(key, eng) {
   if (key === 'new') return prefs.draft;
+  if (eng === 'dot' || isDotKey(key)) return { accountId: '', mode: 'full', model: '', effort: '', browsers: false, dot: true }; // the Dot answers itself: nothing to pick
   const p = prefs.chat[key] || {};
   if (isMixed(key)) { // any Claude or Codex account answers a mixed chat
     let a = getAcct(p.accountId);
@@ -124,7 +128,7 @@ function pushSessions() {
   const out = sessions.filter((s) => !isSideKey(s.key)).map((s) => { // side chats show beside their chat, never in the list
     const recent = Date.now() - (s.mtime || s.updated) < 40000; // the file was written lately (cheap check first)
     // Gemini: Antigravity says itself whether a chat is running. Others: a real message in the last 40 s.
-    const active = runs.has(s.key) || (s.engine === 'mixed' ? false : s.engine === 'antigravity' ? !!s.agyRunning : (recent && Date.now() - history.lastTalk(s.engine, s.file, s.mtime || s.updated) < 40000));
+    const active = runs.has(s.key) || (s.engine === 'mixed' || s.engine === 'dot' ? false : s.engine === 'antigravity' ? !!s.agyRunning : (recent && Date.now() - history.lastTalk(s.engine, s.file, s.mtime || s.updated) < 40000));
     if (active) nowActive.add(s.key);
     const asking = !!(runs.get(s.key) && runs.get(s.key).live && runs.get(s.key).live.ask); // waiting for your answer
     return { key: s.key, engine: s.engine, title: s.title, cwd: s.cwd, updated: s.updated, running: runs.has(s.key), active, asking, done: !!prefs.unread[s.key], archivedFile: !!s.archivedFile, archived: !!s.archived, starred: !!s.starred, record: !!s.record, agents: P.agentsOf(s.key), ...(s.engines ? { engines: s.engines } : {}) };
@@ -224,15 +228,171 @@ async function checkOriginPending() {
 function refreshSessions() {
   let base = [];
   try { base = history.list(); } catch (e) { console.error('list failed', e); }
-  sessions = withMixed([...base, ...agySessions]);
+  sessions = withMixed([...base, ...agySessions, ...dotSessions]);
   checkOriginPending().catch(() => {});
   if (keepListOrder()) pushOrg();
   pushSessions();
   if (!agyBusy && agy.installed()) {
     agyBusy = true;
-    agy.list().then((l) => { if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = withMixed([...base, ...agySessions]); agyReady = true; if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
+    agy.list().then((l) => { if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = withMixed([...base, ...agySessions, ...dotSessions]); agyReady = true; if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
   }
 }
+// ---------- Dot (Dec 11, 2026) ----------
+// Tasmeer: "i already have dot on my plan, can we access then from here? if yes then please make sure end to end".
+// Each Codex account signed in with ChatGPT shows its Dots (OpenAI's agent in ChatGPT) as chats, "dot:<id>", under
+// "Dot". Asked with that account's own sign-in (src/dots.js) once a minute: one list, and one call for every room's
+// newest message. Opening one reads its room; sending posts to it, and the Dot's messages after it are its answer.
+let dotSessions = []; let dotBusy = false; let dotAt = 0;
+const DOT_LIST_MS = () => envMs('TM_DOT_LIST_MS', 60000);
+const dotHome = (s) => { const a = getAcct(s.acctId); return a ? engine.accountDir(root(), a) : null; };
+const dotClient = (s) => { const h = dotHome(s); return h && dots.authOf(h) ? dots.client(h) : null; };
+async function refreshDots(force) {
+  if (dotBusy || (!force && Date.now() - dotAt < DOT_LIST_MS())) return;
+  dotBusy = true; dotAt = Date.now();
+  try {
+    const out = []; const seen = new Set();
+    for (const a of prefs.accounts.filter((x) => x.engine === 'codex' && !x.byok && engine.isSignedIn(root(), x))) {
+      const home = engine.accountDir(root(), a);
+      if (!dots.authOf(home)) continue; // an API-key login has no Dots
+      const c = dots.client(home); let list; let rooms;
+      try { [list, rooms] = await Promise.all([c.list(), c.rooms()]); }
+      catch (e) { // a passing failure keeps this account's Dots in the list as they were
+        if (e.code !== 'network') usageLog(`Dot list for ${label(a)}: ${e.message}`);
+        for (const s of dotSessions) if (s.acctId === a.id && !seen.has(s.id)) { seen.add(s.id); out.push(s); }
+        continue;
+      }
+      for (const d of list) {
+        if (seen.has(d.id)) continue; seen.add(d.id); // one ChatGPT account signed in twice: its Dots once
+        const r = rooms.get(d.id) || {};
+        const updated = r.latestAt || d.created || 0;
+        out.push({ key: 'dot:' + d.id, engine: 'dot', id: d.id, acctId: a.id, title: d.name, cwd: 'Dot', updated, mtime: updated, dot: { ...d, roomId: d.roomId || r.roomId || '' }, latest: r });
+      }
+    }
+    noteDotNews(out);
+    const was = dotSessions.map((s) => s.key + s.updated + s.title).join('|');
+    dotSessions = out;
+    if (out.map((s) => s.key + s.updated + s.title).join('|') !== was) refreshSessions();
+  } finally { dotBusy = false; }
+}
+// A Dot message that came while you were elsewhere: its chat is marked, and you are told once. What was there when the
+// app first saw a Dot is not news (marked only when ChatGPT says you have not read it); one you read in ChatGPT is not.
+function noteDotNews(list) {
+  if (!prefs.dotSeen) prefs.dotSeen = {};
+  if (!prefs.unread) prefs.unread = {};
+  let changed = false;
+  for (const s of list) {
+    const r = s.latest || {}; if (!r.latestId || prefs.dotSeen[s.key] === r.latestId) continue;
+    const first = !prefs.dotSeen[s.key];
+    prefs.dotSeen[s.key] = r.latestId; changed = true;
+    if (!r.fromDot || r.latestAt <= r.readAt || runs.has(s.key)) continue; // yours, read already, or a run says it itself
+    if (host.isLooking() && view && view.key === s.key) continue;
+    prefs.unread[s.key] = Date.now();
+    if (!first) host.notify({ title: prefs.meta[s.key]?.title || s.title, body: r.preview || 'A new message.', onClick: () => showChat(s.key) });
+  }
+  if (changed) { savePrefs(); pushSessions(); }
+}
+// A Dot's chat, opened: its room's newest page; older ones on "more"; anything new followed while it is open.
+const DOT_FOLLOW_MS = () => envMs('TM_DOT_FOLLOW_MS', 10000);
+function openDot(s) {
+  const key = s.key; const title = () => prefs.meta[key]?.title || s.title;
+  const v = { key, engine: 'dot', id: s.id, acctId: s.acctId, room: '', who: null, lastId: '', more: null, busy: true, nextAt: 0, readTo: 0 };
+  view = v;
+  pushPrefsFor(key, 'dot'); pushLive(key); pushQueue(key);
+  const c = dotClient(s);
+  if (!c) { v.busy = false; send('view', { key, engine: 'dot', cwd: s.cwd, title: title(), items: [], more: false, error: dots.WORDS.signin }); return; }
+  c.open(s.dot).then((o) => {
+    if (view !== v) return;
+    Object.assign(v, { room: o.room, who: o.who, lastId: o.lastId, more: o.more, busy: false, nextAt: Date.now() + DOT_FOLLOW_MS() });
+    send('view', { key, engine: 'dot', cwd: s.cwd, title: title(), items: o.items, more: !!o.more });
+    if (o.lastId) { if (!prefs.dotSeen) prefs.dotSeen = {}; prefs.dotSeen[key] = o.lastId; savePrefs(); }
+    dotRead(v, c, o.lastAt, o.readAt);
+  }, (e) => { if (view !== v) return; v.busy = false; send('view', { key, engine: 'dot', cwd: s.cwd, title: title(), items: [], more: false, error: e.message }); });
+}
+function followDot(v) {
+  if (v.busy || !v.room || Date.now() < v.nextAt) return;
+  const s = sessions.find((x) => x.key === v.key); const c = s && dotClient(s); if (!c) return;
+  v.busy = true;
+  c.after(v.room, v.lastId).then((msgs) => {
+    if (view !== v || !msgs.length) return;
+    v.lastId = msgs[msgs.length - 1].id;
+    const items = dots.itemsOf(msgs, v.who);
+    if (items.length) send('append', { key: v.key, items });
+    if (!prefs.dotSeen) prefs.dotSeen = {};
+    prefs.dotSeen[v.key] = v.lastId; savePrefs();
+    dotRead(v, c, Date.parse(msgs[msgs.length - 1].created_at) || 0, 0);
+  }, () => { /* a passing failure: the next look tries again */ }).finally(() => { v.busy = false; v.nextAt = Date.now() + (runs.has(v.key) ? Math.min(2500, DOT_FOLLOW_MS()) : DOT_FOLLOW_MS()); });
+}
+// Read while you look at it, in ChatGPT too (as Codex marks a Dot's room read when you look at it).
+function dotRead(v, c, lastAt, readAt) {
+  if (!host.isLooking() || !lastAt || lastAt <= readAt || lastAt <= v.readTo) return;
+  v.readTo = lastAt;
+  c.markRead(v.room, lastAt).catch(() => {});
+}
+function moreDot(v) {
+  if (!v.more || v.paging || !v.room) return;
+  const s = sessions.find((x) => x.key === v.key); const c = s && dotClient(s); if (!c) return;
+  v.paging = true;
+  c.older(v.room, v.more, v.who).then((r) => { if (view !== v) return; v.more = r.more; send('prepend', { key: v.key, items: r.items, more: !!r.more }); }, () => {}).finally(() => { v.paging = false; });
+}
+// Every message of a Dot's chat, oldest first (export, another chat reading it): its newest pages, up to `pages`.
+async function dotItems(s, pages = 25) {
+  const c = dotClient(s); if (!c) throw new Error(dots.WORDS.signin);
+  const o = await c.open(s.dot); let items = o.items; let more = o.more;
+  for (let i = 1; i < pages && more; i += 1) { const r = await c.older(o.room, more, o.who); items = [...r.items, ...items]; more = r.more; }
+  return items;
+}
+// A message to a Dot, from you or another chat: a run that waits for its answer. A newer message while it waits
+// takes over the wait (the Dot reads them all). A Dot cannot open files from this PC.
+function dotSend(key, text, files) {
+  const s = sessions.find((x) => x.key === key); if (!s) return 'refused';
+  if (Array.isArray(files) && files.length) { host.message({ type: 'info', message: 'A Dot cannot open files from this PC.', detail: 'Send it words only. To give it a file, share the file with it in ChatGPT.' }); return 'refused'; }
+  const prompt = String(text || '').trim(); if (!prompt) return;
+  const was = runs.get(key);
+  if (was && was.dot && !was.done) { was.replaced = true; was.handle.stop(); }
+  const st = startDotRun(key, s, prompt);
+  return st.error ? 'refused' : 'sent';
+}
+function startDotRun(key, s, prompt, opts = {}) {
+  const acct = { id: 'dot:' + s.acctId, engine: 'dot', name: prefs.meta[key]?.title || s.title };
+  const live = { user: prompt, text: '', thinking: '', phase: 'waiting', prep: '', account: label(acct), engine: 'dot', error: null, suggest: null, startedAt: Date.now(), step: null, running: [], sub: null, steps: 0, subSteps: 0, said: [], from: opts.from ? { key: opts.from.key, title: opts.from.title } : null, moved: null };
+  const entry = { live, handle: null, key, acct, p: {}, cwd: '', from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: [], dot: true };
+  const c = dotClient(s);
+  if (!c) { live.error = dots.WORDS.signin; runs.set(key, entry); pushLive(key); runs.delete(key); return { error: live.error }; }
+  let inner = null;
+  entry.handle = { stop: () => { if (inner) inner.stop(); else onDotEvent(entry, { kind: 'done', error: 'Stopped.' }); }, alive: () => !entry.done };
+  runs.set(key, entry); pushLive(key); pushSessions();
+  const known = view && view.key === key && view.room && view.who ? Promise.resolve({ room: view.room, who: view.who }) : c.open(s.dot);
+  known.then((o) => {
+    if (entry.done) return;
+    inner = dots.run({ client: c, room: o.room, who: o.who, prompt, pollMs: envMs('TM_DOT_POLL_MS', 2500), quietMs: envMs('TM_DOT_QUIET_MS', 8000), waitMs: envMs('TM_DOT_WAIT_MS', 5 * 60000) }, (ev) => onDotEvent(entry, ev));
+  }, (e) => onDotEvent(entry, { kind: 'done', error: e.message }));
+  return { entry };
+}
+function onDotEvent(entry, ev) {
+  if (entry.done) return;
+  const key = entry.key; const v = view && view.key === key ? view : null;
+  if (ev.kind === 'sent') { if (v) v.nextAt = 0; return; } // the open chat shows it at once
+  if (ev.kind === 'text') { // the answer so far; this run tells you of it, so the list's own check does not again
+    entry.reply = entry.reply ? entry.reply + '\n\n' + ev.text : String(ev.text || '');
+    if (ev.id) { if (!prefs.dotSeen) prefs.dotSeen = {}; prefs.dotSeen[key] = ev.id; savePrefs(); }
+    if (v) v.nextAt = 0; return;
+  }
+  if (ev.kind !== 'done') return;
+  if (v) v.nextAt = 0;
+  if (!ev.error && !entry.reply) { endDotQuietly(entry); return; } // no answer yet: it shows when it comes
+  if (entry.replaced && ev.error === 'Stopped.') { endDotQuietly(entry); return; } // a newer message waits now
+  finishRun(entry, ev);
+  dotAt = 0; // the list's time and newest message, now
+}
+function endDotQuietly(entry) {
+  entry.done = true;
+  if (runs.get(entry.key) === entry) runs.delete(entry.key);
+  lastRunEnd.set(entry.key, Date.now());
+  send('live', { key: entry.key, live: null }); pushSessions(); restartIfIdle();
+  if (entry.from && entry.reportBack && !entry.replaced) entry.reply = `(${entry.acct.name} has not answered yet. A Dot answers when it decides to; its answer will show in its chat.)`;
+  if (!entry.replaced) afterRun(entry, {});
+}
+every(() => { refreshDots().catch((e) => usageLog('Dot list FAILED: ' + (e && e.stack || e))); }, Math.min(5000, DOT_LIST_MS()));
 function pushPrefsFor(key, eng) { send('chat-prefs', { key, ...chatPrefs(key, eng) }); }
 function pushLive(key) { const r = runs.get(key); send('live', { key, live: r ? r.live : null }); }
 // Streamed words and thinking change many times a second: they reach the window at most every 80 ms.
@@ -265,6 +425,7 @@ function openChat(key) {
   }
   const s = sessions.find((x) => x.key === key);
   if (!s) return;
+  if (s.engine === 'dot') { openDot(s); return; }
   if (s.engine === 'antigravity') {
     view = { key, engine: s.engine, id: s.id, file: s.file, count: 0 };
     pushPrefsFor(key, s.engine); pushLive(key); pushQueue(key);
@@ -284,6 +445,7 @@ function openChat(key) {
 // Follow the open file: anything written by this app, Orca, a terminal or the desktop app shows up here.
 let agyFollow = false;
 every(() => {
+  if (view && view.engine === 'dot') { followDot(view); return; }
   if (view && view.engine === 'antigravity' && view.file && !agyFollow) {
     const v = view; let mt = 0; try { mt = fs.statSync(v.file).mtimeMs; try { mt = Math.max(mt, fs.statSync(v.file + '-wal').mtimeMs); } catch { /* no wal */ } } catch { return; }
     if (v.mtime === mt) return;
@@ -429,7 +591,7 @@ handle('refresh-usage', () => refreshUsage(true));
 handle('init', () => {
   lastPushed = '';
   if (!commands.length) { try { commands = JSON.parse(fs.readFileSync(commandsFile(), 'utf8')); } catch { /* first run */ } }
-  if (!global.__probed) { global.__probed = true; setTimeout(() => refreshUsage(true), 4000); setInterval(() => refreshUsage(), 3 * 60 * 1000); setInterval(() => refreshGemini(), 30 * 1000); setInterval(() => refreshCodex(), 60 * 1000); refreshCommands(); setInterval(refreshCommands, 30 * 60 * 1000); scheduleResetCheck(); } refreshModels(); pushAccounts(); pushOrg(); refreshSessions(); pushSides(true); send('collapsed', prefs.collapsed); if (updateReady) send('update', { ready: true, waiting: restartWhenIdle }); return true; });
+  if (!global.__probed) { global.__probed = true; setTimeout(() => refreshUsage(true), 4000); setInterval(() => refreshUsage(), 3 * 60 * 1000); setInterval(() => refreshGemini(), 30 * 1000); setInterval(() => refreshCodex(), 60 * 1000); refreshCommands(); setInterval(refreshCommands, 30 * 60 * 1000); scheduleResetCheck(); } refreshModels(); pushAccounts(); pushOrg(); refreshSessions(); refreshDots(true).catch(() => {}); pushSides(true); send('collapsed', prefs.collapsed); if (updateReady) send('update', { ready: true, waiting: restartWhenIdle }); return true; });
 let firstOpen = true;
 handle('open', (_e, key) => {
   // after an update restart, the window's first "New chat" becomes the chat you were in
@@ -448,6 +610,7 @@ handle('agent-liveness', (_e, key, ids) => {
 });
 handle('mark-all-read', () => { prefs.unread = {}; savePrefs(); pushSessions(); });
 handle('more', () => {
+  if (view && view.engine === 'dot') { moreDot(view); return; }
   if (!view || !view.file || view.start <= 0 || view.engine === 'antigravity') return;
   const r = history.readBefore(view.engine, view.file, view.start);
   view.start = r.start;
@@ -598,17 +761,17 @@ handle('chat-menu', (_e, key) => {
     { type: 'separator' },
     { label: 'Export as Markdown...', click: () => exportChat(key) },
     { label: 'Copy chat id', copy: s.id },
-    ...(host.caps.files ? [ // Explorer actions: only where the files are on the screen's own machine
+    ...(s.engine === 'dot' ? [] : host.caps.files ? [ // Explorer actions: only where the files are on the screen's own machine
       { label: 'Show history file', click: () => host.reveal(s.file) },
       { label: 'Open folder it runs in', enabled: !!s.cwd && fs.existsSync(s.cwd), click: () => host.openPath(s.cwd) },
     ] : []),
-    { type: 'separator' },
-    { label: 'Delete permanently...', click: () => deleteChat(key) },
+    ...(s.engine === 'dot' ? [] : [{ type: 'separator' }, { label: 'Delete permanently...', click: () => deleteChat(key) }]), // a Dot's messages live in ChatGPT
   ]);
 });
 // Deletes the chat's history file (and its side folder) from this PC. Asks first, every time.
 async function deleteChat(key) {
   const s = sessions.find((x) => x.key === key); if (!s) return;
+  if (s.engine === 'dot') return; // nothing of it is on this PC: its messages live in ChatGPT
   if (s.engine === 'mixed') return deleteMixed(s);
   const name = prefs.meta[key]?.title || s.title;
   if (runs.has(key)) { host.message({ type: 'info', message: 'This chat is running right now.', detail: 'Stop it first, then delete it.' }); return; }
@@ -667,8 +830,10 @@ async function exportChat(key) {
   const s = sessions.find((x) => x.key === key); if (!s) return;
   const name = prefs.meta[key]?.title || s.title;
   const safe = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 80).trim() || 'chat';
-  const items = s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : await history.readAll(s.engine, s.file);
-  const lines = [`# ${name}`, '', `${s.engine === 'codex' ? 'Codex' : 'Claude Code'} chat in ${s.cwd}`, ''];
+  let items;
+  try { items = s.engine === 'dot' ? await dotItems(s) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : await history.readAll(s.engine, s.file); }
+  catch (e) { host.message({ type: 'error', message: 'Could not export it.', detail: e.message }); return; }
+  const lines = [`# ${name}`, '', s.engine === 'dot' ? `Chat with ${name}, a Dot in ChatGPT` : `${s.engine === 'codex' ? 'Codex' : 'Claude Code'} chat in ${s.cwd}`, ''];
   for (const it of items) {
     if (it.role === 'user') lines.push('## You', '', it.text, '');
     else if (it.role === 'assistant') lines.push(it.text, '');
@@ -690,7 +855,7 @@ handle('pick-folder', async () => {
   const picked = await host.pickFolder(prefs.draft.cwd);
   if (picked) { prefs.draft.cwd = picked; savePrefs(); if (view?.key === 'new') openChat('new'); }
 });
-handle('reveal', (_e, key) => { const s = sessions.find((x) => x.key === key); if (s) host.reveal((s.parts && s.parts[0] && s.parts[0].file) || s.file); });
+handle('reveal', (_e, key) => { const s = sessions.find((x) => x.key === key); if (s && s.engine !== 'dot') host.reveal((s.parts && s.parts[0] && s.parts[0].file) || s.file); });
 
 // ---------- side chats (Dec 3, 2026) ----------
 // A temporary copy of the open chat, shown beside it, that you talk to while the chat keeps working, deleted when
@@ -963,6 +1128,7 @@ function promptOf(text, files) { // your words, plus the paths of anything you a
   return prompt;
 }
 handle('send', (_e, key, text, files) => {
+  if (isDotKey(key)) return dotSend(key, text, files); // a Dot: it goes at once, every time
   const prompt = promptOf(text, files);
   if (!prompt) return;
   if (key === 'new' && !runs.has('new')) { const mk = newMixedChat(prompt); if (mk) { startRun(mk, prompt, { fromDraft: true }); openChat(mk); send('select', mk); return 'sent'; } }
@@ -1019,6 +1185,7 @@ function sayNow(key, entry, prompt) {
   return 'stopping';
 }
 handle('send-now', (_e, key, text, files) => {
+  if (isDotKey(key)) return dotSend(key, text, files);
   const prompt = promptOf(text, files); if (!prompt) return;
   const r = runs.get(key);
   if (!r) { if (queueOf(key).length) { const q = enqueue(key, { prompt, by: 'you', hop: 0 }); return q.error ? 'refused' : 'queued'; } startRun(key, prompt, { force: true }); return 'sent'; }
@@ -1143,7 +1310,7 @@ function startRun(key, prompt, opts = {}) {
   if (key === 'new') p = { ...prefs.draft };
   else if (fresh) p = { ...(opts.newChat || {}) };
   else if (isMixed(key)) { mx = mixedOf(key); if (!mx) return { error: 'That chat is not in the list any more.' }; p = chatPrefs(key, 'mixed'); }
-  else { s = sessions.find((x) => x.key === key); if (!s) return { error: 'That chat is not in the list any more.' }; p = chatPrefs(key, s.engine); }
+  else { s = sessions.find((x) => x.key === key); if (!s) return { error: 'That chat is not in the list any more.' }; if (s.engine === 'dot') return startDotRun(key, s, prompt, opts); p = chatPrefs(key, s.engine); }
   let acct = getAcct(p.accountId); if (!acct) return { error: 'No account is set for this chat.' };
   // Near a limit (Dec 6, 2026): the chat moves to the account of its kind with the most room before this message goes.
   // Not while the chat's live process can take the message (its agents still work between turns): it goes into that run
@@ -1453,14 +1620,14 @@ function finishRun(entry, ev) {
     send('live', { key, live: { ...live, user: null, text: '', thinking: '', running: [], done: true } });
   } else send('live', { key, live: null });
   refreshSessions();
-  if (!live.error && prefs.readAloud) readLastReply(key);
+  if (!live.error && prefs.readAloud) { if (entry.dot) voice.speak(entry.reply); else readLastReply(key); } // a Dot's answer is the run's own words
   const looking = host.isLooking() && (view?.key === key || sideView?.key === key); // a side chat is read in its panel
   // "done" mark: only for a run started here (by you or by another chat), and only if you were not looking at it
   if (!looking) { if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); pushSessions(); }
   if (acct.engine === 'claude') setTimeout(() => engine.probeUsage(root(), acct).then((u) => { if (u && u.windows) { setUsage(acct.id, u); usageLog(label(acct) + ' after a reply: ' + u.windows.map((w) => w.label + ' ' + w.used + '%').join('; ')); } }), 1500);
   if (!looking) {
     const title = titleFor(key);
-    host.notify({ title, body: live.error ? `${label(acct)}: ${live.error.slice(0, 120)}` : entry.from ? `${label(acct)} finished what "${entry.from.title}" asked.` : `${label(acct)} finished.`, onClick: () => showChat(entry.key) });
+    host.notify({ title, body: live.error ? `${label(acct)}: ${live.error.slice(0, 120)}` : entry.dot ? String(entry.reply).replace(/\s+/g, ' ').trim().slice(0, 140) : entry.from ? `${label(acct)} finished what "${entry.from.title}" asked.` : `${label(acct)} finished.`, onClick: () => showChat(entry.key) });
   }
   afterRun(entry, ev);
 }
@@ -1521,7 +1688,7 @@ const bridge = { port: 0 };
 const runTokens = new Map(); // a run's key -> its entry
 const MAX_HOPS = 6;          // chats messaging each other in a row before it is treated as a loop
 const relays = [];           // when chat-to-chat messages went out (at most 40 in 10 minutes)
-const ENGINE_LABEL = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', mixed: 'Claude and GPT (mixed)' };
+const ENGINE_LABEL = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', mixed: 'Claude and GPT (mixed)', dot: 'Dot (ChatGPT)' };
 function startBridge() {
   try { // keys of runs from before a restart are dead: remove their files
     const d = path.join(root(), 'runs');
@@ -1565,7 +1732,7 @@ const clipText = (t, n) => { t = String(t || '').trim(); return t.length > n ? t
 const usDate = (ms) => (ms ? new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'unknown');
 const lastRunEnd = new Map(); // chat key -> when a run of ours there ended (its own last writes are not "someone else")
 function busyElsewhere(s) { // written to lately by something other than this app (the Claude app, a terminal, Antigravity)
-  if (!s || runs.has(s.key) || s.engine === 'mixed') return false;
+  if (!s || runs.has(s.key) || s.engine === 'mixed' || s.engine === 'dot') return false;
   if (s.engine === 'antigravity') return !!s.agyRunning;
   let mt = s.mtime || s.updated; try { mt = fs.statSync(s.file).mtimeMs; } catch { /* gone */ }
   const ours = lastRunEnd.get(s.key); if (ours && mt <= ours + 5000) return false;
@@ -1602,7 +1769,7 @@ function listChatsText(entry, args) {
 async function readChatText(args) {
   const r = resolveChat(args.chat); if (r.error) throw new Error(r.error);
   const s = r.s; const n = Math.max(1, Math.min(60, Number(args.last) || 12));
-  const items = s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : history.readBefore(s.engine, s.file).items;
+  const items = s.engine === 'dot' ? await dotItems(s, 3) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : history.readBefore(s.engine, s.file).items;
   const blocks = []; let steps = [];
   const flush = () => { if (steps.length) { blocks.push({ text: `[${steps.length} step${steps.length === 1 ? '' : 's'}: ${[...new Set(steps)].slice(0, 8).join(', ')}]` }); steps = []; } };
   for (const it of items) {

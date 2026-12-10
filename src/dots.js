@@ -173,7 +173,7 @@ function client(home) {
 // One message to a Dot, and its answer. The message goes at once; the Dot's messages after it are the answer. A Dot
 // answers when it decides to, in one message or several, or not at all: this ends after it has been quiet for
 // `quietMs` since its last message, or stops waiting after `waitMs` with nothing (its answer still shows when it comes).
-// Events: { kind: 'sent', id }, { kind: 'text', text } for each Dot message, { kind: 'done', error?, noReply? }.
+// Events: { kind: 'sent', id }, { kind: 'text', text, id } for each Dot message, { kind: 'done', error?, noReply? }.
 function run({ client: c, room, who, prompt, pollMs = 2500, quietMs = 8000, waitMs = 5 * 60 * 1000 }, on) {
   let ended = false; let timer = null;
   const end = (ev) => { if (ended) return; ended = true; clearTimeout(timer); on({ kind: 'done', ...ev }); };
@@ -189,7 +189,7 @@ function run({ client: c, room, who, prompt, pollMs = 2500, quietMs = 8000, wait
         const msgs = await c.after(room, last); fails = 0;
         if (ended) return;
         if (msgs.length) last = msgs[msgs.length - 1].id;
-        for (const it of itemsOf(msgs, who)) if (it.role === 'assistant') { heard = Date.now(); on({ kind: 'text', text: it.text }); }
+        for (const it of itemsOf(msgs, who)) if (it.role === 'assistant') { heard = Date.now(); on({ kind: 'text', text: it.text, id: it.id }); }
       } catch (e) { fails += 1; if (fails >= 5 || e.code === 'unavailable' || e.code === 'signin') { end({ error: e.message, code: e.code }); return; } }
       if (heard && Date.now() - heard >= quietMs) return end({});
       if (!heard && Date.now() - t0 >= waitMs) return end({ noReply: true });
