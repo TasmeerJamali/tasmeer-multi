@@ -171,6 +171,19 @@ app's own fork does (Claude Code then resumes the copy like any chat); Codex cop
 shows under its fork name in Codex too. A chat that mixes Claude and GPT forks both parts. Unlike a side chat, a
 fork stays until you delete it.
 
+### Dot (ChatGPT)
+
+A Dot is OpenAI's own agent in ChatGPT: it writes to you by itself (a check-in, a reminder) and answers when you
+write. Each Dot of a Codex account signed in with ChatGPT shows in the list as a chat, with a round mark, named as in
+ChatGPT. Open it to read its messages; new ones show while it is open. A message you send goes at once, and the chat
+shows "Waiting for <name>" until the Dot has answered and gone quiet (it may answer in several messages, later, or
+not at all; its answer always shows when it comes). A message it sends by itself marks its chat and tells you, once;
+one you already read in ChatGPT does not, and one you read here is read in ChatGPT too. Its chat has nothing to pick
+(the Dot answers as itself) and takes no files (it cannot open files on your PC). Other chats can read it and write
+to it like any chat. Its messages live in ChatGPT, so there is no history file and no delete here.
+
+![A Dot's chat: its check-ins and answers, each with its own time, a message just sent, and "Waiting for TAS"](docs/dot.png)
+
 <img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
 
 ### Your own browsers, in any chat
@@ -279,9 +292,11 @@ there (your browser handles the password, the app never sees it).
 
 ## Privacy
 
-Everything stays on your PC. The app reads your local history files and talks only to the CLIs it
-starts, to Antigravity's local service, and to its own browser extension in the browsers you plug in (on
-127.0.0.1). It sends nothing anywhere itself; the CLIs talk to their vendors as they always do.
+Everything stays on your PC. The app reads your local history files and talks to the CLIs it starts, to
+Antigravity's local service, and to its own browser extension in the browsers you plug in (on 127.0.0.1); the
+CLIs talk to their vendors as they always do. The app itself talks to two services, each with the sign-in your
+own login already has, read when needed and never shown, copied or saved: Anthropic, to read and use a Claude
+account's limit resets, and ChatGPT (chatgpt.com), for your Dots: to list them, read their messages and send yours.
 
 ## Before you rely on it
 
@@ -292,7 +307,8 @@ starts, to Antigravity's local service, and to its own browser extension in the 
 - **Helpers:** a helper works in the chat's folder with the chat's permissions, so in a Full access chat
   it has full access too. At most three run at once.
 - **Fragile by nature:** it relies on file formats and local interfaces of Claude Code, Codex and
-  Antigravity that are not public contracts. An update to any of them can break a part of this app.
+  Antigravity that are not public contracts. An update to any of them can break a part of this app. Dot chats
+  use the ChatGPT calls Codex's own Dot view makes, which are not a public API either.
 - **Terms:** using several accounts is your responsibility; check each provider's terms.
 
 ## Developing

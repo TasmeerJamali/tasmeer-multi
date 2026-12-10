@@ -19,10 +19,11 @@ const FAKE = path.join(__dirname, 'fixtures', 'fake-claude.cjs');
 const HOOK = path.join(__dirname, 'helpers', 'desktop-host-hook.cjs').replace(/\\/g, '/');
 
 // runs the app with these page steps (one every 2.5 s) and returns everything it printed
-async function runApp(steps, extraEnv = {}) {
+async function runApp(steps, extraEnv = {}, setup = null) { // setup(home): files the made-up home starts with
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-smoke-'));
   const home = path.join(tmp, 'home'); const data = path.join(tmp, 'data');
   for (const d of [home, data, path.join(home, 'AppData', 'Roaming'), path.join(home, 'AppData', 'Local')]) fs.mkdirSync(d, { recursive: true });
+  if (setup) setup(home);
   const env = {
     ...process.env, CLAUDE_MULTI_DATA: data, HOME: home, USERPROFILE: home,
     APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
@@ -158,4 +159,41 @@ test('Fork in the chat menu, in the real app: a copy named "(fork)" joins the li
     assert.deepEqual(run.lines.filter((l) => l.startsWith('MENU-MISS')), []);
     assert.deepEqual(run.lines.filter((l) => l.startsWith('RENDERER-ERROR')), []);
   } finally { await run.cleanup(); }
+});
+
+// Dec 11, 2026 (Tasmeer: "i already have dot on my plan, can we access then from here? if yes then please make sure end to
+// end"): a Dot in the real app. The made-up home's Codex account has a made-up ChatGPT sign-in, and a stand-in of
+// ChatGPT's Dot service runs here (test/fixtures/fake-dots.cjs): the Dot is listed, opens with its messages and its own
+// message box, and a message to it goes and its answer shows.
+test('a Dot in the real app: listed, opened with its own message box, a message goes and its answer shows', { skip: !process.env.TM_E2E && 'set TM_E2E=1 (starts the real app)', timeout: 90000 }, async () => {
+  const { createFakeDots, ROOM, DOT_USER } = require('./fixtures/fake-dots.cjs');
+  const fake = createFakeDots(); const base = await fake.listen();
+  fake.state.msg(ROOM, DOT_USER, 'Good morning. Two things today.');
+  fake.state.reply = () => [{ text: 'Sure. Your day: gym at 9.', delayMs: 300 }];
+  const KEY = 'dot:dot_personal_1';
+  // (no "||" in a step: the steps reach the app joined by it)
+  const look = "({ msgs: [...document.querySelectorAll('#log .msg')].map((m) => (m.classList.contains('user') ? 'you: ' : 'dot: ') + m.textContent.trim().slice(0, 40)), who: document.querySelector('#dot-who').hidden ? null : document.querySelector('#dot-who').textContent, ph: document.querySelector('#input').placeholder, picks: ['.acct-pick', '.joined', '#attach-btn'].filter((q) => getComputedStyle(document.querySelector(q)).display !== 'none') })";
+  const steps = [
+    "new Promise((r) => setTimeout(() => r([...document.querySelectorAll('#chats .chat')].map((c) => c.dataset.key).filter((k) => k.startsWith('dot:'))), 1500))",
+    `window.multi.open('${KEY}').then(() => 'open')`,
+    `new Promise((r) => setTimeout(() => r(${look}), 1500))`,
+    `window.multi.send('${KEY}', 'Plan my day').then((x) => 'send: ' + x)`,
+    `new Promise((r) => setTimeout(() => r(${look}), 2000))`,
+  ];
+  const run = await runApp(steps, { TM_DOTS_API_BASE: base, TM_DOT_POLL_MS: '200', TM_DOT_QUIET_MS: '600', TM_DOT_FOLLOW_MS: '300' }, (home) => {
+    fs.mkdirSync(path.join(home, '.codex'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.codex', 'auth.json'), JSON.stringify({ OPENAI_API_KEY: null, tokens: { id_token: 'x.e30.y', access_token: 'tok-good', refresh_token: 'r', account_id: 'acct-1' } }));
+  });
+  try {
+    assert.equal(run.how, 'done', 'every step ran\n' + run.out.slice(-2000));
+    assert.deepEqual(JSON.parse(run.step(0)), [KEY, 'dot:dot_shared_2'], 'the Dots are in the list');
+    const opened = JSON.parse(run.step(2));
+    assert.deepEqual(opened.msgs.map((m) => m.slice(0, 18)), ['dot: Good morning.'], run.step(2));
+    assert.match(opened.who, /TAS/); assert.equal(opened.ph, 'Message TAS'); assert.deepEqual(opened.picks, [], 'no account, model or file controls');
+    assert.equal(JSON.parse(run.step(3)), 'send: sent');
+    const after = JSON.parse(run.step(4));
+    assert.deepEqual(after.msgs.map((m) => m.slice(0, 18)), ['dot: Good morning.', 'you: Plan my day', 'dot: Sure. Your da'], run.step(4));
+    assert.deepEqual(fake.state.requests.filter((q) => q.method === 'POST' && q.path.endsWith('/messages')).map((q) => q.body.content.text), ['Plan my day']);
+    assert.deepEqual(run.lines.filter((l) => l.startsWith('RENDERER-ERROR')), []);
+  } finally { await run.cleanup(); await fake.close(); }
 });

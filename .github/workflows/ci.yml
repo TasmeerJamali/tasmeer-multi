@@ -53,6 +53,8 @@ jobs:
           test/hub-resets.test.cjs
           test/fork.test.cjs
           test/hub-fork.test.cjs
+          test/dots.test.cjs
+          test/hub-dots.test.cjs
   # the one-line install, from the checkout, in a fresh Ubuntu container on both processors: no systemd, no
   # Tailscale (CI has neither); then the server must answer on 127.0.0.1
   install:
