@@ -18,13 +18,13 @@ function createFakeDots(opts = {}) {
   const state = {
     token: opts.token || 'tok-good', account: opts.account || 'acct-1',
     dots: [
-      { id: 'dot_personal_1', display_name: 'TAS', is_primary: true, scope: 'personal', status: 'active', is_paused: false, messaging_room_id: ROOM, created_at: '2026-12-01T10:00:00Z' },
-      { id: 'dot_shared_2', display_name: 'Team Dot', is_primary: false, scope: 'shared', status: 'active', is_paused: false, messaging_room_id: null, created_at: '2026-12-02T10:00:00Z' },
+      { id: 'f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b', display_name: 'TAS', is_primary: true, scope: 'personal', status: 'active', is_paused: false, messaging_room_id: ROOM, created_at: '2026-12-01T10:00:00Z' },
+      { id: '0b8d6f4a-2c1e-4f3a-8b5d-7e9f1a3c5b7d~9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b', display_name: 'Team Dot', is_primary: false, scope: 'shared', status: 'active', is_paused: false, messaging_room_id: null, created_at: '2026-12-02T10:00:00Z' },
       { id: 'dot_gone_3', display_name: 'Old', is_primary: false, scope: 'personal', status: 'deleting', messaging_room_id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', created_at: '2026-11-01T10:00:00Z' },
     ],
     rooms: {
-      [ROOM]: { id: ROOM, aeon_id: 'dot_personal_1', members: [{ account_user_id: ME, aeon_id: null }, { account_user_id: DOT_USER, aeon_id: 'dot_personal_1' }], last_read_at: null, messages: [] },
-      [SHARED_ROOM]: { id: SHARED_ROOM, aeon_id: 'dot_shared_2', members: [{ account_user_id: ME, aeon_id: null }, { account_user_id: SHARED_USER, aeon_id: 'dot_shared_2' }], last_read_at: null, messages: [] },
+      [ROOM]: { id: ROOM, aeon_id: 'f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b', members: [{ account_user_id: ME, aeon_id: null }, { account_user_id: DOT_USER, aeon_id: 'f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b' }], last_read_at: null, messages: [] },
+      [SHARED_ROOM]: { id: SHARED_ROOM, aeon_id: '0b8d6f4a-2c1e-4f3a-8b5d-7e9f1a3c5b7d~9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b', members: [{ account_user_id: ME, aeon_id: null }, { account_user_id: SHARED_USER, aeon_id: '0b8d6f4a-2c1e-4f3a-8b5d-7e9f1a3c5b7d~9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b' }], last_read_at: null, messages: [] },
     },
     otherRooms: [], // rooms that are not a Dot's (chats with people), listed before the Dots' rooms
     requests: [],
@@ -54,7 +54,7 @@ function createFakeDots(opts = {}) {
         // ChatGPT's own rule (Dec 11, 2026): limit at most 32, else 422 with this detail; more rooms come by cursor
         const limit = Number(u.searchParams.get('limit') || 20);
         if (limit > 32) return json(res, 422, { detail: [{ type: 'less_than_equal', loc: ['query', 'limit'], msg: 'Input should be less than or equal to 32', ctx: { le: 32 } }] });
-        const dotRooms = Object.values(state.rooms).filter((r) => r.messages.length || r.aeon_id === 'dot_personal_1').map((r) => ({ id: r.id, aeon_id: r.aeon_id, type: 'DM', members: r.members, last_read_at: r.last_read_at, latest_messages: lastOf(r), message_preview: { latest_item_timestamp: lastOf(r)[0] ? lastOf(r)[0].created_at : null, preview: null } }));
+        const dotRooms = Object.values(state.rooms).filter((r) => r.messages.length || r.aeon_id === 'f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b').map((r) => ({ id: r.id, aeon_id: r.aeon_id, type: 'DM', members: r.members, last_read_at: r.last_read_at, latest_messages: lastOf(r), message_preview: { latest_item_timestamp: lastOf(r)[0] ? lastOf(r)[0].created_at : null, preview: null } }));
         const all = [...state.otherRooms, ...dotRooms]; const start = Number(u.searchParams.get('cursor') || 0);
         return json(res, 200, { items: all.slice(start, start + limit), cursor: start + limit < all.length ? String(start + limit) : null });
       }

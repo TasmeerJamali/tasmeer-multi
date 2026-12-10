@@ -44,7 +44,7 @@ test("the Codex account's own ChatGPT sign-in, read from its auth.json; an API-k
 test('list: each Dot of the account, the primary first, none being deleted; asked with the sign-in in headers only', async () => withFake(async (fake) => {
   const c = dots.client(codexHome());
   const list = await c.list();
-  assert.deepEqual(list.map((d) => [d.id, d.name, d.primary, d.scope, d.roomId]), [['dot_personal_1', 'TAS', true, 'personal', ROOM], ['dot_shared_2', 'Team Dot', false, 'shared', '']]);
+  assert.deepEqual(list.map((d) => [d.id, d.name, d.primary, d.scope, d.roomId]), [['f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b', 'TAS', true, 'personal', ROOM], ['0b8d6f4a-2c1e-4f3a-8b5d-7e9f1a3c5b7d~9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b', 'Team Dot', false, 'shared', '']]);
   const r = fake.state.requests[0];
   assert.equal(r.path, '/tbo'); assert.equal(r.query.include_room_preview, 'false');
   assert.equal(r.headers.authorization, 'Bearer tok-good'); assert.equal(r.headers['chatgpt-account-id'], 'acct-1');
@@ -56,7 +56,7 @@ test("rooms: each Dot's newest message, who wrote it and when you last read the 
   fake.state.msg(ROOM, ME, 'hello'); const last = fake.state.msg(ROOM, DOT_USER, 'Morning check-in: two things today.');
   fake.state.rooms[ROOM].last_read_at = '2026-12-10T08:01:00Z';
   const rooms = await dots.client(codexHome()).rooms();
-  const r = rooms.get('dot_personal_1');
+  const r = rooms.get('f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b');
   assert.equal(r.roomId, ROOM); assert.equal(r.latestId, last.id); assert.equal(r.latestAt, Date.parse(last.created_at));
   assert.equal(r.fromDot, true); assert.equal(r.preview, 'Morning check-in: two things today.');
   assert.equal(r.readAt, Date.parse('2026-12-10T08:01:00Z'));
@@ -84,22 +84,22 @@ test("open: a shared Dot's own room is asked for first, as Codex does", async ()
   const team = (await c.list()).find((d) => d.scope === 'shared');
   const o = await c.open(team);
   assert.equal(o.room, SHARED_ROOM);
-  assert.ok(fake.state.requests.some((r) => r.method === 'POST' && r.path === '/messaging/dots/dot_shared_2/dm'));
+  assert.ok(fake.state.requests.some((r) => r.method === 'POST' && r.path === '/messaging/dots/0b8d6f4a-2c1e-4f3a-8b5d-7e9f1a3c5b7d~9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b/dm'));
 }));
 
 test("open: a room that is not this Dot's is refused, and a room id that is not one never reaches a URL", async () => withFake(async (fake) => {
   const c = dots.client(codexHome());
   fake.state.rooms[ROOM].aeon_id = 'dot_someone_else';
-  await assert.rejects(c.open({ id: 'dot_personal_1', roomId: ROOM, scope: 'personal' }), (e) => e.code === 'unavailable');
+  await assert.rejects(c.open({ id: 'f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b', roomId: ROOM, scope: 'personal' }), (e) => e.code === 'unavailable');
   const before = fake.state.requests.length;
-  await assert.rejects(c.open({ id: 'dot_personal_1', roomId: '../tbo', scope: 'personal' }), (e) => e.code === 'unavailable');
+  await assert.rejects(c.open({ id: 'f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b', roomId: '../tbo', scope: 'personal' }), (e) => e.code === 'unavailable');
   assert.equal(fake.state.requests.length, before, 'nothing was asked');
 }));
 
 test('older pages, and what came after a message (many pages of it)', async () => withFake(async (fake) => {
   for (let i = 1; i <= 45; i += 1) fake.state.msg(ROOM, i % 2 ? ME : DOT_USER, 'line ' + i);
   const c = dots.client(codexHome());
-  const o = await c.open({ id: 'dot_personal_1', roomId: ROOM, scope: 'personal' });
+  const o = await c.open({ id: 'f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b', roomId: ROOM, scope: 'personal' });
   assert.equal(o.items.length, 20); assert.equal(o.items[0].text, 'line 26'); assert.ok(o.more);
   const older = await c.older(ROOM, o.more, o.who);
   assert.equal(older.items.length, 20); assert.equal(older.items[0].text, 'line 6'); assert.ok(older.more);
@@ -131,7 +131,7 @@ test('errors in plain words: a sign-in read again once, a Dot that is gone, too 
   fs.writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ tokens: { access_token: 'tok-renewed', account_id: 'acct-1' } }));
   assert.equal((await c.list()).length, 2, 'the renewed sign-in is used with no restart');
   fake.state.fail.push({ method: 'GET', path: /^\/messaging\/rooms\//, status: 410, times: 2 });
-  await assert.rejects(c.open({ id: 'dot_personal_1', roomId: ROOM, scope: 'personal' }), (e) => e.code === 'unavailable' && e.message === 'This Dot is unavailable.');
+  await assert.rejects(c.open({ id: 'f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b', roomId: ROOM, scope: 'personal' }), (e) => e.code === 'unavailable' && e.message === 'This Dot is unavailable.');
   fake.state.fail.push({ method: 'GET', path: /^\/tbo$/, status: 429, times: 1 });
   await assert.rejects(c.list(), (e) => e.code === 'busy' && /too many/i.test(e.message));
   process.env.TM_DOTS_API_BASE = 'http://127.0.0.1:1/backend-api';
@@ -181,7 +181,7 @@ test("rooms: asked in pages ChatGPT accepts (at most 32), so a Dot's room after 
   for (let i = 0; i < 40; i += 1) fake.state.otherRooms.push({ id: 'person-room-' + i, aeon_id: null, type: 'DM', members: [], latest_messages: [], message_preview: { latest_item_timestamp: '2026-12-10T09:00:00Z' } });
   const last = fake.state.msg(ROOM, DOT_USER, 'Check-in.');
   const rooms = await dots.client(codexHome()).rooms();
-  assert.equal(rooms.get('dot_personal_1').latestId, last.id);
+  assert.equal(rooms.get('f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b').latestId, last.id);
   const asked = fake.state.requests.filter((r) => r.path === '/messaging/rooms');
   assert.ok(asked.length >= 2, 'more than one page');
   assert.ok(asked.every((r) => Number(r.query.limit) <= 32), asked.map((r) => r.query.limit).join(','));

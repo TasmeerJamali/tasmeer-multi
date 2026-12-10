@@ -170,7 +170,7 @@ test('a Dot in the real app: listed, opened with its own message box, a message 
   const fake = createFakeDots(); const base = await fake.listen();
   fake.state.msg(ROOM, DOT_USER, 'Good morning. Two things today.');
   fake.state.reply = () => [{ text: 'Sure. Your day: gym at 9.', delayMs: 300 }];
-  const KEY = 'dot:dot_personal_1';
+  const KEY = 'dot:f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b';
   // (no "||" in a step: the steps reach the app joined by it)
   const look = "({ msgs: [...document.querySelectorAll('#log .msg')].map((m) => (m.classList.contains('user') ? 'you: ' : 'dot: ') + m.textContent.trim().slice(0, 40)), who: document.querySelector('#dot-who').hidden ? null : document.querySelector('#dot-who').textContent, ph: document.querySelector('#input').placeholder, picks: ['.acct-pick', '.joined', '#attach-btn'].filter((q) => getComputedStyle(document.querySelector(q)).display !== 'none') })";
   const steps = [
@@ -186,7 +186,7 @@ test('a Dot in the real app: listed, opened with its own message box, a message 
   });
   try {
     assert.equal(run.how, 'done', 'every step ran\n' + run.out.slice(-2000));
-    assert.deepEqual(JSON.parse(run.step(0)), [KEY, 'dot:dot_shared_2'], 'the Dots are in the list');
+    assert.deepEqual(JSON.parse(run.step(0)), [KEY, 'dot:0b8d6f4a-2c1e-4f3a-8b5d-7e9f1a3c5b7d~9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b'], 'the Dots are in the list');
     const opened = JSON.parse(run.step(2));
     assert.deepEqual(opened.msgs.map((m) => m.slice(0, 18)), ['dot: Good morning.'], run.step(2));
     assert.match(opened.who, /TAS/); assert.equal(opened.ph, 'Message TAS'); assert.deepEqual(opened.picks, [], 'no account, model or file controls');

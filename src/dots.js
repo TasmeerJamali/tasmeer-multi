@@ -10,7 +10,8 @@ const crypto = require('crypto');
 const CHATGPT = 'https://chatgpt.com/backend-api';
 const PAGE = 20; // messages per page, as Codex asks for them
 const ROOM = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i; // a room id (a UUID, with or without dashes)
-const DOT_ID = /^[A-Za-z0-9_-]{1,128}$/;
+// a Dot id as ChatGPT makes it: a UUID, a tilde, 32 hex (Dec 11, 2026); it may go in a URL path, so no slash or dot
+const DOT_ID = /^[A-Za-z0-9_~-]{1,160}$/;
 let VERSION = '1'; try { VERSION = require('../package.json').version || '1'; } catch { /* a copy without it */ }
 
 // Where ChatGPT is. A stand-in for tests only ever on this PC: the sign-in must never be sent anywhere else.

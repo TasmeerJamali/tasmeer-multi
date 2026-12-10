@@ -11,7 +11,7 @@ const { execFileSync } = require('node:child_process');
 
 const SRC = path.join(__dirname, '..', 'src');
 const FAKE = path.join(__dirname, 'fixtures', 'fake-dots.cjs');
-const KEY = 'dot:dot_personal_1';
+const KEY = 'dot:f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b';
 
 function inChild(body, { looking = false, before = '', env: extra = {} } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-hubdots-'));
@@ -66,7 +66,7 @@ test("a Codex account's Dots are chats in the list: named as in ChatGPT, under D
     const all = (ev('sessions').pop() || []).filter((s) => s.engine === 'dot');
     return { all: all.map((s) => [s.key, s.title, s.cwd]), updated: listed(${JSON.stringify(KEY)}).updated, latest: Date.parse(fake.state.rooms[ROOM].messages[0].created_at) };`,
   { before: "fake.state.msg(ROOM, DOT_USER, 'Good morning.');" }); // there before the app starts
-  assert.deepEqual(got.all, [['dot:dot_personal_1', 'TAS', 'Dot'], ['dot:dot_shared_2', 'Team Dot', 'Dot']]);
+  assert.deepEqual(got.all, [['dot:f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b', 'TAS', 'Dot'], ['dot:0b8d6f4a-2c1e-4f3a-8b5d-7e9f1a3c5b7d~9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b', 'Team Dot', 'Dot']]);
   assert.equal(got.updated, got.latest, 'its time is its newest message');
 });
 
@@ -169,7 +169,7 @@ test("the Dots are still listed when ChatGPT refuses the rooms call (it only add
     await until(() => listed(${JSON.stringify(KEY)}), 8000, 'the Dot in the list');
     return (ev('sessions').pop() || []).filter((s) => s.engine === 'dot').map((s) => [s.key, s.title]).sort();`, // by age here: no newest messages
   { before: "fake.state.fail.push({ method: 'GET', path: new RegExp('^/messaging/rooms$'), status: 500, times: 1000 });" });
-  assert.deepEqual(got, [['dot:dot_personal_1', 'TAS'], ['dot:dot_shared_2', 'Team Dot']]);
+  assert.deepEqual(got, [['dot:f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b', 'TAS'], ['dot:0b8d6f4a-2c1e-4f3a-8b5d-7e9f1a3c5b7d~9e8d7c6b5a4f3e2d1c0b9a8f7e6d5c4b', 'Team Dot']].sort());
 });
 
 test('a Dot list that fails (ChatGPT too slow) is logged and asked again soon, not a minute later', () => {
