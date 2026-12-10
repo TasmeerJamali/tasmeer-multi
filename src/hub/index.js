@@ -254,13 +254,16 @@ async function refreshDots(force) {
     for (const a of prefs.accounts.filter((x) => x.engine === 'codex' && !x.byok && engine.isSignedIn(root(), x))) {
       const home = engine.accountDir(root(), a);
       if (!dots.authOf(home)) continue; // an API-key login has no Dots
-      const c = dots.client(home); let list; let rooms;
-      try { [list, rooms] = await Promise.all([c.list(), c.rooms()]); }
-      catch (e) { // a passing failure keeps this account's Dots in the list as they were
-        if (e.code !== 'network') usageLog(`Dot list for ${label(a)}: ${e.message}`);
+      const c = dots.client(home);
+      const [lr, rr] = await Promise.allSettled([c.list(), c.rooms()]);
+      if (lr.status === 'rejected') { // a passing failure keeps this account's Dots in the list as they were
+        if (lr.reason.code !== 'network') usageLog(`Dot list for ${label(a)}: ${lr.reason.message}`);
         for (const s of dotSessions) if (s.acctId === a.id && !seen.has(s.id)) { seen.add(s.id); out.push(s); }
         continue;
       }
+      // the rooms only add each Dot's newest message: without them the Dots still show (as last seen, else by age)
+      if (rr.status === 'rejected' && rr.reason.code !== 'network') usageLog(`Dot rooms for ${label(a)}: ${rr.reason.message}`);
+      const list = lr.value; const rooms = rr.status === 'fulfilled' ? rr.value : new Map(dotSessions.filter((s) => s.acctId === a.id).map((s) => [s.id, s.latest || {}]));
       for (const d of list) {
         if (seen.has(d.id)) continue; seen.add(d.id); // one ChatGPT account signed in twice: its Dots once
         const r = rooms.get(d.id) || {};

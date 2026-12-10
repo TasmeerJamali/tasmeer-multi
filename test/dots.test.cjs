@@ -176,3 +176,13 @@ test("each Dot message stands on its own in the chat: its own block and time, ev
   // a Claude or Codex reply in parts stays one block
   assert.equal(groupItems([{ role: 'assistant', text: 'a', ts: '2026-12-10T14:00:00Z' }, { role: 'assistant', text: 'b', ts: '2026-12-10T14:00:01Z' }]).length, 1);
 });
+
+test("rooms: asked in pages ChatGPT accepts (at most 32), so a Dot's room after 40 chats with people is still found", async () => withFake(async (fake) => {
+  for (let i = 0; i < 40; i += 1) fake.state.otherRooms.push({ id: 'person-room-' + i, aeon_id: null, type: 'DM', members: [], latest_messages: [], message_preview: { latest_item_timestamp: '2026-12-10T09:00:00Z' } });
+  const last = fake.state.msg(ROOM, DOT_USER, 'Check-in.');
+  const rooms = await dots.client(codexHome()).rooms();
+  assert.equal(rooms.get('dot_personal_1').latestId, last.id);
+  const asked = fake.state.requests.filter((r) => r.path === '/messaging/rooms');
+  assert.ok(asked.length >= 2, 'more than one page');
+  assert.ok(asked.every((r) => Number(r.query.limit) <= 32), asked.map((r) => r.query.limit).join(','));
+}));

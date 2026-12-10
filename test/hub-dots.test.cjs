@@ -163,3 +163,11 @@ test('a sign-in that ran out is said in the chat, in plain words', () => {
   assert.equal(got.engine, 'dot'); assert.deepEqual(got.items, []);
   assert.match(got.error, /sign-in of this Codex account has run out/);
 });
+
+test("the Dots are still listed when ChatGPT refuses the rooms call (it only adds each Dot's newest message)", () => {
+  const got = inChild(`
+    await until(() => listed(${JSON.stringify(KEY)}), 8000, 'the Dot in the list');
+    return (ev('sessions').pop() || []).filter((s) => s.engine === 'dot').map((s) => [s.key, s.title]).sort();`, // by age here: no newest messages
+  { before: "fake.state.fail.push({ method: 'GET', path: new RegExp('^/messaging/rooms$'), status: 500, times: 1000 });" });
+  assert.deepEqual(got, [['dot:dot_personal_1', 'TAS'], ['dot:dot_shared_2', 'Team Dot']]);
+});

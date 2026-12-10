@@ -26,6 +26,7 @@ function createFakeDots(opts = {}) {
       [ROOM]: { id: ROOM, aeon_id: 'dot_personal_1', members: [{ account_user_id: ME, aeon_id: null }, { account_user_id: DOT_USER, aeon_id: 'dot_personal_1' }], last_read_at: null, messages: [] },
       [SHARED_ROOM]: { id: SHARED_ROOM, aeon_id: 'dot_shared_2', members: [{ account_user_id: ME, aeon_id: null }, { account_user_id: SHARED_USER, aeon_id: 'dot_shared_2' }], last_read_at: null, messages: [] },
     },
+    otherRooms: [], // rooms that are not a Dot's (chats with people), listed before the Dots' rooms
     requests: [],
     fail: [], // { method, path (RegExp), status, times }: the next matching requests answer with that status
     reply: null, // (text, room) => [{ text, delayMs }]: what the Dot answers to a message sent to it
@@ -49,7 +50,12 @@ function createFakeDots(opts = {}) {
       let m;
       if (req.method === 'GET' && p === '/tbo') return json(res, 200, { items: state.dots, cursor: null });
       if (req.method === 'GET' && p === '/messaging/rooms') {
-        return json(res, 200, { cursor: null, items: Object.values(state.rooms).filter((r) => r.messages.length || r.aeon_id === 'dot_personal_1').map((r) => ({ id: r.id, aeon_id: r.aeon_id, type: 'DM', members: r.members, last_read_at: r.last_read_at, latest_messages: lastOf(r), message_preview: { latest_item_timestamp: lastOf(r)[0] ? lastOf(r)[0].created_at : null, preview: null } })) });
+        // ChatGPT's own rule (Dec 11, 2026): limit at most 32, else 422 with this detail; more rooms come by cursor
+        const limit = Number(u.searchParams.get('limit') || 20);
+        if (limit > 32) return json(res, 422, { detail: [{ type: 'less_than_equal', loc: ['query', 'limit'], msg: 'Input should be less than or equal to 32', ctx: { le: 32 } }] });
+        const dotRooms = Object.values(state.rooms).filter((r) => r.messages.length || r.aeon_id === 'dot_personal_1').map((r) => ({ id: r.id, aeon_id: r.aeon_id, type: 'DM', members: r.members, last_read_at: r.last_read_at, latest_messages: lastOf(r), message_preview: { latest_item_timestamp: lastOf(r)[0] ? lastOf(r)[0].created_at : null, preview: null } }));
+        const all = [...state.otherRooms, ...dotRooms]; const start = Number(u.searchParams.get('cursor') || 0);
+        return json(res, 200, { items: all.slice(start, start + limit), cursor: start + limit < all.length ? String(start + limit) : null });
       }
       if (req.method === 'POST' && (m = p.match(/^\/messaging\/dots\/([^/]+)\/dm$/))) {
         const r = Object.values(state.rooms).find((x) => x.aeon_id === decodeURIComponent(m[1]));

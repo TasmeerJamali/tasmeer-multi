@@ -104,10 +104,18 @@ function client(home) {
       }
       return out.sort((a, b) => Number(b.primary) - Number(a.primary));
     },
-    // Each Dot's room: its newest message (who wrote it, a preview) and when you last read the room. One call.
+    // Each Dot's room: its newest message (who wrote it, a preview) and when you last read the room. ChatGPT gives
+    // at most 32 rooms a call (a larger limit is refused with 422, Dec 11, 2026) and the rest by cursor; chats with
+    // people come in the same list, so up to 5 pages are read.
     async rooms() {
-      const out = new Map();
-      for (const x of itemsOfPage(await get('/messaging/rooms?limit=50'))) {
+      const out = new Map(); const all = []; let cursor = null;
+      for (let i = 0; i < 5; i += 1) {
+        const r = await get('/messaging/rooms?' + new URLSearchParams({ limit: '32', ...(cursor ? { cursor } : {}) }));
+        all.push(...itemsOfPage(r));
+        cursor = r && typeof r.cursor === 'string' && r.cursor ? r.cursor : null;
+        if (!cursor) break;
+      }
+      for (const x of all) {
         if (typeof x.aeon_id !== 'string' || !x.aeon_id) continue;
         const dotUser = ((Array.isArray(x.members) ? x.members : []).find((m) => m && m.aeon_id === x.aeon_id) || {}).account_user_id;
         const latest = (Array.isArray(x.latest_messages) ? x.latest_messages : []).filter((m) => m && !m.deleted_at).sort((a, b) => timeOf(a.created_at) - timeOf(b.created_at)).pop() || null;
