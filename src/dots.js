@@ -76,7 +76,8 @@ function itemsOf(messages, who) {
     const files = Array.isArray(c.attachments) ? c.attachments.filter(Boolean).length : 0;
     if (files) text = (text ? text + '\n\n' : '') + `(${files} attachment${files === 1 ? '' : 's'}: open it in ChatGPT to see ${files === 1 ? 'it' : 'them'})`;
     if (!text.trim()) continue;
-    out.push({ role: mine ? 'user' : 'assistant', text, ts: new Date(timeOf(m.created_at)).toISOString(), id: m.id });
+    // each of the Dot's messages stands on its own (a check-in may come hours after the last one): `own`
+    out.push(mine ? { role: 'user', text, ts: new Date(timeOf(m.created_at)).toISOString(), id: m.id } : { role: 'assistant', text, ts: new Date(timeOf(m.created_at)).toISOString(), id: m.id, own: true });
   }
   return out;
 }
@@ -173,7 +174,7 @@ function client(home) {
 // One message to a Dot, and its answer. The message goes at once; the Dot's messages after it are the answer. A Dot
 // answers when it decides to, in one message or several, or not at all: this ends after it has been quiet for
 // `quietMs` since its last message, or stops waiting after `waitMs` with nothing (its answer still shows when it comes).
-// Events: { kind: 'sent', id }, { kind: 'text', text, id } for each Dot message, { kind: 'done', error?, noReply? }.
+// Events: { kind: 'sent', id, at }, { kind: 'text', text, id } for each Dot message, { kind: 'done', error?, noReply? }.
 function run({ client: c, room, who, prompt, pollMs = 2500, quietMs = 8000, waitMs = 5 * 60 * 1000 }, on) {
   let ended = false; let timer = null;
   const end = (ev) => { if (ended) return; ended = true; clearTimeout(timer); on({ kind: 'done', ...ev }); };
@@ -181,7 +182,7 @@ function run({ client: c, room, who, prompt, pollMs = 2500, quietMs = 8000, wait
     let sent;
     try { sent = await c.send(room, prompt); } catch (e) { end({ error: e.message, code: e.code }); return; }
     if (ended) return;
-    on({ kind: 'sent', id: sent.id });
+    on({ kind: 'sent', id: sent.id, at: timeOf(sent.created_at) });
     const t0 = Date.now(); let last = sent.id; let heard = 0; let fails = 0;
     const tick = async () => {
       if (ended) return;

@@ -19,7 +19,7 @@ const ranHere = {};      // key -> last time this app was running it
 const held = {};         // key -> { text, at }: streamed words kept on screen until their saved copy arrives
 const liveTextAt = {};   // key -> when streamed words were last on screen
 
-const ENGINE_NAME = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', mixed: 'Claude and GPT' };
+const ENGINE_NAME = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', mixed: 'Claude and GPT', dot: 'Dot' };
 // the engine answering a chat right now: in a chat Claude and GPT share, whichever account the run is on
 const runEngine = (k) => (lives[k] && lives[k].engine) || (cur && cur.key === k ? cur.engine : '');
 // an account's name where it can be ambiguous: a shared chat may have the same address on Claude and on Codex
@@ -690,7 +690,8 @@ function liveTurnStart(k) {
   const live = lives[k]; if (!live || live.done || live.error || !cur || cur.key !== k) return null;
   // one clock (this PC) for the run's start and the file's times; a queued message starts 0.3 s after the
   // last reply ended, so only a hair of slack, or that reply would jump into the new run's box
-  const items = cur.items; const t0 = (live.startedAt || 0) - 250;
+  // a Dot's message carries ChatGPT's own time (userAt): its clock may differ from this PC's by a second or two
+  const items = cur.items; const t0 = Math.min(live.startedAt || 0, live.userAt || Infinity) - 250;
   let lastU = -1; for (let i = items.length - 1; i >= 0; i -= 1) if (items[i].role === 'user') { lastU = i; break; }
   // its time decides when it has one ("continue" sent twice must not match the older one); else its words
   if (lastU >= 0) { const u = items[lastU]; const t = tsOf(u); if (t ? t >= t0 : !!live.user && u.text.trim() === live.user.trim()) return lastU + 1; }
@@ -751,6 +752,7 @@ function activityNodes(live, k = cur && cur.key) { // k: the chat it is for (the
   } else if (!run.length && bg && ph !== 'thinking' && ph !== 'writing' && ph !== 'preparing') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${bg} agent${bg === 1 ? '' : 's'}`));
   else if (ph === 'preparing') { a.append(el('span', 'act-verb', 'Writing a step')); if (live.prep) a.append(el('span', 'act-name', niceTool(live.prep))); }
   else if (ph === 'writing') a.append(el('span', 'act-verb', 'Writing'));
+  else if (ph === 'waiting') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', live.account || 'the Dot')); // a Dot answers when it decides to
   else if (ph === 'thinking') { // its newest words: up to two lines, cut at the start, never at the end
     a.append(el('span', 'act-verb', 'Thinking'));
     if (live.thinking) { a.classList.add('think'); const t = el('span', 'act-think', lastWords(live.thinking, 180)); t.title = 'What it is thinking (the last words so far)'; a.append(t); }
@@ -780,7 +782,7 @@ function toolSay(st) {
 // The animated mark of a working chat: the engine's own colour, breathing, with a ring that spreads and
 // fades. One signature, every timing a number (core 1600 ms, ring 1600 ms); still when motion is reduced.
 function liveMark(engine) {
-  const m = el('span', 'live-mark ' + (engine === 'codex' || engine === 'antigravity' ? engine : 'claude'));
+  const m = el('span', 'live-mark ' + (engine === 'codex' || engine === 'antigravity' || engine === 'dot' ? engine : 'claude'));
   m.append(inPhase(el('i', 'lm-ring'), 1600), inPhase(el('i', 'lm-core'), 1600));
   return m;
 }
@@ -950,7 +952,7 @@ function liveNodes() {
     m.title = 'Running since ' + new Date(live.startedAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
     who.append(m);
   }
-  box.append(who);
+  if (!(working && live.engine === 'dot')) box.append(who); // a Dot's wait is said once, by the activity line
   if (live.moved && !live.error) box.append(movedNote(live.moved)); // auto-switch (Dec 6, 2026): the account it moved off, and why
   if (start != null) {
     // from its own message, so the first fold times itself from it ("Worked for 5m", as it will read once done)
@@ -1071,9 +1073,9 @@ function renderHead() {
   $('#title').textContent = cur ? cur.title : 'New chat'; $('#title').title = cur ? cur.title : '';
   renderCrumbMark();
   $('#folder-path').textContent = shortPath(cur?.cwd);
-  $('#folder').title = isNew ? `New chat runs in ${cur?.cwd} (click to change)` : `Runs in ${cur?.cwd}`;
-  $('#folder').disabled = !isNew;
-  $('#reveal').hidden = isNew;
+  $('#folder').title = isNew ? `New chat runs in ${cur?.cwd} (click to change)` : cur?.engine === 'dot' ? 'A Dot lives in ChatGPT: it runs in no folder on this PC' : `Runs in ${cur?.cwd}`;
+  $('#folder').disabled = !isNew; $('#folder').hidden = !isNew && cur?.engine === 'dot';
+  $('#reveal').hidden = isNew || cur?.engine === 'dot'; // a Dot's messages live in ChatGPT: no history file here
   if (welcome) renderSeats();
 }
 function shortPath(p) { if (!p) return 'folder'; const parts = p.split(/[\\/]/).filter(Boolean); return parts.length > 2 ? `...\\${parts.slice(-2).join('\\')}` : p; }
@@ -1081,6 +1083,9 @@ function shortPath(p) { if (!p) return 'folder'; const parts = p.split(/[\\/]/).
 // ---------- composer ----------
 let pickTok = null; // the seat token in the message box: springs when the account changes
 function renderPicker() {
+  const dotChat = !!(cur && cur.key !== 'new' && cur.engine === 'dot');
+  $('#composer').classList.toggle('dot-chat', dotChat);
+  if (dotChat) { renderDotBox(); return; }
   const sel = $('#acct'); sel.textContent = '';
   const isNew = isNewChat();
   // an existing chat continues on accounts of its own kind; a mixed chat on any Claude or Codex account
@@ -1115,6 +1120,22 @@ function renderPicker() {
   $('#notice').textContent = arch ? (s.archivedFile ? 'This chat is archived: its history file was moved out of its project, so a reply will fail. Right-click it and choose Unarchive to bring it back.' : 'This chat is archived in ' + ({ claude: 'the Claude app', codex: 'Codex', antigravity: 'Antigravity' }[s.engine] || 'this app') + '. Right-click it and choose Unarchive to bring it back.') : busyElsewhere ? 'This chat was written to in the last minute, maybe from another window. Sending here runs next to it.' : '';
   if (!$('#welcome').hidden) renderSeats();
 }
+// A Dot's chat (Dec 11, 2026): the Dot answers as itself, so there is no account, model, effort, mode, browser or
+// file to pick (it cannot open files on this PC). The box says who you write to; a message goes at once, every time.
+function renderDotBox() {
+  const name = (cur && cur.title) || 'your Dot';
+  const who = $('#dot-who'); who.textContent = ''; who.hidden = false;
+  who.append(el('span', 'emark dot'), el('span', 'dw-name', name), el('span', 'dw-where', 'Dot in ChatGPT'));
+  who.title = `${name} is a Dot in ChatGPT. It answers when it decides to, here and in ChatGPT.`;
+  $('#input').dataset.idle = `Message ${name}`;
+  $('#input').placeholder = $('#input').dataset.idle;
+  $('#usage-line').hidden = true;
+  renderCrumbMark(); renderSend();
+  const s = sessions.find((x) => x.key === cur.key); const arch = s && isArchived(s);
+  $('#notice').hidden = !arch;
+  $('#notice').textContent = arch ? 'This chat is archived in this app. Right-click it and choose Unarchive to bring it back.' : '';
+  if (window.syncDropdowns) window.syncDropdowns();
+}
 // While a reply is being written, the button stops it; once you type, it queues your message instead
 // (it goes the moment the reply finishes, like the Claude app's queue).
 const isRunning = () => !!(cur && lives[cur.key] && !lives[cur.key].done && !lives[cur.key].error);
@@ -1127,19 +1148,20 @@ function renderSend() {
   go.classList.toggle('stop', stop);
   // While Claude works, Enter puts the message into its reply (read after the step it is on); Codex and Gemini queue it
   const claudeRun = !!(running && cur && runEngine(cur.key) === 'claude');
-  go.title = stop ? (running ? 'Stop' : `Stop the ${helpers} helper agent${helpers === 1 ? '' : 's'}`) : claudeRun ? 'Send: Claude reads it after the step it is on (Enter). Ctrl+Enter: Claude reads it now.' : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? (running ? 'Stop' : 'Stop the helper agents') : running && !claudeRun ? 'Queue' : 'Send');
+  const dotRun = !!(running && cur && runEngine(cur.key) === 'dot'); // a Dot takes a message at once, every time
+  go.title = stop ? (running ? (dotRun ? 'Stop waiting for the answer (it still shows when it comes)' : 'Stop') : `Stop the ${helpers} helper agent${helpers === 1 ? '' : 's'}`) : claudeRun ? 'Send: Claude reads it after the step it is on (Enter). Ctrl+Enter: Claude reads it now.' : dotRun ? 'Send (Enter): it goes now, and the Dot reads it with the rest' : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? (running ? 'Stop' : 'Stop the helper agents') : running && !claudeRun && !dotRun ? 'Queue' : 'Send');
   // Send now, next to it while a reply runs: into that reply, where Claude stops the step it is on and reads it (Claude),
   // or stop the reply and send (Codex, Gemini)
   const now = $('#go-now');
   if (now) {
     const claude = !!(cur && runEngine(cur.key) === 'claude');
-    now.hidden = !(running && typed && cur && cur.key !== 'new' && M.sendNow);
+    now.hidden = !(running && typed && cur && cur.key !== 'new' && M.sendNow && !dotRun);
     now.textContent = claude ? 'Send now' : 'Stop and send';
     now.title = claude ? 'Claude stops the step it is on and reads it now (Ctrl+Enter)' : 'Stops this reply and sends yours right away (Ctrl+Enter)';
   }
   if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); }
   go.disabled = !running && !typed && !helpers;
-  const ph = claudeRun ? 'Working. Claude reads your message after this step...' : running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
+  const ph = claudeRun ? 'Working. Claude reads your message after this step...' : dotRun ? input.dataset.idle : running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
   if (ph && input.placeholder !== ph && !/^Switched account/.test(input.placeholder)) input.placeholder = ph;
 }
 const key = () => (cur ? cur.key : 'new');
@@ -2103,7 +2125,7 @@ function sideLeft(exp, running) { // "deletes in 1 h 59 m"
 }
 function renderSideButton() {
   const b = $('#side-chat'); const k = cur && cur.key;
-  const can = !!k && k !== 'new' && cur.engine !== 'antigravity' && !sides.some((s) => s.key === k);
+  const can = !!k && k !== 'new' && cur.engine !== 'antigravity' && cur.engine !== 'dot' && !sides.some((s) => s.key === k);
   b.hidden = !can;
   const n = can ? sidesOf(k).length : 0; const c = $('#side-count'); c.hidden = !n; c.textContent = String(n);
   b.classList.toggle('on', !!(sideCur && sideCur.parent === k));

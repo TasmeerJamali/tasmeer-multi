@@ -10,7 +10,7 @@ function groupItems(items) {
     if (it.role === 'note') { block = null; out.push({ kind: 'note', text: it.text, ts: it.ts, voice: !!it.voice }); }
     else if (it.role === 'user') { block = null; out.push({ kind: 'user', text: it.text, ts: it.ts, via: it.via, midRun: !!it.midRun, caughtUp: !!it.caughtUp }); }
     else {
-      if (!block) { block = { kind: 'assistant', parts: [], who: it.who || null }; out.push(block); }
+      if (!block || it.own) { block = { kind: 'assistant', parts: [], who: it.who || null }; out.push(block); } // `own`: a message that stands alone (a Dot's, Dec 11, 2026)
       else if (it.who && block.who && it.who.engine !== block.who.engine) { block = { kind: 'assistant', parts: [], who: it.who }; out.push(block); } // the other engine took over
       if (it.ts) block.ts = it.ts;
       const last = block.parts[block.parts.length - 1];

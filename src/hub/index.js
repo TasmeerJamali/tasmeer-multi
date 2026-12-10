@@ -371,7 +371,7 @@ function startDotRun(key, s, prompt, opts = {}) {
 function onDotEvent(entry, ev) {
   if (entry.done) return;
   const key = entry.key; const v = view && view.key === key ? view : null;
-  if (ev.kind === 'sent') { if (v) v.nextAt = 0; return; } // the open chat shows it at once
+  if (ev.kind === 'sent') { if (ev.at) { entry.live.userAt = ev.at; pushLive(key); } if (v) v.nextAt = 0; return; } // the open chat shows it at once (ChatGPT's time: the window matches it)
   if (ev.kind === 'text') { // the answer so far; this run tells you of it, so the list's own check does not again
     entry.reply = entry.reply ? entry.reply + '\n\n' + ev.text : String(ev.text || '');
     if (ev.id) { if (!prefs.dotSeen) prefs.dotSeen = {}; prefs.dotSeen[key] = ev.id; savePrefs(); }

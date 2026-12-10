@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts', 'phone-dot': 'dot', 'phone-dot-waiting': 'dot-waiting' };
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -82,6 +82,7 @@
     S('claude:long', 'Unslop the Tasmeer Multi window: one signature, springs, every state', 3 * MIN, HOME + '\\tasmeer-multi'),
     S('codex:mail', 'Fix the upload path on Windows', 12 * MIN, HOME + '\\code\\mailer', { done: true }),
     S('antigravity:voice', 'Most Powerful Gemini Model', 47 * MIN, HOME + '\\code\\ops'),
+    S('dot:dot_tas', 'TAS', 25 * MIN, 'Dot', { done: state !== 'dot' && state !== 'dot-waiting' }), // a Dot in ChatGPT (Dec 11, 2026): its check-in came while you were elsewhere
     S('claude:err', 'Payments webhook deep dive, retry check', 2 * HOUR, HOME + '\\code\\ops'),
     S('claude:emoji', '\u{1F525} Notification "fetching message" fix, PR #1270', 5 * HOUR, HOME + '\\code\\web-app'),
     S('claude:longword', 'BrowserReconnectWindowAutoFillFixForTheBridgeVMCloudflareTapOnlyRunAndThenSomeMore', DAY + 2 * HOUR, WT),
@@ -247,6 +248,13 @@
       { role: 'user', text: 'check whether the August contract renewal was signed', ts: iso(2 * HOUR + 3 * MIN), via: 'Tasmeer Multi' },
       { role: 'assistant', text: 'The renewal in the shared folder has their signature but not ours yet.', ts: iso(2 * HOUR), model: 'claude-opus-5-5' },
     ],
+    'dot:dot_tas': [
+      { role: 'assistant', text: 'Good morning. **Two** things today: the dentist moved to **3:30 PM** (they emailed at 7:12 AM), and the electricity bill of **$1,099.40** is due Friday. Want me to put both on your calendar? [Bill](https://example.com/billing/statements/2026-12/account-000123456789/statement.pdf)', ts: iso(26 * HOUR), id: 'm1', own: true },
+      { role: 'user', text: 'yes, both. and remind me an hour before the dentist', ts: iso(25 * HOUR + 50 * MIN), id: 'm2' },
+      { role: 'assistant', text: 'Done:\n\n- **Dentist**, Thursday 3:30 PM, reminder at 2:30 PM\n- **Electricity bill**, Friday, $1,099.40\n\nI will check the bill was paid on Saturday morning.', ts: iso(25 * HOUR + 48 * MIN), id: 'm3', own: true },
+      { role: 'assistant', text: 'Here is the statement you asked about last week.\n\n(1 attachment: open it in ChatGPT to see it)', ts: iso(3 * HOUR), id: 'm4', own: true },
+      { role: 'assistant', text: 'Check-in: your 6 PM flight to Lahore is now 7:05 PM (PK-308). Leave home by 4:45 PM instead of 3:30 PM. Supercalifragilisticexpialidociousgateinformationchangednoticeupdate.', ts: iso(25 * MIN), id: 'm5', own: true },
+    ],
     'antigravity:voice': [
       { role: 'note', text: 'Started voice chat', ts: iso(95 * MIN) },
       { role: 'user', text: 'Can you check why the Gemini chat names are not syncing?', via: 'voice (spoken)', ts: iso(94 * MIN) },
@@ -379,12 +387,13 @@
     'claude:desk': { accountId: 'c-tc', mode: 'full', model: '', effort: 'high' },
     'claude:err': { accountId: state === 'moved-limit' ? 'c-tc' : 'c-team', mode: 'full', model: '', effort: '' }, // moved-limit: the hub moved it to work@
     'antigravity:voice': { accountId: 'g-main', mode: 'full', model: '', effort: '' },
+    'dot:dot_tas': { accountId: '', mode: 'full', model: '', effort: '', browsers: false, dot: true }, // the Dot answers itself: nothing to pick
   };
   const prefsFor = (k, eng) => prefsBy[k] || (prefsBy[k] = { accountId: accounts.find((a) => a.engine === eng && a.main)?.id, mode: 'full', model: '', effort: '' });
 
   // ---------- what the app asks for ----------
   if (state === 'empty') { accounts = []; sessions = []; }
-  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice', moved: 'claude:desk', 'moved-limit': 'claude:err' }[state] || 'claude:long';
+  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice', moved: 'claude:desk', 'moved-limit': 'claude:err', dot: 'dot:dot_tas', 'dot-waiting': 'dot:dot_tas' }[state] || 'claude:long';
   let firstOpen = true; let view = null;
   function open(key) {
     if (firstOpen && key === 'new') key = START;
@@ -429,6 +438,7 @@
   }
   // A whole exchange, for the motion recording: streamed words, a step, the reply landing, the ring sweeping.
   async function send(key, text) {
+    if (key.startsWith('dot:')) return sendDot(key, text);
     const s = sessions.find((x) => x.key === key); const p = prefsFor(key, s?.engine);
     const a = accounts.find((x) => x.id === p.accountId);
     if (lives[key] && !lives[key].done) {
@@ -470,6 +480,21 @@
     mark('usage'); emit('sessions', sessions); emit('accounts', { accounts });
   }
 
+  // A message to a Dot: it goes at once, the chat waits for the Dot, its answer lands, the wait ends.
+  async function sendDot(key, text) {
+    const s = sessions.find((x) => x.key === key);
+    const live = { user: text, text: '', thinking: '', phase: 'waiting', running: [], sub: null, subSteps: 0, account: s.title, engine: 'dot', error: null, suggest: null, startedAt: Date.now(), steps: 0, step: null };
+    lives[key] = live; s.running = true; s.updated = Date.now();
+    emit('live', { key, live: { ...live } }); emit('sessions', sessions);
+    await wait(300);
+    chats[key].push({ role: 'user', text, ts: new Date().toISOString() }); emit('append', { key, items: chats[key].slice(-1) });
+    if (state === 'dot-waiting') return 'sent'; // the gallery shot: still waiting for the Dot
+    await wait(1400);
+    chats[key].push({ role: 'assistant', text: 'On it. I moved the reminder to **4:15 PM** and told the driver.', ts: new Date().toISOString(), own: true }); emit('append', { key, items: chats[key].slice(-1) });
+    await wait(900);
+    delete lives[key]; s.running = false; emit('live', { key, live: null }); emit('sessions', sessions);
+    return 'sent';
+  }
   window.multi = {
     onAccounts: on('accounts'), onSessions: on('sessions'), onView: on('view'), onAppend: on('append'), onPrepend: on('prepend'),
     onLive: on('live'), onPrefs: on('chat-prefs'), onAsk: on('ask'), onSelect: on('select'), onCollapsed: on('collapsed'),
@@ -611,6 +636,17 @@
   // ---------- each state's last step: what a person would have done to get there ----------
   const $ = (s) => document.querySelector(s);
   const typeInto = async (text, gap = 35) => { const box = $('#input'); box.focus(); for (const ch of text) { box.value += ch; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(gap); } };
+  // A Dot's chat shows none of the account, model, effort, mode, browser or file controls, and its box names the Dot;
+  // while it waits, the activity line says so. Anything else is logged as DOT-CHECK FAILED (the gallery fails on it).
+  const dotCheck = (waiting) => {
+    const shown = (sel) => { const n = $(sel); return !!(n && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden'); };
+    const wrong = ['#attach-btn', '.acct-pick', '.joined', '#chrome', '#go-now'].filter(shown);
+    if (shown('#mode')) wrong.push('#mode');
+    if (!shown('#dot-who') || !/TAS/.test($('#dot-who').textContent)) wrong.push('no #dot-who naming TAS');
+    if (!/^Message TAS/.test($('#input').placeholder || '')) wrong.push('placeholder "' + $('#input').placeholder + '"');
+    if (waiting && !/Waiting for\s*TAS/.test(($('.activity') || {}).textContent || '')) wrong.push('no "Waiting for TAS" line');
+    if (wrong.length) console.error('DOT-CHECK FAILED: ' + wrong.join(', '));
+  };
   function picture(w, h, label) { // a stand-in screenshot for the attachment chips
     const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
     g.fillStyle = '#1f6fb2'; g.fillRect(0, 0, w, h); g.fillStyle = '#d97757'; g.fillRect(w * 0.1, h * 0.2, w * 0.5, h * 0.5);
@@ -766,6 +802,12 @@
     },
     // ---------- phone-* (Dec 3, 2026): what each shows, and the phone's own self-test ----------
     'phone-chat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
+    // a Dot's chat (Dec 11, 2026): no account, model, mode, browser or file controls; who you write to instead.
+    // Checked here: none of those controls shows, and the box names the Dot.
+    'dot': async () => { await wait(200); dotCheck(); },
+    'dot-waiting': async () => { await wait(200); await typeInto('Move the dentist reminder to 4:15 PM, I have a call at 2:30', 6); $('#composer').requestSubmit(); await wait(900); dotCheck(true); },
+    'phone-dot': async () => { $('#chats .chat[data-key="dot:dot_tas"]')?.click(); await wait(450); dotCheck(); },
+    'phone-dot-waiting': async () => { $('#chats .chat[data-key="dot:dot_tas"]')?.click(); await wait(450); await typeInto('Move the dentist reminder to 4:15 PM', 6); $('#composer').requestSubmit(); await wait(900); dotCheck(true); },
     'phone-byok': async () => { await STEPS.byok(); }, // the API key dialog on the phone
     'phone-readnow': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); await STEPS.readnow(); }, // a message waiting behind a long step, on the phone
     'phone-sidechat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); await STEPS.sidechat(); }, // a side chat answering, on its own screen

@@ -161,3 +161,18 @@ test('run: no answer in time ends quietly, Stop ends it at once, and a send that
   const failed = await new Promise((resolve) => dots.run({ client: c, room: ROOM, who, prompt: 'x', pollMs: 20 }, (ev) => { if (ev.kind === 'done') resolve(ev); }));
   assert.equal(failed.error, 'This Dot is unavailable.');
 }));
+
+test("each Dot message stands on its own in the chat: its own block and time, even right after another", () => {
+  const { groupItems } = require('../src/group');
+  const who = { viewer: ME, member: DOT_USER };
+  const items = dots.itemsOf([
+    { id: 'a', role: 'user', account_user_id: DOT_USER, created_at: '2026-12-09T08:00:00Z', content: { text: 'Morning check-in.' } },
+    { id: 'b', role: 'user', account_user_id: DOT_USER, created_at: '2026-12-10T14:00:00Z', content: { text: 'Afternoon check-in.' } },
+    { id: 'c', role: 'user', account_user_id: ME, created_at: '2026-12-10T14:05:00Z', content: { text: 'thanks' } },
+  ], who);
+  assert.equal(items[0].own, true);
+  const blocks = groupItems(items);
+  assert.deepEqual(blocks.map((b) => [b.kind, b.ts]), [['assistant', '2026-12-09T08:00:00.000Z'], ['assistant', '2026-12-10T14:00:00.000Z'], ['user', '2026-12-10T14:05:00.000Z']]);
+  // a Claude or Codex reply in parts stays one block
+  assert.equal(groupItems([{ role: 'assistant', text: 'a', ts: '2026-12-10T14:00:00Z' }, { role: 'assistant', text: 'b', ts: '2026-12-10T14:00:01Z' }]).length, 1);
+});
