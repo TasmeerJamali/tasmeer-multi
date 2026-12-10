@@ -35,7 +35,8 @@ const WORDS = {
   busy: 'ChatGPT says too many requests right now. Try again in a minute.',
 };
 
-async function call(home, method, p, body, timeoutMs = 15000) {
+const TIMEOUT_MS = () => { const n = Number(process.env.TM_DOTS_TIMEOUT_MS); return Number.isFinite(n) && n > 0 ? n : 15000; }; // tests set it lower
+async function call(home, method, p, body, timeoutMs = TIMEOUT_MS()) {
   for (let attempt = 0; ; attempt += 1) {
     const auth = authOf(home);
     if (!auth) throw new DotError('signin', WORDS.signin);

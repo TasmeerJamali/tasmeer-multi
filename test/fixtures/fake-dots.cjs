@@ -45,6 +45,7 @@ function createFakeDots(opts = {}) {
       let parsed = null; try { parsed = body ? JSON.parse(body) : null; } catch { parsed = 'bad'; }
       state.requests.push({ method: req.method, path: p, query: Object.fromEntries(u.searchParams), headers: req.headers, body: parsed, url: req.url });
       const f = state.fail.find((x) => x.method === req.method && x.path.test(p) && x.times > 0);
+      if (f && f.slowMs) { f.times -= 1; setTimeout(() => { if (!res.writableEnded) json(res, 200, { items: [], cursor: null }); }, f.slowMs); return undefined; } // too slow: the caller gives up first
       if (f) { f.times -= 1; return json(res, f.status, { detail: 'stand-in failure' }); }
       if (req.headers.authorization !== 'Bearer ' + state.token || req.headers['chatgpt-account-id'] !== state.account) return json(res, 401, { detail: 'Unauthorized' });
       let m;

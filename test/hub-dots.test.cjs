@@ -171,3 +171,15 @@ test("the Dots are still listed when ChatGPT refuses the rooms call (it only add
   { before: "fake.state.fail.push({ method: 'GET', path: new RegExp('^/messaging/rooms$'), status: 500, times: 1000 });" });
   assert.deepEqual(got, [['dot:dot_personal_1', 'TAS'], ['dot:dot_shared_2', 'Team Dot']]);
 });
+
+test('a Dot list that fails (ChatGPT too slow) is logged and asked again soon, not a minute later', () => {
+  const got = inChild(`
+    await until(() => listed(${JSON.stringify(KEY)}), 8000, 'the Dot in the list');
+    const lists = fake.state.requests.filter((q) => q.path === '/tbo').length;
+    let log = ''; try { log = fs.readFileSync(path.join(DATA, 'usage.log'), 'utf8'); } catch { /* none */ }
+    return { lists, logged: /Dot list for .*did not answer in time/.test(log) };`,
+  { before: "fake.state.fail.push({ method: 'GET', path: new RegExp('^/tbo$'), slowMs: 1500, times: 1 });",
+    env: { TM_DOTS_TIMEOUT_MS: '400', TM_DOT_LIST_MS: '60000', TM_DOT_RETRY_MS: '300' } });
+  assert.equal(got.lists, 2, 'asked again after the failure');
+  assert.equal(got.logged, true, 'the failure is in the log');
+});

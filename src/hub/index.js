@@ -244,11 +244,12 @@ function refreshSessions() {
 // newest message. Opening one reads its room; sending posts to it, and the Dot's messages after it are its answer.
 let dotSessions = []; let dotBusy = false; let dotAt = 0;
 const DOT_LIST_MS = () => envMs('TM_DOT_LIST_MS', 60000);
+const DOT_RETRY_MS = () => envMs('TM_DOT_RETRY_MS', 10000); // an account whose Dots are not shown yet, after a failed ask
 const dotHome = (s) => { const a = getAcct(s.acctId); return a ? engine.accountDir(root(), a) : null; };
 const dotClient = (s) => { const h = dotHome(s); return h && dots.authOf(h) ? dots.client(h) : null; };
 async function refreshDots(force) {
   if (dotBusy || (!force && Date.now() - dotAt < DOT_LIST_MS())) return;
-  dotBusy = true; dotAt = Date.now();
+  dotBusy = true; dotAt = Date.now(); let soon = false;
   try {
     const out = []; const seen = new Set();
     for (const a of prefs.accounts.filter((x) => x.engine === 'codex' && !x.byok && engine.isSignedIn(root(), x))) {
@@ -257,12 +258,13 @@ async function refreshDots(force) {
       const c = dots.client(home);
       const [lr, rr] = await Promise.allSettled([c.list(), c.rooms()]);
       if (lr.status === 'rejected') { // a passing failure keeps this account's Dots in the list as they were
-        if (lr.reason.code !== 'network') usageLog(`Dot list for ${label(a)}: ${lr.reason.message}`);
-        for (const s of dotSessions) if (s.acctId === a.id && !seen.has(s.id)) { seen.add(s.id); out.push(s); }
+        usageLog(`Dot list for ${label(a)}: ${lr.reason.message}`);
+        let kept = 0; for (const s of dotSessions) if (s.acctId === a.id && !seen.has(s.id)) { seen.add(s.id); out.push(s); kept += 1; }
+        if (!kept) soon = true; // none of its Dots shown yet (a failure at start-up): ask again soon, not a minute later
         continue;
       }
       // the rooms only add each Dot's newest message: without them the Dots still show (as last seen, else by age)
-      if (rr.status === 'rejected' && rr.reason.code !== 'network') usageLog(`Dot rooms for ${label(a)}: ${rr.reason.message}`);
+      if (rr.status === 'rejected') usageLog(`Dot rooms for ${label(a)}: ${rr.reason.message}`);
       const list = lr.value; const rooms = rr.status === 'fulfilled' ? rr.value : new Map(dotSessions.filter((s) => s.acctId === a.id).map((s) => [s.id, s.latest || {}]));
       for (const d of list) {
         if (seen.has(d.id)) continue; seen.add(d.id); // one ChatGPT account signed in twice: its Dots once
@@ -275,7 +277,7 @@ async function refreshDots(force) {
     const was = dotSessions.map((s) => s.key + s.updated + s.title).join('|');
     dotSessions = out;
     if (out.map((s) => s.key + s.updated + s.title).join('|') !== was) refreshSessions();
-  } finally { dotBusy = false; }
+  } finally { dotBusy = false; if (soon) dotAt = Date.now() - DOT_LIST_MS() + DOT_RETRY_MS(); }
 }
 // A Dot message that came while you were elsewhere: its chat is marked, and you are told once. What was there when the
 // app first saw a Dot is not news (marked only when ChatGPT says you have not read it); one you read in ChatGPT is not.
@@ -395,7 +397,7 @@ function endDotQuietly(entry) {
   if (entry.from && entry.reportBack && !entry.replaced) entry.reply = `(${entry.acct.name} has not answered yet. A Dot answers when it decides to; its answer will show in its chat.)`;
   if (!entry.replaced) afterRun(entry, {});
 }
-every(() => { refreshDots().catch((e) => usageLog('Dot list FAILED: ' + (e && e.stack || e))); }, Math.min(5000, DOT_LIST_MS()));
+every(() => { refreshDots().catch((e) => usageLog('Dot list FAILED: ' + (e && e.stack || e))); }, Math.min(5000, DOT_LIST_MS(), DOT_RETRY_MS()));
 function pushPrefsFor(key, eng) { send('chat-prefs', { key, ...chatPrefs(key, eng) }); }
 function pushLive(key) { const r = runs.get(key); send('live', { key, live: r ? r.live : null }); }
 // Streamed words and thinking change many times a second: they reach the window at most every 80 ms.
