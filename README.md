@@ -1,8 +1,8 @@
 # Tasmeer Multi
 
-One desktop window over the Claude Code, Codex and Gemini (Antigravity) chats already on your PC.
-Any of your accounts can answer any chat: when one account runs out of usage, pick another and the
-same chat carries on.
+One desktop window over the Claude Code, Codex and Gemini (Antigravity) chats already on your PC, and your
+Dots in ChatGPT. Any of your accounts can answer any chat: when one account runs out of usage, pick another
+and the same chat carries on.
 
 ![A chat at work: its steps, what it is doing right now, and messages waiting](docs/screenshot.png)
 
@@ -13,15 +13,16 @@ same chat carries on.
 ### All your agent chats in one list
 
 It reads the history that Claude Code (`~/.claude/projects`), Codex (`~/.codex/sessions`) and
-Antigravity already keep, so chats started in a terminal, an IDE or the vendors' own apps show up too.
-The app stores no chats of its own. The list is in your order: drag a chat above or below another, pin
+Antigravity already keep, so chats started in a terminal, an IDE or the vendors' own apps show up too. Your
+Dots (OpenAI's agent in ChatGPT) are read from ChatGPT itself (see [Dot](#dot-chatgpt)). The app stores no chats
+of its own. The list is in your order: drag a chat above or below another, pin
 it, or put it in a folder; activity never reshuffles it.
 
 A rename, an archive, a star or a delete made here is made where the chat lives, so every app shows the
 same: the Claude desktop app's own record of a chat (its name, archive and star) and Claude Code's transcript,
 Codex's own rename, archive and delete, and Antigravity's own notes. The Archive view lists the chats any of
 them archived. Only what no app keeps stays in this list: the archive or star of a chat only Claude Code has,
-and a star on a Codex or Gemini chat. While the Claude desktop app is open it may write its old copy of a chat
+a star on a Codex or Gemini chat, and a Dot's rename, archive and star (they are not written back to ChatGPT). While the Claude desktop app is open it may write its old copy of a chat
 back over a change; the app writes the change again until the Claude app has been closed with it in place.
 
 ### Any account answers any chat, Claude or GPT
@@ -140,7 +141,7 @@ with a click.
 ### Chats can talk to each other
 
 A Claude chat can list your chats, read one, send one a message (that chat's own account answers it
-there) or start a new chat for a side task, and get the reply back. This mirrors what the Claude desktop
+there, or the Dot itself in a Dot's chat) or start a new chat for a side task, and get the reply back. This mirrors what the Claude desktop
 app gives its sessions.
 
 ![A chat handing work to another chat, starting a new one, and getting the reply back](docs/chats-talk.png)
@@ -161,6 +162,8 @@ that side chat until you send them. A file dropped on the side panel goes to the
 ![A side chat beside its chat on the desktop, answering in Ask mode while the chat stays as it was](docs/side-chat.png)
 
 <img src="docs/side-chat-files.png" width="420" alt="A side chat's box with a pasted screenshot and a PDF ready to send, and its own paperclip">
+
+<img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
 
 ### Fork a chat
 
@@ -183,8 +186,6 @@ one you already read in ChatGPT does not, and one you read here is read in ChatG
 to it like any chat. Its messages live in ChatGPT, so there is no history file and no delete here.
 
 ![A Dot's chat: its check-ins and answers, each with its own time, a message just sent, and "Waiting for TAS"](docs/dot.png)
-
-<img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
 
 ### Your own browsers, in any chat
 
@@ -236,6 +237,8 @@ internet, and each phone is paired with a one-time code.
 
 <img src="docs/phone-list.png" width="260" alt="The phone app: the chat list"> <img src="docs/phone-chat.png" width="260" alt="The phone app: a chat with its message box">
 
+A Dot shows there too when a Codex account on the server is signed in with ChatGPT (not tried on a server yet).
+
 - [Run your own server](docs/server.md): install, Tailscale, pairing, accounts, folders, updates, backups.
 - [A free server on Oracle Cloud](docs/oracle-free-tier.md).
 
@@ -249,6 +252,7 @@ internet, and each phone is paired with a one-time code.
   it is not running, the app starts Antigravity's local service on its own, hidden (no Antigravity window),
   and stops it after 10 minutes with nothing at work. Gemini usage shows while that service or Antigravity runs.
   The Gemini model picker is Antigravity's own list, with its names; a Gemini chat keeps the model it started with.
+- Dot chats need a Codex account signed in with ChatGPT (not an API key), on a ChatGPT plan that has Dot.
 
 ## Install and run
 
@@ -283,12 +287,22 @@ there (your browser handles the password, the app never sees it).
   after another unless the tool changes nothing, so the app starts a call's tasks together itself, as
   one-off `codex exec --ephemeral` or `claude -p --no-session-persistence` runs, and answers with every
   result.
-- **Usage:** Claude Code's `/usage`, the limits Claude Code reports during runs, Codex's own session
-  files, and Antigravity's local quota service.
+- **Usage:** Claude Code's `/usage`, the limits Claude Code reports during runs, Codex's own app server
+  (`account/rateLimits/read`, once a minute), and Antigravity's local quota service.
+- **Limit resets:** Claude's are read from Anthropic's usage service with the account's own sign-in and used
+  there (as Claude Code's `/limit-reset` does); Codex's come from the same app-server answer and are used
+  through it (`account/rateLimitResetCredit/consume`). Nothing is used without your second click.
 - **Auto-switch:** `src/autoswitch.js` decides from those same numbers, so it is as fresh as the account
   list (checked every few minutes, after each reply and live during runs). The 5-hour and the weekly
   limit count; a one-model weekly limit (such as Fable's) does not. A window whose reset time has passed
   counts as full again. Each move is written to `usage.log`.
+- **Fork:** a Claude chat's history file is copied beside it under a new id (each line's chat id changed, the
+  fork's name first and last), so Claude Code resumes the copy like any chat; Codex forks a GPT chat itself.
+- **Dot:** `src/dots.js` makes the same ChatGPT calls Codex's own Dot view makes, with the ChatGPT sign-in in
+  the Codex account's `auth.json` (read for each call, never copied). The list is asked for once a minute, in
+  two calls (the Dots, and every room's newest message), an open Dot chat every 10 s (2.5 s while it waits
+  for an answer). A message is sent once (one id as its request and idempotency id); the Dot's messages after
+  it are its answer, until it has been quiet for 8 s.
 
 ## Privacy
 
@@ -313,9 +327,14 @@ account's limit resets, and ChatGPT (chatgpt.com), for your Dots: to list them, 
 
 ## Developing
 
-Plain JavaScript on Electron, no framework. `src/main.js` (runs, accounts, the bridge),
-`src/engine.js` (starting the CLIs and reading their output), `src/history.js` (reading chats),
-`src/app.js` (the window). [DESIGN.md](DESIGN.md) records every design decision with its numbers.
+Plain JavaScript on Electron, no framework. `src/hub/index.js` is the app's brain (chats, runs, accounts,
+usage, the bridge), with no Electron in it: `src/main.js` gives it the desktop window, and `server/` gives it the
+phone. `src/engine.js` starts the CLIs and reads their output, `src/history.js` reads chats, `src/dots.js`
+talks to ChatGPT for Dots, and `src/app.js` is the window (the phone uses the same one).
+[DESIGN.md](DESIGN.md) records every design decision with its numbers.
+
+Tests: `node --test --test-concurrency=1 test/*.test.cjs`. Most run anywhere with stand-ins for the CLIs and
+services (no account needed); with `TM_E2E=1` the ones that start the real app and real browsers run too.
 
 The window has a demo mode with made-up data (`src/demo/mock.js`), used by the test tools, which need
 no account:
