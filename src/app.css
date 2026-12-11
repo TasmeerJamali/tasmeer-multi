@@ -95,6 +95,8 @@ kbd { font: 500 10.5px var(--mono); color: var(--fg-3); }
 .emark.antigravity { background: var(--eng-gemini); border-radius: 1.5px; transform: rotate(45deg) scale(.82); }
 /* a chat Claude and GPT share: Claude's filled half beside Codex's hollow ring */
 .emark.mixed { border: 1.5px solid var(--eng-codex); background: linear-gradient(90deg, var(--eng-claude) 50%, transparent 50%); }
+/* a Dot (OpenAI's agent in ChatGPT, Dec 11, 2026): a filled round dot, in the OpenAI colour Codex uses */
+.emark.dot { background: var(--eng-codex); border-radius: 50%; }
 /* who wrote a reply in a mixed chat */
 .turn-who { display: flex; align-items: center; gap: 7px; min-width: 0; margin-bottom: -2px; font-size: 11.5px; color: var(--fg-3); }
 .turn-who .tw-name { flex: none; color: var(--fg-2); font-weight: 500; }
@@ -439,6 +441,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .live-mark.antigravity .lm-core { border-radius: 1.5px; transform: rotate(45deg); animation-name: lm-breathe-d; }
 .live-mark .lm-ring { position: absolute; width: 7px; height: 7px; border-radius: 2.5px; border: 1.5px solid var(--mk); opacity: 0; animation: lm-ring 1600ms var(--ease-out) infinite; }
 .live-mark.antigravity .lm-ring { border-radius: 1.5px; }
+.live-mark.dot { --mk: var(--eng-codex); } .live-mark.dot .lm-core, .live-mark.dot .lm-ring { border-radius: 50%; }
 @keyframes lm-breathe { 0%, 100% { transform: scale(.82); } 50% { transform: scale(1); } }
 @keyframes lm-breathe-d { 0%, 100% { transform: rotate(45deg) scale(.78); } 50% { transform: rotate(45deg) scale(.96); } }
 @keyframes lm-ring { 0% { transform: scale(1); opacity: .55; } 100% { transform: scale(2.4); opacity: 0; } }
@@ -538,6 +541,12 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 .bar .icon-btn { width: 30px; height: 30px; }
 .select { position: relative; display: inline-flex; align-items: center; min-width: 0; }
 .acct-pick { padding-left: 2px; min-width: 0; flex: 0 1 auto; }
+/* a Dot's chat: it answers as itself, so no account, model, effort, mode, browser or file to pick; who you write to instead */
+#composer.dot-chat #attach-btn, #composer.dot-chat .acct-pick, #composer.dot-chat .joined, #composer.dot-chat .bar-r > label.select, #composer.dot-chat #chrome, #composer.dot-chat #go-now { display: none; }
+#composer:not(.dot-chat) .dot-who { display: none; }
+.dot-who { display: inline-flex; align-items: center; gap: 7px; min-width: 0; height: 28px; padding: 0 6px 0 8px; font-size: 12.5px; color: var(--fg-3); white-space: nowrap; }
+.dot-who .dw-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); font-weight: 500; }
+.dot-who .dw-where { flex: none; }
 .bar-l .joined { flex-shrink: 0; } /* when space runs out the email shortens first; model and effort stay readable */
 .acct-pick .dd-btn { color: var(--fg); padding-left: 6px; max-width: 220px; }
 .seat-slot { display: grid; place-items: center; flex: none; }
