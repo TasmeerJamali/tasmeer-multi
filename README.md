@@ -171,6 +171,39 @@ app's own fork does (Claude Code then resumes the copy like any chat); Codex cop
 shows under its fork name in Codex too. A chat that mixes Claude and GPT forks both parts. Unlike a side chat, a
 fork stays until you delete it.
 
+### A worktree for each chat
+
+Two chats working in the same project folder can overwrite each other's files. Start a new chat in a folder that is a
+git repository and an **Own worktree** switch appears above the message box (on the phone too). It is off at first and
+remembered for each project. With it on, the app makes a fresh worktree and branch before your first message runs:
+`git worktree add <project>/.claude/worktrees/<name> -b tm/<name>` from the project's current HEAD, the same place Claude
+Code's own worktrees go. `<name>` is the first few words of your message and a short id. The chat then runs in that
+folder, so Claude Code and Codex record the chat there. If git does not already ignore the folder, the app adds it to
+`.git/info/exclude` (a private list, so nothing to commit). Chats you already have are never moved: Claude Code ties a
+chat's history to its folder.
+
+- **Setup script.** If the project has `.tasmeer/setup.ps1` or `.tasmeer/setup.cmd` (Windows) or `.tasmeer/setup.sh`
+  (Linux), it runs in the new worktree first, and the chat says "Setting up the worktree...". The message waits for it.
+  If it fails, the message is not sent, you get it back in the box, and the end of the script's output is shown. The
+  worktree it made is taken away again.
+- **Ports.** Each worktree gets a block of 10 free ports. The first one is the environment variable `TM_PORT_BASE`, set
+  for the setup script and for every run of that chat, so two chats can each run a dev server.
+- **Remove worktree...** (in the chat's menu, worktree chats only) asks once. Then it saves what is not committed to a
+  hidden ref (`refs/tasmeer/removed/<name>`; with no changes it records the HEAD), unlinks every junction and symlink
+  inside the folder first (`git worktree remove` follows them and would delete what they point to), and removes the
+  folder. The branch is kept, and so is the chat: it says its folder is gone and how to bring it back
+  (`git worktree add <folder> <branch>`; your saved changes come back with `git stash apply <ref>`). **Show worktree
+  folder** opens it in Explorer, and a small tag on the chat's row names its branch.
+- **Errors, in plain words:** not a git repository, git missing, branch already exists, no commits yet, a folder git
+  cannot remove. Uncommitted changes in the project itself are not copied into a new worktree (it starts from the last
+  commit), and the chat says so.
+
+### Needs you
+
+A section at the top of the chat list, with counts, shows the chats waiting for you: a question, a permission or a plan
+card open, and chats stopped by a usage limit. Each row says which. A chat leaves the section when you answer it, or
+(for a limit) when you write to it again, and it is listed there and nowhere else meanwhile. The phone has it too.
+
 ### Dot (ChatGPT)
 
 A Dot is OpenAI's own agent in ChatGPT: it writes to you by itself (a check-in, a reminder) and answers when you
