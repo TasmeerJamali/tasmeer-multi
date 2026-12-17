@@ -14,7 +14,7 @@ same chat carries on.
 
 It reads the history that Claude Code (`~/.claude/projects`), Codex (`~/.codex/sessions`) and
 Antigravity already keep, so chats started in a terminal, an IDE or the vendors' own apps show up too.
-The app stores no chats of its own. The list is in your order: drag a chat above or below another, pin
+The app keeps no chats of its own (only a search index of their words, see below). The list is in your order: drag a chat above or below another, pin
 it, or put it in a folder; activity never reshuffles it.
 
 A rename, an archive, a star or a delete made here is made where the chat lives, so every app shows the
@@ -136,6 +136,33 @@ Questions, permission prompts and plan approvals from Claude Code appear as card
 with a click.
 
 ![Claude asking two questions as a card: pick options or type your own answer](docs/questions.png)
+
+### Search the words inside every chat
+
+The box at the top of the list still filters chats by title. Type two letters or more and an **In messages**
+part appears under the matching titles: the chat's title, who said it (you or the assistant), when, and a short
+snippet with your words marked. Click a result, or press Enter, and that chat opens (Enter opens the first
+chat shown: a title match, else the first message match). Put words in "quotes" to find them together, as
+written; without quotes every word must be in the message, and the word you are still typing matches as a start.
+Results are ranked by how well they fit, with a small lift for recent messages, at most four from one chat, and
+at most 50 in all. A pasted key, token or password is hidden in the snippet.
+
+What is searched: what you wrote and what Claude, Codex and Gemini answered, in Claude Code chats, Codex chats,
+mixed chats (through their parts) and Gemini chats. Not searched: tool output, thinking, and ChatGPT Dots (not in
+this version). A message is read up to 4,000 characters.
+
+- **First build:** after start-up the app reads every chat once, in the background, gently (a separate
+  low-priority process with a small memory cap; it never holds the window up). While it runs, "Indexing chats:
+  1,234 of 5,678" shows under the box, and a search still works but says older chats may be missing.
+- **After that:** each chat file is remembered by its size, modified time and the place read up to; after each
+  list refresh only the new end of a changed file is read. A file that got shorter is read again from the start.
+- **Needs Node.js 22.5 or newer on the PC** (the app runs the index with the system Node.js, because the Node.js
+  inside Electron has no `node:sqlite`). Without it the box says "Search needs Node.js 22.5 or newer on this
+  PC" and titles still filter. The phone server runs the same code and says the same if its Node.js is too old.
+- **The index** is `search.db` in the data folder (next to `prefs.json`). It holds the text of your chats on this
+  PC only, and can always be rebuilt: delete it and the app makes it again.
+- **Claude can search too:** the chat tool `search_chats` (query, limit) returns chat keys, titles, dates and
+  redacted snippets, so a chat can find "what we decided in March", then read that chat with `read_chat`.
 
 ### Chats can talk to each other
 
@@ -268,6 +295,9 @@ there (your browser handles the password, the app never sees it).
 
 - **History:** read straight from the vendors' own files, from the end (some are gigabytes). An open
   chat follows its file, so work done elsewhere appears live.
+- **Search:** `src/search.js` (the app's side) starts `src/search-child.cjs` under system Node, which keeps an SQLite
+  FTS5 index (`src/search-core.cjs`, ranking with bm25 and a small recency boost) in `search.db`. The hub hands it the chat files
+  after each list refresh (`searchSync` in `src/hub/index.js`) and asks it for matches (`search-chats`, `search_chats`).
 - **Accounts:** every extra login lives in `%APPDATA%\Tasmeer Multi\accounts\<engine>\<id>`. Inside it,
   links point back to your normal `~/.claude` or `~/.codex` (history, skills, settings); only the login
   file is per account. A Claude chat continues on any Claude account, a Codex chat on any Codex account.
@@ -276,7 +306,7 @@ there (your browser handles the password, the app never sees it).
   questions, permissions and plans reach the window, and asks for thinking summaries
   (`--thinking-display summarized`).
 - **The app's own tools:** each Claude run gets a small MCP server (`src/mcp/tm-tools.cjs`) with
-  `send_user_file`, `list_chats`, `read_chat`, `send_message`, `start_chat` and `run_agent` (helpers).
+  `send_user_file`, `list_chats`, `search_chats`, `read_chat`, `send_message`, `start_chat` and `run_agent` (helpers).
   The chat tools are answered by the app through a local bridge on `127.0.0.1`, with a key per run that
   stops working when the run ends.
 - **Helpers:** `run_agent` takes one task or up to three in `tasks`. Claude Code runs a tool's calls one
@@ -292,7 +322,7 @@ there (your browser handles the password, the app never sees it).
 
 ## Privacy
 
-Everything stays on your PC. The app reads your local history files and talks to the CLIs it starts, to
+Everything stays on your PC. The search index (`search.db`) is a copy of your chats' words kept on this PC only. The app reads your local history files and talks to the CLIs it starts, to
 Antigravity's local service, and to its own browser extension in the browsers you plug in (on 127.0.0.1); the
 CLIs talk to their vendors as they always do. The app itself talks to two services, each with the sign-in your
 own login already has, read when needed and never shown, copied or saved: Anthropic, to read and use a Claude

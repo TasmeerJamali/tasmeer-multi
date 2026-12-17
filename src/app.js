@@ -11,6 +11,7 @@ $('#mode').dataset.heading = 'What it may do';
 
 let accounts = [];
 let sessions = []; let filter = 'all'; let query = ''; let collapsed = {};
+const MS = { res: null, busy: false, seq: 0, timer: 0, at: 0, st: { state: 'starting', done: 0, total: 0 } }; // search in the messages (below, Dec 18, 2026)
 let cur = null;          // { key, engine, cwd, title, items, more }
 let prefs = null;        // { key, accountId, mode, model, effort, browsers }
 let browserState = { rows: [], note: '', codex: true }; // the Browsers panel: { rows, note, codex } from the app
@@ -206,6 +207,10 @@ document.addEventListener('pointercancel', pointerUp, true);
 window.addEventListener('blur', () => pointerUp()); // the window lost focus with a button down: never leave the list frozen
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') pointerUp(); });
 document.addEventListener('mousemove', (e) => { if (pointerDown && !e.buttons) pointerUp(); }); // a release we never heard (outside the window)
+// The filter chips (All, Claude, Codex, Gemini, starred, archived): the chats the list may show. Used for titles and for messages.
+const inFilter = (s) => (filter === 'all' || filter === 'star' || filter === 'archived' || s.engine === filter || (s.engine === 'mixed' && (s.engines || []).includes(filter)))
+  && (filter !== 'star' || isStarred(s))
+  && (filter === 'archived' ? isArchived(s) : !isArchived(s));
 function renderSide() {
   if (drag || pointerDown) { sideDirty = true; return; }
   sideDirty = false;
@@ -223,10 +228,7 @@ function renderSide() {
     return bar;
   }));
   const q = query.toLowerCase();
-  const match = (s) => (filter === 'all' || filter === 'star' || filter === 'archived' || s.engine === filter || (s.engine === 'mixed' && (s.engines || []).includes(filter)))
-    && (filter !== 'star' || isStarred(s))
-    && (filter === 'archived' ? isArchived(s) : !isArchived(s))
-    && (!q || titleOf(s).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
+  const match = (s) => inFilter(s) && (!q || titleOf(s).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
   const list = sessions.filter(match);
   const byKey = new Map(list.map((s) => [s.key, s]));
   const placed = new Set();
@@ -258,6 +260,8 @@ function renderSide() {
   for (const s of rest.slice(0, limit)) add(rowFor(s, 'project'));
   if (rest.length > limit) add(kept('more', rest.length + '|' + limit, () => { const m = el('button', 'more-in', `Show ${rest.length - limit} more`); m.type = 'button'; m.onclick = () => { flatLimit = limit + 200; renderSide(); }; return m; }));
   if (!list.length) { const msg = sessions.length ? (filter === 'star' ? 'No starred chats yet. Right-click a chat to star it.' : filter === 'archived' ? 'Nothing archived.' : 'No chats match.') : 'Reading your chats...'; add(kept('empty', msg, () => el('div', 'side-empty', msg))); }
+  $('#side').classList.toggle('searching', msgSearchOn()); // Dec 18, 2026: the list gets the room while you search
+  if (msgSearchOn()) add(msgSection()); // Dec 18, 2026: "In messages", under the matching titles
   add(kept('newf', '', () => { const nf = el('button', 'more-in newf'); nf.type = 'button'; nf.append(iconEl('plus', 14), document.createTextNode('New folder')); nf.onclick = () => askFolder(); return dropTarget(nf, (k) => askFolder(k)); }));
   for (const id of [...sideCache.keys()]) if (!sideNext.has(id)) sideCache.delete(id); // gone from the list
   // reused rows are placed, not rebuilt; when nothing moved the list is left alone (moving a row restarts its animation)
@@ -312,7 +316,83 @@ function renderAccounts() {
   }
 }
 function select(key) { M.open(key); showScreen('chat'); }
-$('#search').addEventListener('input', (e) => { query = e.target.value; renderSide(); });
+$('#search').addEventListener('input', (e) => { query = e.target.value; renderSide(); msgSearchSoon(); });
+// Enter opens the first chat shown: a title match, else the first message match
+$('#search').addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !query.trim()) return; const first = $('#chats .chat, #chats .msg-hit'); if (first) { e.preventDefault(); first.click(); } });
+// ---------- search in the messages (Dec 18, 2026) ----------
+// The box still filters titles. From two letters on, the words inside the chats are searched too (the hub's index,
+// src/search.js) and the matches show under the titles as "In messages": the chat, who said it, when, and the
+// snippet with the match marked. A click or Enter opens that chat. While the first index is built, its progress
+// shows under the box.
+const MSG_MIN = 2;
+const msgSearchOn = () => !!M.searchChats && query.trim().length >= MSG_MIN;
+function msgSearchSoon(now) {
+  clearTimeout(MS.timer);
+  if (!msgSearchOn()) { MS.seq += 1; MS.busy = false; MS.res = null; renderSide(); return; }
+  MS.timer = setTimeout(runMsgSearch, now ? 0 : 250);
+}
+async function runMsgSearch() {
+  if (!msgSearchOn()) return;
+  const q = query.trim(); const seq = ++MS.seq; MS.busy = true; renderSide();
+  let r;
+  try { r = await M.searchChats(q); } catch (e) { r = { ok: false, state: 'error', message: 'Search did not answer. Try again in a moment.' }; }
+  if (seq !== MS.seq) return; // a newer search is on its way
+  MS.busy = false; MS.res = { q, ...(r || { ok: false, state: 'error', message: 'Search did not answer. Try again in a moment.' }) }; renderSide();
+}
+const nf = (n) => Number(n || 0).toLocaleString('en-US');
+function renderSearchNote() { // "Indexing chats: 1,234 of 5,678", under the box, only while the index is being built
+  const n = $('#search-note'); const b = MS.st.state === 'building' && MS.st.total > 0;
+  n.hidden = !b; if (!b) return;
+  n.textContent = `Indexing chats: ${nf(MS.st.done)} of ${nf(MS.st.total)}`;
+  n.style.setProperty('--p', Math.min(100, Math.round(100 * MS.st.done / MS.st.total)));
+}
+if (M.onSearchStatus) M.onSearchStatus((st) => {
+  const was = MS.st.state; MS.st = st || MS.st; renderSearchNote();
+  if (msgSearchOn() && (was === 'building' || MS.st.state === 'building')) { // the answers change as the index grows: ask again now and then
+    if (MS.st.state !== 'building' || Date.now() - MS.at > 4000) { MS.at = Date.now(); msgSearchSoon(true); }
+  }
+});
+const hitWhen = (ts) => { const d = new Date(ts); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
+const hitWho = (h) => (h.role === 'user' ? 'You' : h.engine === 'mixed' ? 'Assistant' : ENGINE_NAME[h.engine] || 'Assistant');
+function snippetNode(h) { // the snippet with the matched words in <mark>
+  const sn = el('span', 'mh-snip'); const t = String(h.snippet || ''); let at = 0;
+  for (const [s, e] of (h.hl || []).slice().sort((a, b) => a[0] - b[0])) { if (s < at || e > t.length) continue; if (s > at) sn.append(t.slice(at, s)); sn.append(el('mark', null, t.slice(s, e))); at = e; }
+  if (at < t.length) sn.append(t.slice(at));
+  return sn;
+}
+function hitRow(h) {
+  const b = el('button', 'msg-hit'); b.type = 'button'; b.dataset.key = h.key;
+  const top = el('span', 'mh-top'); top.append(el('span', 'emark ' + h.engine), el('span', 'mh-title', h.title), el('span', 'mh-when', hitWhen(h.ts)));
+  const body = el('span', 'mh-body'); body.append(el('b', null, hitWho(h) + ': '), snippetNode(h));
+  b.append(top, body);
+  b.title = `${h.title}\n${hitWho(h)}, ${new Date(h.ts).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+  b.onclick = () => select(h.key);
+  return b;
+}
+function msgSection() {
+  const r = MS.res; const q = query.trim();
+  const hits = r && r.ok ? (r.results || []).filter((h) => { const s = sessions.find((x) => x.key === h.key); return !s || inFilter(s); }) : [];
+  const sig = JSON.stringify([q, MS.busy, filter, r && { ok: r.ok, q: r.q, state: r.state, message: r.message, building: r.building, full: r.full, progress: r.progress, hits }, MS.st.state, MS.st.done, MS.st.total]);
+  return kept('msgs', sig, () => {
+    const box = el('div', 'msg-sect' + (MS.busy ? ' busy' : ''));
+    const head = el('div', 'list-label'); head.append(el('span', null, 'In messages')); if (hits.length) head.append(el('span', 'msg-count', hits.length + (r.full ? '+' : '')));
+    box.append(head);
+    const note = (t, cls) => box.append(el('p', 'msg-note' + (cls ? ' ' + cls : ''), t));
+    const quoted = '"' + (q.length > 40 ? q.slice(0, 40) + '...' : q) + '"';
+    const indexing = r && r.building ? `Still indexing chats (${nf(r.progress && r.progress.done)} of ${nf(r.progress && r.progress.total)}): older chats may be missing.` : '';
+    if (!r) note(MS.busy ? 'Searching messages...' : 'Type a little more to search inside the chats.');
+    else if (!r.ok) note(r.message || 'Search did not work. Try again in a moment.', r.state === 'unavailable' ? 'off' : 'bad');
+    else {
+      for (const h of hits) box.append(hitRow(h));
+      if (!hits.length && (r.results || []).length) note('The matches are in chats the filter above hides. Choose All to see them.');
+      else if (!hits.length) note(r.building ? `Nothing found yet for ${quoted}. ${indexing}` : `No messages match ${quoted}.`);
+      else if (indexing) note(indexing);
+      if (r.full) note('Showing the first 50. Add a word, or a "quoted phrase", to narrow it.');
+    }
+    return box;
+  });
+}
+setInterval(() => { if (msgSearchOn() && MS.st.state === 'building') msgSearchSoon(true); }, 5000); // keep the answers fresh while the first index builds
 $('#filter').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   filter = b.dataset.f; for (const x of $('#filter').children) x.classList.toggle('on', x === b); renderSide();
@@ -352,7 +432,7 @@ function renderSeats() {
 const fmtDur = (ms) => { const s = Math.round(ms / 1000); if (s < 60) return s + 's'; const m = Math.round(s / 60); return m < 60 ? m + 'm' : `${Math.floor(m / 60)}h ${m % 60}m`; };
 // Tool names as people read them: the app's own chat tools by what they do, other MCP tools by name
 // and server ("navigate (Chrome)"), Claude Code's own tools as they are (Bash, Read, Edit).
-const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent',
+const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', search_chats: 'Search chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent',
   browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page', browser_find: 'Find on page', browser_hover: 'Hover', browser_drag: 'Drag', browser_select: 'Choose option', browser_upload: 'Upload file', browser_nav: 'Back, forward, reload', browser_dialog: 'Answer dialog', browser_console: 'Console messages', browser_network: 'Network requests', browser_js: 'Run JavaScript', browser_batch: 'Several steps' };
 function niceTool(name) {
   const n = String(name || 'step');
