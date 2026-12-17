@@ -3,7 +3,7 @@
 // Tasmeer Multi has none of them, so a file Claude meant to hand over never reached the window, and a
 // chat could not pass work to another chat (Nov 24, 2026). These tools are the stand-ins:
 // - send_user_file: the window reads its calls from the chat file and shows each file as a card.
-// - list_chats, read_chat, send_message, start_chat: answered by the app itself, through its local
+// - list_chats, read_chat, search_chats, send_message, start_chat: answered by the app itself, through its local
 //   bridge (main.js). The run's own key (TM_BRIDGE_TOKEN) works only while that run is going.
 // - browser_*: the user's own browsers plugged into the app (Nov 30, 2026), listed only for runs that may use
 //   them (TM_BROWSERS=1). A Codex run gets this server with only these tools (TM_TOOLSET=browsers).
@@ -53,6 +53,17 @@ const CHAT_TOOLS = [{
       last: { type: 'number', description: 'How many of its latest messages to read (default 12, at most 60).' },
     },
     required: ['chat'],
+  },
+}, {
+  name: 'search_chats',
+  description: "Search the full text of the user's chats in Tasmeer Multi (what the user wrote and what the assistants answered, in their Claude Code, Codex and Gemini chats; not tool output) for words or a \"quoted phrase\". Returns the best matches, each with the chat's title and key, who said it, when, and a short snippet (secrets in it are hidden). Use it to find what was decided or said earlier, like what we decided in March, then read_chat the key to read more. If the chats are still being indexed it says so.",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: { type: 'string', description: 'The words to look for. All of them must be in one message. Put a \"quoted phrase\" to match it as written.' },
+      limit: { type: 'number', description: 'How many matches to return (default 10, at most 50).' },
+    },
+    required: ['query'],
   },
 }, {
   name: 'send_message',

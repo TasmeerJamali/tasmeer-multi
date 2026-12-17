@@ -32,6 +32,7 @@ const stash = require('../stash'); // parked message-box drafts, kept in prefs (
 const context = require('../context'); // how full a chat's context is (Dec 18, 2026)
 const { createAwake } = require('../awake'); // keep the PC awake while chats work (Dec 18, 2026)
 const { killTreeSync } = require('../kill-tree');
+const { createSearch, redact: redactSecrets } = require('../search'); // search in the full text of every chat (Dec 18, 2026)
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
 const isDotKey = (k) => typeof k === 'string' && k.startsWith('dot:');
 const envMs = (name, dflt) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : dflt; }; // test runs only
@@ -243,12 +244,13 @@ function refreshSessions() {
   let base = [];
   try { base = history.list(); } catch (e) { console.error('list failed', e); }
   sessions = withMixed([...base, ...agySessions, ...dotSessions]);
+  searchSync(); // Dec 18, 2026: the search index picks up new and changed chat files
   checkOriginPending().catch(() => {});
   if (keepListOrder()) pushOrg();
   pushSessions();
   if (!agyBusy && agy.installed()) {
     agyBusy = true;
-    agy.list().then((l) => { if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = withMixed([...base, ...agySessions, ...dotSessions]); agyReady = true; if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
+    agy.list().then((l) => { if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = withMixed([...base, ...agySessions, ...dotSessions]); agyReady = true; searchSync(); if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
   }
 }
 // ---------- Dot (Dec 11, 2026) ----------
@@ -662,7 +664,7 @@ handle('refresh-usage', () => refreshUsage(true));
 handle('init', () => {
   lastPushed = '';
   if (!commands.length) { try { commands = JSON.parse(fs.readFileSync(commandsFile(), 'utf8')); } catch { /* first run */ } }
-  if (!global.__probed) { global.__probed = true; setTimeout(() => refreshUsage(true), 4000); setInterval(() => refreshUsage(), 3 * 60 * 1000); setInterval(() => refreshGemini(), 30 * 1000); setInterval(() => refreshCodex(), 60 * 1000); refreshCommands(); setInterval(refreshCommands, 30 * 60 * 1000); scheduleResetCheck(); } refreshModels(); pushAccounts(); pushOrg(); refreshSessions(); refreshDots(true).catch(() => {}); pushSides(true); send('collapsed', prefs.collapsed); if (updateReady) send('update', { ready: true, waiting: restartWhenIdle }); return true; });
+  if (!global.__probed) { global.__probed = true; setTimeout(() => refreshUsage(true), 4000); setInterval(() => refreshUsage(), 3 * 60 * 1000); setInterval(() => refreshGemini(), 30 * 1000); setInterval(() => refreshCodex(), 60 * 1000); refreshCommands(); setInterval(refreshCommands, 30 * 60 * 1000); scheduleResetCheck(); } refreshModels(); pushAccounts(); pushOrg(); send('search-status', searchStatus); refreshSessions(); refreshDots(true).catch(() => {}); pushSides(true); send('collapsed', prefs.collapsed); if (updateReady) send('update', { ready: true, waiting: restartWhenIdle }); return true; });
 let firstOpen = true;
 handle('open', (_e, key) => {
   // after an update restart, the window's first "New chat" becomes the chat you were in
@@ -1855,6 +1857,7 @@ async function bridgeTool(entry, tool, args) {
   if (entry.toolset === 'browsers') return { error: 'Only the browser tools are open to this run.' };
   if (tool === 'list_chats') return { text: listChatsText(entry, args) };
   if (tool === 'read_chat') return { text: await readChatText(args) };
+  if (tool === 'search_chats') return { text: await searchChatsText(args) };
   if (tool === 'send_message') return sendMessageTool(entry, args);
   if (tool === 'start_chat') return startChatTool(entry, args);
   if (tool === 'run_agent') return runAgentTool(entry, args);
@@ -2393,10 +2396,55 @@ async function removeAccount(a) {
 }
 handle('open-external', (_e, url) => { if (/^https?:\/\//.test(url)) host.openExternal(url); });
 
+// ---------- search in every chat's text (Dec 18, 2026) ----------
+// The index lives in search.db in the data folder and is kept by a child process under system Node (src/search.js).
+// Here: hand it the chat files after each list refresh, show its progress, and answer the window's and Claude's questions.
+let srch = null; let searchStatus = { state: 'starting', done: 0, total: 0, first: false };
+const searchPublic = (st) => ({ state: st.state, done: st.done || 0, total: st.total || 0, first: !!st.first, message: st.message || '' });
+function searchStart() {
+  if (srch || process.env.TM_NO_SEARCH === '1') return;
+  srch = createSearch({ dbFile: path.join(root(), 'search.db'), onStatus: (st) => { searchStatus = searchPublic(st); send('search-status', searchStatus); }, log: (t) => usageLog('search: ' + t) });
+}
+function searchFiles() { // the chat files the index reads: the chat's key as the list shows it, the engine's own file
+  const out = [];
+  for (const s of sessions) {
+    if (isSideKey(s.key) || !s.file) continue;
+    if (s.engine === 'claude' || s.engine === 'codex') out.push({ key: s.key, engine: s.engine, file: s.file });
+    else if (s.engine === 'antigravity' && !s.legacyPb && /\.db$/.test(s.file)) out.push({ key: s.key, engine: 'antigravity', file: s.file });
+    else if (s.engine === 'mixed') for (const p of s.parts || []) if (p.file && (p.engine === 'claude' || p.engine === 'codex')) out.push({ key: s.key, engine: p.engine, file: p.file }); // a mixed chat, through its parts
+  }
+  return out;
+}
+function searchSync() { if (srch) srch.sync(searchFiles()); }
+async function searchChats(q, limit) {
+  q = String(q || '').trim(); limit = Math.max(1, Math.min(50, Number(limit) || 50));
+  if (!srch) return { ok: false, state: 'unavailable', message: 'Search is switched off.' };
+  const r = await srch.query(q, limit + 25);
+  if (!r.ok) return { ok: false, state: r.state || searchStatus.state, message: r.message || 'Search is not ready yet.' };
+  const known = new Map(sessions.map((s) => [s.key, s])); const results = [];
+  for (const x of r.results) { // a chat that is gone from the list (deleted) is not shown
+    const s = known.get(x.key); if (!s || isSideKey(x.key)) continue;
+    results.push({ key: x.key, title: redactSecrets(titleFor(x.key)).replace(/[\u0000-\u001f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ''), role: x.role, ts: x.ts, snippet: x.snippet, hl: x.hl, engine: s.engine });
+    if (results.length >= limit) break;
+  }
+  return { ok: true, results, hits: r.hits, building: r.building, progress: r.progress, full: results.length >= limit };
+}
+handle('search-chats', (_e, q) => searchChats(q, 50));
+async function searchChatsText(args) { // the chat tool search_chats
+  const q = String(args.query || '').trim(); if (!q) throw new Error('Say what to look for in "query".');
+  const limit = Math.max(1, Math.min(50, Number(args.limit) || 10));
+  const r = await searchChats(q, limit);
+  if (!r.ok) throw new Error(r.message || 'Search is not available.');
+  const lines = r.results.map((x) => `- "${x.title}" | key ${x.key} | ${x.role === 'user' ? 'the user' : ENGINE_LABEL[x.engine] || 'the assistant'} said, ${usDate(x.ts)}: ${x.snippet}`);
+  const note = r.building ? `\n(Still indexing the chats: ${r.progress.done} of ${r.progress.total} done, so older chats may be missing. Ask again later.)` : '';
+  return `${r.results.length} message${r.results.length === 1 ? '' : 's'} matching "${q}" across the user's chats, best first${r.full ? ` (showing the first ${limit})` : ''}. Use read_chat with a key to read the whole chat:\n${lines.join('\n') || '(nothing found)'}${note}`;
+}
+
 // ---------- the hub: what each shell (the desktop window, the server) starts and calls ----------
 let created = false; let started = false; let stopped = false;
 function start() { // what the desktop did once Electron was ready, before its window opened
   started = true;
+  searchStart();
   loadPrefs();
   history.loadCache(path.join(root(), 'index-cache.json'));
   mixed.init(root());
@@ -2411,11 +2459,11 @@ function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun
 // read, and saving them would write the defaults over the real ones.
 function closing() { if (!started) return; awake.release(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; awake.release(); stopAllProcs(); killProcsNow(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; awake.release(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', commands);
-  lastPushed = ''; pushSessions();
+  lastPushed = ''; pushSessions(); send('search-status', searchStatus); // after the list: the first events keep their order
   if (updateReady) send('update', { ready: true, waiting: restartWhenIdle });
   for (const k of Object.keys(prefs.queue || {})) if (queueOf(k).length) pushQueue(k);
   for (const k of runs.keys()) pushLive(k);

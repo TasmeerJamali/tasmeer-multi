@@ -96,6 +96,7 @@ function toolItem(c, ts) {
     return { role: 'relay', kind: start ? 'start' : 'send', to: String((start ? inp.title : inp.to) || ''), text: String((start ? inp.prompt : inp.message) || '').slice(0, 4000), reportBack: start ? inp.report_back !== false : !!inp.report_back, ts, id: c.id || '' };
   }
   if (c.name === 'mcp__tasmeer_multi__list_chats') return { role: 'tool', name: 'List chats', detail: String(inp.query || ''), ts, id: c.id || '' };
+  if (c.name === 'mcp__tasmeer_multi__search_chats') return { role: 'tool', name: 'Search chats', detail: String(inp.query || ''), ts, id: c.id || '' };
   if (c.name === 'mcp__tasmeer_multi__read_chat') return { role: 'tool', name: 'Read chat', detail: String(inp.chat || ''), ts, id: c.id || '' };
   // the user's own browsers (Nov 30, 2026): what the step did, and on what
   const bt = /tasmeer_multi(?:__|\.)(browser_[a-z]+)$/.exec(String(c.name || ''));

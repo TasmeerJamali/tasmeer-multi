@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('multi', {
   refreshUsage: () => ipcRenderer.invoke('refresh-usage'),
   commands: () => ipcRenderer.invoke('commands'),
   onOrg: on('org'),
+  searchChats: (q) => ipcRenderer.invoke('search-chats', q), // search in the text of every chat (Dec 18, 2026)
+  onSearchStatus: on('search-status'),
   organise: (op) => ipcRenderer.invoke('organise', op),
   chatMenu: (key) => ipcRenderer.invoke('chat-menu', key),
   folderMenu: (id) => ipcRenderer.invoke('folder-menu', id),
