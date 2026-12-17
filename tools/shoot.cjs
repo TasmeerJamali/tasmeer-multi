@@ -23,6 +23,10 @@ const STATES = [ // [state, width, height]
 // the phone (Dec 3, 2026): each phone-* state at three common phone sizes (a small Android, an iPhone, a large Android)
 const PHONE_STATES = ['phone-list', 'phone-chat', 'phone-working', 'phone-new', 'phone-ask', 'phone-menu', 'phone-accounts', 'phone-signin', 'phone-folders', 'phone-settings', 'phone-pair', 'phone-offline', 'phone-inactive', 'phone-sidechat', 'phone-readnow', 'phone-byok', 'phone-moved', 'phone-acctmenu', 'phone-autoswitch', 'phone-resets', 'phone-fork', 'phone-dot', 'phone-dot-waiting'];
 for (const s of PHONE_STATES) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// quick wins (Dec 18, 2026): the undo toast, the prompt stash, the context chip and the settings button, on the desktop and the phone
+for (const s of ['undo', 'undo-long', 'undo-test', 'stash', 'stash-list', 'stash-test', 'context', 'context-warn', 'context-codex', 'context-running', 'context-test', 'settings']) STATES.push([s, 1280, 860]);
+for (const s of ['stash', 'context-warn']) STATES.push([s, 720, 860]);
+for (const s of ['phone-undo', 'phone-stash', 'phone-stash-list', 'phone-context', 'phone-context-warn']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 const THEMES = ['dark', 'light'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
