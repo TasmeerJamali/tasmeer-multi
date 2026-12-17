@@ -185,7 +185,8 @@ chat's history to its folder.
 - **Setup script.** If the project has `.tasmeer/setup.ps1` or `.tasmeer/setup.cmd` (Windows) or `.tasmeer/setup.sh`
   (Linux), it runs in the new worktree first, and the chat says "Setting up the worktree...". The message waits for it.
   If it fails, the message is not sent, you get it back in the box, and the end of the script's output is shown. The
-  worktree it made is taken away again.
+  worktree it made is taken away again. The script is code from the project, so the app asks before it runs the first
+  time (showing how it starts) and again whenever it changes; Cancel sends nothing.
 - **Ports.** Each worktree gets a block of 10 free ports. The first one is the environment variable `TM_PORT_BASE`, set
   for the setup script and for every run of that chat, so two chats can each run a dev server.
 - **Remove worktree...** (in the chat's menu, worktree chats only) asks once. Then it saves what is not committed to a

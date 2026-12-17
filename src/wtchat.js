@@ -28,11 +28,31 @@ function createWtChats({ get, save }) {
   }
   const wantsOwn = (cwd) => draftState(cwd).on;
 
+  // A project's setup script is code from the project: a repository you downloaded could carry a harmful one. It runs
+  // only once you said yes to that exact script (remembered by its contents, per project), so a changed script asks
+  // again (Dec 18, 2026, orchestrator review). `confirm({ project, script, preview })` -> true to run it.
+  const digest = (file) => { try { return require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex'); } catch { return ''; } };
+  async function allowedSetup(made, confirm) {
+    const s = W.findSetup([made.path, made.repo]); if (!s) return true;
+    const p = get(); const sum = digest(s.file); const proj = norm(made.repo);
+    if (sum && (p.setupTrusted || {})[proj] === sum) return true;
+    let preview = ''; try { preview = fs.readFileSync(s.file, 'utf8').split(/\r?\n/).slice(0, 12).join('\n').slice(0, 1200); } catch { /* unreadable: shown empty */ }
+    let yes = false; try { yes = !!(confirm && await confirm({ project: path.basename(made.repo), script: s.name, file: s.file, preview })); } catch { yes = false; }
+    if (!yes) return false;
+    if (!p.setupTrusted) p.setupTrusted = {}; p.setupTrusted[proj] = sum; save();
+    return true;
+  }
+
   // Before a first message: the worktree, its ports, the setup script. { path, ... } or { error, output? }. Never throws.
-  async function prepare(cwd, text, { onStep = () => {}, id } = {}) {
+  async function prepare(cwd, text, { onStep = () => {}, id, confirm } = {}) {
     let made;
     try { made = await W.create(cwd, text, { id }); } catch (e) { return { error: 'The worktree could not be made: ' + (e && e.message || e) }; }
     if (made.error) return { error: made.error };
+    if (!(await allowedSetup(made, confirm))) { // not run: take the new, untouched worktree and its branch away again
+      const x = await W.remove(made.path, { repo: made.repo, slug: made.slug });
+      if (x.ok) await W.git(['branch', '-D', made.branch], { cwd: made.repo });
+      return { error: "The project's setup script was not run, so the message was not sent. Send it again and choose \"Run the setup script\", or turn \"Own worktree\" off." };
+    }
     const used = Object.values(table()).filter((r) => !r.removed).map((r) => r.port);
     const port = await W.allocPorts(used);
     onStep('setup');

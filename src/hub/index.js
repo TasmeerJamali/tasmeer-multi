@@ -1189,7 +1189,13 @@ async function sendInOwnWorktree(prompt) {
   const live = { user: prompt, text: '', thinking: '', phase: 'setup', setup: 'Setting up the worktree...', prep: '', account: label(acct0), engine: acct0.engine || 'claude', error: null, suggest: null, startedAt: Date.now(), step: null, running: [], sub: null, steps: 0, subSteps: 0, said: [], from: null, moved: null };
   runs.set('new', { live, handle: null, key: 'new', preparing: true }); pushLive('new'); pushSessions();
   let made;
-  try { made = await wt.prepare(prefs.draft.cwd, prompt); } catch (e) { made = { error: 'The worktree could not be made: ' + (e && e.message || e) }; }
+  // the project's setup script runs only after a yes to that exact script (src/wtchat.js allowedSetup)
+  const confirm = async ({ project, script, preview }) => (process.env.CLAUDE_MULTI_TEST_CONFIRM ? { response: 1 } : await host.message({ // test runs only
+    type: 'warning', buttons: ['Cancel', 'Run the setup script'], defaultId: 0, cancelId: 0, noLink: true,
+    message: `Run ${project}'s setup script (.tasmeer/${script}) in the new worktree?`,
+    detail: 'It is code from the project and runs on this PC with your permissions. Run it only if you trust this project. You are asked again whenever the script changes.\n\nIt starts with:\n' + (preview || '(empty)'),
+  })).response === 1;
+  try { made = await wt.prepare(prefs.draft.cwd, prompt, { confirm }); } catch (e) { made = { error: 'The worktree could not be made: ' + (e && e.message || e) }; }
   runs.delete('new');
   if (made.error) { // the setup line is replaced by the reason; the message goes back to the box ('refused')
     live.error = made.error; live.errorDetail = made.output ? String(made.output).slice(0, 2000) : ''; live.setup = ''; live.phase = 'starting';

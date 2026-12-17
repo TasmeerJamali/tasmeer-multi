@@ -195,3 +195,40 @@ test('"Needs you": a chat with a question open shows what it waits for; a chat a
     return { flagged, ok: true };`, { env: { TM_FAKE_LIMIT_FOR: 'main' } });
   assert.equal(lim.flagged, 1); assert.equal(lim.ok, true);
 });
+
+// Dec 18, 2026 (orchestrator review): a project's setup script is code from the project. A repository you downloaded
+// could carry a harmful one, so the app asks before running it the first time, and again whenever it changes.
+test("a project's setup script runs only after you say so: asked the first time and again when it changes; Cancel sends nothing", () => {
+  const win = process.platform === 'win32'; const name = win ? 'setup.cmd' : 'setup.sh';
+  const body1 = win ? '@echo off\r\necho one> setup-ran.txt\r\n' : '#!/bin/sh\necho one > setup-ran.txt\n';
+  const body2 = win ? '@echo off\r\necho two> setup-ran.txt\r\n' : '#!/bin/sh\necho two > setup-ran.txt\n';
+  const got = inChild(`
+    process.env.CLAUDE_MULTI_TEST_CONFIRM = ''; // real dialogs from here on
+    const dialogs = () => rec.filter(([c]) => c === '(message)').map(([, o]) => o);
+    host.message = async (o) => { rec.push(['(message)', o]); return { response: 1 }; }; // "Run the setup script"
+    await hub.handlers['set-prefs'](null, 'new', { worktree: true });
+    await hub.handlers.send(null, 'new', 'First chat');
+    await until(() => argvs().length >= 1, 20000, 'the first chat to start');
+    const first = dialogs().length; const firstText = first ? dialogs()[0].message + ' ' + dialogs()[0].detail : '';
+    const ran1 = fs.readFileSync(path.join(argvs()[0].cwd, 'setup-ran.txt'), 'utf8').trim();
+    hub.handlers.open(null, 'new'); await hub.handlers['set-prefs'](null, 'new', { worktree: true });
+    await hub.handlers.send(null, 'new', 'Second chat');
+    await until(() => argvs().length >= 2, 20000, 'the second chat to start');
+    const second = dialogs().length;
+    fs.writeFileSync(path.join(PROJ, '.tasmeer', ${JSON.stringify(name)}), ${JSON.stringify(body2)}); git('add', '.'); git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '-m', 'setup changed'); // the made-up home has no git identity
+    host.message = async (o) => { rec.push(['(message)', o]); return { response: 0 }; }; // Cancel
+    hub.handlers.open(null, 'new'); await hub.handlers['set-prefs'](null, 'new', { worktree: true });
+    const r = await hub.handlers.send(null, 'new', 'Third chat');
+    await wait(1500);
+    const last = ev('live').filter((l) => l.key === 'new' && l.live).pop().live;
+    return { first, firstText, ran1, second, third: dialogs().length, r, started: argvs().length, error: last.error,
+      trees: git('worktree', 'list').split('\\n').length, branches: git('branch', '--list', 'tm/*').split('\\n').filter(Boolean).length };`,
+  { repoSetup: (p) => { fs.mkdirSync(path.join(p, '.tasmeer')); fs.writeFileSync(path.join(p, '.tasmeer', name), body1); g(p, 'add', '.'); g(p, 'commit', '-q', '-m', 'setup'); } });
+  assert.equal(got.first, 1, 'asked before the first run'); assert.match(got.firstText, new RegExp(name.replace('.', '\\.')));
+  assert.equal(got.ran1, 'one', 'it ran after the yes');
+  assert.equal(got.second, 1, 'not asked again for the same script');
+  assert.equal(got.third, 2, 'asked again once the script changed');
+  assert.equal(got.r, 'refused'); assert.equal(got.started, 2, 'Cancel: the third message was not sent');
+  assert.match(got.error, /setup script was not run/i);
+  assert.equal(got.trees, 3, 'the cancelled worktree is gone (the project and the two chats remain)'); assert.equal(got.branches, 2);
+});
