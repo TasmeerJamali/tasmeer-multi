@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts', 'phone-dot': 'dot', 'phone-dot-waiting': 'dot-waiting', 'phone-search-results': 'chat-long', 'phone-search-none': 'chat-long', 'phone-search-indexing': 'chat-long', 'phone-search-off': 'chat-long', 'phone-search-many': 'chat-long', 'phone-search-long': 'chat-long' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts', 'phone-dot': 'dot', 'phone-dot-waiting': 'dot-waiting', 'phone-search-results': 'chat-long', 'phone-search-none': 'chat-long', 'phone-search-indexing': 'chat-long', 'phone-search-off': 'chat-long', 'phone-search-many': 'chat-long', 'phone-search-long': 'chat-long', 'phone-wt-new': 'wt-new', 'phone-wt-gone': 'wt-gone', 'phone-needs': 'needs' };
   // Dec 18, 2026 (quick wins): the undo toast, the prompt stash and the context chip on the phone
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
   const asked = q.get('demo');
@@ -124,7 +124,7 @@
     // auto-switch (Dec 7, 2026): main@ moves at 10% of its 5-hour, to work@
     autoSwitch: { on: true, rules: { 'c-main': { fiveHour: 10, weekly: 2, to: 'c-tc' } }, range: { fiveHour: [0, 50], weekly: [0, 25] }, defaults: { fiveHour: 2, weekly: 2, to: 'any' } },
   };
-  let collapsed = state === 'tucked' ? { __accounts: true } : {};
+  let collapsed = state === 'tucked' ? { __accounts: true } : /^(wt-|needs)/.test(state) ? { __accounts: true, __browsers: true, __pinned: true } : {}; // the worktree states tuck the panels away so the list has room
   if (/^(dnd|dnd-test|reorder|reorder-test|side-test|side-idle)$/.test(state)) { org.pinOrder = []; org.folders = []; } // a list with nothing pinned and no folders
 
   const tools = (list, from, step) => list.map(([name, detail], i) => ({ role: 'tool', name, detail, ts: iso(from - i * step) }));
@@ -375,6 +375,28 @@
     { role: 'files', files: ['C:\\Users\\you\\tasmeer-multi\\tools\\shots\\before-after.png', 'C:\\Users\\you\\tasmeer-multi\\DESIGN.md', 'C:\\Users\\you\\code\\ops\\release\\runs\\2026-11-24\\Release desk, Nov 24 (17 PRs, 10 open rows, 2 due Tuesday).html'], caption: 'The release page, the before and after, and the design notes', ts: iso(1.2 * MIN) },
     { role: 'assistant', text: 'Saved and shown above. Publishing the page link has to happen in the Claude app.', ts: iso(MIN), model: 'claude-opus-5-5' },
   );
+  // a worktree for each chat (Dec 18, 2026): the new-chat switch, chats with a branch tag (one whose folder was removed), and
+  // "Needs you": two chats with something open (a question, a permission), a plan, and two stopped by a usage limit
+  const WTD = HOME + '\\code\\shop-api\\.claude\\worktrees\\';
+  const wtOf = (slug, gone) => ({ branch: 'tm/' + slug, slug, path: WTD + slug, gone: !!gone, ref: gone ? 'refs/tasmeer/removed/' + slug : '', note: '', back: gone ? 'git worktree add "' + WTD + slug + '" tm/' + slug : '' });
+  if (/^wt-/.test(state)) {
+    sessions.unshift(
+      S('claude:wt1', 'Add a dark mode switch to the settings page', 8 * MIN, WTD + 'add-a-dark-mode-3f2a91', { wt: wtOf('add-a-dark-mode-3f2a91') }),
+      S('claude:wt2', 'Fix the login bug where the code is asked twice', 3 * HOUR, WTD + 'fix-the-login-bug-c0ffee', { wt: wtOf('fix-the-login-bug-c0ffee', true) }),
+      S('mixed:wt3', 'Rework the whole notification pipeline and then some more words that go on', 5 * HOUR, WTD + 'rework-the-whole-9a8b7c', { engines: ['claude'], wt: wtOf('rework-the-whole-notification-pipeline-9a8b7c') }),
+    );
+    chats['claude:wt2'] = [
+      { role: 'user', text: 'The login code is asked twice after a password reset. Find out why and fix it.', ts: iso(3.2 * HOUR), via: 'Tasmeer Multi' },
+      { role: 'assistant', text: 'Found it: the reset flow sets the "needs code" flag twice. Fixed in `auth/reset.js` and added a test. The work is committed on this branch.', ts: iso(3 * HOUR), model: 'claude-opus-5-5' },
+    ];
+    chats['claude:wt1'] = [{ role: 'user', text: 'Add a dark mode switch to the settings page.', ts: iso(10 * MIN), via: 'Tasmeer Multi' }, { role: 'assistant', text: 'Added the switch and saved the choice. Look at it on port 5120.', ts: iso(8 * MIN), model: 'claude-opus-5-5' }];
+  }
+  if (state === 'needs') {
+    const sx = (k) => sessions.find((x) => x.key === k);
+    Object.assign(sx('claude:desk'), { asking: true, askKind: 'question' }); Object.assign(sx('mixed:demo'), { asking: true, askKind: 'permission' });
+    Object.assign(sx('claude:team'), { asking: true, askKind: 'plan' }); Object.assign(sx('claude:err'), { limited: true });
+    Object.assign(sx('claude:g1'), { limited: true });
+  }
   const commands = [
     { name: 'unslop-ui', kind: 'skill', desc: 'Turn an interface that looks AI-generated, generic or lifeless into a crafted, distinctive, alive one' },
     { name: 'reviewer', kind: 'skill', desc: 'Review a PR end to end: tests, risks, rollout' },
@@ -391,11 +413,12 @@
     'antigravity:voice': { accountId: 'g-main', mode: 'full', model: '', effort: '' },
     'dot:dot_tas': { accountId: '', mode: 'full', model: '', effort: '', browsers: false, dot: true }, // the Dot answers itself: nothing to pick
   };
+  if (/^wt-/.test(state)) Object.assign(prefsBy.new, { cwd: HOME + '\\code\\shop-api', worktree: { repo: true, on: false, project: 'shop-api' } }); // a git folder: the "Own worktree" switch shows (Dec 18, 2026)
   const prefsFor = (k, eng) => prefsBy[k] || (prefsBy[k] = { accountId: accounts.find((a) => a.engine === eng && a.main)?.id, mode: 'full', model: '', effort: '' });
 
   // ---------- what the app asks for ----------
   if (state === 'empty') { accounts = []; sessions = []; }
-  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice', moved: 'claude:desk', 'moved-limit': 'claude:err', dot: 'dot:dot_tas', 'dot-waiting': 'dot:dot_tas' }[state] || 'claude:long';
+  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice', moved: 'claude:desk', 'moved-limit': 'claude:err', dot: 'dot:dot_tas', 'dot-waiting': 'dot:dot_tas', 'wt-new': 'new', 'wt-setup': 'new', 'wt-gone': 'claude:wt2' }[state] || 'claude:long';
   let firstOpen = true; let view = null;
   function open(key) {
     if (firstOpen && key === 'new') key = START;
@@ -416,6 +439,7 @@
   }
   function setPrefs(key, patch) {
     const p = key === 'new' ? prefsBy.new : prefsFor(key, sessions.find((x) => x.key === key)?.engine);
+    if ('worktree' in patch) { p.worktree = { ...p.worktree, on: !!patch.worktree }; patch = { ...patch }; delete patch.worktree; } // the "Own worktree" switch (Dec 18, 2026)
     Object.assign(p, patch);
     if (key === 'new' && patch.accountId) { const a = accounts.find((x) => x.id === patch.accountId); if (a) view = { key: 'new', engine: a.engine }; }
     emit('chat-prefs', { key, ...p });
@@ -968,6 +992,42 @@
       r.ignoresOther = !vis('#sidechat');
       window.__sidechatResult = r; console.log('SIDECHAT ' + JSON.stringify(r));
     },
+    // ---------- a worktree for each chat (Dec 18, 2026) ----------
+    // the new-chat switch: off at first, one click turns it on and the hint changes; a failure is a console error
+    'wt-new': async () => {
+      await wait(250); const row = $('#wt-row'); const sw = $('#wt-switch');
+      if (!row || row.hidden) { console.error('WT-NEW-CHECK FAILED: the switch is not shown in a git folder'); return; }
+      if (sw.getAttribute('aria-checked') !== 'false' || !/Off/.test($('#wt-hint').textContent)) console.error('WT-NEW-CHECK FAILED: not off at first: ' + $('#wt-hint').textContent);
+      sw.click(); await wait(250);
+      if (sw.getAttribute('aria-checked') !== 'true' || !/own folder and branch/.test($('#wt-hint').textContent)) console.error('WT-NEW-CHECK FAILED: not on after a click: ' + $('#wt-hint').textContent);
+      const tags = [...document.querySelectorAll('#chats .wt-tag')].map((x) => x.textContent);
+      if (tags.length !== 3 || !tags[0].startsWith('tm/')) console.error('WT-NEW-CHECK FAILED: branch tags on the rows: ' + tags.join(' | '));
+    },
+    'phone-wt-new': async () => { $('#new').click(); await wait(350); await STEPS['wt-new'](); },
+    // a message was sent from a new chat in a repository with the switch on: the chat says what it is doing
+    'wt-setup': async () => {
+      await STEPS['wt-new'](); await typeInto('Fix the login bug where the code is asked twice', 4);
+      lives.new = { user: 'Fix the login bug where the code is asked twice', text: '', thinking: '', phase: 'setup', setup: 'Setting up the worktree...', prep: '', account: 'main@example.com', engine: 'claude', error: null, suggest: null, startedAt: Date.now() - 4000, step: null, running: [], sub: null, steps: 0, subSteps: 0, said: [] };
+      emit('live', { key: 'new', live: { ...lives.new } }); await wait(400);
+      if (!/Setting up the worktree\.\.\./.test($('#log').textContent)) console.error('WT-SETUP-CHECK FAILED: the setup line is missing: ' + $('#log').textContent.slice(0, 120));
+    },
+    // a chat whose worktree folder was removed: it stays, the notice says how to bring the folder back
+    'wt-gone': async () => {
+      await wait(300); const n = $('#notice');
+      if (n.hidden || !/worktree folder was removed/.test(n.textContent) || !/git worktree add/.test(n.textContent) || !/refs\/tasmeer\/removed\//.test(n.textContent)) console.error('WT-GONE-CHECK FAILED: notice: ' + n.textContent);
+      const gone = document.querySelector('#chats .chat[data-key="claude:wt2"] .wt-tag.gone'); if (!gone) console.error('WT-GONE-CHECK FAILED: the row has no "gone" tag');
+    },
+    'phone-wt-gone': async () => { $('#chats .chat[data-key="claude:wt2"]')?.click(); await wait(450); await STEPS['wt-gone'](); },
+    // "Needs you": on top of the list with counts; each row says what it waits for
+    needs: async () => {
+      await wait(300); const h = document.querySelector('#chats .group');
+      if (!h || !/Needs you/.test(h.textContent) || h.querySelector('.count').textContent !== '5') console.error('NEEDS-CHECK FAILED: heading: ' + (h && h.textContent));
+      const sub = document.querySelector('#chats .needs-sub'); if (!sub || !/3 waiting for your answer, 2 stopped by a usage limit/.test(sub.textContent)) console.error('NEEDS-CHECK FAILED: counts: ' + (sub && sub.textContent));
+      const why = [...document.querySelectorAll('#chats .chat[data-where="needs"] .need-why')].map((x) => x.textContent).join(',');
+      if (why !== 'Question,Permission,Plan,Limit,Limit') console.error('NEEDS-CHECK FAILED: reasons: ' + why);
+      const keys = [...document.querySelectorAll('#chats .chat')].map((x) => x.dataset.key); if (new Set(keys).size !== keys.length) console.error('NEEDS-CHECK FAILED: a chat is listed twice');
+    },
+    'phone-needs': async () => { await STEPS.needs(); },
     // ---------- phone-* (Dec 3, 2026): what each shows, and the phone's own self-test ----------
     'phone-chat': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); },
     // a Dot's chat (Dec 11, 2026): no account, model, mode, browser or file controls; who you write to instead.

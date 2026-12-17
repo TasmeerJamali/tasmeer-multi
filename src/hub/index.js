@@ -33,6 +33,7 @@ const context = require('../context'); // how full a chat's context is (Dec 18, 
 const { createAwake } = require('../awake'); // keep the PC awake while chats work (Dec 18, 2026)
 const { killTreeSync } = require('../kill-tree');
 const { createSearch, redact: redactSecrets } = require('../search'); // search in the full text of every chat (Dec 18, 2026)
+const { createWtChats } = require('../wtchat'); // a worktree for each chat (Dec 18, 2026)
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
 const isDotKey = (k) => typeof k === 'string' && k.startsWith('dot:');
 const envMs = (name, dflt) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : dflt; }; // test runs only
@@ -88,6 +89,8 @@ function savePrefs() { clearTimeout(saveTimer); saveTimer = setTimeout(writePref
 // Right before the app exits (restart, close): a save still waiting its 250 ms would be lost, so write now.
 // Restart's "reopen the chat you were in" never reached the file before this (Nov 24, 2026).
 function savePrefsNow() { clearTimeout(saveTimer); saveTimer = null; writePrefs(); }
+// A worktree for each chat (Dec 18, 2026): the switch, the records, the menu (src/wtchat.js)
+const wt = createWtChats({ get: () => prefs, save: () => savePrefs() });
 
 let sessions = [];          // from history files
 const runs = new Map();     // chat key -> { handle, live }
@@ -103,7 +106,7 @@ every(() => { refreshModels(); pushAccounts(); }, 10 * 60 * 1000);
 const accountsOut = () => prefs.accounts.map((a) => ({ ...a, email: engine.accountEmail(root(), a), label: label(a), signedIn: engine.isSignedIn(root(), a), usage: (prefs.usage || {})[a.id] || null, models: engine.accountModels(root(), a, seenModels),
   resets: (prefs.resets || {})[a.id] || null })); // { count (held), usable (this minute), soonest, at }: the account row's "3 resets" (Dec 8, 2026)
 function chatPrefs(key, eng) {
-  if (key === 'new') return prefs.draft;
+  if (key === 'new') return { ...prefs.draft, worktree: wt.draftState(prefs.draft.cwd) }; // worktree: the "Own worktree" switch of the new-chat box (Dec 18, 2026)
   if (eng === 'dot' || isDotKey(key)) return { accountId: '', mode: 'full', model: '', effort: '', browsers: false, dot: true }; // the Dot answers itself: nothing to pick
   const p = prefs.chat[key] || {};
   if (isMixed(key)) { // any Claude or Codex account answers a mixed chat
@@ -137,12 +140,15 @@ function pushSessions() {
     // Gemini: Antigravity says itself whether a chat is running. Others: a real message in the last 40 s.
     const active = runs.has(s.key) || (s.engine === 'mixed' || s.engine === 'dot' ? false : s.engine === 'antigravity' ? !!s.agyRunning : (recent && Date.now() - history.lastTalk(s.engine, s.file, s.mtime || s.updated) < 40000));
     if (active) nowActive.add(s.key);
-    const asking = !!(runs.get(s.key) && runs.get(s.key).live && runs.get(s.key).live.ask); // waiting for your answer
-    return { key: s.key, engine: s.engine, title: s.title, cwd: s.cwd, updated: s.updated, running: runs.has(s.key), active, asking, done: !!prefs.unread[s.key], archivedFile: !!s.archivedFile, archived: !!s.archived, starred: !!s.starred, record: !!s.record, agents: P.agentsOf(s.key), ...(s.engines ? { engines: s.engines } : {}) };
+    const askLive = runs.get(s.key) && runs.get(s.key).live && runs.get(s.key).live.ask; const asking = !!askLive; // waiting for your answer
+    // "Needs you" (Dec 18, 2026): what it waits for (a question, a permission, a plan) and whether a usage limit stopped it; wt: its own worktree
+    const askKind = askLive ? (askLive.kind === 'question' ? 'question' : askLive.kind === 'plan' ? 'plan' : 'permission') : '';
+    const limited = !!(prefs.limited && prefs.limited[s.key]) && !runs.has(s.key); const wtree = wt.info(s.cwd);
+    return { key: s.key, engine: s.engine, title: s.title, cwd: s.cwd, updated: s.updated, running: runs.has(s.key), active, asking, askKind, limited, ...(wtree ? { wt: wtree } : {}), done: !!prefs.unread[s.key], archivedFile: !!s.archivedFile, archived: !!s.archived, starred: !!s.starred, record: !!s.record, agents: P.agentsOf(s.key), ...(s.engines ? { engines: s.engines } : {}) };
   });
   wasActive = nowActive;
   if (changed) savePrefs();
-  const sig = JSON.stringify(out.map((s) => [s.key, s.title, s.running, s.active, s.asking, s.done, s.updated, s.agents, s.archived, s.starred]));
+  const sig = JSON.stringify(out.map((s) => [s.key, s.title, s.running, s.active, s.asking, s.askKind, s.limited, s.wt && [s.wt.branch, s.wt.gone, s.wt.note], s.done, s.updated, s.agents, s.archived, s.starred]));
   if (sig !== lastPushed) { lastPushed = sig; send('sessions', out); }
   const n = out.filter((s) => s.done).length; const q = out.filter((s) => s.asking).length;
   if (host) host.attention({ waiting: q, done: n });
@@ -219,10 +225,10 @@ function readMixed(s) { // the whole merged chat, and where each file was read u
 }
 const titleOf = (t) => String(t || '').split(/\s+Attached files? \(open from these paths\):/)[0].replace(/\s+/g, ' ').trim().slice(0, 90) || 'New chat';
 // A new chat from the message box is a mixed chat when a Claude or Codex account starts it (Nov 25, 2026).
-function newMixedChat(prompt) {
+function newMixedChat(prompt, cwd) { // cwd: the chat's own worktree (Dec 18, 2026)
   if (prefs.mixedChats === false) return null;
   const a = getAcct(prefs.draft.accountId); if (!a || !mixed.ENGINES.includes(a.engine)) return null; // Gemini: an ordinary Antigravity chat
-  const m = mixed.create({ cwd: prefs.draft.cwd || os.homedir(), title: titleOf(prompt) });
+  const m = mixed.create({ cwd: cwd || prefs.draft.cwd || os.homedir(), title: titleOf(prompt) });
   const mk = 'mixed:' + m.id;
   prefs.chat[mk] = { accountId: a.id, mode: prefs.draft.mode || 'full', model: prefs.draft.model || '', effort: prefs.draft.effort || '' };
   prefs.lastAccount[a.engine] = a.id; savePrefs();
@@ -705,6 +711,7 @@ handle('set-prefs', (_e, key, patch) => {
     if ('effort' in patch) prefs.draft.effort = cleanEffort(patch.effort);
     if ('model' in patch) prefs.draft.model = byok.cleanModel(patch.model); // it goes on a shell command line: a plain name only
     if ('browsers' in patch) prefs.draft.browsers = !!patch.browsers; // this chat's globe: the browser tools on or off
+    if ('worktree' in patch) wt.setDraft(prefs.draft.cwd, patch.worktree); // "Own worktree": remembered for this project (Dec 18, 2026)
     savePrefs(); pushPrefsFor('new'); return true;
   }
   const s = sessions.find((x) => x.key === key); if (!s) return false;
@@ -900,9 +907,31 @@ handle('chat-menu', (_e, key) => {
       { label: 'Show history file', click: () => host.reveal(s.file) },
       { label: 'Open folder it runs in', enabled: !!s.cwd && fs.existsSync(s.cwd), click: () => host.openPath(s.cwd) },
     ] : []),
+    ...wt.menuItems(s, { files: !!host.caps.files, onShow: () => host.openPath(s.cwd), onRemove: () => removeWorktree(key) }), // a chat in its own worktree (Dec 18, 2026)
     ...(s.engine === 'dot' ? [] : [{ type: 'separator' }, { label: 'Delete permanently...', click: () => deleteChat(key) }]), // a Dot's messages live in ChatGPT
   ]);
 });
+// "Remove worktree..." (Dec 18, 2026): asks once, saves the changes to a hidden ref, unlinks the links inside, removes the folder.
+// The branch stays and so does the chat; it says its folder is gone and how to bring it back.
+async function removeWorktree(key) {
+  const s = sessions.find((x) => x.key === key); if (!s) return { error: 'That chat is not in the list any more.' };
+  const i = wt.info(s.cwd); if (!i) return { error: 'This chat has no worktree of its own.' };
+  const say = (message, detail) => host.message({ type: 'info', message, detail });
+  if (runs.has(key)) { say('This chat is running right now.', 'Stop it first, then remove its worktree.'); return { error: 'busy' }; }
+  const sharing = sessions.filter((x) => x.key !== key && x.cwd === s.cwd).length;
+  const r = process.env.CLAUDE_MULTI_TEST_CONFIRM ? { response: 1 } : await host.message({ // test runs only
+    type: 'warning', buttons: ['Cancel', 'Remove worktree'], defaultId: 0, cancelId: 0, noLink: true,
+    message: "Remove this chat's worktree?",
+    detail: `Folder: ${i.path}\n\nChanges you have not committed are saved first, to a hidden copy in the project (refs/tasmeer/removed/${i.slug}). The branch ${i.branch} is kept, and so is the chat. Links inside the folder are unlinked, never followed.${sharing ? `\n\n${sharing} other chat${sharing === 1 ? ' uses' : 's use'} this folder too.` : ''}`,
+  });
+  if (r.response !== 1) return { cancelled: true };
+  const x = await wt.removeFor(s.cwd);
+  if (x.error) { say('The worktree was not removed', x.error); return x; }
+  usageLog(`worktree removed: ${i.path}; safety copy ${x.ref} (${x.sha.slice(0, 10)}${x.dirty ? ', with changes' : ', no changes'}); branch ${i.branch} kept`);
+  pushSessions(); if (view && view.key === key) openChat(key);
+  return { ok: true, ref: x.ref };
+}
+handle('remove-worktree', (_e, key) => removeWorktree(String(key || '')));
 // Deletes the chat's history file (and its side folder) from this PC. Asks first, every time.
 async function deleteChat(key) {
   const s = sessions.find((x) => x.key === key); if (!s) return;
@@ -1266,6 +1295,7 @@ handle('send', (_e, key, text, files) => {
   if (isDotKey(key)) return dotSend(key, text, files); // a Dot: it goes at once, every time
   const prompt = promptOf(text, files);
   if (!prompt) return;
+  if (key === 'new' && !runs.has('new') && wt.wantsOwn(prefs.draft.cwd)) return sendInOwnWorktree(prompt); // "Own worktree" is on: a worktree first (Dec 18, 2026)
   if (key === 'new' && !runs.has('new')) { const mk = newMixedChat(prompt); if (mk) { startRun(mk, prompt, { fromDraft: true }); openChat(mk); send('select', mk); return 'sent'; } }
   if (runs.has(key) || queueOf(key).length) {
     if (key === 'new') return;
@@ -1281,6 +1311,35 @@ handle('send', (_e, key, text, files) => {
   const st = startRun(key, prompt);
   return st.error ? 'refused' : st.queued ? 'queued' : 'sent';
 });
+// A new chat with "Own worktree" on (Dec 18, 2026): before the first message runs, the worktree and its branch are made and the
+// project's setup script runs in it (src/wtchat.js). The chat shows "Setting up the worktree..." meanwhile. A failure stops the
+// send ('refused': the words go back to the box) and says why. Then the chat is made with the worktree as its folder.
+async function sendInOwnWorktree(prompt) {
+  const acct0 = getAcct(prefs.draft.accountId) || {};
+  const live = { user: prompt, text: '', thinking: '', phase: 'setup', setup: 'Setting up the worktree...', prep: '', account: label(acct0), engine: acct0.engine || 'claude', error: null, suggest: null, startedAt: Date.now(), step: null, running: [], sub: null, steps: 0, subSteps: 0, said: [], from: null, moved: null };
+  runs.set('new', { live, handle: null, key: 'new', preparing: true }); pushLive('new'); pushSessions();
+  let made;
+  // the project's setup script runs only after a yes to that exact script (src/wtchat.js allowedSetup)
+  const confirm = async ({ project, script, preview }) => (process.env.CLAUDE_MULTI_TEST_CONFIRM ? { response: 1 } : await host.message({ // test runs only
+    type: 'warning', buttons: ['Cancel', 'Run the setup script'], defaultId: 0, cancelId: 0, noLink: true,
+    message: `Run ${project}'s setup script (.tasmeer/${script}) in the new worktree?`,
+    detail: 'It is code from the project and runs on this PC with your permissions. Run it only if you trust this project. You are asked again whenever the script changes.\n\nIt starts with:\n' + (preview || '(empty)'),
+  })).response === 1;
+  try { made = await wt.prepare(prefs.draft.cwd, prompt, { confirm }); } catch (e) { made = { error: 'The worktree could not be made: ' + (e && e.message || e) }; }
+  runs.delete('new');
+  if (made.error) { // the setup line is replaced by the reason; the message goes back to the box ('refused')
+    live.error = made.error; live.errorDetail = made.output ? String(made.output).slice(0, 2000) : ''; live.setup = ''; live.phase = 'starting';
+    runs.set('new', { live, handle: null, key: 'new' }); pushLive('new'); runs.delete('new'); pushSessions();
+    usageLog('worktree: not made (' + made.error.slice(0, 160) + ')');
+    return 'refused';
+  }
+  pushLive('new'); // the setup line goes away
+  usageLog(`worktree: ${made.path} on ${made.branch}, ports from ${made.port}`);
+  const mk = newMixedChat(prompt, made.path);
+  if (mk) { startRun(mk, prompt, { fromDraft: true }); openChat(mk); send('select', mk); return 'sent'; }
+  const st = startRun('new', prompt, { cwd: made.path });
+  return st.error ? 'refused' : 'sent';
+}
 // The settings a run of this chat would start with now (startRun), or null: to tell whether the reply that runs was
 // started with them.
 function chatSettingsNow(key) {
@@ -1440,10 +1499,12 @@ function startRun(key, prompt, opts = {}) {
   prompt = String(prompt || '').trim();
   if (!prompt) return { error: 'Nothing to send.' };
   if (runs.has(key)) return { error: 'busy' };
+  if (prefs.limited && prefs.limited[key]) { delete prefs.limited[key]; savePrefs(); } // a new message ends "stopped by a limit" (Dec 18, 2026)
   let s = null; let p; let mx = null;
   const fresh = key === 'new' || key.startsWith('new:');
   if (key === 'new') p = { ...prefs.draft };
   else if (fresh) p = { ...(opts.newChat || {}) };
+  if (opts.cwd && key === 'new') p = { ...p, cwd: opts.cwd }; // a new chat in its own worktree (Dec 18, 2026)
   else if (isMixed(key)) { mx = mixedOf(key); if (!mx) return { error: 'That chat is not in the list any more.' }; p = chatPrefs(key, 'mixed'); }
   else { s = sessions.find((x) => x.key === key); if (!s) return { error: 'That chat is not in the list any more.' }; if (s.engine === 'dot') return startDotRun(key, s, prompt, opts); p = chatPrefs(key, s.engine); }
   let acct = getAcct(p.accountId); if (!acct) return { error: 'No account is set for this chat.' };
@@ -1488,6 +1549,10 @@ function startRun(key, prompt, opts = {}) {
   // and every Claude or GPT chat follows its own globe switch (src/browsers/policy.js).
   const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: chromeOn() });
   chat.chrome = bset.chrome; chat.browserTools = bset.tools; chat.effort = p.effort || '';
+  // A chat in its own worktree (Dec 18, 2026): its ports go to every run (TM_PORT_BASE); a removed folder is said, not guessed around
+  const wtr = wt.recordFor(chat.cwd);
+  if (wtr && !fs.existsSync(wtr.path)) return fail(wt.goneNote(wt.info(chat.cwd)));
+  chat.env = wt.envFor(chat.cwd) || undefined;
   // A live Claude process of this chat (it outlives its turn while helpers work): the message goes into it when
   // it was started with these same settings; with other settings it waits for the process to end (the helpers
   // keep going); "send now" forces a restart (src/reuse.js).
@@ -1746,6 +1811,8 @@ function finishRun(entry, ev) {
         if (acct.engine === 'claude') setTimeout(() => engine.probeUsage(root(), acct).then((u) => { if (u && u.windows) setUsage(acct.id, u); }), 1500);
         return;
       }
+      if (!prefs.limited) prefs.limited = {};
+      prefs.limited[key] = { at: Date.now(), account: acct.id }; savePrefs(); // "Needs you": stopped by a usage limit (Dec 18, 2026)
       if (after) live.moved = after.moved;
       else if (!pickedOther) { // nowhere with room (or switched off): the old button, for an account this message has not tried
         const tried = [...(entry.tried || []), acct.id];

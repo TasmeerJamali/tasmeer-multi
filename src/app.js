@@ -119,11 +119,13 @@ function chatFacts(s, where) {
     s.agents > 0 ? `${s.agents} helper agent${s.agents === 1 ? '' : 's'} working in the background.` : '',
     working ? 'Working right now.' : done ? 'Finished while you were away.' : 'Last message ' + when(s.updated) + '.',
     draft ? 'Unsent message saved here.' : '',
+    s.wt ? (s.wt.gone ? `Its worktree folder was removed. Branch ${s.wt.branch} is kept.` : `Own worktree on branch ${s.wt.branch}.`) : '', // Dec 18, 2026
+    s.asking ? 'Waiting for your answer.' : s.limited ? 'Stopped by a usage limit.' : '',
     s.archivedFile ? 'Archived: its history file was moved out of its project.' : isArchived(s) ? 'Archived in ' + ({ claude: 'the Claude app', codex: 'Codex', antigravity: 'Antigravity' }[s.engine] || 'this app') + '.' : '',
     'Right-click: pin, star, rename, folders, delete. Drag to move.',
   ].filter(Boolean).join('\n');
   const fresh = done && freshDone[s.key] && performance.now() - freshDone[s.key] < 1700 ? freshDone[s.key] : 0; // the done dot's one-time spring
-  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0]);
+  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0]);
   return { mt, working, done, draft, tip, sig };
 }
 function chatRow(s, where, facts = chatFacts(s, where)) {
@@ -131,7 +133,9 @@ function chatRow(s, where, facts = chatFacts(s, where)) {
   const b = el('button', 'chat' + (cur && s.key === cur.key ? ' on' : '') + (working ? ' working' : '') + (done ? ' done' : ''));
   b.type = 'button'; b.draggable = !isPhone(); b.dataset.key = s.key; b.dataset.where = where;
   b.append(el('span', 'emark ' + s.engine), el('span', 'tt', titleOf(s)));
+  if (s.wt) { const tg = el('span', 'wt-tag' + (s.wt.gone ? ' gone' : ''), s.wt.branch); tg.title = s.wt.gone ? `Its worktree folder was removed. Branch ${s.wt.branch} is kept.` : `Own worktree, branch ${s.wt.branch}`; b.append(tg); } // a chat in its own worktree: its branch (Dec 18, 2026)
   const right = el('span', 'right');
+  if (where === 'needs') right.append(el('span', 'need-why', s.asking ? ({ question: 'Question', plan: 'Plan', permission: 'Permission' }[s.askKind] || 'Question') : 'Limit')); // what it waits for (Dec 18, 2026)
   if (s.agents > 0) { const ag = el('span', 'ag-mark'); ag.append(el('i', 'ag-pulse'), el('span', null, `${s.agents} agent${s.agents === 1 ? '' : 's'}`)); right.append(ag); } // helper agents working in the background
   if (s.archivedFile) { const a = el('span', 'arch'); a.append(iconEl('archive', 13)); right.append(a); }
   if (isStarred(s)) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
@@ -235,8 +239,18 @@ function renderSide() {
   const byKey = new Map(list.map((s) => [s.key, s]));
   const placed = new Set();
 
+  // Needs you (Dec 18, 2026): chats waiting for an answer (a question, a permission or a plan open) and chats a usage limit
+  // stopped, on top with counts. They are listed here and nowhere else until they are answered.
+  const needs = filter === 'archived' ? [] : list.filter((s) => s.asking || s.limited).sort((a, b) => (b.asking ? 1 : 0) - (a.asking ? 1 : 0) || b.updated - a.updated);
+  if (needs.length) {
+    const nAsk = needs.filter((s) => s.asking).length; const nLim = needs.length - nAsk;
+    const sub = [nAsk ? `${nAsk} waiting for your answer` : '', nLim ? `${nLim} stopped by a usage limit` : ''].filter(Boolean).join(', ');
+    add(headFor('__needs', 'Needs you', needs.length, { icon: 'alert', title: sub }));
+    if (!collapsed.__needs) { add(kept('needs-sub', sub, () => el('div', 'needs-sub', sub))); for (const s of needs) add(rowFor(s, 'needs')); }
+    for (const s of needs) placed.add(s.key);
+  }
   // Pinned (in your order)
-  const pinned = org.pinOrder.map((k) => byKey.get(k)).filter(Boolean);
+  const pinned = org.pinOrder.map((k) => byKey.get(k)).filter((s) => s && !placed.has(s.key));
   if (pinned.length) {
     add(headFor('__pinned', 'Pinned', pinned.length, { icon: 'pin', dropTo: 'pinned', title: 'Drag chats here to pin them' }));
     if (!collapsed.__pinned) for (const s of pinned) add(rowFor(s, 'pinned'));
@@ -832,6 +846,7 @@ function activityNodes(live, k = cur && cur.key) { // k: the chat it is for (the
       out.push(s);
     }
   } else if (!run.length && bg && ph !== 'thinking' && ph !== 'writing' && ph !== 'preparing') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${bg} agent${bg === 1 ? '' : 's'}`));
+  else if (ph === 'setup') a.append(el('span', 'act-verb', live.setup || 'Setting up the worktree...')); // a new chat in its own worktree, before its first message (Dec 18, 2026)
   else if (ph === 'preparing') { a.append(el('span', 'act-verb', 'Writing a step')); if (live.prep) a.append(el('span', 'act-name', niceTool(live.prep))); }
   else if (ph === 'writing') a.append(el('span', 'act-verb', 'Writing'));
   else if (ph === 'waiting') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', live.account || 'the Dot')); // a Dot answers when it decides to
@@ -1198,10 +1213,21 @@ function renderPicker() {
   const s = cur && sessions.find((x) => x.key === cur.key);
   const busyElsewhere = s && !s.running && Date.now() - s.updated < 45000 && !(Date.now() - (ranHere[s.key] || 0) < 90000);
   const arch = s && (s.archivedFile || isArchived(s));
-  $('#notice').hidden = !busyElsewhere && !arch;
-  $('#notice').textContent = arch ? (s.archivedFile ? 'This chat is archived: its history file was moved out of its project, so a reply will fail. Right-click it and choose Unarchive to bring it back.' : 'This chat is archived in ' + ({ claude: 'the Claude app', codex: 'Codex', antigravity: 'Antigravity' }[s.engine] || 'this app') + '. Right-click it and choose Unarchive to bring it back.') : busyElsewhere ? 'This chat was written to in the last minute, maybe from another window. Sending here runs next to it.' : '';
+  const wtNote = s && s.wt ? (s.wt.gone ? `This chat's worktree folder was removed. Its branch ${s.wt.branch} is kept${s.wt.ref ? ', and so are your last changes (saved at ' + s.wt.ref + ')' : ''}. To bring the folder back, run: ${s.wt.back}` : s.wt.note) : ''; // Dec 18, 2026
+  $('#notice').hidden = !busyElsewhere && !arch && !wtNote;
+  $('#notice').textContent = wtNote ? wtNote : arch ? (s.archivedFile ? 'This chat is archived: its history file was moved out of its project, so a reply will fail. Right-click it and choose Unarchive to bring it back.' : 'This chat is archived in ' + ({ claude: 'the Claude app', codex: 'Codex', antigravity: 'Antigravity' }[s.engine] || 'this app') + '. Right-click it and choose Unarchive to bring it back.') : busyElsewhere ? 'This chat was written to in the last minute, maybe from another window. Sending here runs next to it.' : '';
+  renderWtSwitch();
   if (!$('#welcome').hidden) renderSeats();
 }
+// The "Own worktree" switch of a new chat (Dec 18, 2026): shown when the folder is in a git repository; off by default and remembered per project.
+function renderWtSwitch() {
+  const w = prefs && prefs.worktree; const row = $('#wt-row'); if (!row) return;
+  const show = isNewChat() && !!(w && w.repo);
+  row.hidden = !show; if (!show) return;
+  const sw = $('#wt-switch'); sw.setAttribute('aria-checked', String(!!w.on));
+  $('#wt-hint').textContent = w.on ? 'This chat gets its own folder and branch before it starts.' : 'Off: the chat works in the project folder itself.';
+}
+$('#wt-switch').addEventListener('click', () => { const w = prefs && prefs.worktree; if (w && w.repo) M.setPrefs('new', { worktree: !w.on }); });
 // A Dot's chat (Dec 11, 2026): the Dot answers as itself, so there is no account, model, effort, mode, browser or
 // file to pick (it cannot open files on this PC). The box says who you write to; a message goes at once, every time.
 function renderDotBox() {
