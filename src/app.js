@@ -18,6 +18,8 @@ const lives = {};        // key -> live overlay from a run started here
 const ranHere = {};      // key -> last time this app was running it
 const held = {};         // key -> { text, at }: streamed words kept on screen until their saved copy arrives
 const liveTextAt = {};   // key -> when streamed words were last on screen
+const stashes = {};      // chat key -> its parked drafts [{ id, label, at }] (the prompt stash, Dec 18, 2026)
+const ctxs = {};         // chat key -> its context reading { tokens, window, engine, chip } (shown from 80 %, Dec 18, 2026)
 
 const ENGINE_NAME = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', mixed: 'Claude and GPT', dot: 'Dot' };
 // the engine answering a chat right now: in a chat Claude and GPT share, whichever account the run is on
@@ -1163,6 +1165,7 @@ function renderSend() {
   go.disabled = !running && !typed && !helpers;
   const ph = claudeRun ? 'Working. Claude reads your message after this step...' : dotRun ? input.dataset.idle : running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
   if (ph && input.placeholder !== ph && !/^Switched account/.test(input.placeholder)) input.placeholder = ph;
+  renderStash(); renderCtx(); // the stash buttons follow what is typed; Compact waits while a reply runs (Dec 18, 2026)
 }
 const key = () => (cur ? cur.key : 'new');
 $('#acct').addEventListener('change', async (e) => { applyChrome(); await M.setPrefs(key(), { accountId: e.target.value }); $('#input').focus(); });
@@ -1493,7 +1496,7 @@ M.onAsk(({ kind, id, name, key: k, byok: kb }) => {
   if (kind === 'rename-folder') ask({ title: 'Rename folder', value: name, ok: 'Save' }, (v) => M.organise({ kind: 'rename-folder', id, name: v }));
 });
 M.onOrg((o) => {
-  org = o; applyTheme(); applySide(); applyChrome(); applySpeaker();
+  org = o; applyTheme(); applySide(); applyChrome(); applySpeaker(); applySettingsBtn();
   if (document.documentElement.classList.contains('still')) requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('still')));
   if (cur && cur.key !== 'new') { const s = sessions.find((x) => x.key === cur.key); if (s && titleOf(s) !== cur.title) { cur.title = titleOf(s); renderHead(); } }
   renderSide();
@@ -1592,7 +1595,7 @@ M.onQueue((d) => {
   if (d.items && d.items.length) queues[d.key] = d.items; else delete queues[d.key];
   if (cur && cur.key === d.key) { redraw('live'); renderSend(); }
 });
-M.onPrefs((p) => { if ((cur ? cur.key : 'new') === p.key) { prefs = p; renderPicker(); } });
+M.onPrefs((p) => { if ((cur ? cur.key : 'new') === p.key) { prefs = p; renderPicker(); renderCtx(); } });
 // An update to the app landed: offer a restart that waits until no chat is running.
 if (M.onUpdate) M.onUpdate((u) => {
   let row = $('#update'); if (!row) { row = el('div', 'update-row'); row.id = 'update'; $('.side-top').after(row); }
@@ -1808,6 +1811,97 @@ function applySpeaker() {
 }
 $('#speaker').addEventListener('click', () => { org.readAloud = !org.readAloud; applySpeaker(); M.organise({ kind: 'read-aloud', on: org.readAloud }); });
 $('#speaker').addEventListener('contextmenu', (e) => { e.preventDefault(); if (cur && cur.key !== 'new') M.speakLast(cur.key); });
+
+// ---------- quick wins (Dec 18, 2026): the undo toast, the prompt stash, the context chip, the settings button ----------
+// Undo: the hub says what it did ('undo-toast': text, id, ms) and holds the old state; Undo asks it to put it back.
+// The desktop draws its own small toast; the phone uses the phone's (net/ui.js). One at a time: a new one replaces the old.
+let undoTimer = null;
+function hideUndo(now) {
+  clearTimeout(undoTimer); undoTimer = null;
+  const t = $('#undo-toast'); if (!t) return;
+  t.removeAttribute('id');
+  if (now) t.remove(); else { t.classList.add('leaving'); setTimeout(() => t.remove(), 180); }
+}
+function showUndo(d) {
+  if (M.where === 'server' && window.tmUI) { window.tmUI.toast(d.text, { action: 'Undo', ms: d.ms || 6000, onAction: () => M.undo(d.id) }); return; }
+  hideUndo(true);
+  const t = el('div', 'undo-toast'); t.id = 'undo-toast'; t.setAttribute('role', 'status');
+  const b = el('button', 'ut-act', 'Undo'); b.type = 'button';
+  b.onclick = () => { hideUndo(); M.undo(d.id); };
+  t.append(el('span', 'ut-text', d.text), b); document.body.append(t);
+  undoTimer = setTimeout(() => hideUndo(), d.ms || 6000);
+}
+if (M.onUndoToast) M.onUndoToast(showUndo);
+
+// Prompt stash: park the message box (words and attached files) for this chat; "Stashed (n)" lists them.
+function renderStash() {
+  const bar = $('#stashbar'); if (!bar) return;
+  if (!M.stashAdd) { bar.hidden = true; return; }
+  const n = (stashes[key()] || []).length; const typed = !!(input.value.trim() || attachments.length);
+  $('#stash-btn').hidden = !typed; $('#stashed-btn').hidden = !n; $('#stashed-btn').textContent = `Stashed (${n})`;
+  bar.hidden = !typed && !n;
+  if (!n) closeStashed();
+}
+let stashBusy = false;
+async function stashNow() {
+  if (stashBusy || !M.stashAdd) return;
+  const text = input.value; if (!text.trim() && !attachments.length) return;
+  const k = key(); stashBusy = true;
+  try {
+    const ok = await M.stashAdd(k, { text, files: attachments.map((f) => ({ ...f })) });
+    if (ok && key() === k && input.value === text) { input.value = ''; attachments = []; renderAttach(); grow(); saveDraft(); saveFiles(k, []); input.focus(); }
+  } catch (e) { if (window.tmUI) window.tmUI.toast('Could not stash it: ' + String((e && e.message) || e) + '. It is still in the box.'); } finally { stashBusy = false; }
+}
+function closeStashed() { const b = $('#stashed'); if (b) b.hidden = true; const t = $('#stashed-btn'); if (t) t.setAttribute('aria-expanded', 'false'); }
+function openStashed() {
+  const list = stashes[key()] || []; const box = $('#stashed'); if (!list.length) return;
+  box.textContent = '';
+  for (const it of list) {
+    const b = el('button', 'stashed-item'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.title = 'Bring it back above what is in the box';
+    b.append(el('span', 'si-label', it.label), el('span', 'si-when', ago(it.at)));
+    b.onclick = () => pickStash(it.id);
+    box.append(b);
+  }
+  box.hidden = false; $('#stashed-btn').setAttribute('aria-expanded', 'true');
+}
+async function pickStash(id) {
+  const k = key(); closeStashed();
+  let r;
+  try { r = await M.stashPick(k, id, input.value, attachments); } catch (e) { if (window.tmUI) window.tmUI.toast('Could not bring it back: ' + String((e && e.message) || e)); return; }
+  if (!r || key() !== k) return; // another chat is open now: nothing changed, it stays stashed
+  input.value = r.text; attachments = r.files || []; renderAttach(); grow(); saveDraft(); saveFiles(k); input.focus();
+  M.stashDrop(k, id).catch(() => {}); // removed only now that the box has it
+}
+$('#stash-btn').addEventListener('click', stashNow);
+$('#stashed-btn').addEventListener('click', () => { if ($('#stashed').hidden) openStashed(); else closeStashed(); });
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); stashNow(); }
+  else if (e.key === 'Escape' && !$('#stashed').hidden) closeStashed();
+});
+document.addEventListener('pointerdown', (e) => { if (!$('#stashed').hidden && !e.target.closest('#stashed, #stashed-btn')) closeStashed(); });
+if (M.onStash) M.onStash((d) => { if (d.items && d.items.length) stashes[d.key] = d.items; else delete stashes[d.key]; if (key() === d.key) renderStash(); });
+
+// Context nearly full: the chip in the header (quiet from 80 %, amber with Compact from 90 %), from the CLI's own numbers.
+function renderCtx() {
+  const box = $('#ctx'); if (!box) return;
+  const c = cur && cur.key !== 'new' ? ctxs[cur.key] : null; const chip = c && c.chip;
+  if (!chip) { box.hidden = true; return; }
+  box.hidden = false; box.dataset.level = chip.level; $('#ctx-text').textContent = chip.text;
+  const seat = acctById(prefs && prefs.accountId);
+  const canCompact = chip.compact && !!seat && seat.engine === 'claude'; // /compact goes to Claude Code: only when Claude answers next
+  const who = c.engine === 'codex' ? 'Codex' : 'Claude Code';
+  box.title = `${chip.text}: ${c.tokens.toLocaleString('en-US')} of ${c.window.toLocaleString('en-US')} tokens, as ${who} counts them.`
+    + (chip.level === 'warn' && !canCompact ? (c.engine === 'codex' ? ' Codex has no compact this app can send. A new chat starts with an empty context.' : ' Claude must be the one answering next to compact.') : '');
+  const cb = $('#ctx-compact'); const busy = isRunning();
+  cb.hidden = !canCompact; cb.disabled = busy;
+  cb.title = busy ? 'Wait until the reply is done' : 'Sends /compact: Claude summarises the chat to make room';
+}
+$('#ctx-compact').addEventListener('click', () => { if (cur && cur.key !== 'new' && !isRunning()) M.send(cur.key, '/compact'); });
+if (M.onContext) M.onContext((d) => { if (d.chip) ctxs[d.key] = d; else delete ctxs[d.key]; if (cur && cur.key === d.key) renderCtx(); });
+
+// Settings: for now the one switch (keep the PC awake while chats work), in a menu; only the desktop has it.
+function applySettingsBtn() { const b = $('#settings-btn'); if (b) b.hidden = !(M.settingsMenu && org.canKeepAwake); }
+$('#settings-btn').addEventListener('click', () => { if (M.settingsMenu) M.settingsMenu(); });
 
 // ---------- attach, paste and drop files ----------
 let attachments = []; // the open chat's files: { path, name, ext, size, thumb, dims }, kept per chat (saveFiles)

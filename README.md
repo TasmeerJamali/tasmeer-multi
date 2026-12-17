@@ -171,6 +171,41 @@ app's own fork does (Claude Code then resumes the copy like any chat); Codex cop
 shows under its fork name in Codex too. A chat that mixes Claude and GPT forks both parts. Unlike a side chat, a
 fork stays until you delete it.
 
+### Undo, stash, awake and context
+
+**Undo.** After you archive, unarchive, pin, unpin, star, unstar, move a chat to a folder (or back to its project),
+rename it, or press "mark all read", a toast says what happened for 6 seconds, for example
+*Archived "Fix the upload path". Undo.* Undo puts the chat back exactly as it was: its place among the pins, its
+folder and its place in the folder, its title and its archive state. Where the change was written into the chat's
+own app (the Claude app's records, Codex's own archive and rename, Antigravity), Undo writes the old value there
+too, through the same path. One toast at a time: a new action replaces the old toast and its Undo. Delete
+permanently keeps its question and has no Undo, and sending has none either.
+
+![The undo toast after archiving a chat](docs/undo-toast.png)
+
+**Stash.** Parks what is in the message box, words and attached files, for that chat, and empties the box: press
+**Ctrl+Shift+S** or use the Stash button above the box (it shows when there is something to park). A small
+**Stashed (n)** button lists what is parked for the chat; picking one puts it back above anything you have typed
+since (its files come back too) and removes it from the list. It is kept in your settings, so it survives a
+restart, up to 20 per chat. It works the same on the phone.
+
+![The Stashed list above the message box](docs/stash-list.png)
+
+**Keep the PC awake while chats work.** While any reply or helper agent is working, the desktop app asks Windows not
+to suspend the PC (Electron's `prevent-app-suspension`), and lets go when everything is idle. The switch is in the
+settings menu (the three dots in the Accounts header), on by default. The phone server's computer is not yours to
+manage, so it ignores this.
+
+**Context nearly full.** From 80% a quiet chip in the chat header says how full the chat's context is ("Context
+86% full"); from 90% it turns amber and, for Claude, has a **Compact** button that sends `/compact` as the next
+message. The numbers are the CLI's own, never our guess: for Claude, the latest reply's input, cache-read and
+cache-creation tokens against the model's window (200,000, or 1,000,000 for a model whose name ends "[1m]"); for
+Codex, its own `token_count` events, which carry the window. An idle chat shows it as soon as you open it. Codex has
+no compact command this app can send (`codex exec` has no slash commands), so for Codex the chip warns without the
+button; Compact waits while a reply is running.
+
+![The amber context chip with Compact](docs/context-warn.png)
+
 ### Dot (ChatGPT)
 
 A Dot is OpenAI's own agent in ChatGPT: it writes to you by itself (a check-in, a reminder) and answers when you
