@@ -45,6 +45,7 @@ function createServerHost(rpc, { restart, signIn, validFolder = okFolder } = {})
     async saveText(name, text) { rpc.tell('download', { name: String(name), text: String(text) }); },
     async pickFolder(current) { const p = await rpc.ask('pick-folder', { current }, null); return validFolder(p) ? p : null; },
     openExternal() {}, openPath() {}, reveal() {}, setTheme() {},
+    keepAwake() {}, // the server's PC is not the person's: nothing to hold awake (Dec 18, 2026)
     notify({ title, body, onClick }) { rpc.ask('notify', { title, body }, null, 10 * 60e3).then((v) => { if (v) onClick(); }); },
     attention(a) { rpc.tell('attention', { waiting: a.waiting || 0, done: a.done || 0 }); },
     isLooking: () => rpc.activeVisible(),
@@ -54,7 +55,7 @@ function createServerHost(rpc, { restart, signIn, validFolder = okFolder } = {})
     },
     restart: () => { if (restart) restart(); },
     clipboard: null,
-    caps: { files: false },
+    caps: { files: false, awake: false }, // awake: no PC of the person's to keep awake (Dec 18, 2026)
   };
 }
 

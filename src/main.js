@@ -1,7 +1,7 @@
 // Tasmeer Multi on the desktop: the window, native menus and dialogs, notifications and Windows voice.
 // The app's brain (chats, runs, accounts, usage, organising) lives in src/hub/ and reaches the person through
 // the host below; the server (server/) gives the same brain a host of its own for the phone.
-const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeTheme, Menu, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeTheme, Menu, clipboard, powerSaveBlocker } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const engine = require('./engine');
@@ -17,6 +17,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 const root = () => app.getPath('userData');
 const APP_ICON = path.join(__dirname, '..', 'build', 'icon.ico'); // the window and taskbar icon (tools/make-icon.cjs draws it)
 let win = null;
+let powerBlock = null; // the id of the held powerSaveBlocker, while chats work
 
 // A menu item that copies (copy: text) is a native click that writes the clipboard.
 const nativeItems = (items) => items.map(({ copy, submenu, ...it }) => ({
@@ -54,6 +55,11 @@ const desktopHost = {
   isLooking: () => !!(win && win.isFocused()),
   signIn: (a) => engine.openSignIn(root(), a), // a console window where you sign in; your password never passes through the app
   restart: () => { app.relaunch(); app.exit(0); },
+  // Keep the PC awake while a run or helper agent works (Dec 18, 2026): the hub tells; the server's host has no such method.
+  keepAwake(on) {
+    if (on && powerBlock == null) powerBlock = powerSaveBlocker.start('prevent-app-suspension');
+    else if (!on && powerBlock != null) { try { powerSaveBlocker.stop(powerBlock); } finally { powerBlock = null; } }
+  },
   clipboard,
   caps: { files: true },
 };

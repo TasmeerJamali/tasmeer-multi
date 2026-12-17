@@ -431,8 +431,11 @@ function runOnce(root, { acct, chat, prompt }, on) {
       else if (ev.type === 'content_block_start' && block.type === 'tool_use') emit({ kind: 'tool-start', name: block.name, id: block.id });
       else if (ev.type === 'content_block_delta' && ev.delta?.type === 'thinking_delta') { thinking += ev.delta.thinking || ''; emit({ kind: 'thinking', text: thinking.slice(-1200) }); }
       else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') { partial += ev.delta.text; emit({ kind: 'text', text: partial, partial: true }); }
+    } else if (m.type === 'system' && m.subtype === 'compact_boundary') {
+      emit({ kind: 'context', reset: true }); // /compact (or auto-compact) just emptied the context (Dec 18, 2026)
     } else if (m.type === 'assistant') {
       const sub = m.parent_tool_use_id || null;
+      { const cx = !sub && require('./context').fromClaudeLine(m, chat && chat.model); if (cx && !cx.reset) emit({ kind: 'context', tokens: cx.tokens, window: cx.window, model: cx.model }); } // how full the context is (Dec 18, 2026)
       if (!sub) { // the main conversation's latest words: Claude Code's limit stop, or a real reply after it
         const words = (m.message?.content || []).filter((c) => c && c.type === 'text').map((c) => c.text || '').join('\n').trim();
         if ((m.error || m.message?.model === '<synthetic>') && looksLikeLimit(words)) limitText = words;
