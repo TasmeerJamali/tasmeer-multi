@@ -187,6 +187,7 @@ kbd { font: 500 10.5px var(--mono); color: var(--fg-3); }
    theme button out of the sidebar. The dots give way (cut at the right) before any button or the label does. */
 .acct-head > .icon-btn, .acct-head > .sect-toggle { flex: none; }
 .acct-head > .acct-dots { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.acct-dots i { flex: none; } /* each dot stays square: the row is cut, the dots are not squeezed */
 .acct-dots i { width: 9px; height: 9px; border-radius: 2.5px; }
 .acct-dots i.off { opacity: .35; }
 #accounts { overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding-bottom: 2px; }
