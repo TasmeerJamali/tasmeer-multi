@@ -415,6 +415,68 @@ address it binds, a key on every request, Origin and Host, path traversal, refle
   was JSON but not an object gave a server error, now a plain refusal; the new Telegram and push files are on the
   export's never-copy list.
 
+### Keyboard first, and fast with long chats
+
+**The command palette.** Press **Ctrl+Shift+P** (on the phone: the menu, then "Search and actions...") and type. One box finds
+chats by title (Enter opens it), your folders (opens the folder and brings it into view) and actions: new chat, search chats,
+Settings, Schedules, Unattended runs, Messages when you are away, switch theme, mark all chats as read, check usage now,
+show or hide the chat list, and, for the chat that is open, rename, pin, star, archive, fork, side chat (for how long to
+keep it), schedule a message, export, stash and Open Changes. Letters only have to appear in order ("rvw" finds "Review the
+PR"), every word you type must match, and the matched letters are underlined. With nothing typed, what you use most and
+most recently comes first. Use only breaks near ties: a clearly better match is never pushed down by habit. Each row shows its
+shortcut. Arrows move, Enter runs, Esc closes (and puts the cursor back where it was). **Ctrl+K stays the chat search.**
+The actions are not copies: the ones in the chat menu and the settings menu call the same functions the menus click
+(`act` in `src/hub/index.js`, which both use), and the others press the same button you would. `test/hub-palette.test.cjs`
+replaces each of those functions with a spy, clicks the menu item, runs the palette action and checks they called the same
+thing with the same arguments.
+
+**Keys.** **F6** moves the focus: chat list, chat, message box, then the Changes or side chat panel when one is open, then
+round again (a quick ring shows where it went). **Ctrl+/** lists every shortcut, with the name each has in `keybindings.json`.
+Built in: Ctrl+Shift+P palette, Ctrl+K search chats, Ctrl+/ shortcuts, Ctrl+N new chat, Ctrl+B chat list, F6 focus,
+Ctrl+, Settings, Ctrl+Shift+L theme, Ctrl+Shift+S stash, Ctrl+Shift+G Changes, F2 rename.
+
+**Change them: `keybindings.json`** in the app's data folder (Settings > Ctrl+/ > "Open keybindings.json" makes an empty one and opens it):
+
+```json
+{
+  "palette": "Ctrl+Shift+O",
+  "theme": null,
+  "pin": "Alt+P"
+}
+```
+
+The name is the action's (see Ctrl+/); the value is a key like `Ctrl+Shift+O`, `Alt+ArrowUp` or `F6` (`Mod` means Ctrl), or
+`null` to give the action no shortcut. Any action in the list can be given one, the ones with none built in too. The file is
+read again when you come back to the window. Anything wrong is **skipped, with a plain note in the Ctrl+/ list**, and the
+rest still works: a name that is not an action; a key it cannot read; Ctrl+C, Ctrl+V and the other keys kept for typing and
+copying; a plain letter with no Ctrl or Alt (it would stop you typing); two actions on one key (the one you wrote keeps it);
+a file that is not JSON (the built-in keys are used).
+
+**Long chats stay fast.** Measured in the demo, a chat of 5,000 items (1,000 turns), in headless Chromium on this PC
+(`test/long-chat.test.cjs`, run with `TM_E2E=1`, prints them; `?demo=big-open` is the chat, add `&nocv=1` to turn the
+speed-up off):
+
+| 5,000 items, 2,000 turn blocks, 48,000 page nodes | without the speed-up | with it |
+| --- | --- | --- |
+| Open the chat (click to drawn) | 964 ms | 554 ms |
+| The window or the chat list changes width (all turns laid out again) | 234 ms | 29 ms |
+| Scroll like a wheel (100 steps of 90 px): average and slowest 1 in 20 frame | 9.5 ms and 20 ms | 11.5 ms and 26 ms |
+| Jump a fortieth of the chat each frame (dragging the scroll bar), per jump | 18 ms | 38 ms |
+
+(Medians of 3 runs each, taken in turns, so a busy PC hurts both the same.) So the trade: opening is 43 % faster and a
+re-flow about 8 times faster, and the price is that a far jump costs more, because the turns you land on are drawn then.
+Slow scrolling stays under a frame on average either way. Those are this PC's numbers in headless Chromium; the test only
+asks that they stay within generous limits.
+
+The speed-up is CSS only: finished assistant turns, all but the last six, get `content-visibility: auto` with a remembered
+height (`contain-intrinsic-block-size: auto 220px`), so the browser does not lay out or paint the ones far off the screen. They
+stay in the page, so copying still works (the test selects a skipped turn and copies it) and a phone browser's own "find in page" is meant to open them (Chromium documents that). That last part could not be checked by a machine here: a script's `window.find` does not reach a skipped turn in headless Chromium (it finds a drawn one), so try find in page by hand on the phone. In the desktop app Ctrl+F is the chat search, not the browser's. Chats under 40 turns are drawn as
+before. No virtual list was needed at 5,000 items; if a chat ever grows past what this handles, that is the next step.
+Your place holds still: while "Load earlier messages" loads, the turn you were reading stays where it was (it is found
+again after the rebuild and put back at the same distance from the top, for a few frames while estimated heights turn real);
+while a reply streams in above or below, nothing moves; and when the window or the chat list changes width, the same turn
+stays in view (or the bottom, if you were there).
+
 ### Dot (ChatGPT)
 
 A Dot is OpenAI's own agent in ChatGPT: it writes to you by itself (a check-in, a reminder) and answers when you
