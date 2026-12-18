@@ -17,9 +17,13 @@
     'phone-unattended': 'chat-long', 'phone-unattended-empty': 'chat-long', 'phone-cont-offer': 'cont-offer', 'phone-cont-on': 'cont-on', 'phone-sched-from-chat': 'chat-long' });
   // Dec 18, 2026 (reach): Telegram and push set-up, the pairing check
   Object.assign(PHONE, Object.fromEntries(['phone-reach-off', 'phone-reach-error', 'phone-reach-waiting', 'phone-reach-linked', 'phone-reach-push-off', 'phone-reach-push-on', 'phone-reach-push-blocked', 'phone-reach-push-unsupported', 'phone-reach-long', 'phone-reach-settings', 'phone-reach-test'].map((k) => [k, 'chat-long'])), { 'phone-pair-check': 'empty', 'phone-pair-check-test': 'empty' });
+  // Dec 18, 2026 (checkpoints): Rewind to here, its dialog, the redo strip and the setting, on the phone
+  Object.assign(PHONE, Object.fromEntries(['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last'].map((k) => [k, 'chat-long'])));
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
+  // Dec 18, 2026 (command palette): the palette, its results, the shortcuts list and the phone's way in
+  Object.assign(PHONE, { 'phone-pal-open': 'chat-long', 'phone-pal-results': 'chat-long', 'phone-pal-none': 'chat-long', 'phone-pal-keys': 'chat-long', 'phone-pal-run': 'chat-long' });
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -796,6 +800,8 @@
       qw.menus += 1; document.querySelector('.demo-menu')?.remove();
       const b = document.querySelector('#settings-btn').getBoundingClientRect(); const m = document.createElement('div'); m.className = 'pop demo-menu'; m.setAttribute('role', 'menu');
       m.style.cssText = `left:${Math.round(b.left)}px; top:${Math.round(b.bottom + 4)}px; width:auto; padding:5px;`;
+      // a real native menu always fits the screen: this stand-in opens upward when it would run off the bottom (Dec 19, 2026: the menu grew with schedules, messages, checkpoints and notes)
+      requestAnimationFrame(() => { const r = m.getBoundingClientRect(); if (r.bottom > innerHeight - 8) m.style.top = Math.max(8, Math.round(b.top - r.height - 4)) + 'px'; });
       const row = document.createElement('button'); row.className = 'stashed-item'; row.setAttribute('role', 'menuitemcheckbox'); row.setAttribute('aria-checked', String(!!org.keepAwake));
       row.append(window.iconEl('check', 14), Object.assign(document.createElement('span'), { textContent: 'Keep this PC awake while chats work' }));
       row.style.gap = '8px'; row.onclick = () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); m.remove(); };
@@ -803,7 +809,10 @@
       for (const [label, kind] of [['Schedules...', 'schedules'], ['Unattended runs...', 'unattended']]) { const r2 = document.createElement('button'); r2.className = 'stashed-item'; r2.setAttribute('role', 'menuitem'); r2.textContent = label; r2.onclick = () => { m.remove(); emit('ask', { kind }); }; m.append(r2); }
       const msgs = document.createElement('button'); msgs.className = 'stashed-item'; msgs.setAttribute('role', 'menuitem'); msgs.textContent = 'Messages when you are away...'; msgs.style.gap = '8px'; // Dec 18, 2026
       msgs.onclick = () => { m.remove(); emit('ask', { kind: 'reach' }); };
-      m.append(msgs); document.body.append(m);
+      m.append(msgs);
+      const cph = document.createElement('div'); cph.className = 'tm-group'; cph.textContent = 'Checkpoints'; cph.style.padding = '8px 10px 2px'; m.append(cph); // Dec 18, 2026 (checkpoints): the real menu has these as a Checkpoints submenu
+      for (const [v, label] of [['each', 'Before each message'], ['risky', 'Also before risky commands'], ['manual', 'Only when I press "Checkpoint now"'], ['off', 'Off']]) { const r3 = document.createElement('button'); r3.className = 'stashed-item'; r3.setAttribute('role', 'menuitemradio'); r3.setAttribute('aria-checked', String((window.__cp ? window.__cp.mode : 'each') === v)); r3.textContent = label; r3.onclick = () => { m.remove(); window.multi.checkpointMode(v); }; m.append(r3); }
+      document.body.append(m);
     };
   }
 
@@ -1815,9 +1824,11 @@
       if (rv.mode === 'error') return { ok: false, state: 'error', message: 'Another git command is running in this project right now (it left a lock file). Wait a moment and try again.' };
       let files = rv.mode === 'empty' ? [] : rv.mode === 'many' ? many() : sample(); let note = '';
       if (view === 'branch') { files = files.slice(0, 4); note = ''; if (rv.mode === 'nobranch') { files = []; note = "You are on main, the project's main branch, so no separate branch is open. Use \"Uncommitted\" for your changes."; } }
-      if (view === 'last') { files = rv.mode === 'empty' ? [] : [sample()[0], { path: 'src/gone-since.js', status: 'same', add: 0, del: 0, hunks: [], note: 'No uncommitted change: it matches the last commit now (perhaps it was committed, or the edit was undone).' }]; note = 'The files the last reply edited, with their changes as they are now. Exact snapshots of each reply come later.'; if (rv.mode === 'empty') note = 'The last reply did not edit any files.'; }
+      if (view === 'last') { // Dec 18, 2026 (checkpoints): exact against the copy saved before the last message; rv.noCopy shows the older fallback
+        if (rv.noCopy) { files = rv.mode === 'empty' ? [] : [sample()[0], { path: 'src/gone-since.js', status: 'same', add: 0, del: 0, hunks: [], note: 'No uncommitted change: it matches the last commit now (perhaps it was committed, or the edit was undone).' }]; note = 'The files the last reply edited, with their changes as they are now.'; if (rv.mode === 'empty') note = 'The last reply did not edit any files.'; }
+        else { files = rv.mode === 'empty' ? [] : sample().slice(0, 2); note = rv.mode === 'empty' ? 'Nothing in this folder has changed since the copy saved just before your last message.' : 'Exact: compared with the copy saved at ' + new Date(now - 4 * MIN).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ', just before your last message. Everything in this folder that changed since then is here, whoever changed it.'; } }
       const stats = { files: files.length, add: files.reduce((s, f) => s + f.add, 0), del: files.reduce((s, f) => s + f.del, 0) };
-      return { ok: true, view, repo: repoInfo(), files, note, stats, outside: view === 'last' && rv.mode !== 'empty' ? ['/tmp/outside.txt'] : [] };
+      return { ok: true, view, repo: repoInfo(), files, note, stats, outside: view === 'last' && rv.noCopy && rv.mode !== 'empty' ? ['/tmp/outside.txt'] : [], ...(view === 'last' && !rv.noCopy ? { exact: { at: now - 4 * MIN } } : {}) };
     };
     const countOf = () => (rv.mode === 'norepo' || rv.mode === 'nogit' ? { repo: false, state: rv.mode === 'nogit' ? 'no-git' : 'no-repo' } : { repo: true, files: rv.mode === 'empty' ? 0 : rv.mode === 'many' ? 60 : 7, ...repoInfo() });
     const pushState = (key) => { emit('changes-count', { key, ...countOf() }); emit('review', { key, items: rv.comments[key] || [] }); emit('pr-watch', { key, watch: rv.watch[key] || null }); };
@@ -1866,7 +1877,8 @@
         const last = document.querySelectorAll('#ch-body .ch-file')[59]; last.scrollIntoView(); last.querySelector('.ch-fhead').click(); await wait(400); if (!last.querySelector('.ch-ln')) w.push('a file past the budget did not load its lines when opened'); noXScroll(w, 'the body'); bad('CHG', w); },
       'chg-branch': async () => { await setup(); await panel('branch'); const w = []; if (document.querySelectorAll('#ch-body .ch-file').length !== 4) w.push('the branch view shows ' + document.querySelectorAll('#ch-body .ch-file').length + ' files'); if ($('#ch-view-branch').getAttribute('aria-selected') !== 'true') w.push('the tab is not selected'); bad('CHG', w); },
       'chg-nobranch': async () => { await setup('nobranch', { onMain: true }); await panel('branch'); const w = []; if (!/no separate branch is open/.test($('#ch-body').textContent)) w.push('no explanation'); bad('CHG', w); },
-      'chg-last': async () => { await setup(); await panel('last'); const w = []; if (!/Exact snapshots of each reply come later/.test($('#ch-body').textContent)) w.push('no "snapshots come later" note'); if (!/1 file outside this project/.test($('#ch-body').textContent)) w.push('no outside note'); if (!/No uncommitted change/.test($('#ch-body').textContent)) w.push('no "no change now" file'); bad('CHG', w); },
+      'chg-last': async () => { await setup(); await panel('last'); const w = []; const t = $('#ch-body').textContent; if (!/Exact: compared with the copy saved at \d{1,2}:\d{2} (AM|PM), just before your last message/.test(t)) w.push('no "Exact" note'); if (!$('#ch-body .ch-note.exact')) w.push('the note is not marked exact'); if (/No uncommitted change/.test(t)) w.push('a file that did not change is listed'); if (document.querySelectorAll('#ch-body .ch-file').length !== 2) w.push(document.querySelectorAll('#ch-body .ch-file').length + ' files listed'); bad('CHG', w); },
+      'chg-last-nocopy': async () => { rv.noCopy = true; await setup(); await panel('last'); const w = []; const t = $('#ch-body').textContent; if (/Exact: compared/.test(t)) w.push('says exact with no copy'); if (!/1 file outside this project/.test(t)) w.push('no outside note'); if (!/No uncommitted change/.test(t)) w.push('no "no change now" file'); rv.noCopy = false; bad('CHG', w); },
       'chg-empty': async () => { await setup('empty'); await panel(); const w = []; if (!/No changes/.test($('#ch-body').textContent)) w.push('no "No changes"'); if ($('#ch-commit').disabled !== true) w.push('Commit is on with nothing to commit'); bad('CHG', w); },
       'chg-norepo': async () => { await setup('ok'); await panel(); rv.mode = 'norepo'; $('#ch-refresh').click(); await wait(300); const w = []; if (!/not a git repository/.test($('#ch-body').textContent)) w.push('no explanation'); if (!shown('#changes')) w.push('the panel closed'); bad('CHG', w); },
       'chg-nogit': async () => { await setup('ok'); await panel(); rv.mode = 'nogit'; $('#ch-refresh').click(); await wait(300); const w = []; if (!/Git is not installed/.test($('#ch-body').textContent)) w.push('no "Git is not installed"'); bad('CHG', w); },
@@ -2177,6 +2189,324 @@
         if (document.querySelectorAll('.tm-check').length !== 1) w.push('shown twice'); const c = [...document.querySelectorAll('.tm-pair-card button')].find((b) => b.textContent === 'Cancel');
         if (!c) w.push('no Cancel'); else { if (c.getBoundingClientRect().height < 43.5) w.push('Cancel is small'); c.click(); } await wait(300);
         if (cancelled !== 1) w.push('Cancel was not told'); if (document.querySelector('.tm-check')) w.push('the check stayed after Cancel'); bad('PHONE-PAIR', w);
+      },
+    });
+  }
+  // ---------- checkpoints and rewind (Dec 18, 2026): "Rewind to here", its dialog, the redo strip, the setting ----------
+  // Made-up data in this page only (window.__cp keeps what the window asked for). Every state checks itself and logs "<NAME>-CHECK FAILED: ...".
+  {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const shown = (sel) => { const n = document.querySelector(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const q = (s) => document.querySelector(s); const KEY = 'claude:long';
+    const at = (ago) => now - ago - 900; // a copy is saved a moment before its message reaches the chat file
+    const cp = { mode: 'each', calls: [], redo: null, filesWhy: null, chatWhy: null, fail: null, redoFail: null, items: [
+      { n: 1, at: at(52 * MIN), text: 'Make the UI feel designed (inspiration attached), without removing any...', canChat: false },
+      { n: 2, at: at(29 * MIN), text: 'ok and the done dot, does it keep pulsing? it should stop after a couple...', canChat: true },
+      { n: 3, at: at(4 * MIN), text: '\u{1F389} emoji first, then a link that never ends: https://claude.ai/code/artifact/0123456789abcdef0123456789abcdef?with=a&very=long...', canChat: true },
+    ] };
+    window.__cp = cp;
+    const FIRST = 'There is nothing in the chat before this message (it was the first one), so there is no earlier point to fork from.';
+    const stateOf = (k) => (k === KEY ? { mode: cp.mode, count: cp.items.length + (cp.redo ? 1 : 0), items: cp.items.map((i) => ({ ...i })), redo: cp.redo, canFiles: true } : { mode: cp.mode, count: 0, items: [], redo: null, canFiles: true });
+    const push = () => emit('checkpoints', { key: KEY, ...stateOf(KEY) });
+    Object.assign(window.multi, {
+      onCheckpoints: on('checkpoints'),
+      checkpoints: async (k) => stateOf(k),
+      checkpointInfo: async (_k, n) => { const c = cp.items.find((x) => x.n === n); await wait(60); return { at: c.at, text: c.text, files: { why: cp.filesWhy }, chat: { why: c.canChat ? cp.chatWhy : FIRST }, outside: 'Only the files in this folder are put back.' }; },
+      rewind: async (_k, n, what) => {
+        cp.calls.push(['rewind', n, what]); await wait(150); if (cp.fail) return { error: cp.fail };
+        const c = cp.items.find((x) => x.n === n); const out = { ok: true, what };
+        if (what !== 'chat') { cp.redo = { at: Date.now(), toAt: c.at, text: c.text }; out.changed = { written: 4, removed: 1 }; out.verified = true; }
+        if (what !== 'files') out.forkKey = 'claude:fork-demo';
+        push(); return out;
+      },
+      rewindRedo: async () => { cp.calls.push(['redo']); await wait(120); if (cp.redoFail) return { error: cp.redoFail, stale: true }; cp.redo = null; push(); return { ok: true, changed: { written: 4, removed: 1 } }; },
+      checkpointNow: async () => { cp.calls.push(['now']); return { ok: true }; },
+      checkpointMode: async (m) => { cp.calls.push(['mode', m]); cp.mode = m; push(); return { ok: true, mode: m }; },
+    });
+    const open = async () => { q('#chats .chat[data-key="' + KEY + '"]')?.click(); await wait(550); };
+    const btns = () => [...document.querySelectorAll('#log .user-wrap .cp-btn')];
+    const showBtns = () => btns().forEach((b) => { b.style.opacity = '1'; }); // on the desktop they show on hover: a picture has no mouse
+    const isPhone = () => document.documentElement.classList.contains('phone');
+    const dlgOk = (w) => { const d = q('#cpdlg .dialog'); if (!d) { w.push('no dialog'); return; } const r = d.getBoundingClientRect(); if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5) w.push('the dialog leaves the window'); if (d.scrollWidth > d.clientWidth + 1) w.push('the dialog scrolls sideways'); };
+    const small = (w) => { if (!isPhone()) return; for (const b of document.querySelectorAll('#cpdlg button, #cpstrip button, #log .cp-btn')) { if (!b.getClientRects().length) continue; const r = b.getBoundingClientRect(); if (r.height < 43.5) w.push((b.className || b.tagName) + ' is ' + Math.round(r.height) + ' px tall'); } };
+    const choice = (what) => q('#cpdlg .cp-choice[data-what="' + what + '"]');
+    const reset = () => { Object.assign(cp, { mode: 'each', calls: [], redo: null, filesWhy: null, chatWhy: null, fail: null, redoFail: null }); };
+    const dialog = async (i) => { reset(); await open(); btns()[i].click(); await wait(300); };
+    Object.assign(STEPS, {
+      'cp-btn': async () => {
+        reset(); await open(); showBtns(); const w = []; const b = btns();
+        if (b.length < 3) w.push(b.length + ' Rewind buttons for 3 saved messages'); if (b.some((x) => x.textContent !== 'Rewind to here')) w.push('a button reads "' + (b.find((x) => x.textContent !== 'Rewind to here') || {}).textContent + '"');
+        const log = q('#log').getBoundingClientRect(); for (const x of b) { const r = x.getBoundingClientRect(); if (r.right > log.right + 0.5 || r.left < log.left - 0.5) w.push('a button leaves the chat column'); }
+        b[b.length - 1].scrollIntoView({ block: 'center' }); small(w); bad('CP', w);
+      },
+      'cp-dialog': async () => {
+        await dialog(1); showBtns(); const w = []; if (!shown('#cpdlg')) w.push('the dialog did not open');
+        if (!/^Your message at \d{1,2}:\d{2} (AM|PM): “ok and the done dot/.test(q('#cpdlg .cp-what').textContent)) w.push('what says "' + q('#cpdlg .cp-what').textContent + '"');
+        for (const x of ['files', 'chat', 'both']) { const c = choice(x); if (!c) w.push('no ' + x + ' choice'); else if (c.disabled) w.push(x + ' is off'); }
+        if (!/not undone/.test(q('#cpdlg .cp-note').textContent)) w.push('no note about what commands did outside the folder'); dlgOk(w); small(w); bad('CP', w);
+      },
+      'cp-dialog-refused': async () => {
+        reset(); cp.filesWhy = 'Another chat ("Review the 17 PRs for comments nobody answered") is working in this same folder right now, so putting files back could undo its work. Wait for it, or stop it. A chat in its own worktree has its own folder and is not in the way.';
+        await open(); btns()[1].click(); await wait(300); const w = [];
+        if (!choice('files').disabled || !choice('both').disabled) w.push('Files and Both are not off'); if (choice('chat').disabled) w.push('Chat is off though it can be done');
+        if (!/same folder/.test(choice('files').textContent)) w.push('no reason on Files'); dlgOk(w); small(w); bad('CP', w);
+      },
+      'cp-dialog-first': async () => {
+        await dialog(0); const w = []; if (choice('files').disabled) w.push('Files is off for the first message'); if (!choice('chat').disabled || !choice('both').disabled) w.push('Chat and Both are not off');
+        if (!/first one/.test(choice('chat').textContent)) w.push('no reason on Chat'); dlgOk(w); small(w); bad('CP', w);
+      },
+      'cp-dialog-notgit': async () => {
+        reset(); cp.filesWhy = 'This folder is not a git repository, so there is nothing to put back.'; await open(); btns()[2].click(); await wait(300); const w = [];
+        if (!choice('files').disabled || !/not a git repository/.test(choice('files').textContent)) w.push('no reason on Files'); if (choice('chat').disabled) w.push('Chat is off'); dlgOk(w); small(w); bad('CP', w);
+      },
+      'cp-dialog-error': async () => {
+        await dialog(1); cp.fail = 'The folder as it is now could not be saved first, so nothing was changed. Git said: index file corrupt.'; choice('files').click(); await wait(500); const w = [];
+        if (!shown('#cpdlg')) w.push('the dialog closed on an error'); const m = q('#cpdlg .cp-msg'); if (m.hidden || !/nothing was changed/.test(m.textContent) || !m.classList.contains('bad')) w.push('no error line: "' + m.textContent + '"');
+        if (choice('files').disabled) w.push('the choices stayed off'); dlgOk(w); small(w); bad('CP', w);
+      },
+      'cp-strip': async () => {
+        await dialog(1); choice('files').click(); await wait(600); const w = []; if (shown('#cpdlg')) w.push('the dialog stayed');
+        if (!shown('#cpstrip')) w.push('no strip'); else {
+          const t = q('#cps-text').textContent; if (!/^Rewound to \d{1,2}:\d{2} (AM|PM)\./.test(t)) w.push('strip says "' + t + '"'); if (q('#cps-act').textContent !== 'Redo') w.push('no Redo button');
+          const r = q('#cpstrip').getBoundingClientRect(); if (r.right > innerWidth + 0.5) w.push('the strip leaves the window'); if (q('#cpstrip').scrollWidth > q('#cpstrip').clientWidth + 1) w.push('the strip scrolls sideways');
+        }
+        if (cp.calls.length !== 1 || cp.calls[0].join() !== 'rewind,2,files') w.push('asked: ' + JSON.stringify(cp.calls)); small(w); bad('CP', w);
+      },
+      'cp-strip-error': async () => {
+        await STEPS['cp-strip'](); cp.redoFail = 'The folder changed after the rewind, so redoing it would overwrite newer work. Nothing was changed.'; q('#cps-act').click(); await wait(400); const w = [];
+        if (!shown('#cpstrip') || !/overwrite newer work/.test(q('#cps-text').textContent) || q('#cps-act').textContent !== 'OK') w.push('the strip says "' + q('#cps-text').textContent + '" / ' + q('#cps-act').textContent); small(w); bad('CP', w);
+      },
+      'cp-test': async () => { // the whole way: the dialog, Files, the strip, Redo, a refused Redo, Both
+        const w = []; await STEPS['cp-strip'](); q('#cps-act').click(); await wait(400);
+        if (shown('#cpstrip')) w.push('the strip stayed after Redo'); if (cp.calls.map((c) => c[0]).join() !== 'rewind,redo') w.push('calls: ' + JSON.stringify(cp.calls));
+        await STEPS['cp-strip-error'](); q('#cps-act').click(); await wait(300); if (shown('#cpstrip')) w.push('OK did not dismiss the error');
+        reset(); await open(); btns()[2].click(); await wait(300); choice('both').click(); await wait(600);
+        if (cp.calls.map((c) => c.join()).join('|') !== 'rewind,3,both') w.push('Both asked: ' + JSON.stringify(cp.calls)); if (shown('#cpdlg')) w.push('the dialog stayed after Both');
+        btns()[1].click(); await wait(300); if (!shown('#cpdlg')) w.push('Rewind did not open the dialog again'); q('#cpdlg .cp-cancel').click(); if (shown('#cpdlg')) w.push('Cancel did not close'); bad('CP', w);
+      },
+      'cp-settings': async () => {
+        reset(); await open(); q('#settings-btn').click(); await wait(200); const w = [];
+        const rows = [...document.querySelectorAll('.demo-menu [role="menuitemradio"]')]; if (rows.map((r) => r.textContent).join('|') !== 'Before each message|Also before risky commands|Only when I press "Checkpoint now"|Off') w.push('the menu has: ' + rows.map((r) => r.textContent).join('|'));
+        if (rows[0] && rows[0].getAttribute('aria-checked') !== 'true') w.push('the default is not "Before each message"'); if (rows[3]) { rows[3].click(); await wait(200); if (cp.mode !== 'off') w.push('Off was not set'); } bad('CP', w);
+      },
+      'phone-cp-btn': async () => { await STEPS['cp-btn'](); },
+      'phone-cp-dialog': async () => { await STEPS['cp-dialog'](); },
+      'phone-cp-refused': async () => { await STEPS['cp-dialog-refused'](); },
+      'phone-cp-first': async () => { await STEPS['cp-dialog-first'](); },
+      'phone-cp-error': async () => { await STEPS['cp-dialog-error'](); },
+      'phone-cp-strip': async () => { await STEPS['cp-strip'](); },
+      'phone-cp-test': async () => { await STEPS['cp-test'](); },
+      'phone-chg-last': async () => { await STEPS['chg-last'](); },
+      'phone-cp-settings': async () => {
+        reset(); await open(); q('#phone-more').click(); await wait(500); const w = []; const rows = [...document.querySelectorAll('.tm-radios .tm-radio')];
+        if (rows.length !== 4) w.push(rows.length + ' choices in the sheet'); for (const r of rows) { const b = r.getBoundingClientRect(); if (b.height < 43.5) w.push('"' + r.textContent + '" is ' + Math.round(b.height) + ' px tall'); if (b.right > innerWidth + 0.5) w.push('a choice leaves the screen'); }
+        if (rows[0] && !rows[0].classList.contains('on')) w.push('the default is not on'); if (rows[2]) { rows[2].click(); await wait(200); if (cp.mode !== 'manual') w.push('the choice was not sent: ' + cp.mode); if (!rows[2].classList.contains('on')) w.push('the choice did not light up'); } bad('PHONE-CP', w);
+      },
+    });
+  }
+  // ---------- the command palette, the shortcuts list and long chats (Dec 18, 2026) ----------
+  // pal-*: the palette (empty box, results, many results, long titles, none, the shortcuts list, a keybindings.json with mistakes);
+  // big-*: a chat of 5,000 items (open and scroll times; earlier messages loading, a reply streaming and a resize keep your place).
+  // ?nocv=1 turns the long-chat speed-up off, to measure before and after.
+  if (/^(pal-|phone-pal-|big-)/.test(asked || '') || /^(pal-|big-)/.test(state)) {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const q1 = (s) => document.querySelector(s);
+    const shown = (sel) => { const n = q1(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+    const frames = async (n) => { for (let i = 0; i < n; i += 1) await frame(); };
+    const key = (k, o = {}) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...o }));
+    const palKey = (k, o = {}) => (q1('.pal-in') || document).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...o }));
+    const typeBox = (text) => { const i = q1('.pal-in'); i.value = text; i.dispatchEvent(new Event('input', { bubbles: true })); };
+    const rows = () => [...document.querySelectorAll('.pal-item')];
+    const titles = () => rows().map((r) => r.querySelector('.pal-title').textContent);
+    if (q.get('nocv')) document.documentElement.classList.add('no-cv');
+
+    // ---- what the hub would answer ----
+    const acts = (window.__acts = []);
+    const KB_FILE = HOME + '\\AppData\\Roaming\\Tasmeer Multi\\keybindings.json';
+    const kbText = state === 'pal-keys-notes' ? '{ "palette": "Ctrl+Shift+O", "pin": "Ctrl+K", "theme": "x", "bogus": "F1", "fork": "Ctrl+C" }' : state === 'pal-rebound' ? '{ "palette": "Ctrl+Shift+O", "new-chat": null }' : null;
+    const kbNow = () => { const r = window.TMKeys.parse(kbText); return { bindings: r.bindings, notes: r.notes, file: KB_FILE, exists: kbText != null, canOpen: !phone }; };
+    const baseAct = {
+      act: async (id, k, arg) => {
+        acts.push([id, k == null || k === '' ? null : k, arg == null ? null : arg]);
+        if (['pin', 'star', 'archive'].includes(id) && k) { const m = org.meta[k] || {}; window.multi.organise({ kind: id, key: k, on: !(id === 'pin' ? m.pin : id === 'star' ? m.star : m.archived) }); }
+        return { ok: true };
+      },
+      keybindings: async () => kbNow(), keybindingsOpen: async () => (acts.push(['keybindings-open', null, null]), { ok: true }),
+    };
+    Object.assign(window.multi, baseAct);
+
+    // ---- data: many chats, long titles, the long chat ----
+    const LONGT = 'Migrate the whole customer billing pipeline from the old monthly invoice batch to event-driven charges, with backfill, idempotency keys, a dry run for every tenant and a rollback plan nobody has to read at night';
+    if (/^(pal-many|pal-test)/.test(state)) {
+      const words = ['invoice', 'upload', 'review', 'release', 'archive', 'search', 'webhook', 'report', 'migration', 'retry', 'parser', 'export'];
+      for (let i = 0; i < 140; i += 1) sessions.push(S('claude:p' + i, 'Chat about ' + words[i % words.length] + ' number ' + (i + 1) + ' (' + words[(i * 5 + 3) % words.length] + ')', (10 + i) * MIN, HOME + '\\code\\proj-' + (i % 7)));
+    }
+    if (state === 'pal-long') {
+      sessions.unshift(S('claude:pl1', LONGT, 4 * MIN, HOME + '\\code\\a-very-long-folder-name-that-goes-on-and-on-and-on\\and\\on\\too'), S('claude:pl2', 'Archived thing about the ' + 'incredibly-long-unbroken-token-'.repeat(8), 6 * MIN, HOME + '\\x'), S('claude:pl3', '\u{1F389} emoji first, then ' + LONGT, 8 * MIN, HOME));
+      org.folders.push({ id: 'fl1', name: 'A folder whose name is also much too long for one line of any sensible palette box on a small screen', order: ['claude:pl1'] }, { id: 'fl2', name: 'Research', order: [] });
+      org.meta['claude:pl2'] = { archived: true }; org.meta['claude:pl1'] = { pin: true }; org.pinOrder.push('claude:pl1');
+    }
+    if (/^pal-(open|results|keys|rebound|test)/.test(state) || /^phone-pal/.test(asked || '')) { // some history, so "Recent" has something in it
+      const u = { theme: { n: 6, at: now - 2 * HOUR }, 'new-chat': { n: 3, at: now - 5 * HOUR }, 'chat:claude:long': { n: 2, at: now - 20 * MIN }, schedules: { n: 2, at: now - 3 * DAY }, 'folder:f1': { n: 1, at: now - 2 * DAY } };
+      try { localStorage.setItem('tm.palette.usage', JSON.stringify(u)); } catch { /* none */ }
+    }
+    let BIG = null; let BIG_OLDER = null;
+    const bigItems = (turns, startAgo) => {
+      const out = []; const T = (i) => iso(startAgo - i * 90e3);
+      for (let i = 0; i < turns; i += 1) {
+        const n = i + 1;
+        out.push({ role: 'user', text: 'Turn ' + n + ': ' + ['check the upload retry path', 'why does the banner flicker', 'run the tests for the parser', 'rename the helper and update the callers', 'explain the lock file change'][i % 5] + ' (' + n + ')', ts: T(i * 4), via: 'Tasmeer Multi' });
+        out.push({ role: 'thinking', text: 'Looking at turn ' + n + '. The last change touched two files; read both before answering, then run the narrow test.', ts: T(i * 4 + 1) });
+        out.push({ role: 'tool', name: 'Read', detail: HOME + '\\code\\app\\src\\module-' + (i % 40) + '.js', ts: T(i * 4 + 2) });
+        out.push({ role: 'tool', name: 'Bash', detail: 'node --test test/module-' + (i % 40) + '.test.cjs', ts: T(i * 4 + 3) });
+        out.push({ role: 'assistant', text: 'Done with turn ' + n + '. The change is small: **module-' + (i % 40) + '** now retries twice with a short pause, and the test for it passes.\n\n### What changed\n\n- first: `retry(2)` wraps the call\n- then: the pause is 200 ms\n- last: the error message names the file\n\n| file | change | tests |\n| --- | --- | --- |\n| src/module-' + (i % 40) + '.js | the retry wrapper | 4 pass |\n| test/module-' + (i % 40) + '.test.cjs | one new case | 1 pass |\n\n```js\nconst r = await retry(2, () => upload(file));\nif (!r.ok) {\n  log("upload failed: " + file);\n  throw new Error("upload failed: " + file);\n}\nreturn r.value;\n```\n\nIf you want, the same pause can go into the download path: it uses the same helper, so it is one more line and one more test.', ts: T(i * 4 + 3.5), model: 'claude-opus-5-5' });
+      }
+      return out;
+    };
+    if (/^big-/.test(state)) {
+      BIG = bigItems(1000, 6000 * 90e3); // 1,000 turns of 5 items each: 5,000 items
+      BIG_OLDER = bigItems(100, 7000 * 90e3).slice(0, 500);
+      chats['claude:big'] = BIG; window.__bigOlder = BIG_OLDER;
+      sessions.unshift(S('claude:big', 'A very long chat: 5,000 items, a thousand turns of small fixes', 30e3, HOME + '\\code\\app'));
+      const baseOpen = window.multi.open; const baseMore = window.multi.more;
+      window.multi.open = (k) => { if (k === 'claude:big') { view = { key: k, engine: 'claude' }; emit('view', { key: k, engine: 'claude', cwd: HOME + '\\code\\app', title: 'A very long chat', items: BIG.slice(), more: true }); emit('chat-prefs', { key: k, ...prefsFor(k, 'claude') }); emit('live', { key: k, live: null }); emit('queue', { key: k, items: [] }); return Promise.resolve(); } return baseOpen(k); };
+      window.multi.more = () => { if (view && view.key === 'claude:big') { emit('prepend', { key: 'claude:big', items: BIG_OLDER.slice(), more: false }); return Promise.resolve(); } return baseMore(); };
+    }
+    const pct = (a, p) => { const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * p))]; };
+    const LOG = () => q1('#log');
+    const firstSeen = () => { const top = LOG().getBoundingClientRect().top; return [...LOG().querySelectorAll(':scope > .blk')].find((n) => n.getBoundingClientRect().bottom > top + 1); };
+    const here = () => { const n = firstSeen(); return n ? { text: n.textContent.slice(0, 90), off: n.getBoundingClientRect().top - LOG().getBoundingClientRect().top } : null; };
+    const openBig = async () => { const row = q1('#chats .chat[data-key="claude:big"]'); if (!row) return null; const t0 = performance.now(); row.click(); for (let i = 0; i < 600 && LOG().querySelectorAll(':scope > .blk').length < 2000; i += 1) await frame(); await frames(2); void LOG().scrollHeight; return performance.now() - t0; };
+    const sweep = async (steps = 40) => { // top to bottom in equal steps, a frame each
+      const l = LOG(); l.scrollTop = 0; await frames(2); const gaps = []; const total = l.scrollHeight - l.clientHeight; let last = performance.now(); const t0 = last;
+      for (let i = 1; i <= steps; i += 1) { l.scrollTop = Math.round((total * i) / steps); void l.scrollHeight; await frame(); const t = performance.now(); gaps.push(t - last); last = t; }
+      return { totalMs: performance.now() - t0, meanMs: gaps.reduce((a, b) => a + b, 0) / gaps.length, p95Ms: pct(gaps, 0.95), maxMs: Math.max(...gaps) };
+    };
+    const wheel = async (steps = 100) => { // a person scrolling: small steps from the middle, a frame each
+      const l = LOG(); l.scrollTop = Math.round((l.scrollHeight - l.clientHeight) / 2); await frames(3); const gaps = []; let last = performance.now(); const t0 = last;
+      for (let i = 0; i < steps; i += 1) { l.scrollTop += 90; void l.scrollHeight; await frame(); const t = performance.now(); gaps.push(t - last); last = t; }
+      return { totalMs: performance.now() - t0, meanMs: gaps.reduce((a, b) => a + b, 0) / gaps.length, p95Ms: pct(gaps, 0.95), maxMs: Math.max(...gaps) };
+    };
+    const relayout = async () => { // the window gets narrower and wider (the chat's side padding changes): every turn must be laid out again; the median of 6 times
+      const l = LOG(); const t = []; for (let i = 0; i < 6; i += 1) { l.style.paddingLeft = l.style.paddingRight = (i % 2 ? 24 : 160) + 'px'; const t0 = performance.now(); void l.scrollHeight; await frame(); t.push(performance.now() - t0); }
+      l.style.paddingLeft = l.style.paddingRight = ''; return pct(t, 0.5);
+    };
+    const BIG_LIMITS = { open: 20000, sweepTotal: 30000 }; // generous: the point is to catch a 10x slowdown, not to time a PC
+
+    Object.assign(STEPS, {
+      // ---- the palette ----
+      'pal-open': async () => {
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(300); const w = [];
+        if (!shown('#palette')) w.push('Ctrl+Shift+P did not open it'); if (document.activeElement !== q1('.pal-in')) w.push('the box is not focused');
+        const gs = [...document.querySelectorAll('.pal-group')].map((g) => g.textContent); if (gs[0] !== 'Recent') w.push('the groups are ' + gs.join(', '));
+        if (titles()[0] !== 'Switch theme') w.push('the first row is "' + titles()[0] + '" (the most used, most recent action should lead)');
+        const kb = rows().find((r) => r.querySelector('.pal-title').textContent === 'New chat'); if (!kb || kb.querySelectorAll('kbd').length < 2) w.push('New chat shows no shortcut');
+        bad('PAL', w);
+      },
+      'pal-results': async () => {
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(250); typeBox('arch'); await wait(200); const w = [];
+        const t = titles(); if (!t.length) w.push('no results'); else if (!/rchive/.test(t[0])) w.push('the first result is "' + t[0] + '"');
+        if (!document.querySelector('.pal-title b')) w.push('no matched letters are marked'); if (!rows()[0].classList.contains('on')) w.push('the first row is not highlighted');
+        bad('PAL', w);
+      },
+      'pal-many': async () => {
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(250); typeBox('e'); await wait(250); const w = [];
+        if (rows().length !== 60) w.push(rows().length + ' rows (the list is capped at 60)'); if (!/^Showing 60 of \d+/.test((q1('.pal-foot') || {}).textContent || '')) w.push('no "Showing 60 of" line: ' + (q1('.pal-foot') || {}).textContent);
+        const l = q1('.pal-list'); if (l.scrollHeight <= l.clientHeight) w.push('the list does not scroll'); const b = q1('.pal-box').getBoundingClientRect(); if (b.bottom > innerHeight + 0.5) w.push('the box leaves the window');
+        palKey('End', { ctrlKey: true }); await wait(100); const on = q1('.pal-item.on'); const lr = l.getBoundingClientRect(); if (!on || on.getBoundingClientRect().bottom > lr.bottom + 1) w.push('the last row is not scrolled into view'); bad('PAL', w);
+      },
+      'pal-long': async () => {
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(250); typeBox('migrate'); await wait(250); const w = [];
+        if (!rows().length) w.push('no result for the long title'); for (const r of rows()) { const b = r.getBoundingClientRect(); const p = q1('.pal-box').getBoundingClientRect(); if (b.right > p.right + 0.5 || b.left < p.left - 0.5) w.push('a row leaves the box'); const t = r.querySelector('.pal-title'); if (t.scrollWidth > t.clientWidth && getComputedStyle(t).textOverflow !== 'ellipsis') w.push('a title is cut with no ...'); }
+        typeBox('folder'); await wait(200); if (!titles().some((t) => /^A folder whose name/.test(t))) w.push('the long folder name is not found'); typeBox('migrate'); await wait(150); bad('PAL', w);
+      },
+      'pal-none': async () => { key('P', { ctrlKey: true, shiftKey: true }); await wait(250); typeBox('zzqxj'); await wait(200); const w = []; if (!/^Nothing matches "zzqxj"/.test((q1('.pal-none') || {}).textContent || '')) w.push('no "Nothing matches" line'); if (rows().length) w.push(rows().length + ' rows for nonsense'); palKey('Enter'); await wait(100); if (!shown('#palette')) w.push('Enter with no result closed it'); bad('PAL', w); },
+      'pal-keys': async () => {
+        key('/', { ctrlKey: true }); await wait(300); const w = [];
+        if (!shown('#keysdlg')) w.push('Ctrl+/ did not show the list'); const rs = document.querySelectorAll('#keysdlg .ks-row'); if (rs.length < 18) w.push(rs.length + ' rows'); if (!/keybindings\.json/.test((q1('.ks-file') || {}).textContent || '')) w.push('no word about keybindings.json');
+        const d = q1('#keysdlg .dialog').getBoundingClientRect(); if (d.bottom > innerHeight + 0.5 || d.right > innerWidth + 0.5) w.push('the list leaves the window'); bad('PAL', w);
+      },
+      'pal-keys-notes': async () => {
+        await wait(300); await window.TMPalette.loadKeys(); key('/', { ctrlKey: true }); await wait(300); const w = []; const n = [...document.querySelectorAll('.ks-notes p')].map((p) => p.textContent);
+        if (n.length !== 4) w.push(n.length + ' notes: ' + n.join(' | ')); if (!n.some((x) => /"bogus" is not an action/.test(x))) w.push('no note for the unknown name'); if (!n.some((x) => /"theme": "x" was skipped/.test(x))) w.push('no note for a bad key');
+        if (!n.some((x) => /Ctrl\+K" was given to both/.test(x))) w.push('no note for the clash'); bad('PAL', w);
+      },
+      'pal-rebound': async () => { // keybindings.json moved the palette to Ctrl+Shift+O and took New chat's key away
+        await wait(300); await window.TMPalette.loadKeys(); const w = []; key('P', { ctrlKey: true, shiftKey: true }); await wait(150); if (shown('#palette')) w.push('the old key still opens it');
+        key('O', { ctrlKey: true, shiftKey: true }); await wait(250); if (!shown('#palette')) w.push('the new key does not open it'); palKey('Escape'); await wait(100);
+        const before = document.documentElement.dataset.theme; const ev = new KeyboardEvent('keydown', { key: 'n', ctrlKey: true, bubbles: true, cancelable: true }); document.dispatchEvent(ev); await wait(100); if (!ev.defaultPrevented) w.push('Ctrl+N (turned off) still reached the old handler'); void before; bad('PAL', w);
+      },
+      'pal-test': async () => {
+        const w = []; const inp = q1('#input'); await wait(300); inp.focus();
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(200); if (!shown('#palette')) w.push('does not open'); palKey('Escape'); await wait(100); if (shown('#palette')) w.push('Esc did not close it'); if (document.activeElement !== inp) w.push('focus did not go back to the message box');
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); key('P', { ctrlKey: true, shiftKey: true }); await wait(100); if (shown('#palette')) w.push('the shortcut does not close it again');
+        // arrows and Enter: "rename" is the chat menu's Rename, for the open chat, through the same hub call
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('rename this'); await wait(120); palKey('ArrowDown'); palKey('ArrowUp'); await wait(50);
+        if (titles()[0] !== 'Rename this chat') w.push('"rename this" gives "' + titles()[0] + '"'); palKey('Enter'); await wait(150);
+        if (shown('#palette')) w.push('Enter did not close it'); const a1 = acts[acts.length - 1]; if (!a1 || a1[0] !== 'rename' || a1[1] !== 'claude:long') w.push('rename went to the hub as ' + JSON.stringify(a1));
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('fork'); await wait(100); palKey('Enter'); await wait(150); const a2 = acts[acts.length - 1]; if (!a2 || a2[0] !== 'fork') w.push('fork went as ' + JSON.stringify(a2));
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('side chat 2 hours'); await wait(100); palKey('Enter'); await wait(150); const a3 = acts[acts.length - 1]; if (!a3 || a3[0] !== 'side' || a3[2] !== 120) w.push('side chat went as ' + JSON.stringify(a3));
+        const before = document.documentElement.dataset.theme; key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('switch theme'); await wait(100); palKey('Enter'); await wait(200); if (document.documentElement.dataset.theme === before) w.push('Switch theme did not change the theme');
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('settings'); await wait(100); if (titles()[0] !== 'Open Settings') w.push('"settings" gives "' + titles()[0] + '"'); palKey('Escape'); await wait(100);
+        // the second time round, a used action comes first when nothing is typed
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); if (titles()[0] !== 'Switch theme' && titles()[0] !== 'Fork this chat') w.push('recent actions do not lead: ' + titles().slice(0, 3).join(' | ')); palKey('Escape'); await wait(100);
+        // a chat: type a few letters of its title, Enter opens it
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('release checklist'); await wait(100); palKey('Enter'); await wait(500); if (!/Release checklist/.test((q1('#title') || {}).textContent || '')) w.push('the chat did not open: ' + ((q1('#title') || {}).textContent || '').slice(0, 60));
+        // F6: message box -> (side panel none) -> list -> chat -> message box
+        inp.focus(); const seq = []; for (let i = 0; i < 3; i += 1) { key('F6'); await wait(60); const a = document.activeElement; seq.push(a === inp ? 'box' : a && a.id === 'log' ? 'chat' : a && a.closest && a.closest('#chats') ? 'list' : (a && (a.id || a.tagName))); }
+        if (seq.join() !== 'list,chat,box') w.push('F6 went ' + seq.join(' > '));
+        const s = q1('#search'); key('k', { ctrlKey: true }); await wait(60); if (document.activeElement !== s) w.push('Ctrl+K no longer focuses the search');
+        key('/', { ctrlKey: true }); await wait(150); if (!shown('#keysdlg')) w.push('Ctrl+/ shows nothing'); key('Escape'); await wait(100); if (shown('#keysdlg')) w.push('Esc did not close the list');
+        bad('PAL', w);
+      },
+      // ---- the phone ----
+      'phone-pal-open': async () => { // from the phone's menu
+        q1('#phone-more').click(); await wait(450); const b = [...document.querySelectorAll('.tm-body button')].find((x) => /Search and actions/.test(x.textContent)); const w = [];
+        if (!b) w.push('the menu has no "Search and actions" button'); else { if (b.getBoundingClientRect().height < 43.5) w.push('the button is small'); b.click(); await wait(350); }
+        if (!shown('#palette')) w.push('the palette did not open'); if (window.tmUI.layers() !== 0) w.push('the menu sheet stayed open under it');
+        const i = q1('.pal-in').getBoundingClientRect(); if (i.height < 43.5) w.push('the box is ' + i.height + ' px tall'); if (parseFloat(getComputedStyle(q1('.pal-in')).fontSize) < 16) w.push('the box text is under 16 px (the phone would zoom)');
+        const bx = q1('.pal-box').getBoundingClientRect(); if (bx.left < -0.5 || bx.right > innerWidth + 0.5 || bx.bottom > innerHeight + 0.5) w.push('the box leaves the screen'); for (const r of rows()) if (r.getBoundingClientRect().height < 47.5) { w.push('a row is ' + r.getBoundingClientRect().height + ' px tall'); break; }
+        bad('PHONE-PAL', w);
+      },
+      'phone-pal-results': async () => { await STEPS['phone-pal-open'](); typeBox('sched'); await wait(250); const w = []; if (!titles().some((t) => /Schedule/.test(t))) w.push('no schedule result: ' + titles().join(' | ')); bad('PHONE-PAL', w); },
+      'phone-pal-none': async () => { await STEPS['phone-pal-open'](); typeBox('zzqxj'); await wait(200); const w = []; if (!q1('.pal-none')) w.push('no "nothing" line'); bad('PHONE-PAL', w); },
+      'phone-pal-keys': async () => {
+        await STEPS['phone-pal-open'](); typeBox('shortcuts'); await wait(200); palKey('Enter'); await wait(400); const w = [];
+        if (!shown('#keysdlg')) w.push('the list did not open'); const d = q1('#keysdlg .dialog').getBoundingClientRect(); if (d.left < -0.5 || d.right > innerWidth + 0.5 || d.bottom > innerHeight + 0.5) w.push('the list leaves the screen');
+        for (const b of document.querySelectorAll('#keysdlg button')) if (b.getClientRects().length && b.getBoundingClientRect().height < 43.5) w.push('a button is small'); if (shown('.ks-open')) w.push('"Open keybindings.json" is shown on the phone'); bad('PHONE-PAL', w);
+      },
+      'phone-pal-run': async () => { // an action from the phone goes through the same hub call
+        await STEPS['phone-pal-open'](); typeBox('archive'); await wait(200); palKey('Enter'); await wait(300); const a = acts[acts.length - 1]; const w = []; if (!a || a[0] !== 'archive') w.push('archive went as ' + JSON.stringify(a)); if (shown('#palette')) w.push('the palette stayed'); bad('PHONE-PAL', w);
+      },
+      // ---- long chats ----
+      'big-open': async () => {
+        const w = []; await wait(400); const ms = await openBig(); const blocks = LOG().querySelectorAll(':scope > .blk').length; const cv = LOG().querySelectorAll(':scope > .cv').length;
+        const sw = await sweep(40); const wl = await wheel(100); const rl = await relayout(); const r = { items: BIG.length, blocks, cvBlocks: cv, domNodes: LOG().querySelectorAll('*').length, openMs: Math.round(ms), sweep: { totalMs: Math.round(sw.totalMs), meanMs: Math.round(sw.meanMs), p95Ms: Math.round(sw.p95Ms), maxMs: Math.round(sw.maxMs) }, relayoutMs: Math.round(rl), wheel: { meanMs: Math.round(wl.meanMs * 10) / 10, p95Ms: Math.round(wl.p95Ms), maxMs: Math.round(wl.maxMs) }, cv: !document.documentElement.classList.contains('no-cv') };
+        window.__bigTimes = r; console.log('BIG ' + JSON.stringify(r));
+        if (blocks < 2000) w.push('only ' + blocks + ' blocks'); if (ms == null || ms > BIG_LIMITS.open) w.push('opening took ' + Math.round(ms) + ' ms (limit ' + BIG_LIMITS.open + ')'); if (sw.totalMs > BIG_LIMITS.sweepTotal) w.push('the scroll sweep took ' + Math.round(sw.totalMs) + ' ms (limit ' + BIG_LIMITS.sweepTotal + ')');
+        if (r.cv && cv < blocks / 2 - 10) w.push('only ' + cv + ' of ' + blocks + ' blocks are marked for the speed-up'); LOG().scrollTop = LOG().scrollHeight; await frames(3); bad('BIG', w);
+      },
+      'big-prepend': async () => { // "Load earlier messages": what you were reading stays where it was
+        const w = []; await wait(400); await openBig(); const l = LOG(); l.scrollTop = 0; await frames(3); l.scrollTop = 120; await frames(3);
+        const a = here(); const btn = l.querySelector('.load-more'); if (!btn) { w.push('no Load earlier button'); bad('BIG', w); return; }
+        l.scrollTop = 0; await frames(2); const a0 = here(); btn.click(); await wait(250); await frames(6); const after = LOG().querySelectorAll(':scope > .blk').length;
+        // the turn you were reading (by its words), wherever it is now: it must sit at the same distance from the top. (Earlier turns now fill the space above it.)
+        const same = a0 && [...LOG().querySelectorAll(':scope > .blk')].find((n) => n.textContent.slice(0, 90) === a0.text); const b = same ? { text: a0.text, off: same.getBoundingClientRect().top - LOG().getBoundingClientRect().top } : null;
+        if (after < 2200) w.push('earlier messages did not load: ' + after + ' blocks'); if (!a0 || !b) w.push('the turn you were reading (' + (a0 && a0.text) + ') is gone'); else if (Math.abs(a0.off - b.off) > 2) w.push('it moved ' + Math.round(b.off - a0.off) + ' px'); void a;
+        window.__bigPrepend = { before: a0, after: b }; bad('BIG', w);
+      },
+      'big-stream': async () => { // a reply arriving while you read higher up must not move you; at the bottom you stay at the bottom
+        const w = []; await wait(400); await openBig(); const l = LOG(); l.scrollTop = Math.round((l.scrollHeight - l.clientHeight) * 0.4); await frames(4); const a = here();
+        const add = (n) => emit('append', { key: 'claude:big', items: [{ role: 'user', text: 'one more ' + n, ts: iso(1000), via: 'Tasmeer Multi' }, { role: 'assistant', text: 'Reply number ' + n + ' arriving in pieces.\n\n- one\n- two', ts: iso(900), model: 'claude-opus-5-5' }] });
+        for (let i = 0; i < 6; i += 1) { add(i); await wait(120); } await frames(4); const b = here();
+        if (!a || !b || a.text !== b.text || Math.abs(a.off - b.off) > 2) w.push('reading position moved: ' + JSON.stringify(a) + ' -> ' + JSON.stringify(b));
+        l.scrollTop = l.scrollHeight; await frames(3); for (let i = 6; i < 10; i += 1) { add(i); await wait(120); } await frames(4); if (l.scrollHeight - l.scrollTop - l.clientHeight > 4) w.push('lost the bottom: ' + Math.round(l.scrollHeight - l.scrollTop - l.clientHeight) + ' px above it'); bad('BIG', w);
+      },
+      'big-resize': async () => { // the window gets narrower or wider: the same block stays in view
+        const w = []; await wait(400); await openBig(); const l = LOG(); l.scrollTop = Math.round((l.scrollHeight - l.clientHeight) * 0.6); await frames(4); const a = here();
+        q1('#side-toggle').click(); await wait(600); await frames(4); const b = here(); q1('#side-toggle').click(); await wait(600); await frames(4); const c = here();
+        if (!a || !b || a.text !== b.text || Math.abs(a.off - b.off) > 3) w.push('after the list was hidden: ' + JSON.stringify(a) + ' -> ' + JSON.stringify(b)); if (!c || a.text !== c.text || Math.abs(a.off - c.off) > 3) w.push('after it came back: ' + JSON.stringify(c)); bad('BIG', w);
       },
     });
   }

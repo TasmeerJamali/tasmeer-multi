@@ -298,6 +298,7 @@
     const { layer, box } = sheetLayer(() => {}, { label: 'Settings' });
     box.append(el('div', 'tm-grip'), head('Settings'));
     const body = el('div', 'tm-body');
+    if (d.onPalette) body.append(btn('tm-act wide', 'Search and actions...', d.onPalette)); // the command palette, from the phone's menu (Dec 18, 2026)
     const kv = (k, v) => { const r = el('div', 'tm-kv'); r.append(el('span', 'tm-k', k), el('span', 'tm-v', v)); return r; };
     body.append(kv('Server', d.server || location.host), kv('Link', d.rttMs != null ? Math.round(d.rttMs) + ' ms' : 'checking'), kv('Version', d.build || ''));
     const seg = el('div', 'tm-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', 'Theme');
@@ -309,6 +310,15 @@
     if (d.schedules || d.unattended) { // scheduled messages and unattended runs (Dec 18, 2026)
       body.append(el('div', 'tm-group', 'Automation'));
       for (const [label, fn] of [['Schedules', d.schedules], ['Unattended runs', d.unattended]]) if (fn) { const r = el('div', 'tm-device'); r.append(el('span', 'tm-label', label), btn('tm-act', 'Open', () => fn())); body.append(r); }
+    }
+    if (d.checkpoints) { // how often a copy of the chat's folder is saved (checkpoints, Dec 18, 2026)
+      body.append(el('div', 'tm-group', 'Checkpoints'));
+      const seg2 = el('div', 'tm-radios'); seg2.setAttribute('role', 'radiogroup'); seg2.setAttribute('aria-label', 'How often a copy of the folder is saved');
+      for (const [v, label] of d.checkpoints.modes) {
+        const b = btn('tm-radio' + (d.checkpoints.mode === v ? ' on' : ''), label, () => { d.checkpoints.set(v); for (const x of seg2.children) { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); } });
+        b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(d.checkpoints.mode === v)); seg2.append(b);
+      }
+      body.append(seg2);
     }
     if (d.memory) { // notes, recipes, import a chat (Dec 18, 2026)
       body.append(el('div', 'tm-group', 'Memory'));

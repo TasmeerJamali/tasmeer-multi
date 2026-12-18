@@ -76,10 +76,14 @@ jobs:
           test/reach.test.cjs
           test/hub-reach.test.cjs
           test/server-reach.test.cjs
+          test/checkpoints.test.cjs
+          test/hub-checkpoints.test.cjs
           test/memory.test.cjs
           test/hub-memory.test.cjs
           test/security-audit.test.cjs
           test/net-sw.test.cjs
+          test/palette.test.cjs
+          test/hub-palette.test.cjs
   # the one-line install, from the checkout, in a fresh Ubuntu container on both processors: no systemd, no
   # Tailscale (CI has neither); then the server must answer on 127.0.0.1
   install:

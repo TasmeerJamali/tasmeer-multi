@@ -1,8 +1,8 @@
 # Tasmeer Multi
 
-One desktop window over the Claude Code, Codex and Gemini (Antigravity) chats already on your PC.
-Any of your accounts can answer any chat: when one account runs out of usage, pick another and the
-same chat carries on.
+One desktop window over the Claude Code, Codex and Gemini (Antigravity) chats already on your PC, and your
+Dots in ChatGPT. Any of your accounts can answer any chat: when one account runs out of usage, pick another
+and the same chat carries on.
 
 ![A chat at work: its steps, what it is doing right now, and messages waiting](docs/screenshot.png)
 
@@ -13,15 +13,16 @@ same chat carries on.
 ### All your agent chats in one list
 
 It reads the history that Claude Code (`~/.claude/projects`), Codex (`~/.codex/sessions`) and
-Antigravity already keep, so chats started in a terminal, an IDE or the vendors' own apps show up too.
-The app keeps no chats of its own (only a search index of their words, see below). The list is in your order: drag a chat above or below another, pin
+Antigravity already keep, so chats started in a terminal, an IDE or the vendors' own apps show up too. Your
+Dots (OpenAI's agent in ChatGPT) are read from ChatGPT itself (see [Dot](#dot-chatgpt)). The app keeps no chats
+of its own (only a search index of their words, see below). The list is in your order: drag a chat above or below another, pin
 it, or put it in a folder; activity never reshuffles it.
 
 A rename, an archive, a star or a delete made here is made where the chat lives, so every app shows the
 same: the Claude desktop app's own record of a chat (its name, archive and star) and Claude Code's transcript,
 Codex's own rename, archive and delete, and Antigravity's own notes. The Archive view lists the chats any of
 them archived. Only what no app keeps stays in this list: the archive or star of a chat only Claude Code has,
-and a star on a Codex or Gemini chat. While the Claude desktop app is open it may write its old copy of a chat
+a star on a Codex or Gemini chat, and a Dot's rename, archive and star (they are not written back to ChatGPT). While the Claude desktop app is open it may write its old copy of a chat
 back over a change; the app writes the change again until the Claude app has been closed with it in place.
 
 ### Any account answers any chat, Claude or GPT
@@ -167,7 +168,7 @@ this version). A message is read up to 4,000 characters.
 ### Chats can talk to each other
 
 A Claude chat can list your chats, read one, send one a message (that chat's own account answers it
-there) or start a new chat for a side task, and get the reply back. This mirrors what the Claude desktop
+there, or the Dot itself in a Dot's chat) or start a new chat for a side task, and get the reply back. This mirrors what the Claude desktop
 app gives its sessions.
 
 ![A chat handing work to another chat, starting a new one, and getting the reply back](docs/chats-talk.png)
@@ -188,6 +189,8 @@ that side chat until you send them. A file dropped on the side panel goes to the
 ![A side chat beside its chat on the desktop, answering in Ask mode while the chat stays as it was](docs/side-chat.png)
 
 <img src="docs/side-chat-files.png" width="420" alt="A side chat's box with a pasted screenshot and a PDF ready to send, and its own paperclip">
+
+<img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
 
 ### Fork a chat
 
@@ -268,9 +271,10 @@ plain argument lists, never a shell.
 
 - **Three views.** *Uncommitted* is the working folder and the index against the last commit, new (untracked) files
   included. *This branch* is everything since the branch started: for a chat with its own worktree, its recorded start
-  commit; for any other chat, the point where it left the project's main branch. *Last reply* lists the files the chat's
-  last reply edited (from its Edit, Write and apply_patch steps) with their changes as they are now. It is not an exact
-  snapshot of that one reply: exact per-reply snapshots come later.
+  commit; for any other chat, the point where it left the project's main branch. *Last reply* is exact when the app saved a
+  copy of the folder just before your last message (see Checkpoints and rewind): it shows what changed in the folder since
+  that copy, and says so ("Exact: compared with the copy saved at 3:41 PM ..."). With no copy (the setting is off, or the
+  folder is not a git repository) it falls back to the files the last reply edited, with their changes as they are now.
 - **Files.** Each file folds open and shut, with + and - lines and line numbers. A very long file is cut, with **Show all**.
   Binary files and renamed files are named as such. With nothing changed, outside a repository, or with git missing, the
   panel says so in words.
@@ -287,6 +291,40 @@ plain argument lists, never a shell.
   test job failed: ... Please fix it."), once per failure or comment (comments already there when you switched it on are
   not sent). It stops by itself after 3 wake-ups in a row that held only comments, or when the pull request is merged or
   closed. The header shows "Watching PR #12" with **Stop**. The watch is kept across restarts.
+
+### Checkpoints and rewind
+
+For a chat whose folder is in a git repository, the app saves a copy of the folder just before each message goes out (from
+you, a schedule or another chat). The copy holds tracked changes **and** new files, as a hidden git commit under
+`refs/tasmeer/checkpoints/<chat>/<n>` (it does not touch your branches, your index or your files), plus a record in
+`checkpoints.json` in the app's data folder: the message's first words, the time, and where in the chat it started. It is
+saved beside the send, never in front of it: if saving fails for any reason the message goes anyway and one quiet line goes
+to `errors.log`.
+
+- **Rewind to here.** On each of your messages that has a copy, a small **Rewind to here** button (always shown on the phone;
+  on the desktop it shows when you point at the message). Three choices: **Files** puts the folder back as it was just
+  before that message (the folder as it is now is saved first, so the rewind can be undone); **Chat** forks the chat from
+  just before that message with the fork machinery (the fork opens, the original stays); **Both** does both. Chat works
+  in Claude chats and in chats Claude and GPT share when GPT did not answer from that message on (a GPT conversation cannot
+  be cut in the middle). The dialog always says what commands did outside the folder (databases, installs, pushes) is not
+  undone, and git history (commits, branches) is not changed.
+- **When it says no.** Files is refused, in words, while this chat is working, while another chat is working in the same
+  folder (a chat in its own worktree has its own folder and is not in the way), and when the folder is not a git
+  repository. Chat is refused for the first message (nothing is before it). A refusal changes nothing.
+- **Undo and redo.** After a files rewind a strip under the header says "Rewound to 3:41 PM." with **Redo**, which puts
+  back the state from before the rewind. Redo only works while the folder is still as the rewind left it (it will not
+  overwrite newer work). Your next message makes the rewind final; the saved copy from before it is kept for 14 days.
+- **How often** (Settings menu, "Checkpoints"; the phone's settings sheet has the same four choices): *Before each
+  message* (the default), *Also before risky commands* (a shell step that deletes, resets, rebases, cleans or force-pushes
+  saves a copy first, at most one every 20 seconds, and only when the folder changed), *Only when I press "Checkpoint
+  now"* (in the chat's menu), or *Off*.
+- **Kept small.** Each chat keeps its newest 50 copies and anything newer than 14 days (never more than 200 per chat); a
+  timer (hourly, and 30 seconds after start) deletes the older refs from git and from the list. A chat that is gone from
+  the list keeps only what is under 14 days. **Delete checkpoints (N)...** in the chat's menu deletes them all for that
+  chat, after asking. A copy git has already cleaned up cannot be rewound to, and the dialog says so.
+- **What is not copied.** Files git ignores (`node_modules`, build folders) are neither saved nor touched. File changes
+  are matched by content, so a rewind makes the folder the same as the copy, not just similar (it checks the result and
+  notes in the usage log if a file could not be put back exactly).
 
 ### Needs you
 
@@ -417,6 +455,68 @@ address it binds, a key on every request, Origin and Host, path traversal, refle
   was JSON but not an object gave a server error, now a plain refusal; the new Telegram and push files are on the
   export's never-copy list.
 
+### Keyboard first, and fast with long chats
+
+**The command palette.** Press **Ctrl+Shift+P** (on the phone: the menu, then "Search and actions...") and type. One box finds
+chats by title (Enter opens it), your folders (opens the folder and brings it into view) and actions: new chat, search chats,
+Settings, Schedules, Unattended runs, Messages when you are away, switch theme, mark all chats as read, check usage now,
+show or hide the chat list, and, for the chat that is open, rename, pin, star, archive, fork, side chat (for how long to
+keep it), schedule a message, export, stash and Open Changes. Letters only have to appear in order ("rvw" finds "Review the
+PR"), every word you type must match, and the matched letters are underlined. With nothing typed, what you use most and
+most recently comes first. Use only breaks near ties: a clearly better match is never pushed down by habit. Each row shows its
+shortcut. Arrows move, Enter runs, Esc closes (and puts the cursor back where it was). **Ctrl+K stays the chat search.**
+The actions are not copies: the ones in the chat menu and the settings menu call the same functions the menus click
+(`act` in `src/hub/index.js`, which both use), and the others press the same button you would. `test/hub-palette.test.cjs`
+replaces each of those functions with a spy, clicks the menu item, runs the palette action and checks they called the same
+thing with the same arguments.
+
+**Keys.** **F6** moves the focus: chat list, chat, message box, then the Changes or side chat panel when one is open, then
+round again (a quick ring shows where it went). **Ctrl+/** lists every shortcut, with the name each has in `keybindings.json`.
+Built in: Ctrl+Shift+P palette, Ctrl+K search chats, Ctrl+/ shortcuts, Ctrl+N new chat, Ctrl+B chat list, F6 focus,
+Ctrl+, Settings, Ctrl+Shift+L theme, Ctrl+Shift+S stash, Ctrl+Shift+G Changes, F2 rename.
+
+**Change them: `keybindings.json`** in the app's data folder (Settings > Ctrl+/ > "Open keybindings.json" makes an empty one and opens it):
+
+```json
+{
+  "palette": "Ctrl+Shift+O",
+  "theme": null,
+  "pin": "Alt+P"
+}
+```
+
+The name is the action's (see Ctrl+/); the value is a key like `Ctrl+Shift+O`, `Alt+ArrowUp` or `F6` (`Mod` means Ctrl), or
+`null` to give the action no shortcut. Any action in the list can be given one, the ones with none built in too. The file is
+read again when you come back to the window. Anything wrong is **skipped, with a plain note in the Ctrl+/ list**, and the
+rest still works: a name that is not an action; a key it cannot read; Ctrl+C, Ctrl+V and the other keys kept for typing and
+copying; a plain letter with no Ctrl or Alt (it would stop you typing); two actions on one key (the one you wrote keeps it);
+a file that is not JSON (the built-in keys are used).
+
+**Long chats stay fast.** Measured in the demo, a chat of 5,000 items (1,000 turns), in headless Chromium on this PC
+(`test/long-chat.test.cjs`, run with `TM_E2E=1`, prints them; `?demo=big-open` is the chat, add `&nocv=1` to turn the
+speed-up off):
+
+| 5,000 items, 2,000 turn blocks, 48,000 page nodes | without the speed-up | with it |
+| --- | --- | --- |
+| Open the chat (click to drawn) | 964 ms | 554 ms |
+| The window or the chat list changes width (all turns laid out again) | 234 ms | 29 ms |
+| Scroll like a wheel (100 steps of 90 px): average and slowest 1 in 20 frame | 9.5 ms and 20 ms | 11.5 ms and 26 ms |
+| Jump a fortieth of the chat each frame (dragging the scroll bar), per jump | 18 ms | 38 ms |
+
+(Medians of 3 runs each, taken in turns, so a busy PC hurts both the same.) So the trade: opening is 43 % faster and a
+re-flow about 8 times faster, and the price is that a far jump costs more, because the turns you land on are drawn then.
+Slow scrolling stays under a frame on average either way. Those are this PC's numbers in headless Chromium; the test only
+asks that they stay within generous limits.
+
+The speed-up is CSS only: finished assistant turns, all but the last six, get `content-visibility: auto` with a remembered
+height (`contain-intrinsic-block-size: auto 220px`), so the browser does not lay out or paint the ones far off the screen. They
+stay in the page, so copying still works (the test selects a skipped turn and copies it) and a phone browser's own "find in page" is meant to open them (Chromium documents that). That last part could not be checked by a machine here: a script's `window.find` does not reach a skipped turn in headless Chromium (it finds a drawn one), so try find in page by hand on the phone. In the desktop app Ctrl+F is the chat search, not the browser's. Chats under 40 turns are drawn as
+before. No virtual list was needed at 5,000 items; if a chat ever grows past what this handles, that is the next step.
+Your place holds still: while "Load earlier messages" loads, the turn you were reading stays where it was (it is found
+again after the rebuild and put back at the same distance from the top, for a few frames while estimated heights turn real);
+while a reply streams in above or below, nothing moves; and when the window or the chat list changes width, the same turn
+stays in view (or the bottom, if you were there).
+
 ### Dot (ChatGPT)
 
 A Dot is OpenAI's own agent in ChatGPT: it writes to you by itself (a check-in, a reminder) and answers when you
@@ -429,8 +529,6 @@ one you already read in ChatGPT does not, and one you read here is read in ChatG
 to it like any chat. Its messages live in ChatGPT, so there is no history file and no delete here.
 
 ![A Dot's chat: its check-ins and answers, each with its own time, a message just sent, and "Waiting for TAS"](docs/dot.png)
-
-<img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
 
 ### Your own browsers, in any chat
 
@@ -482,6 +580,8 @@ internet, and each phone is paired with a one-time code.
 
 <img src="docs/phone-list.png" width="260" alt="The phone app: the chat list"> <img src="docs/phone-chat.png" width="260" alt="The phone app: a chat with its message box">
 
+A Dot shows there too when a Codex account on the server is signed in with ChatGPT (not tried on a server yet).
+
 - [Run your own server](docs/server.md): install, Tailscale, pairing, accounts, folders, updates, backups.
 - [A free server on Oracle Cloud](docs/oracle-free-tier.md).
 
@@ -495,6 +595,7 @@ internet, and each phone is paired with a one-time code.
   it is not running, the app starts Antigravity's local service on its own, hidden (no Antigravity window),
   and stops it after 10 minutes with nothing at work. Gemini usage shows while that service or Antigravity runs.
   The Gemini model picker is Antigravity's own list, with its names; a Gemini chat keeps the model it started with.
+- Dot chats need a Codex account signed in with ChatGPT (not an API key), on a ChatGPT plan that has Dot.
 
 ## Install and run
 
@@ -532,12 +633,22 @@ there (your browser handles the password, the app never sees it).
   after another unless the tool changes nothing, so the app starts a call's tasks together itself, as
   one-off `codex exec --ephemeral` or `claude -p --no-session-persistence` runs, and answers with every
   result.
-- **Usage:** Claude Code's `/usage`, the limits Claude Code reports during runs, Codex's own session
-  files, and Antigravity's local quota service.
+- **Usage:** Claude Code's `/usage`, the limits Claude Code reports during runs, Codex's own app server
+  (`account/rateLimits/read`, once a minute), and Antigravity's local quota service.
+- **Limit resets:** Claude's are read from Anthropic's usage service with the account's own sign-in and used
+  there (as Claude Code's `/limit-reset` does); Codex's come from the same app-server answer and are used
+  through it (`account/rateLimitResetCredit/consume`). Nothing is used without your second click.
 - **Auto-switch:** `src/autoswitch.js` decides from those same numbers, so it is as fresh as the account
   list (checked every few minutes, after each reply and live during runs). The 5-hour and the weekly
   limit count; a one-model weekly limit (such as Fable's) does not. A window whose reset time has passed
   counts as full again. Each move is written to `usage.log`.
+- **Fork:** a Claude chat's history file is copied beside it under a new id (each line's chat id changed, the
+  fork's name first and last), so Claude Code resumes the copy like any chat; Codex forks a GPT chat itself.
+- **Dot:** `src/dots.js` makes the same ChatGPT calls Codex's own Dot view makes, with the ChatGPT sign-in in
+  the Codex account's `auth.json` (read for each call, never copied). The list is asked for once a minute, in
+  two calls (the Dots, and every room's newest message), an open Dot chat every 10 s (2.5 s while it waits
+  for an answer). A message is sent once (one id as its request and idempotency id); the Dot's messages after
+  it are its answer, until it has been quiet for 8 s.
 
 ## Privacy
 
@@ -562,9 +673,14 @@ account's limit resets, and ChatGPT (chatgpt.com), for your Dots: to list them, 
 
 ## Developing
 
-Plain JavaScript on Electron, no framework. `src/main.js` (runs, accounts, the bridge),
-`src/engine.js` (starting the CLIs and reading their output), `src/history.js` (reading chats),
-`src/app.js` (the window). [DESIGN.md](DESIGN.md) records every design decision with its numbers.
+Plain JavaScript on Electron, no framework. `src/hub/index.js` is the app's brain (chats, runs, accounts,
+usage, the bridge), with no Electron in it: `src/main.js` gives it the desktop window, and `server/` gives it the
+phone. `src/engine.js` starts the CLIs and reads their output, `src/history.js` reads chats, `src/dots.js`
+talks to ChatGPT for Dots, and `src/app.js` is the window (the phone uses the same one).
+[DESIGN.md](DESIGN.md) records every design decision with its numbers.
+
+Tests: `node --test --test-concurrency=1 test/*.test.cjs`. Most run anywhere with stand-ins for the CLIs and
+services (no account needed); with `TM_E2E=1` the ones that start the real app and real browsers run too.
 
 The window has a demo mode with made-up data (`src/demo/mock.js`), used by the test tools, which need
 no account:

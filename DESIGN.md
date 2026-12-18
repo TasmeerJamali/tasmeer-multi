@@ -628,6 +628,28 @@ Three small parts that answer a click or a number, so none of them moves anythin
 
 Self-tests: `undo-test`, `stash-test`, `context-test` in the gallery (and the `phone-*` shots at 360, 390 and 412 px).
 
+## The command palette, the keys and long chats (Dec 18, 2026)
+
+- **The box.** 640 px wide (at most the window minus 24), starts 12 vh from the top, as tall as 560 px or 76 vh, the list
+  scrolls inside it so the box never leaves the window. Input 48 px high, 15 px text, no border but a hairline under it. Rows are
+  40 px high (48 on the phone), 8 px corners, the chosen row on `--sel`. A title is one line with an ellipsis; the line under it
+  (the folder, "pinned", "archived") is 11.5 px in `--fg-3`; the kind ("Action", "Chat", "Folder") and the shortcut sit at the right
+  and are hidden on the phone, where a row is only its words. Matched letters are bold and underlined (3 px below), not coloured.
+  At most 60 rows; a line below says "Showing 60 of N" when there are more. It sits at `z-index` 72: above a phone sheet (70),
+  under toasts (75). Opening it from the phone's menu closes the sheet first.
+- **Ranking.** Each query word must match; the score adds the best of title (x1), extra words (x0.6) and the line under it (x0.35).
+  Letters together beat letters apart; a word start adds 40 and the start of the title 30. Use adds at most 15 points to a match
+  and fades with a 14-day half-life-ish decay (`exp(-days/14)`), plus 12 within the hour and 6 within the day. Nothing typed:
+  what was used first, then actions, chats in list order, folders.
+- **Keys.** F6 goes list, chat, message box, side panel (Changes or side chat) and round; the ring is 2 px in `--fg-3` for 0.9 s.
+  A key needs Ctrl or Alt unless it is an F key. Ctrl+C/V/X/A/Z/Y/F/W/Q/R, Ctrl+Shift+I and the typing keys can never be taken.
+- **Long chats.** Finished assistant turns beyond the last 6, in chats of more than 40 turns: `content-visibility: auto` with
+  `contain-intrinsic-block-size: auto 220px`. User bubbles are not included (they size to their text, which a skipped box cannot).
+  The place you read is kept by finding the first turn on screen and its distance from the top, then putting that turn back after
+  a rebuild or a width change (4 frames to settle).
+
+Self-tests in the gallery: `pal-test`, `pal-rebound`, `big-prepend`, `big-stream`, `big-resize` (and the `phone-pal-*` shots at 360, 390 and 412 px).
+
 ## Open
 
 - Account hues inside each engine family are tuned by eye.
