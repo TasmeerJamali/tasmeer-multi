@@ -8,7 +8,9 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts', 'phone-dot': 'dot', 'phone-dot-waiting': 'dot-waiting', 'phone-wt-new': 'wt-new', 'phone-wt-gone': 'wt-gone', 'phone-needs': 'needs' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts', 'phone-dot': 'dot', 'phone-dot-waiting': 'dot-waiting', 'phone-search-results': 'chat-long', 'phone-search-none': 'chat-long', 'phone-search-indexing': 'chat-long', 'phone-search-off': 'chat-long', 'phone-search-many': 'chat-long', 'phone-search-long': 'chat-long', 'phone-wt-new': 'wt-new', 'phone-wt-gone': 'wt-gone', 'phone-needs': 'needs' };
+  // Dec 18, 2026 (quick wins): the undo toast, the prompt stash and the context chip on the phone
+  Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -604,6 +606,44 @@
     emit('sides', sideList()); openSide(key);
     return key;
   }
+  // ---------- search in the messages (Dec 18, 2026): what the hub's 'search-chats' answers, made up per state ----------
+  const SEARCH = { mode: 'results', st: { state: 'ready', done: 0, total: 0, first: false, message: '' } };
+  const hitOf = (key, role, ago, text, word) => {
+    const s = sessions.find((x) => x.key === key) || { title: key, engine: key.split(':')[0] };
+    const hl = []; const re = new RegExp(word, 'gi'); let m; while ((m = re.exec(text))) hl.push([m.index, m.index + m[0].length]);
+    return { key, title: s.title, engine: s.engine, role, ts: now - ago, snippet: text, hl };
+  };
+  const searchHits = (mode) => {
+    if (mode === 'none' || mode === 'indexing-none') return [];
+    if (mode === 'many') {
+      const keys = sessions.filter((s) => s.engine !== 'dot' && !s.archived && !s.archivedFile && !(org.meta[s.key] && org.meta[s.key].archived)).map((s) => s.key);
+      return Array.from({ length: 50 }, (_, i) => hitOf(keys[i % keys.length], i % 3 ? 'assistant' : 'user', (i + 1) * 5 * HOUR, `... number ${i + 1}: the chat came back to this and said the chat should keep its place in the list ...`, 'chat'));
+    }
+    if (mode === 'long') return [
+      hitOf('claude:longword', 'assistant', 2 * HOUR, '... The search for BrowserReconnectWindowAutoFillFixForTheBridgeVMCloudflareTapOnlyRunAndThenSomeMoreAndMoreAndMoreWithoutAnySpaceAtAll1234567890 stopped at the first match, so the rest of this very long message goes on and on about the search index, how it is built from the chat files, one line at a time, and why a long line is cut so that nothing in the list grows past its box ...', 'search'),
+      hitOf('claude:long', 'user', 3 * DAY, 'search', 'search'),
+      hitOf('claude:emoji', 'user', 20 * DAY, '\u{1F525} search \u{1F525} the "fetching message" notice, then search again with an emoji first and a very long run of words after it', 'search'),
+    ];
+    return [
+      hitOf('claude:long', 'user', 2 * HOUR, 'Can the sidebar search look inside the messages too, not only the titles? I cannot find the chat where we decided the colors.', 'search'),
+      hitOf('mixed:demo', 'assistant', 5 * HOUR, '... the flaky upload test was a search race: the list was read before the file was written, so it found nothing. Wait for the write, then search ...', 'search'),
+      hitOf('codex:mail', 'assistant', 26 * HOUR, 'On Windows the upload path is built with path.join, so a search for the folder by its slash form finds nothing. Use the same join on both sides.', 'search'),
+      hitOf('antigravity:voice', 'user', 4 * DAY, 'search my notes for the dentist and tell me which day it was', 'search'),
+      hitOf('claude:u1', 'assistant', 9 * DAY, '... Profile the search query first: the plan shows a full scan on the messages table. An index on (chat, time) turns that search from 900 ms into 12 ms ...', 'search'),
+      hitOf('claude:g7', 'user', 40 * DAY, 'we decided in March that the search box stays at the top of the list', 'search'),
+    ];
+  };
+  Object.assign(window.multi, {
+    onSearchStatus: on('search-status'),
+    searchChats: async (q) => {
+      await wait(120); const mode = SEARCH.mode;
+      (window.__searchCalls ||= []).push(q);
+      if (mode === 'off') return { ok: false, state: 'unavailable', message: 'Search needs Node.js 22.5 or newer on this PC' };
+      if (mode === 'error') return { ok: false, state: 'ready', message: 'Search took too long. Try again in a moment.' };
+      const building = mode === 'indexing' || mode === 'indexing-none';
+      return { ok: true, results: searchHits(mode), hits: searchHits(mode).length, building, progress: { done: building ? 1234 : 0, total: building ? 5678 : 0 }, full: mode === 'many' };
+    },
+  });
   Object.assign(window.multi, {
     onSides: on('sides'), onSideView: on('side-view'), onSideAppend: on('side-append'), onSideGone: on('side-gone'),
     sideNew: (k, min) => Promise.resolve({ key: makeSide(k, min) }),
@@ -657,6 +697,89 @@
     });
   }
 
+  // ---------- quick wins (Dec 18, 2026): stand-ins for the hub's undo toast, prompt stash, context chip and settings ----------
+  // Made-up and in this page only: window.__qw keeps what the window asked for, so the demo steps can check it.
+  const qw = { stash: {}, sent: [], ctx: {}, menus: 0, undoCalls: [], rec: null };
+  window.__qw = qw;
+  Object.assign(org, { keepAwake: true, canKeepAwake: !phone }); // the settings switch is the desktop's
+  const qwClip = (t, n = 40) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  const qwText = (op, title) => {
+    const name = `"${qwClip(title)}"`;
+    if (op.kind === 'archive') return `${op.on ? 'Archived' : 'Unarchived'} ${name}`;
+    if (op.kind === 'pin') return `${op.on ? 'Pinned' : 'Unpinned'} ${name}`;
+    if (op.kind === 'star') return `${op.on ? 'Starred' : 'Unstarred'} ${name}`;
+    if (op.kind === 'rename') return `Renamed ${name} to "${qwClip(op.title)}"`;
+    if (op.kind === 'move') return op.to === 'project' ? `Moved ${name} back to its project` : `Moved ${name} to "${qwClip((org.folders.find((f) => f.id === op.to) || {}).name || 'a folder')}"`;
+    return '';
+  };
+  const qwSnap = () => JSON.stringify({ meta: org.meta, pinOrder: org.pinOrder, folders: org.folders, ses: sessions.map((s) => [s.key, s.title, !!s.archived]) });
+  const baseOrganise = window.multi.organise;
+  window.multi.organise = (op) => {
+    const s = sessions.find((x) => x.key === op.key); const kinds = ['archive', 'pin', 'star', 'move', 'rename'];
+    if (!s || !kinds.includes(op.kind)) return baseOrganise(op);
+    const snap = qwSnap(); const title = s.title;
+    if (op.kind === 'pin') { org.pinOrder = org.pinOrder.filter((k) => k !== op.key); if (op.on) org.pinOrder.push(op.key); (org.meta[op.key] ||= {}).pin = !!op.on; }
+    else if (op.kind === 'archive') { s.archived = !!op.on; if (op.on) { org.pinOrder = org.pinOrder.filter((k) => k !== op.key); for (const f of org.folders) f.order = f.order.filter((k) => k !== op.key); } emit('sessions', sessions); }
+    else if (op.kind === 'rename') { s.title = String(op.title); emit('sessions', sessions); }
+    const r = baseOrganise(op);
+    const id = 'q' + Date.now() + Math.random().toString(36).slice(2, 6);
+    qw.rec = { id, snap }; // one at a time: this replaces the last
+    emit('undo-toast', { id, text: qwText(op, title), ms: 6000 });
+    return r;
+  };
+  window.multi.undo = (id) => {
+    qw.undoCalls.push(id);
+    if (!qw.rec || qw.rec.id !== id) return Promise.resolve(false);
+    const o = JSON.parse(qw.rec.snap); qw.rec = null;
+    org.meta = o.meta; org.pinOrder = o.pinOrder; org.folders = o.folders;
+    for (const [key, title, archived] of o.ses) { const s = sessions.find((x) => x.key === key); if (s) { s.title = title; s.archived = archived; } }
+    emit('sessions', sessions); emit('org', JSON.parse(JSON.stringify(org)));
+    return Promise.resolve(true);
+  };
+  // prompt stash: newest first, 20 at most per chat, words and files
+  const qwLabel = (it) => { const first = String(it.text || '').split('\n').map((l) => l.trim()).find(Boolean) || ''; const c = first.length > 60 ? first.slice(0, 59) + '…' : first; const n = (it.files || []).length; const f = n ? `${n} file${n === 1 ? '' : 's'}` : ''; return c ? (f ? `${c} (${f})` : c) : f || 'Empty'; };
+  const qwItems = (k) => (qw.stash[k] || []).map((x) => ({ id: x.id, label: qwLabel(x), at: x.at }));
+  const qwPush = (k) => emit('stash', { key: k, items: qwItems(k) });
+  Object.assign(window.multi, {
+    onUndoToast: on('undo-toast'), onStash: on('stash'), onContext: on('context'),
+    stashAdd: (k, d) => {
+      if (!d || (!String(d.text || '').trim() && !(d.files || []).length)) return Promise.resolve(false);
+      qw.stash[k] = [{ id: 's' + Math.random().toString(36).slice(2, 8), text: d.text || '', files: d.files || [], at: Date.now() }, ...(qw.stash[k] || [])].slice(0, 20);
+      qwPush(k); return Promise.resolve(true);
+    },
+    stashPick: (k, id, typed, files) => {
+      const it = (qw.stash[k] || []).find((x) => x.id === id); if (!it) return Promise.resolve(null);
+      const have = String(typed || '').trim() ? typed : '';
+      return Promise.resolve({ text: it.text.trim() ? (have ? it.text + '\n\n' + have : it.text) : have, files: [...it.files, ...(files || []).filter((f) => !it.files.some((g) => g.path === f.path))] });
+    },
+    stashDrop: (k, id) => { qw.stash[k] = (qw.stash[k] || []).filter((x) => x.id !== id); qwPush(k); return Promise.resolve(true); },
+  });
+  // context chip: the numbers the hub would send (the same 80 % and 90 % lines as src/context.js)
+  const qwCtxOut = (key, tokens, win, engine) => {
+    if (!tokens) return { key, engine: '', tokens: 0, window: 0, chip: null };
+    const pct = Math.min(100, Math.round((tokens / win) * 100));
+    const chip = pct < 80 ? null : { pct, level: pct >= 90 ? 'warn' : 'quiet', text: `Context ${pct}% full`, compact: pct >= 90 && engine === 'claude' };
+    return { key, engine, tokens, window: win, chip };
+  };
+  window.__ctx = (key, tokens, win, engine = 'claude') => { qw.ctx[key] = [tokens, win, engine]; emit('context', qwCtxOut(key, tokens, win, engine)); };
+  const baseOpen = window.multi.open;
+  window.multi.open = (k) => { const r = baseOpen(k); qwPush(k); const c = qw.ctx[k]; emit('context', c ? qwCtxOut(k, ...c) : qwCtxOut(k, 0)); return r; };
+  const baseSend = window.multi.send;
+  window.multi.send = (k, t, f) => { if (t === '/compact') { qw.sent.push([k, t]); delete qw.ctx[k]; emit('context', qwCtxOut(k, 0)); return Promise.resolve('sent'); } return baseSend(k, t, f); };
+  if (!phone) { // the desktop's settings menu is a native one: here a stand-in with the same single item
+    window.multi.settingsMenu = () => {
+      qw.menus += 1; document.querySelector('.demo-menu')?.remove();
+      const b = document.querySelector('#settings-btn').getBoundingClientRect(); const m = document.createElement('div'); m.className = 'pop demo-menu'; m.setAttribute('role', 'menu');
+      m.style.cssText = `left:${Math.round(b.left)}px; top:${Math.round(b.bottom + 4)}px; width:auto; padding:5px;`;
+      // a real native menu always fits the screen: this stand-in opens upward when it would run off the bottom (Dec 19, 2026: the menu grew with schedules, messages, checkpoints and notes)
+      requestAnimationFrame(() => { const r = m.getBoundingClientRect(); if (r.bottom > innerHeight - 8) m.style.top = Math.max(8, Math.round(b.top - r.height - 4)) + 'px'; });
+      const row = document.createElement('button'); row.className = 'stashed-item'; row.setAttribute('role', 'menuitemcheckbox'); row.setAttribute('aria-checked', String(!!org.keepAwake));
+      row.append(window.iconEl('check', 14), Object.assign(document.createElement('span'), { textContent: 'Keep this PC awake while chats work' }));
+      row.style.gap = '8px'; row.onclick = () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); m.remove(); };
+      m.append(row); document.body.append(m);
+    };
+  }
+
   // ---------- each state's last step: what a person would have done to get there ----------
   const $ = (s) => document.querySelector(s);
   const typeInto = async (text, gap = 35) => { const box = $('#input'); box.focus(); for (const ch of text) { box.value += ch; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(gap); } };
@@ -678,6 +801,53 @@
     return new Promise((r) => c.toBlob((b) => r(new File([b], label + '.png', { type: 'image/png' })), 'image/png'));
   }
   const STEPS = {
+    // ---------- search in the messages (Dec 18, 2026) ----------
+    // each state types a word into the search box and checks what the list shows under the titles
+    ...Object.fromEntries(['results', 'none', 'indexing', 'indexing-none', 'off', 'many', 'long', 'error', 'progress', 'open'].map((mode) => ['search-' + mode, async () => {
+      const bad = (m) => console.error('SEARCH-CHECK FAILED: ' + mode + ': ' + m);
+      SEARCH.mode = mode === 'progress' || mode === 'open' ? 'results' : mode;
+      const building = mode === 'indexing' || mode === 'indexing-none' || mode === 'progress';
+      SEARCH.st = building ? { state: 'building', done: 1234, total: 5678, first: true, message: '' } : mode === 'off' ? { state: 'unavailable', done: 0, total: 0, first: false, message: 'Search needs Node.js 22.5 or newer on this PC' } : { state: 'ready', done: 0, total: 0, first: false, message: '' };
+      emit('search-status', SEARCH.st); await wait(100);
+      const note = $('#search-note'); const noteText = note && !note.hidden ? note.textContent : '';
+      if (mode === 'progress') { // no query: only the progress under the box
+        if (noteText !== 'Indexing chats: 1,234 of 5,678') bad('progress line is "' + noteText + '"');
+        if ($('.msg-sect')) bad('"In messages" shows with nothing typed');
+        return;
+      }
+      if (!building && noteText) bad('progress line shows when nothing is being indexed: ' + noteText);
+      if (mode === 'indexing' && noteText !== 'Indexing chats: 1,234 of 5,678') bad('progress line under the box is "' + noteText + '"');
+      const box = $('#search'); box.focus(); box.value = mode === 'none' || mode === 'indexing-none' ? 'quokkas' : mode === 'many' ? 'chat' : 'search';
+      box.dispatchEvent(new Event('input', { bubbles: true })); await wait(800);
+      const sect = $('.msg-sect'); if (!sect) { bad('no "In messages" part'); return; }
+      sect.scrollIntoView({ block: 'start' }); await wait(80);
+      const rows = [...sect.querySelectorAll('.msg-hit')]; const notes = [...sect.querySelectorAll('.msg-note')].map((n) => n.textContent);
+      const head = sect.querySelector('.list-label span')?.textContent;
+      if (head !== 'In messages') bad('heading is "' + head + '"');
+      const want = { results: 6, none: 0, indexing: 6, 'indexing-none': 0, off: 0, many: 50, long: 3, error: 0, open: 6 }[mode];
+      if (rows.length !== want) bad(rows.length + ' result rows, wanted ' + want);
+      for (const r of rows) { if (!r.querySelector('.mh-title')?.textContent || !r.querySelector('.mh-when')?.textContent || !/^(You|Assistant|Claude|Codex|Gemini)/.test(r.querySelector('.mh-body b')?.textContent || '')) bad('a row is missing its title, date or speaker: ' + r.textContent.slice(0, 60)); }
+      if (rows.length && !rows.some((r) => r.querySelector('mark'))) bad('no match is marked');
+      const has = (re) => notes.some((n) => re.test(n));
+      if (mode === 'none' && !has(/^No messages match "quokkas"\.$/)) bad('nothing-found line: ' + notes.join(' | '));
+      if (mode === 'indexing' && !has(/^Still indexing chats \(1,234 of 5,678\): older chats may be missing\.$/)) bad('indexing line: ' + notes.join(' | '));
+      if (mode === 'indexing-none' && !has(/^Nothing found yet for "quokkas"\. Still indexing chats/)) bad('indexing-nothing line: ' + notes.join(' | '));
+      if (mode === 'off' && !has(/^Search needs Node\.js 22\.5 or newer on this PC$/)) bad('unavailable line: ' + notes.join(' | '));
+      if (mode === 'error' && !has(/took too long/)) bad('error line: ' + notes.join(' | '));
+      if (mode === 'many' && !has(/^Showing the first 50\./)) bad('many line: ' + notes.join(' | '));
+      if (mode === 'results' && notes.length) bad('stray note: ' + notes.join(' | '));
+      for (const r0 of rows) { if (r0.scrollWidth > r0.clientWidth + 1) bad('a long result is wider than its row: ' + [...r0.querySelectorAll('*')].filter((n) => n.getBoundingClientRect().right > r0.getBoundingClientRect().right + 1).map((n) => n.className + ' ' + Math.round(n.getBoundingClientRect().right) + '>' + Math.round(r0.getBoundingClientRect().right)).join('; ')); }
+      if (mode === 'open') { // a click opens that chat; Enter opens the first thing shown
+        const opened = []; const realOpen = window.multi.open; window.multi.open = (k) => { opened.push(k); return realOpen(k); };
+        const r = rows[1]; r.click(); await wait(500);
+        if (opened[0] !== r.dataset.key) bad('a click opened ' + opened[0] + ', wanted ' + r.dataset.key);
+        box.value = 'chat'; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(700);
+        const first = $('#chats .chat, #chats .msg-hit'); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(500);
+        if (!first || opened[1] !== first.dataset.key) bad('Enter opened ' + opened[1] + ', wanted ' + (first && first.dataset.key));
+        window.multi.open = realOpen;
+      }
+    }])),
+    ...Object.fromEntries(['results', 'none', 'indexing', 'off', 'many', 'long'].map((m) => ['phone-search-' + m, async () => { await STEPS['search-' + m](); }])),
     // ---------- key accounts (Dec 5, 2026): your own API key, any model ----------
     // the dialog open on OpenRouter, a key typed (hidden), its models listed and one picked: for the pictures
     byok: async () => {
@@ -1487,5 +1657,106 @@
       window.__cycleDone = true;
     },
   };
+  // ---------- quick wins (Dec 18, 2026): the states of the undo toast, prompt stash, context chip and settings ----------
+  // Each one checks itself and logs "<NAME>-CHECK FAILED: ..." (the gallery counts that as a problem).
+  {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const open = async (key) => { $('#chats .chat[data-key="' + key + '"]')?.click(); await wait(400); };
+    const shown = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const toastNode = () => document.querySelector('#undo-toast, .tm-toast');
+    const toastText = () => (toastNode()?.querySelector('.ut-text, .tm-label')?.textContent || '');
+    const undoButton = () => toastNode()?.querySelector('.ut-act, .tm-act');
+    const pressStash = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'S', ctrlKey: true, shiftKey: true, bubbles: true }));
+    const seed = (k, items) => { window.__qw.stash[k] = items.map((x, i) => ({ id: 'seed' + i, at: Date.now() - (i + 1) * 17 * 60e3, text: x[0], files: x[1] || [] })); window.multi.open(k); };
+    const file = (n) => ({ path: HOME + '\\Pictures\\' + n, name: n, ext: 'PNG', size: 52000 });
+    const SEEDS = [['Fix the upload path, then rerun the whole suite and tell me which tests still fail', [file('crash.png'), file('log.png')]], ['Also check the retry logic in the mailer, the backoff looks off by one'], ['a'.repeat(120)]];
+    Object.assign(STEPS, {
+      // ---- undo ----
+      undo: async () => {
+        await open('codex:mail'); await window.multi.organise({ kind: 'archive', key: 'codex:mail', on: true }); await wait(250);
+        const w = []; if (toastText() !== 'Archived "Fix the upload path on Windows"') w.push('text was "' + toastText() + '"');
+        if (!undoButton() || undoButton().textContent !== 'Undo') w.push('no Undo button'); bad('UNDO', w);
+      },
+      'undo-long': async () => { // a title with no break at all: it is clipped to 40 characters, and the toast stays inside the window
+        await window.multi.organise({ kind: 'pin', key: 'claude:longword', on: true }); await wait(250);
+        const w = []; if (!/^Pinned "BrowserReconnectWindowAutoFillFixFor/.test(toastText())) w.push('text was "' + toastText() + '"');
+        const r = toastNode()?.getBoundingClientRect(); if (!r || r.left < 0 || r.right > innerWidth + 0.5) w.push('the toast leaves the window'); bad('UNDO', w);
+      },
+      'undo-test': async () => {
+        const w = []; const rows = () => [...document.querySelectorAll('#chats .chat')].map((x) => x.dataset.key);
+        await window.multi.organise({ kind: 'archive', key: 'codex:mail', on: true }); await wait(250);
+        if (rows().includes('codex:mail') && !$('#chats .chat[data-key="codex:mail"].archived')) { /* archived chats leave the list unless the filter shows them */ }
+        const hidden = !rows().includes('codex:mail'); if (!hidden) w.push('the archived chat is still listed');
+        undoButton().click(); await wait(300);
+        if (!rows().includes('codex:mail')) w.push('Undo did not bring the chat back'); if (toastNode()) w.push('the toast stayed after Undo'); if (window.__qw.undoCalls.length !== 1) w.push('Undo was not asked once');
+        // one at a time
+        await window.multi.organise({ kind: 'pin', key: 'claude:g1', on: true }); await wait(120);
+        await window.multi.organise({ kind: 'star', key: 'claude:g3', on: true }); await wait(250);
+        const n = document.querySelectorAll('#undo-toast, .tm-toast').length; if (n !== 1) w.push(n + ' toasts at once'); if (!/^Starred/.test(toastText())) w.push('the old toast is still there: ' + toastText());
+        // it ends after 6 s
+        await wait(6300); if (toastNode()) w.push('the toast is still there after 6 s'); bad('UNDO', w);
+      },
+      'phone-undo': async () => {
+        await open('codex:mail'); await window.multi.organise({ kind: 'archive', key: 'codex:mail', on: true }); await wait(300);
+        const w = []; if (!/^Archived "Fix the upload path/.test(toastText())) w.push('text was "' + toastText() + '"'); if (!undoButton()) w.push('no Undo button');
+        const r = undoButton()?.getBoundingClientRect(); if (r && (r.height < 44 || r.width < 44)) w.push('the Undo button is under 44 px: ' + r.width + 'x' + r.height); bad('PHONE-UNDO', w);
+      },
+      // ---- prompt stash ----
+      stash: async () => {
+        seed('claude:long', SEEDS.slice(0, 2)); await wait(150);
+        const box = $('#input'); box.value = 'Fix the upload path, then rerun the suite'; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(100);
+        const w = []; if (!shown('#stash-btn')) w.push('no Stash button while words are typed'); if (!shown('#stashed-btn') || $('#stashed-btn').textContent !== 'Stashed (2)') w.push('Stashed (n) says "' + $('#stashed-btn').textContent + '"'); bad('STASH', w);
+      },
+      'stash-list': async () => {
+        seed('claude:long', SEEDS); await wait(150);
+        $('#stashed-btn').click(); await wait(200);
+        const items = [...document.querySelectorAll('#stashed .stashed-item')]; const w = [];
+        if (items.length !== 3) w.push(items.length + ' items, 3 expected'); if (!/\(2 files\)/.test(items[0]?.textContent || '')) w.push('the file count is missing from the first');
+        const r = $('#stashed').getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth + 0.5) w.push('the list leaves the window'); bad('STASH', w);
+      },
+      'stash-test': async () => {
+        const w = []; const box = $('#input'); const type = (t) => { box.value = t; box.dispatchEvent(new Event('input', { bubbles: true })); };
+        if (shown('#stashbar')) w.push('the stash row shows with nothing to do');
+        type('draft A'); await wait(80); if (!shown('#stash-btn')) w.push('no Stash button'); if (shown('#stashed-btn')) w.push('Stashed (n) shows with an empty stash');
+        const dt = new DataTransfer(); dt.items.add(await picture(400, 300, 'shot-one')); $('#main').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); await wait(300);
+        pressStash(); await wait(300);
+        if (box.value !== '') w.push('the box was not emptied: "' + box.value + '"'); if (shown('#attach')) w.push('the files stayed attached'); if ($('#stashed-btn').textContent !== 'Stashed (1)') w.push('count is ' + $('#stashed-btn').textContent);
+        type('newer words'); await wait(60); $('#stashed-btn').click(); await wait(150);
+        if (document.querySelectorAll('#stashed .stashed-item').length !== 1) w.push('the list does not hold one item');
+        document.querySelector('#stashed .stashed-item').click(); await wait(300);
+        if (box.value !== 'draft A\n\nnewer words') w.push('the box holds "' + box.value + '" (the stashed words go above what is typed)');
+        if (!document.querySelector('#attach .file-chip')) w.push('the files did not come back'); if (shown('#stashed-btn')) w.push('the stash still lists it'); if (!$('#stashed').hidden) w.push('the list stayed open');
+        for (let i = 0; i < 22; i++) { type('word ' + i); await window.multi.stashAdd('claude:long', { text: 'word ' + i, files: [] }); } await wait(150);
+        if ($('#stashed-btn').textContent !== 'Stashed (20)') w.push('the cap: ' + $('#stashed-btn').textContent); bad('STASH', w);
+      },
+      'phone-stash': async () => { seed('claude:long', SEEDS.slice(0, 2)); await wait(150); await open('claude:long'); const box = $('#input'); box.value = 'Fix the upload path, then rerun the suite'; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(150);
+        const w = []; const r = $('#stash-btn').getBoundingClientRect(); if (!shown('#stash-btn') || !shown('#stashed-btn')) w.push('a stash button is missing'); if (r.height < 32) w.push('Stash is ' + r.height + ' px tall'); bad('PHONE-STASH', w); },
+      'phone-stash-list': async () => { seed('claude:long', SEEDS); await wait(150); await open('claude:long'); $('#stashed-btn').click(); await wait(250);
+        const w = []; const items = [...document.querySelectorAll('#stashed .stashed-item')]; if (items.length !== 3) w.push(items.length + ' items'); if (items.some((i) => i.getBoundingClientRect().height < 44)) w.push('a row under 44 px');
+        const r = $('#stashed').getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth + 0.5) w.push('the list leaves the screen'); bad('PHONE-STASH', w); },
+      // ---- context chip ----
+      context: async () => { window.__ctx('claude:long', 172000, 200000); window.multi.open('claude:long'); await wait(200);
+        const w = []; if (!shown('#ctx') || $('#ctx-text').textContent !== 'Context 86% full') w.push('chip says "' + $('#ctx-text').textContent + '"'); if ($('#ctx').dataset.level !== 'quiet') w.push('level ' + $('#ctx').dataset.level); if (shown('#ctx-compact')) w.push('Compact shows under 90 %'); bad('CONTEXT', w); },
+      'context-warn': async () => { window.__ctx('claude:long', 190000, 200000); window.multi.open('claude:long'); await wait(200);
+        const w = []; if ($('#ctx-text').textContent !== 'Context 95% full' || $('#ctx').dataset.level !== 'warn') w.push('chip says "' + $('#ctx-text').textContent + '" at ' + $('#ctx').dataset.level); if (!shown('#ctx-compact')) w.push('no Compact'); if ($('#ctx-compact').disabled) w.push('Compact is disabled'); bad('CONTEXT', w); },
+      'context-codex': async () => { await open('codex:mail'); window.__ctx('codex:mail', 241000, 258400, 'codex'); await wait(200);
+        const w = []; if ($('#ctx-text').textContent !== 'Context 93% full' || $('#ctx').dataset.level !== 'warn') w.push('chip says "' + $('#ctx-text').textContent + '"'); if (shown('#ctx-compact')) w.push('Compact shows for Codex'); bad('CONTEXT', w); },
+      'context-running': async () => { await open('claude:desk'); window.__ctx('claude:desk', 184000, 200000); await wait(250);
+        const w = []; if (!shown('#ctx-compact')) w.push('no Compact'); else if (!$('#ctx-compact').disabled) w.push('Compact is on while a reply runs'); bad('CONTEXT', w); },
+      'context-test': async () => {
+        const w = []; window.__ctx('claude:long', 188000, 200000); window.multi.open('claude:long'); await wait(200);
+        if (!shown('#ctx-compact')) w.push('no Compact at 94 %'); else $('#ctx-compact').click(); await wait(200);
+        if (JSON.stringify(window.__qw.sent) !== JSON.stringify([['claude:long', '/compact']])) w.push('/compact was not sent as a message: ' + JSON.stringify(window.__qw.sent)); if (shown('#ctx')) w.push('the chip stayed after compacting');
+        window.__ctx('claude:long', 1000000 * 0.5, 1000000); await wait(100); if (shown('#ctx')) w.push('a 1M window at 50 % shows a chip');
+        window.__ctx('claude:long', 160000, 200000); await wait(100); if (!shown('#ctx')) w.push('80 % does not show'); window.__ctx('claude:long', 158000, 200000); await wait(100); if (shown('#ctx')) w.push('79 % shows'); bad('CONTEXT', w); },
+      'phone-context': async () => { await open('claude:long'); window.__ctx('claude:long', 172000, 200000); await wait(250); const w = []; if (!shown('#ctx')) w.push('no chip');
+        const r = $('#ctx').getBoundingClientRect(); if (r.right > innerWidth + 0.5) w.push('the chip leaves the screen'); bad('PHONE-CONTEXT', w); },
+      'phone-context-warn': async () => { await open('claude:long'); window.__ctx('claude:long', 192000, 200000); await wait(250); const w = []; if (!shown('#ctx-compact')) w.push('no Compact');
+        const r = $('#ctx-compact').getBoundingClientRect(); if (r.width < 44 || r.height < 22) w.push('Compact is small: ' + r.width + 'x' + r.height); const c = $('#ctx').getBoundingClientRect(); if (c.right > innerWidth + 0.5) w.push('the chip leaves the screen'); bad('PHONE-CONTEXT', w); },
+      // ---- settings (desktop) ----
+      settings: async () => { const w = []; if (!shown('#settings-btn')) w.push('no settings button'); $('#settings-btn').click(); await wait(150);
+        const row = document.querySelector('.demo-menu [role="menuitemcheckbox"]'); if (!row || !/Keep this PC awake while chats work/.test(row.textContent) || row.getAttribute('aria-checked') !== 'true') w.push('the switch is missing or not on by default'); bad('SETTINGS', w); },
+    });
+  }
   window.addEventListener('load', () => setTimeout(async () => { try { await (STEPS[phone || state] || (() => {}))(); } catch (e) { console.error('demo step', e); } window.__demoReady = true; }, 350));
 })();

@@ -11,6 +11,7 @@ $('#mode').dataset.heading = 'What it may do';
 
 let accounts = [];
 let sessions = []; let filter = 'all'; let query = ''; let collapsed = {};
+const MS = { res: null, busy: false, seq: 0, timer: 0, at: 0, st: { state: 'starting', done: 0, total: 0 } }; // search in the messages (below, Dec 18, 2026)
 let cur = null;          // { key, engine, cwd, title, items, more }
 let prefs = null;        // { key, accountId, mode, model, effort, browsers }
 let browserState = { rows: [], note: '', codex: true }; // the Browsers panel: { rows, note, codex } from the app
@@ -18,6 +19,8 @@ const lives = {};        // key -> live overlay from a run started here
 const ranHere = {};      // key -> last time this app was running it
 const held = {};         // key -> { text, at }: streamed words kept on screen until their saved copy arrives
 const liveTextAt = {};   // key -> when streamed words were last on screen
+const stashes = {};      // chat key -> its parked drafts [{ id, label, at }] (the prompt stash, Dec 18, 2026)
+const ctxs = {};         // chat key -> its context reading { tokens, window, engine, chip } (shown from 80 %, Dec 18, 2026)
 
 const ENGINE_NAME = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', mixed: 'Claude and GPT', dot: 'Dot' };
 // the engine answering a chat right now: in a chat Claude and GPT share, whichever account the run is on
@@ -210,6 +213,10 @@ document.addEventListener('pointercancel', pointerUp, true);
 window.addEventListener('blur', () => pointerUp()); // the window lost focus with a button down: never leave the list frozen
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') pointerUp(); });
 document.addEventListener('mousemove', (e) => { if (pointerDown && !e.buttons) pointerUp(); }); // a release we never heard (outside the window)
+// The filter chips (All, Claude, Codex, Gemini, starred, archived): the chats the list may show. Used for titles and for messages.
+const inFilter = (s) => (filter === 'all' || filter === 'star' || filter === 'archived' || s.engine === filter || (s.engine === 'mixed' && (s.engines || []).includes(filter)))
+  && (filter !== 'star' || isStarred(s))
+  && (filter === 'archived' ? isArchived(s) : !isArchived(s));
 function renderSide() {
   if (drag || pointerDown) { sideDirty = true; return; }
   sideDirty = false;
@@ -227,10 +234,7 @@ function renderSide() {
     return bar;
   }));
   const q = query.toLowerCase();
-  const match = (s) => (filter === 'all' || filter === 'star' || filter === 'archived' || s.engine === filter || (s.engine === 'mixed' && (s.engines || []).includes(filter)))
-    && (filter !== 'star' || isStarred(s))
-    && (filter === 'archived' ? isArchived(s) : !isArchived(s))
-    && (!q || titleOf(s).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
+  const match = (s) => inFilter(s) && (!q || titleOf(s).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
   const list = sessions.filter(match);
   const byKey = new Map(list.map((s) => [s.key, s]));
   const placed = new Set();
@@ -272,6 +276,8 @@ function renderSide() {
   for (const s of rest.slice(0, limit)) add(rowFor(s, 'project'));
   if (rest.length > limit) add(kept('more', rest.length + '|' + limit, () => { const m = el('button', 'more-in', `Show ${rest.length - limit} more`); m.type = 'button'; m.onclick = () => { flatLimit = limit + 200; renderSide(); }; return m; }));
   if (!list.length) { const msg = sessions.length ? (filter === 'star' ? 'No starred chats yet. Right-click a chat to star it.' : filter === 'archived' ? 'Nothing archived.' : 'No chats match.') : 'Reading your chats...'; add(kept('empty', msg, () => el('div', 'side-empty', msg))); }
+  $('#side').classList.toggle('searching', msgSearchOn()); // Dec 18, 2026: the list gets the room while you search
+  if (msgSearchOn()) add(msgSection()); // Dec 18, 2026: "In messages", under the matching titles
   add(kept('newf', '', () => { const nf = el('button', 'more-in newf'); nf.type = 'button'; nf.append(iconEl('plus', 14), document.createTextNode('New folder')); nf.onclick = () => askFolder(); return dropTarget(nf, (k) => askFolder(k)); }));
   for (const id of [...sideCache.keys()]) if (!sideNext.has(id)) sideCache.delete(id); // gone from the list
   // reused rows are placed, not rebuilt; when nothing moved the list is left alone (moving a row restarts its animation)
@@ -326,7 +332,83 @@ function renderAccounts() {
   }
 }
 function select(key) { M.open(key); showScreen('chat'); }
-$('#search').addEventListener('input', (e) => { query = e.target.value; renderSide(); });
+$('#search').addEventListener('input', (e) => { query = e.target.value; renderSide(); msgSearchSoon(); });
+// Enter opens the first chat shown: a title match, else the first message match
+$('#search').addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !query.trim()) return; const first = $('#chats .chat, #chats .msg-hit'); if (first) { e.preventDefault(); first.click(); } });
+// ---------- search in the messages (Dec 18, 2026) ----------
+// The box still filters titles. From two letters on, the words inside the chats are searched too (the hub's index,
+// src/search.js) and the matches show under the titles as "In messages": the chat, who said it, when, and the
+// snippet with the match marked. A click or Enter opens that chat. While the first index is built, its progress
+// shows under the box.
+const MSG_MIN = 2;
+const msgSearchOn = () => !!M.searchChats && query.trim().length >= MSG_MIN;
+function msgSearchSoon(now) {
+  clearTimeout(MS.timer);
+  if (!msgSearchOn()) { MS.seq += 1; MS.busy = false; MS.res = null; renderSide(); return; }
+  MS.timer = setTimeout(runMsgSearch, now ? 0 : 250);
+}
+async function runMsgSearch() {
+  if (!msgSearchOn()) return;
+  const q = query.trim(); const seq = ++MS.seq; MS.busy = true; renderSide();
+  let r;
+  try { r = await M.searchChats(q); } catch (e) { r = { ok: false, state: 'error', message: 'Search did not answer. Try again in a moment.' }; }
+  if (seq !== MS.seq) return; // a newer search is on its way
+  MS.busy = false; MS.res = { q, ...(r || { ok: false, state: 'error', message: 'Search did not answer. Try again in a moment.' }) }; renderSide();
+}
+const nf = (n) => Number(n || 0).toLocaleString('en-US');
+function renderSearchNote() { // "Indexing chats: 1,234 of 5,678", under the box, only while the index is being built
+  const n = $('#search-note'); const b = MS.st.state === 'building' && MS.st.total > 0;
+  n.hidden = !b; if (!b) return;
+  n.textContent = `Indexing chats: ${nf(MS.st.done)} of ${nf(MS.st.total)}`;
+  n.style.setProperty('--p', Math.min(100, Math.round(100 * MS.st.done / MS.st.total)));
+}
+if (M.onSearchStatus) M.onSearchStatus((st) => {
+  const was = MS.st.state; MS.st = st || MS.st; renderSearchNote();
+  if (msgSearchOn() && (was === 'building' || MS.st.state === 'building')) { // the answers change as the index grows: ask again now and then
+    if (MS.st.state !== 'building' || Date.now() - MS.at > 4000) { MS.at = Date.now(); msgSearchSoon(true); }
+  }
+});
+const hitWhen = (ts) => { const d = new Date(ts); return isNaN(d) ? '' : d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) }); };
+const hitWho = (h) => (h.role === 'user' ? 'You' : h.engine === 'mixed' ? 'Assistant' : ENGINE_NAME[h.engine] || 'Assistant');
+function snippetNode(h) { // the snippet with the matched words in <mark>
+  const sn = el('span', 'mh-snip'); const t = String(h.snippet || ''); let at = 0;
+  for (const [s, e] of (h.hl || []).slice().sort((a, b) => a[0] - b[0])) { if (s < at || e > t.length) continue; if (s > at) sn.append(t.slice(at, s)); sn.append(el('mark', null, t.slice(s, e))); at = e; }
+  if (at < t.length) sn.append(t.slice(at));
+  return sn;
+}
+function hitRow(h) {
+  const b = el('button', 'msg-hit'); b.type = 'button'; b.dataset.key = h.key;
+  const top = el('span', 'mh-top'); top.append(el('span', 'emark ' + h.engine), el('span', 'mh-title', h.title), el('span', 'mh-when', hitWhen(h.ts)));
+  const body = el('span', 'mh-body'); body.append(el('b', null, hitWho(h) + ': '), snippetNode(h));
+  b.append(top, body);
+  b.title = `${h.title}\n${hitWho(h)}, ${new Date(h.ts).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}`;
+  b.onclick = () => select(h.key);
+  return b;
+}
+function msgSection() {
+  const r = MS.res; const q = query.trim();
+  const hits = r && r.ok ? (r.results || []).filter((h) => { const s = sessions.find((x) => x.key === h.key); return !s || inFilter(s); }) : [];
+  const sig = JSON.stringify([q, MS.busy, filter, r && { ok: r.ok, q: r.q, state: r.state, message: r.message, building: r.building, full: r.full, progress: r.progress, hits }, MS.st.state, MS.st.done, MS.st.total]);
+  return kept('msgs', sig, () => {
+    const box = el('div', 'msg-sect' + (MS.busy ? ' busy' : ''));
+    const head = el('div', 'list-label'); head.append(el('span', null, 'In messages')); if (hits.length) head.append(el('span', 'msg-count', hits.length + (r.full ? '+' : '')));
+    box.append(head);
+    const note = (t, cls) => box.append(el('p', 'msg-note' + (cls ? ' ' + cls : ''), t));
+    const quoted = '"' + (q.length > 40 ? q.slice(0, 40) + '...' : q) + '"';
+    const indexing = r && r.building ? `Still indexing chats (${nf(r.progress && r.progress.done)} of ${nf(r.progress && r.progress.total)}): older chats may be missing.` : '';
+    if (!r) note(MS.busy ? 'Searching messages...' : 'Type a little more to search inside the chats.');
+    else if (!r.ok) note(r.message || 'Search did not work. Try again in a moment.', r.state === 'unavailable' ? 'off' : 'bad');
+    else {
+      for (const h of hits) box.append(hitRow(h));
+      if (!hits.length && (r.results || []).length) note('The matches are in chats the filter above hides. Choose All to see them.');
+      else if (!hits.length) note(r.building ? `Nothing found yet for ${quoted}. ${indexing}` : `No messages match ${quoted}.`);
+      else if (indexing) note(indexing);
+      if (r.full) note('Showing the first 50. Add a word, or a "quoted phrase", to narrow it.');
+    }
+    return box;
+  });
+}
+setInterval(() => { if (msgSearchOn() && MS.st.state === 'building') msgSearchSoon(true); }, 5000); // keep the answers fresh while the first index builds
 $('#filter').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   filter = b.dataset.f; for (const x of $('#filter').children) x.classList.toggle('on', x === b); renderSide();
@@ -366,7 +448,7 @@ function renderSeats() {
 const fmtDur = (ms) => { const s = Math.round(ms / 1000); if (s < 60) return s + 's'; const m = Math.round(s / 60); return m < 60 ? m + 'm' : `${Math.floor(m / 60)}h ${m % 60}m`; };
 // Tool names as people read them: the app's own chat tools by what they do, other MCP tools by name
 // and server ("navigate (Chrome)"), Claude Code's own tools as they are (Bash, Read, Edit).
-const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent',
+const TM_TOOL = { send_message: 'Message a chat', start_chat: 'Start a chat', list_chats: 'List chats', search_chats: 'Search chats', read_chat: 'Read a chat', send_user_file: 'Show files', run_agent: 'Ask another agent',
   browser_list: 'List browsers', browser_open: 'Open page', browser_read: 'Read page', browser_screenshot: 'Screenshot', browser_click: 'Click', browser_type: 'Type', browser_keys: 'Press keys', browser_scroll: 'Scroll', browser_close: 'Close tab', browser_wait: 'Wait for page', browser_find: 'Find on page', browser_hover: 'Hover', browser_drag: 'Drag', browser_select: 'Choose option', browser_upload: 'Upload file', browser_nav: 'Back, forward, reload', browser_dialog: 'Answer dialog', browser_console: 'Console messages', browser_network: 'Network requests', browser_js: 'Run JavaScript', browser_batch: 'Several steps' };
 function niceTool(name) {
   const n = String(name || 'step');
@@ -1189,6 +1271,7 @@ function renderSend() {
   go.disabled = !running && !typed && !helpers;
   const ph = claudeRun ? 'Working. Claude reads your message after this step...' : dotRun ? input.dataset.idle : running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
   if (ph && input.placeholder !== ph && !/^Switched account/.test(input.placeholder)) input.placeholder = ph;
+  renderStash(); renderCtx(); // the stash buttons follow what is typed; Compact waits while a reply runs (Dec 18, 2026)
 }
 const key = () => (cur ? cur.key : 'new');
 $('#acct').addEventListener('change', async (e) => { applyChrome(); await M.setPrefs(key(), { accountId: e.target.value }); $('#input').focus(); });
@@ -1519,7 +1602,7 @@ M.onAsk(({ kind, id, name, key: k, byok: kb }) => {
   if (kind === 'rename-folder') ask({ title: 'Rename folder', value: name, ok: 'Save' }, (v) => M.organise({ kind: 'rename-folder', id, name: v }));
 });
 M.onOrg((o) => {
-  org = o; applyTheme(); applySide(); applyChrome(); applySpeaker();
+  org = o; applyTheme(); applySide(); applyChrome(); applySpeaker(); applySettingsBtn();
   if (document.documentElement.classList.contains('still')) requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove('still')));
   if (cur && cur.key !== 'new') { const s = sessions.find((x) => x.key === cur.key); if (s && titleOf(s) !== cur.title) { cur.title = titleOf(s); renderHead(); } }
   renderSide();
@@ -1618,7 +1701,7 @@ M.onQueue((d) => {
   if (d.items && d.items.length) queues[d.key] = d.items; else delete queues[d.key];
   if (cur && cur.key === d.key) { redraw('live'); renderSend(); }
 });
-M.onPrefs((p) => { if ((cur ? cur.key : 'new') === p.key) { prefs = p; renderPicker(); } });
+M.onPrefs((p) => { if ((cur ? cur.key : 'new') === p.key) { prefs = p; renderPicker(); renderCtx(); } });
 // An update to the app landed: offer a restart that waits until no chat is running.
 if (M.onUpdate) M.onUpdate((u) => {
   let row = $('#update'); if (!row) { row = el('div', 'update-row'); row.id = 'update'; $('.side-top').after(row); }
@@ -1834,6 +1917,97 @@ function applySpeaker() {
 }
 $('#speaker').addEventListener('click', () => { org.readAloud = !org.readAloud; applySpeaker(); M.organise({ kind: 'read-aloud', on: org.readAloud }); });
 $('#speaker').addEventListener('contextmenu', (e) => { e.preventDefault(); if (cur && cur.key !== 'new') M.speakLast(cur.key); });
+
+// ---------- quick wins (Dec 18, 2026): the undo toast, the prompt stash, the context chip, the settings button ----------
+// Undo: the hub says what it did ('undo-toast': text, id, ms) and holds the old state; Undo asks it to put it back.
+// The desktop draws its own small toast; the phone uses the phone's (net/ui.js). One at a time: a new one replaces the old.
+let undoTimer = null;
+function hideUndo(now) {
+  clearTimeout(undoTimer); undoTimer = null;
+  const t = $('#undo-toast'); if (!t) return;
+  t.removeAttribute('id');
+  if (now) t.remove(); else { t.classList.add('leaving'); setTimeout(() => t.remove(), 180); }
+}
+function showUndo(d) {
+  if (M.where === 'server' && window.tmUI) { window.tmUI.toast(d.text, { action: 'Undo', ms: d.ms || 6000, onAction: () => M.undo(d.id) }); return; }
+  hideUndo(true);
+  const t = el('div', 'undo-toast'); t.id = 'undo-toast'; t.setAttribute('role', 'status');
+  const b = el('button', 'ut-act', 'Undo'); b.type = 'button';
+  b.onclick = () => { hideUndo(); M.undo(d.id); };
+  t.append(el('span', 'ut-text', d.text), b); document.body.append(t);
+  undoTimer = setTimeout(() => hideUndo(), d.ms || 6000);
+}
+if (M.onUndoToast) M.onUndoToast(showUndo);
+
+// Prompt stash: park the message box (words and attached files) for this chat; "Stashed (n)" lists them.
+function renderStash() {
+  const bar = $('#stashbar'); if (!bar) return;
+  if (!M.stashAdd) { bar.hidden = true; return; }
+  const n = (stashes[key()] || []).length; const typed = !!(input.value.trim() || attachments.length);
+  $('#stash-btn').hidden = !typed; $('#stashed-btn').hidden = !n; $('#stashed-btn').textContent = `Stashed (${n})`;
+  bar.hidden = !typed && !n;
+  if (!n) closeStashed();
+}
+let stashBusy = false;
+async function stashNow() {
+  if (stashBusy || !M.stashAdd) return;
+  const text = input.value; if (!text.trim() && !attachments.length) return;
+  const k = key(); stashBusy = true;
+  try {
+    const ok = await M.stashAdd(k, { text, files: attachments.map((f) => ({ ...f })) });
+    if (ok && key() === k && input.value === text) { input.value = ''; attachments = []; renderAttach(); grow(); saveDraft(); saveFiles(k, []); input.focus(); }
+  } catch (e) { if (window.tmUI) window.tmUI.toast('Could not stash it: ' + String((e && e.message) || e) + '. It is still in the box.'); } finally { stashBusy = false; }
+}
+function closeStashed() { const b = $('#stashed'); if (b) b.hidden = true; const t = $('#stashed-btn'); if (t) t.setAttribute('aria-expanded', 'false'); }
+function openStashed() {
+  const list = stashes[key()] || []; const box = $('#stashed'); if (!list.length) return;
+  box.textContent = '';
+  for (const it of list) {
+    const b = el('button', 'stashed-item'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.title = 'Bring it back above what is in the box';
+    b.append(el('span', 'si-label', it.label), el('span', 'si-when', ago(it.at)));
+    b.onclick = () => pickStash(it.id);
+    box.append(b);
+  }
+  box.hidden = false; $('#stashed-btn').setAttribute('aria-expanded', 'true');
+}
+async function pickStash(id) {
+  const k = key(); closeStashed();
+  let r;
+  try { r = await M.stashPick(k, id, input.value, attachments); } catch (e) { if (window.tmUI) window.tmUI.toast('Could not bring it back: ' + String((e && e.message) || e)); return; }
+  if (!r || key() !== k) return; // another chat is open now: nothing changed, it stays stashed
+  input.value = r.text; attachments = r.files || []; renderAttach(); grow(); saveDraft(); saveFiles(k); input.focus();
+  M.stashDrop(k, id).catch(() => {}); // removed only now that the box has it
+}
+$('#stash-btn').addEventListener('click', stashNow);
+$('#stashed-btn').addEventListener('click', () => { if ($('#stashed').hidden) openStashed(); else closeStashed(); });
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 's' || e.key === 'S')) { e.preventDefault(); stashNow(); }
+  else if (e.key === 'Escape' && !$('#stashed').hidden) closeStashed();
+});
+document.addEventListener('pointerdown', (e) => { if (!$('#stashed').hidden && !e.target.closest('#stashed, #stashed-btn')) closeStashed(); });
+if (M.onStash) M.onStash((d) => { if (d.items && d.items.length) stashes[d.key] = d.items; else delete stashes[d.key]; if (key() === d.key) renderStash(); });
+
+// Context nearly full: the chip in the header (quiet from 80 %, amber with Compact from 90 %), from the CLI's own numbers.
+function renderCtx() {
+  const box = $('#ctx'); if (!box) return;
+  const c = cur && cur.key !== 'new' ? ctxs[cur.key] : null; const chip = c && c.chip;
+  if (!chip) { box.hidden = true; return; }
+  box.hidden = false; box.dataset.level = chip.level; $('#ctx-text').textContent = chip.text;
+  const seat = acctById(prefs && prefs.accountId);
+  const canCompact = chip.compact && !!seat && seat.engine === 'claude'; // /compact goes to Claude Code: only when Claude answers next
+  const who = c.engine === 'codex' ? 'Codex' : 'Claude Code';
+  box.title = `${chip.text}: ${c.tokens.toLocaleString('en-US')} of ${c.window.toLocaleString('en-US')} tokens, as ${who} counts them.`
+    + (chip.level === 'warn' && !canCompact ? (c.engine === 'codex' ? ' Codex has no compact this app can send. A new chat starts with an empty context.' : ' Claude must be the one answering next to compact.') : '');
+  const cb = $('#ctx-compact'); const busy = isRunning();
+  cb.hidden = !canCompact; cb.disabled = busy;
+  cb.title = busy ? 'Wait until the reply is done' : 'Sends /compact: Claude summarises the chat to make room';
+}
+$('#ctx-compact').addEventListener('click', () => { if (cur && cur.key !== 'new' && !isRunning()) M.send(cur.key, '/compact'); });
+if (M.onContext) M.onContext((d) => { if (d.chip) ctxs[d.key] = d; else delete ctxs[d.key]; if (cur && cur.key === d.key) renderCtx(); });
+
+// Settings: for now the one switch (keep the PC awake while chats work), in a menu; only the desktop has it.
+function applySettingsBtn() { const b = $('#settings-btn'); if (b) b.hidden = !(M.settingsMenu && org.canKeepAwake); }
+$('#settings-btn').addEventListener('click', () => { if (M.settingsMenu) M.settingsMenu(); });
 
 // ---------- attach, paste and drop files ----------
 let attachments = []; // the open chat's files: { path, name, ext, size, thumb, dims }, kept per chat (saveFiles)

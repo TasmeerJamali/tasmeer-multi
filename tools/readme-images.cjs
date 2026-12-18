@@ -26,6 +26,8 @@ const CUTS = [ // [file in docs/, gallery shot, crop (null = whole window)]
   ['side-chat-files.png', 'side-attach-dark.png', { x: 860, y: 520, width: 420, height: 340 }],
   // Dec 8, 2026: an account's limit resets (shots: npx electron tools/shoot.cjs resets; its 1280 px shot is taken last)
   ['resets.png', 'resets-dark.png', { x: 392, y: 184, width: 496, height: 492 }],
+  // Dec 11, 2026: a Dot's chat, waiting for its answer (shots: npx electron tools/shoot.cjs dot-waiting), the whole window
+  ['dot.png', 'dot-waiting-dark.png', null],
 ];
 // name pictures to cut only those (npx electron tools/readme-images.cjs browsers.png); none: all of them
 const ONLY = process.argv.slice(2).filter((a) => a.endsWith('.png'));

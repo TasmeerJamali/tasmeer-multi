@@ -62,11 +62,18 @@ let tasks = []; let ended = false; let turns = 0; let waitingAsk = null;
 const setTasks = (l) => { tasks = l; sys('background_tasks_changed', { tasks: l }); maybeExit(); };
 function maybeExit() { if (ended && !tasks.length) setTimeout(() => process.exit(0), 20); }
 const msgStart = () => out({ type: 'stream_event', session_id: SID, parent_tool_use_id: null, event: { type: 'message_start' } });
+// Context numbers (Dec 18, 2026, "Context nearly full"): TM_FAKE_CTX_TOKENS (or a [CTX:123000] tag in a message) makes every
+// reply carry usage the way Claude Code reports it (input, cache read and cache creation tokens add up to that number);
+// TM_FAKE_MODEL names the model on the reply. "/compact" empties the context: a compact_boundary, then a small number.
+let ctxTokens = Number(process.env.TM_FAKE_CTX_TOKENS) || 0;
+const MODEL = process.env.TM_FAKE_MODEL || 'fake';
+const usageNow = () => (ctxTokens ? { input_tokens: 3, cache_read_input_tokens: Math.max(0, ctxTokens - 3003), cache_creation_input_tokens: 3000, output_tokens: 50 } : undefined);
 function say(text) {
   msgStart();
   out({ type: 'stream_event', session_id: SID, parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
-  out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'text', text }] } });
-  keep('assistant', { role: 'assistant', model: 'fake', content: [{ type: 'text', text }] });
+  const message = { role: 'assistant', model: MODEL, content: [{ type: 'text', text }], ...(ctxTokens ? { usage: usageNow() } : {}) };
+  out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message });
+  keep('assistant', message);
 }
 const result = (text, err) => out({ type: 'result', subtype: err ? 'error_during_execution' : 'success', is_error: !!err, result: text, num_turns: ++turns, total_cost_usd: 0, session_id: SID });
 function outOfUsage() {
@@ -78,6 +85,13 @@ const echo = (text) => { out({ type: 'user', isReplay: true, session_id: SID, pa
 function onUser(text) {
   sys('init', { cwd: process.cwd(), model: 'fake' });
   echo(text);
+  const tag = /\[CTX:(\d+)\]/.exec(text); if (tag) ctxTokens = Number(tag[1]);
+  if (text.trim() === '/compact') { // Claude Code in -p stream-json mode compacts and says so with a compact_boundary
+    const pre = ctxTokens; ctxTokens = 12000;
+    sys('compact_boundary', { compact_metadata: { trigger: 'manual', pre_tokens: pre } });
+    if (WRITE) { const fs = require('fs'); const path = require('path'); fs.mkdirSync(ownDir(), { recursive: true }); fs.appendFileSync(path.join(ownDir(), SID + '.jsonl'), JSON.stringify({ type: 'system', subtype: 'compact_boundary', compactMetadata: { trigger: 'manual', preTokens: pre }, uuid: require('crypto').randomUUID(), sessionId: SID, timestamp: new Date().toISOString(), isSidechain: false }) + '\n'); }
+    say('Compacted.'); result('Compacted.'); return;
+  }
   // [ARGV]: first says how it was started (its arguments and its own pid), then carries on with the rest of the tags
   if (text.includes('[ARGV]')) say('ARGV ' + JSON.stringify(process.argv.slice(2)) + ' PID ' + process.pid);
   if (text.includes('[ERR]')) { say('boom'); result('boom', true); return; }

@@ -8,6 +8,7 @@ const fs = require('fs');
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(__dirname, 'shots');
 const STATES = [ // [state, width, height]
+  ['search-results', 1280, 860], ['search-none', 1280, 860], ['search-indexing', 1280, 860], ['search-indexing-none', 1280, 860], ['search-off', 1280, 860], ['search-many', 1280, 860], ['search-long', 1280, 860], ['search-long', 720, 860], ['search-error', 1280, 860], ['search-progress', 1280, 860], ['search-open', 1280, 860], // search in the messages (Dec 18, 2026)
   ['wt-new', 1280, 860], ['wt-setup', 1280, 860], ['wt-gone', 1280, 860], ['needs', 1280, 860], ['needs', 720, 860], // a worktree for each chat, and "Needs you" (Dec 18, 2026)
   ['side-attach', 1100, 860], ['side-attach', 1280, 860], ['side-attach-test', 1280, 860], // side chats take files (Dec 7, 2026; the README's cut is the 1280 one, shot last)
   ['moved', 720, 860], ['moved', 1280, 860], ['moved-limit', 1280, 860], // auto-switch near a limit (Dec 6, 2026; 1280 last: the README's cut)
@@ -22,8 +23,12 @@ const STATES = [ // [state, width, height]
   ['run-think', 1280, 860], ['run-agent', 1280, 860], ['agents', 1280, 860], ['agents-after', 1280, 860], ['agents-quiet', 1280, 860], ['relay', 1280, 860], ['now', 720, 860], ['mixed', 1280, 860], ['mixed-menu', 1280, 860], ['helpers', 1280, 860], ['sent-files', 1280, 860], ['drafts', 1280, 860], ['viewer', 1280, 860], ['browsers', 1280, 860], ['browser-setup', 1280, 860], ['browser-chat', 1280, 860], ['browser-ask', 1280, 860],
 ];
 // the phone (Dec 3, 2026): each phone-* state at three common phone sizes (a small Android, an iPhone, a large Android)
-const PHONE_STATES = ['phone-list', 'phone-chat', 'phone-working', 'phone-new', 'phone-ask', 'phone-menu', 'phone-accounts', 'phone-signin', 'phone-folders', 'phone-settings', 'phone-pair', 'phone-offline', 'phone-inactive', 'phone-sidechat', 'phone-readnow', 'phone-byok', 'phone-moved', 'phone-acctmenu', 'phone-autoswitch', 'phone-resets', 'phone-fork', 'phone-dot', 'phone-dot-waiting', 'phone-wt-new', 'phone-wt-gone', 'phone-needs'];
+const PHONE_STATES = ['phone-list', 'phone-chat', 'phone-working', 'phone-new', 'phone-ask', 'phone-menu', 'phone-accounts', 'phone-signin', 'phone-folders', 'phone-settings', 'phone-pair', 'phone-offline', 'phone-inactive', 'phone-sidechat', 'phone-readnow', 'phone-byok', 'phone-moved', 'phone-acctmenu', 'phone-autoswitch', 'phone-resets', 'phone-fork', 'phone-dot', 'phone-dot-waiting', 'phone-search-results', 'phone-search-none', 'phone-search-indexing', 'phone-search-off', 'phone-search-many', 'phone-search-long', 'phone-wt-new', 'phone-wt-gone', 'phone-needs'];
 for (const s of PHONE_STATES) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// quick wins (Dec 18, 2026): the undo toast, the prompt stash, the context chip and the settings button, on the desktop and the phone
+for (const s of ['undo', 'undo-long', 'undo-test', 'stash', 'stash-list', 'stash-test', 'context', 'context-warn', 'context-codex', 'context-running', 'context-test', 'settings']) STATES.push([s, 1280, 860]);
+for (const s of ['stash', 'context-warn']) STATES.push([s, 720, 860]);
+for (const s of ['phone-undo', 'phone-stash', 'phone-stash-list', 'phone-context', 'phone-context-warn']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 const THEMES = ['dark', 'light'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

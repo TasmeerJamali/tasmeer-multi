@@ -1,8 +1,8 @@
 # Tasmeer Multi
 
-One desktop window over the Claude Code, Codex and Gemini (Antigravity) chats already on your PC.
-Any of your accounts can answer any chat: when one account runs out of usage, pick another and the
-same chat carries on.
+One desktop window over the Claude Code, Codex and Gemini (Antigravity) chats already on your PC, and your
+Dots in ChatGPT. Any of your accounts can answer any chat: when one account runs out of usage, pick another
+and the same chat carries on.
 
 ![A chat at work: its steps, what it is doing right now, and messages waiting](docs/screenshot.png)
 
@@ -13,15 +13,16 @@ same chat carries on.
 ### All your agent chats in one list
 
 It reads the history that Claude Code (`~/.claude/projects`), Codex (`~/.codex/sessions`) and
-Antigravity already keep, so chats started in a terminal, an IDE or the vendors' own apps show up too.
-The app stores no chats of its own. The list is in your order: drag a chat above or below another, pin
+Antigravity already keep, so chats started in a terminal, an IDE or the vendors' own apps show up too. Your
+Dots (OpenAI's agent in ChatGPT) are read from ChatGPT itself (see [Dot](#dot-chatgpt)). The app keeps no chats
+of its own (only a search index of their words, see below). The list is in your order: drag a chat above or below another, pin
 it, or put it in a folder; activity never reshuffles it.
 
 A rename, an archive, a star or a delete made here is made where the chat lives, so every app shows the
 same: the Claude desktop app's own record of a chat (its name, archive and star) and Claude Code's transcript,
 Codex's own rename, archive and delete, and Antigravity's own notes. The Archive view lists the chats any of
 them archived. Only what no app keeps stays in this list: the archive or star of a chat only Claude Code has,
-and a star on a Codex or Gemini chat. While the Claude desktop app is open it may write its old copy of a chat
+a star on a Codex or Gemini chat, and a Dot's rename, archive and star (they are not written back to ChatGPT). While the Claude desktop app is open it may write its old copy of a chat
 back over a change; the app writes the change again until the Claude app has been closed with it in place.
 
 ### Any account answers any chat, Claude or GPT
@@ -137,10 +138,37 @@ with a click.
 
 ![Claude asking two questions as a card: pick options or type your own answer](docs/questions.png)
 
+### Search the words inside every chat
+
+The box at the top of the list still filters chats by title. Type two letters or more and an **In messages**
+part appears under the matching titles: the chat's title, who said it (you or the assistant), when, and a short
+snippet with your words marked. Click a result, or press Enter, and that chat opens (Enter opens the first
+chat shown: a title match, else the first message match). Put words in "quotes" to find them together, as
+written; without quotes every word must be in the message, and the word you are still typing matches as a start.
+Results are ranked by how well they fit, with a small lift for recent messages, at most four from one chat, and
+at most 50 in all. A pasted key, token or password is hidden in the snippet.
+
+What is searched: what you wrote and what Claude, Codex and Gemini answered, in Claude Code chats, Codex chats,
+mixed chats (through their parts) and Gemini chats. Not searched: tool output, thinking, and ChatGPT Dots (not in
+this version). A message is read up to 4,000 characters.
+
+- **First build:** after start-up the app reads every chat once, in the background, gently (a separate
+  low-priority process with a small memory cap; it never holds the window up). While it runs, "Indexing chats:
+  1,234 of 5,678" shows under the box, and a search still works but says older chats may be missing.
+- **After that:** each chat file is remembered by its size, modified time and the place read up to; after each
+  list refresh only the new end of a changed file is read. A file that got shorter is read again from the start.
+- **Needs Node.js 22.5 or newer on the PC** (the app runs the index with the system Node.js, because the Node.js
+  inside Electron has no `node:sqlite`). Without it the box says "Search needs Node.js 22.5 or newer on this
+  PC" and titles still filter. The phone server runs the same code and says the same if its Node.js is too old.
+- **The index** is `search.db` in the data folder (next to `prefs.json`). It holds the text of your chats on this
+  PC only, and can always be rebuilt: delete it and the app makes it again.
+- **Claude can search too:** the chat tool `search_chats` (query, limit) returns chat keys, titles, dates and
+  redacted snippets, so a chat can find "what we decided in March", then read that chat with `read_chat`.
+
 ### Chats can talk to each other
 
 A Claude chat can list your chats, read one, send one a message (that chat's own account answers it
-there) or start a new chat for a side task, and get the reply back. This mirrors what the Claude desktop
+there, or the Dot itself in a Dot's chat) or start a new chat for a side task, and get the reply back. This mirrors what the Claude desktop
 app gives its sessions.
 
 ![A chat handing work to another chat, starting a new one, and getting the reply back](docs/chats-talk.png)
@@ -162,6 +190,8 @@ that side chat until you send them. A file dropped on the side panel goes to the
 
 <img src="docs/side-chat-files.png" width="420" alt="A side chat's box with a pasted screenshot and a PDF ready to send, and its own paperclip">
 
+<img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
+
 ### Fork a chat
 
 Fork in a chat's menu (right-click it, or long-press on the phone) makes a copy of the chat up to its last finished
@@ -171,6 +201,40 @@ app's own fork does (Claude Code then resumes the copy like any chat); Codex cop
 shows under its fork name in Codex too. A chat that mixes Claude and GPT forks both parts. Unlike a side chat, a
 fork stays until you delete it.
 
+### Undo, stash, awake and context
+
+**Undo.** After you archive, unarchive, pin, unpin, star, unstar, move a chat to a folder (or back to its project),
+rename it, or press "mark all read", a toast says what happened for 6 seconds, for example
+*Archived "Fix the upload path". Undo.* Undo puts the chat back exactly as it was: its place among the pins, its
+folder and its place in the folder, its title and its archive state. Where the change was written into the chat's
+own app (the Claude app's records, Codex's own archive and rename, Antigravity), Undo writes the old value there
+too, through the same path. One toast at a time: a new action replaces the old toast and its Undo. Delete
+permanently keeps its question and has no Undo, and sending has none either.
+
+![The undo toast after archiving a chat](docs/undo-toast.png)
+
+**Stash.** Parks what is in the message box, words and attached files, for that chat, and empties the box: press
+**Ctrl+Shift+S** or use the Stash button above the box (it shows when there is something to park). A small
+**Stashed (n)** button lists what is parked for the chat; picking one puts it back above anything you have typed
+since (its files come back too) and removes it from the list. It is kept in your settings, so it survives a
+restart, up to 20 per chat. It works the same on the phone.
+
+![The Stashed list above the message box](docs/stash-list.png)
+
+**Keep the PC awake while chats work.** While any reply or helper agent is working, the desktop app asks Windows not
+to suspend the PC (Electron's `prevent-app-suspension`), and lets go when everything is idle. The switch is in the
+settings menu (the three dots in the Accounts header), on by default. The phone server's computer is not yours to
+manage, so it ignores this.
+
+**Context nearly full.** From 80% a quiet chip in the chat header says how full the chat's context is ("Context
+86% full"); from 90% it turns amber and, for Claude, has a **Compact** button that sends `/compact` as the next
+message. The numbers are the CLI's own, never our guess: for Claude, the latest reply's input, cache-read and
+cache-creation tokens against the model's window (200,000, or 1,000,000 for a model whose name ends "[1m]"); for
+Codex, its own `token_count` events, which carry the window. An idle chat shows it as soon as you open it. Codex has
+no compact command this app can send (`codex exec` has no slash commands), so for Codex the chip warns without the
+button; Compact waits while a reply is running.
+
+![The amber context chip with Compact](docs/context-warn.png)
 ### A worktree for each chat
 
 Two chats working in the same project folder can overwrite each other's files. Start a new chat in a folder that is a
@@ -217,8 +281,6 @@ one you already read in ChatGPT does not, and one you read here is read in ChatG
 to it like any chat. Its messages live in ChatGPT, so there is no history file and no delete here.
 
 ![A Dot's chat: its check-ins and answers, each with its own time, a message just sent, and "Waiting for TAS"](docs/dot.png)
-
-<img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
 
 ### Your own browsers, in any chat
 
@@ -270,6 +332,8 @@ internet, and each phone is paired with a one-time code.
 
 <img src="docs/phone-list.png" width="260" alt="The phone app: the chat list"> <img src="docs/phone-chat.png" width="260" alt="The phone app: a chat with its message box">
 
+A Dot shows there too when a Codex account on the server is signed in with ChatGPT (not tried on a server yet).
+
 - [Run your own server](docs/server.md): install, Tailscale, pairing, accounts, folders, updates, backups.
 - [A free server on Oracle Cloud](docs/oracle-free-tier.md).
 
@@ -283,6 +347,7 @@ internet, and each phone is paired with a one-time code.
   it is not running, the app starts Antigravity's local service on its own, hidden (no Antigravity window),
   and stops it after 10 minutes with nothing at work. Gemini usage shows while that service or Antigravity runs.
   The Gemini model picker is Antigravity's own list, with its names; a Gemini chat keeps the model it started with.
+- Dot chats need a Codex account signed in with ChatGPT (not an API key), on a ChatGPT plan that has Dot.
 
 ## Install and run
 
@@ -302,6 +367,9 @@ there (your browser handles the password, the app never sees it).
 
 - **History:** read straight from the vendors' own files, from the end (some are gigabytes). An open
   chat follows its file, so work done elsewhere appears live.
+- **Search:** `src/search.js` (the app's side) starts `src/search-child.cjs` under system Node, which keeps an SQLite
+  FTS5 index (`src/search-core.cjs`, ranking with bm25 and a small recency boost) in `search.db`. The hub hands it the chat files
+  after each list refresh (`searchSync` in `src/hub/index.js`) and asks it for matches (`search-chats`, `search_chats`).
 - **Accounts:** every extra login lives in `%APPDATA%\Tasmeer Multi\accounts\<engine>\<id>`. Inside it,
   links point back to your normal `~/.claude` or `~/.codex` (history, skills, settings); only the login
   file is per account. A Claude chat continues on any Claude account, a Codex chat on any Codex account.
@@ -310,23 +378,33 @@ there (your browser handles the password, the app never sees it).
   questions, permissions and plans reach the window, and asks for thinking summaries
   (`--thinking-display summarized`).
 - **The app's own tools:** each Claude run gets a small MCP server (`src/mcp/tm-tools.cjs`) with
-  `send_user_file`, `list_chats`, `read_chat`, `send_message`, `start_chat` and `run_agent` (helpers).
+  `send_user_file`, `list_chats`, `search_chats`, `read_chat`, `send_message`, `start_chat` and `run_agent` (helpers).
   The chat tools are answered by the app through a local bridge on `127.0.0.1`, with a key per run that
   stops working when the run ends.
 - **Helpers:** `run_agent` takes one task or up to three in `tasks`. Claude Code runs a tool's calls one
   after another unless the tool changes nothing, so the app starts a call's tasks together itself, as
   one-off `codex exec --ephemeral` or `claude -p --no-session-persistence` runs, and answers with every
   result.
-- **Usage:** Claude Code's `/usage`, the limits Claude Code reports during runs, Codex's own session
-  files, and Antigravity's local quota service.
+- **Usage:** Claude Code's `/usage`, the limits Claude Code reports during runs, Codex's own app server
+  (`account/rateLimits/read`, once a minute), and Antigravity's local quota service.
+- **Limit resets:** Claude's are read from Anthropic's usage service with the account's own sign-in and used
+  there (as Claude Code's `/limit-reset` does); Codex's come from the same app-server answer and are used
+  through it (`account/rateLimitResetCredit/consume`). Nothing is used without your second click.
 - **Auto-switch:** `src/autoswitch.js` decides from those same numbers, so it is as fresh as the account
   list (checked every few minutes, after each reply and live during runs). The 5-hour and the weekly
   limit count; a one-model weekly limit (such as Fable's) does not. A window whose reset time has passed
   counts as full again. Each move is written to `usage.log`.
+- **Fork:** a Claude chat's history file is copied beside it under a new id (each line's chat id changed, the
+  fork's name first and last), so Claude Code resumes the copy like any chat; Codex forks a GPT chat itself.
+- **Dot:** `src/dots.js` makes the same ChatGPT calls Codex's own Dot view makes, with the ChatGPT sign-in in
+  the Codex account's `auth.json` (read for each call, never copied). The list is asked for once a minute, in
+  two calls (the Dots, and every room's newest message), an open Dot chat every 10 s (2.5 s while it waits
+  for an answer). A message is sent once (one id as its request and idempotency id); the Dot's messages after
+  it are its answer, until it has been quiet for 8 s.
 
 ## Privacy
 
-Everything stays on your PC. The app reads your local history files and talks to the CLIs it starts, to
+Everything stays on your PC. The search index (`search.db`) is a copy of your chats' words kept on this PC only. The app reads your local history files and talks to the CLIs it starts, to
 Antigravity's local service, and to its own browser extension in the browsers you plug in (on 127.0.0.1); the
 CLIs talk to their vendors as they always do. The app itself talks to two services, each with the sign-in your
 own login already has, read when needed and never shown, copied or saved: Anthropic, to read and use a Claude
@@ -347,9 +425,14 @@ account's limit resets, and ChatGPT (chatgpt.com), for your Dots: to list them, 
 
 ## Developing
 
-Plain JavaScript on Electron, no framework. `src/main.js` (runs, accounts, the bridge),
-`src/engine.js` (starting the CLIs and reading their output), `src/history.js` (reading chats),
-`src/app.js` (the window). [DESIGN.md](DESIGN.md) records every design decision with its numbers.
+Plain JavaScript on Electron, no framework. `src/hub/index.js` is the app's brain (chats, runs, accounts,
+usage, the bridge), with no Electron in it: `src/main.js` gives it the desktop window, and `server/` gives it the
+phone. `src/engine.js` starts the CLIs and reads their output, `src/history.js` reads chats, `src/dots.js`
+talks to ChatGPT for Dots, and `src/app.js` is the window (the phone uses the same one).
+[DESIGN.md](DESIGN.md) records every design decision with its numbers.
+
+Tests: `node --test --test-concurrency=1 test/*.test.cjs`. Most run anywhere with stand-ins for the CLIs and
+services (no account needed); with `TM_E2E=1` the ones that start the real app and real browsers run too.
 
 The window has a demo mode with made-up data (`src/demo/mock.js`), used by the test tools, which need
 no account:
