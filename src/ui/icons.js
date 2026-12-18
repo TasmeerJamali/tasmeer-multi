@@ -34,6 +34,7 @@
     alert: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.25v.01"/>',
     // a message going to another chat, and one coming from another chat
     forward: '<path d="M2.75 12.5v-1.25A3.75 3.75 0 0 1 6.5 7.5h6.25M9.75 4.5l3 3-3 3"/>',
+    clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 4.75V8l2.25 1.5"/>', // a scheduled message (Dec 18, 2026)
     incoming: '<path d="M13.25 12.5v-1.25A3.75 3.75 0 0 0 9.5 7.5H3.25M6.25 4.5l-3 3 3 3"/>',
   };
   const svg = (name, size = 16, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 16 16" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;

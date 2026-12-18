@@ -146,6 +146,7 @@ const MODES = {
 // control responses. Without it Claude could not ask anything here: AskUserQuestion was not even in
 // the run's tool list (tested Nov 24, 2026, Claude Code 2.1.331: plain -p fell back to text; this
 // channel asked "Which color do you prefer?", took "Blue" back and went on with it).
+const unattendedRules = require('./unattended'); // the never-allow list for unattended runs (Dec 18, 2026)
 const MCP_SCRIPT = path.join(__dirname, 'mcp', 'tm-tools.cjs');
 const RUN_NOTE = path.join(__dirname, 'mcp', 'run-note.txt'); // tells Claude what differs from the Claude app
 // The app's own tools (send_user_file, and the chat-to-chat tools), started by Claude Code as an MCP
@@ -192,7 +193,10 @@ function codexMcpArgs(bridge, { command = process.execPath, script = MCP_SCRIPT 
 function codexArgs(root, acct, chat) {
   const args = ['exec'];
   if (chat.sessionId) args.push('resume', chat.sessionId);
-  args.push('--json', '--skip-git-repo-check', ...MODES.codex[chat.mode || 'edit']);
+  // An unattended run (a schedule, another chat, a continue at reset; Dec 18, 2026): Full access runs in the workspace-write
+  // sandbox instead of with approvals and sandbox off, so it cannot write outside its folder or reach the network.
+  const mode = chat.unattended && (chat.mode || 'edit') === 'full' ? 'edit' : chat.mode || 'edit';
+  args.push('--json', '--skip-git-repo-check', ...MODES.codex[mode]);
   // A model this login can really use: the one picked, else config.toml's if the plan still lists it, else
   // the plan's top listed model. Without this every Codex turn failed on Nov 25, 2026: config.toml said
   // gpt-6.1-sol, which a ChatGPT login is refused ("not in accessible catalog").
@@ -280,6 +284,8 @@ function runOnce(root, { acct, chat, prompt }, on) {
     if (thinkingDisplayOk) args.push('--thinking-display', 'summarized');
     args.push('--mcp-config', quoted(mcpConfigFile(chat.bridge)), '--append-system-prompt-file', quoted(RUN_NOTE));
     args.push(...claudeBrowserArgs(!!(chat.browserTools && chat.bridge)));
+    // The "never allow" list of an unattended run (Dec 18, 2026): Claude Code checks deny rules first, in Bypass mode too
+    if (chat.unattended) args.push(...unattendedRules.disallowedArgs(chat.never));
     // A chat in a worktree may write next to it (sibling worktrees, the repo): the Claude app lets it, so
     // allow the repo here too (a run's screenshots were refused as "outside allowed roots").
     const wt = String(cwd).match(/^(.*?)[\\/]\.(claude|codex|orca)[\\/]worktrees[\\/]/i);

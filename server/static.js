@@ -13,7 +13,7 @@ const TYPES = {
   '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.json': 'application/json',
 };
 const HOST_RE = /^[a-z0-9.-]+(:\d{1,5})?$/i; // a name or an IPv4 address, and a port
-const TOP = ['app.css', 'app.js', 'markdown.js', 'agents.js', 'dropdown.js', 'group.js'];
+const TOP = ['app.css', 'app.js', 'schedui.js', 'markdown.js', 'agents.js', 'dropdown.js', 'group.js'];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // connect-src: the page's own socket. wss on the server's https address; ws for a local http test run (a https

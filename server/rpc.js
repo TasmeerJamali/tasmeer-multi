@@ -29,6 +29,7 @@ const ALLOWED = new Set(['refresh-usage', 'commands', 'init', 'open', 'agent-liv
   'key-providers', 'key-models', 'add-key-account', 'edit-key-account', // key accounts (Dec 5, 2026): the key goes in once and never comes back
   'auto-switch', // the account switcher's auto-switch panel (Dec 7, 2026): rules and on/off, nothing else
   'resets', 'use-reset', // limit resets (Dec 8, 2026): see them, use one on a click (the sign-in stays on the server)
+  'schedules', 'schedule-save', 'schedule-pause', 'schedule-delete', 'unattended', 'unattended-set', 'continue-at-reset', // scheduled messages, unattended runs, continue at reset (Dec 18, 2026)
   'search-chats']); // search in the text of every chat (Dec 18, 2026)
 const PROOF_MS = Number(process.env.TM_PROOF_MS) || 15e3; // a device that has not proved its key by then is asked to try again
 const PING_MS = 25e3;

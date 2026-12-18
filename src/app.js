@@ -125,7 +125,7 @@ function chatFacts(s, where) {
     'Right-click: pin, star, rename, folders, delete. Drag to move.',
   ].filter(Boolean).join('\n');
   const fresh = done && freshDone[s.key] && performance.now() - freshDone[s.key] < 1700 ? freshDone[s.key] : 0; // the done dot's one-time spring
-  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0]);
+  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0]);
   return { mt, working, done, draft, tip, sig };
 }
 function chatRow(s, where, facts = chatFacts(s, where)) {
@@ -246,7 +246,7 @@ function renderSide() {
     const nAsk = needs.filter((s) => s.asking).length; const nLim = needs.length - nAsk;
     const sub = [nAsk ? `${nAsk} waiting for your answer` : '', nLim ? `${nLim} stopped by a usage limit` : ''].filter(Boolean).join(', ');
     add(headFor('__needs', 'Needs you', needs.length, { icon: 'alert', title: sub }));
-    if (!collapsed.__needs) { add(kept('needs-sub', sub, () => el('div', 'needs-sub', sub))); for (const s of needs) add(rowFor(s, 'needs')); }
+    if (!collapsed.__needs) { add(kept('needs-sub', sub, () => el('div', 'needs-sub', sub))); for (const s of needs) { add(rowFor(s, 'needs')); const cr = window.schedUI && s.limited && s.cont ? kept('cont:' + s.key, JSON.stringify([s.cont.on, s.cont.at]), () => window.schedUI.contRow(s)) : null; if (cr) add(cr); } } // "Continue at reset" under a limit row (Dec 18, 2026)
     for (const s of needs) placed.add(s.key);
   }
   // Pinned (in your order)
@@ -505,9 +505,14 @@ function thoughtNode(text) {
 // ---------- chats talking to each other ----------
 // A message from another chat starts with the app's header line; it reads as "From <that chat>".
 const RELAY_RE = /^\[Tasmeer Multi: (message|reply) from the chat "([^"\n]*)" \(([^)\n]*)\)([^\]\n]*)\]\s*/;
-function relayOf(text) { const m = RELAY_RE.exec(String(text || '')); return m ? { kind: m[1], title: m[2], key: m[3], body: String(text).slice(m[0].length) } : null; }
+const SCHED_RE = /^\[Tasmeer Multi: Scheduled: ([^\]\n]*)\]\s*/; // a message a schedule sent (Dec 18, 2026)
+function relayOf(text) {
+  const sc = SCHED_RE.exec(String(text || '')); if (sc) return { kind: 'scheduled', title: sc[1], key: '', body: String(text).slice(sc[0].length) };
+  const m = RELAY_RE.exec(String(text || '')); return m ? { kind: m[1], title: m[2], key: m[3], body: String(text).slice(m[0].length) } : null;
+}
 const chatByRef = (ref) => { const r = String(ref || '').trim(); if (!r) return null; const low = r.toLowerCase(); return sessions.find((s) => s.key === r) || sessions.find((s) => titleOf(s).toLowerCase() === low) || null; };
 function relayFrom(rel) { // the label over a message another chat sent
+  if (rel.kind === 'scheduled') { const l = el('span', 'relay-from sched-from'); l.append(iconEl('clock', 13), el('span', null, 'Scheduled: ' + rel.title)); l.title = 'Sent by a schedule, not typed by you'; return l; }
   const b = el('button', 'relay-from'); b.type = 'button';
   b.append(iconEl('incoming', 13), el('span', null, (rel.kind === 'reply' ? 'Reply from ' : 'From ') + rel.title));
   const s = chatByRef(rel.key);
@@ -958,7 +963,7 @@ function queueNodes(k) { // your messages (and other chats') waiting for this ch
     const rel = relayOf(q.text);
     const w = el('div', 'user-wrap live-part queued');
     const row = el('div', 'q-label');
-    row.append(el('span', null, q.note ? q.note : q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
+    row.append(el('span', null, q.note ? q.note : rel && rel.kind === 'scheduled' ? 'Scheduled: ' + rel.title + '. Goes when this chat is free.' : q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
     const x = el('button', 'icon-btn q-drop'); x.type = 'button'; x.append(iconEl('close', 12));
     x.title = q.by === 'you' ? 'Take it back: it goes back in the message box' : 'Remove it: that chat is not told';
     x.onclick = async () => { x.disabled = true; const t = await M.unqueue(k, q.id); if (t && cur && cur.key === k && !input.value.trim()) { input.value = t; grow(); saveDraft(); input.focus(); } };
@@ -1594,6 +1599,9 @@ $('#rs-close').addEventListener('click', closeResets);
 $('#resetdlg').addEventListener('mousedown', (e) => { if (e.target.id === 'resetdlg') closeResets(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#resetdlg').hidden) { e.preventDefault(); e.stopPropagation(); closeResets(); } }, true);
 M.onAsk(({ kind, id, name, key: k, byok: kb }) => {
+  if (kind === 'schedules' && window.schedUI) window.schedUI.open(); // the settings menu (Dec 18, 2026)
+  if (kind === 'schedule-chat' && window.schedUI) window.schedUI.open({ chat: k }); // the chat menu: "Schedule a message..."
+  if (kind === 'unattended' && window.schedUI) window.schedUI.openUnattended();
   if (kind === 'resets' && id) openResets(id); // an account's menu: its limit resets
   if (kind === 'edit-key' && kb) openKeyDialog({ id, name, byok: kb }); // a key account's menu: change its key or model
   if (kind === 'rename') ask({ title: 'Rename account', value: name, ok: 'Save' }, (v) => M.renameAccount(id, v));
@@ -1625,7 +1633,7 @@ M.onSessions((list) => {
   const doneNow = new Set(list.filter((s) => s.done && !(s.running || s.active)).map((s) => s.key));
   if (seenSessions) for (const k of doneNow) if (!wasDone.has(k)) freshDone[k] = performance.now();
   wasDone = doneNow; seenSessions = true;
-  const sig = JSON.stringify(list.map((s) => [s.key, s.title, s.running, s.active, s.done, s.agents || 0, Math.floor((Date.now() - s.updated) / 60000)]));
+  const sig = JSON.stringify(list.map((s) => [s.key, s.title, s.running, s.active, s.done, s.agents || 0, Math.floor((Date.now() - s.updated) / 60000), !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0])); // limited and cont: "Continue at reset" changes the row (Dec 18, 2026)
   if (sig === lastSessions) { sessions = list; return; }
   lastSessions = sig; sessions = list;
   if (cur && cur.key !== 'new') { const s = list.find((x) => x.key === cur.key); if (s && titleOf(s) !== cur.title) { cur.title = titleOf(s); renderHead(); } }
@@ -2006,7 +2014,7 @@ $('#ctx-compact').addEventListener('click', () => { if (cur && cur.key !== 'new'
 if (M.onContext) M.onContext((d) => { if (d.chip) ctxs[d.key] = d; else delete ctxs[d.key]; if (cur && cur.key === d.key) renderCtx(); });
 
 // Settings: for now the one switch (keep the PC awake while chats work), in a menu; only the desktop has it.
-function applySettingsBtn() { const b = $('#settings-btn'); if (b) b.hidden = !(M.settingsMenu && org.canKeepAwake); }
+function applySettingsBtn() { const b = $('#settings-btn'); if (b) b.hidden = !M.settingsMenu; } // the menu holds Schedules too now, so it shows on every desktop (Dec 18, 2026)
 $('#settings-btn').addEventListener('click', () => { if (M.settingsMenu) M.settingsMenu(); });
 
 // ---------- attach, paste and drop files ----------
@@ -2283,7 +2291,9 @@ $('#phone-more').addEventListener('click', async () => {
   if (!window.tmUI) return;
   const ask = async (f) => { try { return typeof M[f] === 'function' ? await M[f]() : null; } catch { return null; } };
   const [info, devices, gh] = await Promise.all([ask('serverInfo'), ask('devices'), ask('ghStatus')]);
-  window.tmUI.settings({ server: location.host || (info && info.hostname), rttMs: M.rttMs, build: info && info.build, devices: devices || [], gh, theme: org.theme });
+  window.tmUI.settings({ server: location.host || (info && info.hostname), rttMs: M.rttMs, build: info && info.build, devices: devices || [], gh, theme: org.theme,
+    // scheduled messages and unattended runs open their own screens above the sheet (Dec 18, 2026)
+    schedules: window.schedUI ? () => window.schedUI.open() : null, unattended: window.schedUI ? () => window.schedUI.openUnattended() : null });
 });
 // The accounts button on the list screen shows the seat token of the account that answers next.
 const phoneSeat = new Map();

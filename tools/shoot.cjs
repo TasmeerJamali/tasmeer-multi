@@ -29,6 +29,10 @@ for (const s of PHONE_STATES) for (const [w, h] of [[360, 780], [390, 844], [412
 for (const s of ['undo', 'undo-long', 'undo-test', 'stash', 'stash-list', 'stash-test', 'context', 'context-warn', 'context-codex', 'context-running', 'context-test', 'settings']) STATES.push([s, 1280, 860]);
 for (const s of ['stash', 'context-warn']) STATES.push([s, 720, 860]);
 for (const s of ['phone-undo', 'phone-stash', 'phone-stash-list', 'phone-context', 'phone-context-warn']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// schedules, unattended runs and continue at reset (Dec 18, 2026), on the desktop and the phone
+for (const s of ['sched-list', 'sched-empty', 'sched-many', 'sched-long', 'sched-edit', 'sched-edit-new', 'sched-edit-cron', 'sched-error', 'sched-from-chat', 'sched-test', 'sched-chat', 'sched-queue', 'unattended', 'unattended-empty', 'unattended-test', 'cont-offer', 'cont-on', 'cont-unknown', 'cont-test']) STATES.push([s, 1280, 860]);
+for (const s of ['sched-list', 'sched-edit', 'cont-offer']) STATES.push([s, 720, 860]);
+for (const s of ['phone-sched-list', 'phone-sched-empty', 'phone-sched-edit', 'phone-sched-edit-new', 'phone-sched-error', 'phone-sched-from-chat', 'phone-sched-chat', 'phone-sched-queue', 'phone-unattended', 'phone-unattended-empty', 'phone-cont-offer', 'phone-cont-on']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 const THEMES = ['dark', 'light'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
