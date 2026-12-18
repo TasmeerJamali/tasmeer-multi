@@ -109,6 +109,20 @@ device code.
   and show it in the chat if asked to. Pair only your own devices, and remove a lost one at once
   (`devices remove`, or Settings).
 
+## A terminal from the phone (off unless you turn it on)
+
+The app has a terminal panel for each chat (see "A terminal for each chat" in the README). On the server it is **off**:
+every terminal call from a phone is refused, and the panel says how to turn it on. It runs commands as your user on the
+server, so a paired phone then has the same power as a shell there. Turn it on or off on the server:
+
+    tasmeer-multi-server terminal on
+    tasmeer-multi-server terminal off
+    tasmeer-multi-server terminal         # says which it is now
+
+The switch is the file `server-settings.json` in the data folder (`{ "terminal": true }`). The server reads it on every
+call, so there is no restart. It is a pipe-based terminal: vim, top, less and password prompts do not work. Commands and
+output are kept in memory only and are gone when the server restarts.
+
 ## Not on the server yet
 
 These come in later phases:

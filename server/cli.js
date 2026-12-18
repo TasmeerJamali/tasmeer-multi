@@ -18,7 +18,8 @@ const USAGE = `usage: tasmeer-multi-server <command>
   export [--out <file>] the chats and settings in one file, never a sign-in
   update [--main] [--dry-run]
                         move to the newest release (or main) and restart
-  status                the service, the address, the devices, the accounts, the CLI versions`;
+  status                the service, the address, the devices, the accounts, the CLI versions
+  terminal [on|off]     let paired phones open a terminal on this computer (off unless you turn it on; it runs with your rights)`;
 
 const dataDir = () => process.env.TM_DATA || path.join(os.homedir(), '.tasmeer-multi', 'data');
 const port = () => Number(process.env.TM_PORT) || 7878;
@@ -73,6 +74,18 @@ function devices(args) {
   if (!list.length && waiting.length) return;
   if (!list.length) { console.log('No devices paired yet. Run tasmeer-multi-server pair.'); return; }
   for (const d of list) console.log(`${d.id}  ${d.name}  paired ${when(d.pairedAt)}, last used ${when(d.lastSeen)}`);
+}
+
+// Terminals on the phone (Dec 19, 2026): off unless this file says so. The app reads it on every call, so a change applies at once.
+function terminalCmd(args) {
+  const file = path.join(dataDir(), 'server-settings.json');
+  let s = {}; try { s = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { /* none yet */ }
+  if (args[0] === 'on' || args[0] === 'off') {
+    s.terminal = args[0] === 'on'; fs.mkdirSync(dataDir(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(s, null, 2) + '\n', { mode: 0o600 });
+  } else if (args[0]) { console.log('usage: tasmeer-multi-server terminal [on|off]'); process.exitCode = 2; return; }
+  console.log(s.terminal === true
+    ? 'Terminals on the phone: ON. A paired phone can run commands on this computer with your rights.'
+    : 'Terminals on the phone: OFF. Turn them on with: tasmeer-multi-server terminal on');
 }
 
 function exportCmd(args) {
@@ -146,6 +159,7 @@ async function main(argv) {
     case 'export': exportCmd(args); return;
     case 'update': update(args); return;
     case 'status': status(); return;
+    case 'terminal': terminalCmd(args); return;
     default: console.error(USAGE); process.exitCode = 2;
   }
 }

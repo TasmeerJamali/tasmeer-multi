@@ -35,6 +35,10 @@ for (const s of ['chg-open', 'chg-binary', 'chg-huge', 'chg-many', 'chg-branch',
 for (const s of ['chg-open', 'chg-comment', 'chg-commit', 'watch']) STEPS_REVIEW.push([s, 1100, 860]);
 STATES.push(...STEPS_REVIEW);
 for (const s of ['phone-chg-open', 'phone-chg-comment', 'phone-chg-chip', 'phone-chg-chip-list', 'phone-chg-commit', 'phone-chg-pr', 'phone-watch', 'phone-watch-strip', 'phone-chg-norepo', 'phone-chg-many', 'phone-chg-empty']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// the terminal (Dec 19, 2026): a panel beside the chat, and a screen of its own on the phone
+for (const s of ['term-open', 'term-run', 'term-colors', 'term-error', 'term-running', 'term-stop', 'term-progress', 'term-cap', 'term-long', 'term-tabs', 'term-confirm', 'term-confirm-keep', 'term-confirm-stop', 'term-history', 'term-select', 'term-send', 'term-off', 'term-test']) STATES.push([s, 1280, 860]);
+for (const s of ['term-run', 'term-select', 'term-tabs']) STATES.push([s, 1100, 860]); // as the Changes panel's: beside a panel the chat needs about 1100 px
+for (const s of ['phone-term-open', 'phone-term-run', 'phone-term-running', 'phone-term-stop', 'phone-term-error', 'phone-term-tabs', 'phone-term-confirm', 'phone-term-select', 'phone-term-send', 'phone-term-off', 'phone-term-long', 'phone-term-history', 'phone-term-back']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // schedules, unattended runs and continue at reset (Dec 18, 2026), on the desktop and the phone
 for (const s of ['sched-list', 'sched-empty', 'sched-many', 'sched-long', 'sched-edit', 'sched-edit-new', 'sched-edit-cron', 'sched-error', 'sched-from-chat', 'sched-test', 'sched-chat', 'sched-queue', 'unattended', 'unattended-empty', 'unattended-test', 'cont-offer', 'cont-on', 'cont-unknown', 'cont-test']) STATES.push([s, 1280, 860]);
 for (const s of ['sched-list', 'sched-edit', 'cont-offer']) STATES.push([s, 720, 860]);

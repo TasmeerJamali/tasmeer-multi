@@ -76,6 +76,7 @@
   function openPanel() {
     const k = repoKey(); if (!k) return;
     if (window.closeSidePanel && document.querySelector('#sidechat:not([hidden])')) window.closeSidePanel(true); // the same place: one at a time
+    if (window.TMTerm && window.TMTerm.isOpen()) window.TMTerm.close(); // the terminal has the same place (Dec 19, 2026)
     S.open = true; $('#changes').hidden = false; $('#shell').classList.add('ch-on');
     if (phone()) window.showScreen('changes');
     renderHeader(); load(); loadPr();
