@@ -37,6 +37,7 @@ const { createWtChats } = require('../wtchat'); // a worktree for each chat (Dec
 const { createReviewHub } = require('../reviewhub'); // the Changes panel, review comments, commit / push / PR, Watch this PR (Dec 18, 2026)
 const { createCheckpointHub } = require('../checkpointhub'); // a copy of the folder before each message, rewind to here, undo (Dec 18, 2026)
 const { createSchedHub } = require('../schedhub'); // scheduled messages, unattended-run safety, continue at reset (Dec 18, 2026)
+const { createMemHub } = require('../memhub'); // shared notes, learn from a chat, chat bundles, recipes (Dec 18, 2026, package I)
 const unattendedRules = require('../unattended');
 const { localCallOk } = require('../localguard'); // who may call a local server (Dec 18, 2026 audit)
 const { createReach } = require('../reach'); // Telegram and push messages when you are away (Dec 18, 2026)
@@ -950,6 +951,10 @@ handle('settings-menu', () => {
     { label: 'Schedules...', click: () => act.schedules() }, // Dec 18, 2026
     { label: 'Unattended runs...', click: () => act.unattended() },
     { label: 'Messages when you are away...', click: () => act.reach() }, // Telegram, and on a server the phone's push (Dec 18, 2026)
+    { type: 'separator' },
+    { label: 'Notes...', click: () => send('ask', { kind: 'notes' }) }, // package I, Dec 18, 2026
+    { label: 'Recipes...', click: () => send('ask', { kind: 'recipes' }) },
+    { label: 'Import chat bundle...', click: () => send('ask', { kind: 'import-bundle' }) },
   ]);
 });
 handle('chat-menu', (_e, key) => {
@@ -965,6 +970,8 @@ handle('chat-menu', (_e, key) => {
     { label: mt.pin ? 'Unpin' : 'Pin to top', click: () => act.pin(key) },
     { label: starred ? 'Remove star' : 'Star', click: () => act.star(key) },
     { label: 'Schedule a message...', click: () => act.schedule(key) }, // Dec 18, 2026
+    { label: 'Save as recipe...', click: () => send('ask', { kind: 'recipe-chat', key }) }, // package I, Dec 18, 2026
+    ...(s.engine === 'dot' ? [] : [{ label: 'Learn from this chat...', click: () => send('ask', { kind: 'learn', key }) }]),
     { label: 'Rename...', click: () => act.rename(key) },
     { label: 'Move to folder', submenu: [
       ...folderItems, ...(folderItems.length ? [{ type: 'separator' }] : []),
@@ -974,6 +981,8 @@ handle('chat-menu', (_e, key) => {
     { label: archived ? 'Unarchive' : s.engine === 'claude' && !s.record ? 'Archive (only here: Claude Code keeps no archive)' : 'Archive', click: () => act.archive(key) },
     { type: 'separator' },
     { label: 'Export as Markdown...', click: () => act.export(key) },
+    { label: 'Export as Markdown (secrets hidden)...', click: () => mem.exportSafeMarkdown(key).then((r) => { if (r && r.error) host.message({ type: 'error', message: 'Could not export it.', detail: r.error }); }) }, // package I, Dec 18, 2026
+    ...(s.engine === 'claude' || s.engine === 'codex' ? [{ label: 'Export chat bundle...', click: () => mem.exportBundle(key).then((r) => { if (r && r.error) host.message({ type: 'error', message: 'Could not export it.', detail: r.error }); }) }] : []),
     { label: 'Copy chat id', copy: s.id },
     ...(s.engine === 'dot' ? [] : host.caps.files ? [ // Explorer actions: only where the files are on the screen's own machine
       { label: 'Show history file', click: () => host.reveal(s.file) },
@@ -1636,6 +1645,7 @@ function startRun(key, prompt, opts = {}) {
   // to it, and a question left unanswered is denied after a while. It is one of the settings a live process was started with.
   const unattended = !!(opts.unattended || opts.from || opts.schedule);
   chat.unattended = unattended; if (unattended) chat.never = unattendedRules.neverList(prefs);
+  chat.notes = mem.textForRun(); // the shared notes (Settings > Notes) go to every run (Dec 18, 2026)
   const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: p.effort || '', chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd), ...(unattended ? { unattended: true } : {}) }; // only when true: a run you watch has the same settings as the chat
   let decision = decideStart({ canTake: !!(pinfo && prev.canTake && prev.canTake()), held: pinfo && pinfo.settings, want: settings, force: !!opts.force || forceNew });
   if (decision === 'queue') {
@@ -1883,6 +1893,7 @@ function finishRun(entry, ev) {
   if (entry.proc && entry.handle && entry.handle.canTake && entry.handle.canTake()) entry.keepToken = true;
   else releaseRun(entry);
   lastRunEnd.set(key, Date.now());
+  mem.onRunDone(entry, ev); // the quiet "Make a skill from this chat?" offer (off unless switched on; Dec 18, 2026)
   restartIfIdle();
   if (acct.engine === 'codex') refreshCodex(true); // after a GPT reply: the limits as Codex now has them
   if (acct.engine === 'antigravity') setTimeout(() => refreshGemini(true), 1500); // what that reply cost
@@ -2022,6 +2033,7 @@ async function bridgeTool(entry, tool, args) {
   if (tool === 'start_chat') return startChatTool(entry, args);
   if (tool === 'run_agent') return runAgentTool(entry, args);
   if (tool === 'schedule_message') return sched.toolText(entry, args); // Dec 18, 2026
+  if (tool === 'remember') return mem.toolText(entry, args); // a note that waits for the user's Keep (Dec 18, 2026)
   return { error: 'Unknown tool: ' + tool };
 }
 const titleFor = (key) => { const real = renamed.get(key) || key; const s = sessions.find((x) => x.key === real); return (prefs.meta[real] && prefs.meta[real].title) || (s && s.title) || (real.startsWith('new') ? 'a new chat' : real); };
@@ -2617,6 +2629,18 @@ const sched = createSchedHub({
   pushSessions: () => pushSessions(),
 });
 
+// ---------- memory and learning (Dec 18, 2026, package I; src/memhub.js) ----------
+const mem = createMemHub({
+  prefs: () => prefs, save: () => savePrefs(), send: (c, x) => send(c, x), handle: (n, f) => handle(n, f), root: () => root(), log: (l) => usageLog(l),
+  sessions: () => sessions, renamed, titleFor: (k) => titleFor(k), getAcct: (id) => getAcct(id), label: (a) => label(a), accounts: () => accountsOut(), chatPrefs: (k, e) => chatPrefs(k, e),
+  recentFolders: () => [...new Set(sessions.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).map((s) => s.cwd).filter(Boolean))],
+  schedCtl: () => sched.ctl, host: { saveText: (n, t) => host.saveText(n, t), message: (o) => host.message(o) }, history,
+  claudeDir: () => engine.MAIN.claude, codexDir: () => engine.MAIN.codex, refreshSessions: () => refreshSessions(),
+  showChat: (k) => showChat(k), openNew: () => { openChat('new'); send('select', 'new'); }, startRun: (k, p, o) => startRun(k, p, o), newId: () => newId(),
+  readChatText: (a) => readChatText(a), oneOff: (k, p, o) => oneOffReply(k, p, o),
+  itemsAll: async (s) => (s.engine === 'dot' ? dotItems(s) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : history.readAll(s.engine, s.file)),
+});
+
 // ---------- the hub: what each shell (the desktop window, the server) starts and calls ----------
 let created = false; let started = false; let stopped = false;
 function start() { // what the desktop did once Electron was ready, before its window opened
@@ -2642,7 +2666,7 @@ function shutdown() { if (stopped) return; stopped = true; awake.release(); if (
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', commands);
-  lastPushed = ''; pushSessions(); sched.push(); send('search-status', searchStatus); // after the list: the first events keep their order
+  lastPushed = ''; pushSessions(); sched.push(); mem.pushWaiting(); send('search-status', searchStatus); // after the list: the first events keep their order
   if (updateReady) send('update', { ready: true, waiting: restartWhenIdle });
   for (const k of Object.keys(prefs.queue || {})) if (queueOf(k).length) pushQueue(k);
   for (const k of runs.keys()) pushLive(k);

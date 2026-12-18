@@ -1414,3 +1414,57 @@ html.phone #keysdlg button { min-height: 44px; }
    the page, so the browser's find and copy still reach it. The box keeps the height it last had (auto), 220 px before it was seen. */
 #log > .msg.assistant.blk.cv { content-visibility: auto; contain-intrinsic-block-size: auto 220px; }
 html.no-cv #log > .msg.assistant.blk.cv { content-visibility: visible; } /* the speed-up off, for measuring before and after (?nocv=1 in the demo) */
+/* memory and learning (Dec 18, 2026, package I): Notes, Recipes, Learn from this chat, Import, and the cards for a note Claude wants to remember */
+#memdlg { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 72; animation: fade 140ms ease-out both; } /* above the phone's settings sheet (70), under the toasts (75) */
+.mm-dialog { width: min(560px, 94vw); max-height: calc(100vh - 48px); overflow: auto; align-content: start; grid-template-columns: minmax(0, 1fr); }
+html.phone #memdlg .dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); border-radius: 16px; }
+.mm-lead, .mm-empty { font-size: 12.5px; color: var(--fg-3); line-height: 1.45; overflow-wrap: anywhere; }
+.mm-fine, .mm-hint { font-size: 11.5px; color: var(--fg-3); line-height: 1.4; overflow-wrap: anywhere; }
+.mm-cost { font-size: 12.5px; color: var(--fg); line-height: 1.45; font-weight: 600; }
+.mm-field textarea, .mm-notes { width: 100%; box-sizing: border-box; padding: 8px 11px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg); color: var(--fg); font: 13.5px/1.45 var(--sans); outline: none; resize: vertical; min-height: 84px; }
+.mm-notes { min-height: 160px; }
+.mm-field textarea:focus, .mm-notes:focus { border-color: var(--fg-3); }
+.mm-field textarea.mm-body { font: 12.5px/1.45 var(--mono, ui-monospace, Consolas, monospace); min-height: 180px; }
+.mm-count { font-size: 11.5px; color: var(--fg-3); font-variant-numeric: tabular-nums; } .mm-count.over { color: var(--err); font-weight: 600; }
+.mm-msg { font-size: 12.5px; overflow-wrap: anywhere; } .mm-msg.err { color: var(--err); } .mm-msg.ok { color: var(--done); }
+.mm-foot { flex-wrap: wrap; align-items: center; } .mm-foot .mm-redo { margin-right: auto; }
+.mm-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.mm-detail { display: grid; gap: 12px; } .mm-detail:empty { display: none; }
+.mm-check { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--fg-2); line-height: 1.4; cursor: pointer; } .mm-check input { margin-top: 2px; flex: none; }
+.mm-list { display: flex; flex-direction: column; gap: 8px; }
+.mm-item { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); min-width: 0; }
+.mm-name { font-size: 13px; font-weight: 600; color: var(--fg); overflow-wrap: anywhere; }
+.mm-meta { font-size: 12px; color: var(--fg-3); overflow-wrap: anywhere; }
+.mm-first { font-size: 12.5px; color: var(--fg-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.mm-note { font-size: 12px; color: var(--fg-3); overflow-wrap: anywhere; } .mm-note.bad { color: var(--warn); }
+.mm-act { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 4px; min-height: 30px; }
+.mm-sure { font-size: 12.5px; font-weight: 600; color: var(--fg); margin-right: auto; }
+.mm-path { font-size: 11.5px; color: var(--fg-3); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.mm-warn { font-size: 12.5px; color: var(--warn); line-height: 1.4; }
+.mm-diffbox { display: grid; gap: 6px; } .mm-diffbox[hidden] { display: none; }
+.mm-diff { max-height: 180px; overflow: auto; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); font: 12px/1.45 var(--mono, ui-monospace, Consolas, monospace); }
+.mm-dl { display: flex; gap: 8px; padding: 0 8px; } .mm-dm { flex: none; width: 10px; color: var(--fg-3); } .mm-dt { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.mm-dl.add { background: color-mix(in srgb, var(--done) 14%, transparent); } .mm-dl.del { background: color-mix(in srgb, var(--err) 14%, transparent); }
+.mm-bar { height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; } .mm-bar span { display: block; height: 100%; width: 34%; background: var(--fg-3); border-radius: 2px; animation: mm-slide 1.3s ease-in-out infinite; }
+@keyframes mm-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .mm-bar span { animation: none; width: 100%; opacity: .5; } }
+/* the cards: bottom middle, above the message box, like the undo toast */
+.mm-cards { position: fixed; left: 16px; right: 16px; bottom: 156px; z-index: 74; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.mm-cards[hidden] { display: none; }
+.mm-card { pointer-events: auto; box-sizing: border-box; width: min(460px, 100%); display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--raise); box-shadow: var(--float); animation: pop-in 200ms var(--ease-out) both; }
+.mm-ct { font-size: 12px; color: var(--fg-3); } .mm-cq { font-size: 13px; color: var(--fg); line-height: 1.4; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.mm-cs { font-size: 11.5px; color: var(--fg-3); overflow-wrap: anywhere; } .mm-ce { font-size: 12px; color: var(--err); }
+.mm-crow { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.mm-more { pointer-events: auto; font-size: 11.5px; color: var(--fg-3); }
+@media (prefers-reduced-motion: reduce) { .mm-card { animation: none; } }
+/* the recipes row in the new-chat area */
+.mm-welcome { display: grid; gap: 8px; margin-top: 14px; justify-items: center; max-width: 100%; }
+.mm-wtop { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 12px; color: var(--fg-3); }
+.mm-wlab { font-weight: 600; color: var(--fg-2); }
+.mm-link { border: 0; background: transparent; color: var(--fg-2); font: 12px var(--sans); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; padding: 2px 0; } .mm-link:hover { color: var(--fg); }
+.mm-wlist { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: min(560px, 100%); }
+.mm-chip { max-width: 100%; height: 28px; padding: 0 11px; border: 1px solid var(--line-2); border-radius: 8px; background: transparent; color: var(--fg); font: 500 12.5px var(--sans); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mm-chip:hover { background: var(--hover); }
+html.phone .mm-cards { bottom: 128px; } html.phone .mm-crow .primary, html.phone .mm-crow .ghost-btn, html.phone .mm-act .primary, html.phone .mm-act .ghost-btn, html.phone .mm-foot .primary, html.phone .mm-foot .ghost-btn { height: 44px; border-radius: 12px; font-size: 14px; }
+html.phone .mm-chip { height: 44px; font-size: 14px; } html.phone .mm-link { font-size: 13.5px; min-height: 44px; padding: 0 6px; } html.phone .mm-two { grid-template-columns: minmax(0, 1fr); }
+html.phone .mm-field textarea, html.phone .mm-notes { font-size: 16px; }
+html.phone .mm-check { align-items: center; } html.phone .mm-check input { width: 44px; height: 44px; margin: 0; }

@@ -320,6 +320,10 @@
       }
       body.append(seg2);
     }
+    if (d.memory) { // notes, recipes, import a chat (Dec 18, 2026)
+      body.append(el('div', 'tm-group', 'Memory'));
+      for (const [label, fn] of d.memory) { const r = el('div', 'tm-device'); r.append(el('span', 'tm-label', label), btn('tm-act', 'Open', () => fn())); body.append(r); }
+    }
     body.append(el('div', 'tm-group', 'Devices'));
     for (const dv of d.devices || []) {
       const r = el('div', 'tm-device'); const t = el('span', 'tm-label');

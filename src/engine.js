@@ -12,6 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { BROWSER_TOOL_NAMES } = require('./browsers/schema');
 const byok = require('./byok'); // key accounts: the person's own API key, any model (Dec 5, 2026)
+const notesLib = require('./notes'); // the shared notes every run is given (Dec 18, 2026)
 const resets = require('./resets'); // limit resets: what each service says an account holds (Dec 8, 2026)
 // A key account whose model is not the maker's own (OpenRouter, a compatible service): Claude or OpenAI effort levels
 // mean nothing there, and a thinking setting it does not know could fail the request.
@@ -206,6 +207,7 @@ function codexArgs(root, acct, chat) {
   if (chat.ephemeral && !chat.sessionId) args.push('--ephemeral'); // a helper's one-off task: no chat saved
   if (chat.effort && !foreignModel(acct)) args.push('-c', `model_reasoning_effort="${String(chat.effort).replace(/[^a-z]/g, '')}"`);
   if (chat.browserTools && chat.bridge) args.push(...codexMcpArgs(chat.bridge));
+  const cn = notesLib.codexNotes(chat.notes); if (cn.arg) args.push('-c', cn.arg); // the shared notes (Dec 18, 2026; see src/notes.js)
   if (acct.byok) args.push(...byok.codexConfig(acct.byok)); // a key account's service (its key goes by environment only)
   args.push('-'); // prompt from stdin
   return args;
@@ -283,7 +285,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     // Thinking in words, as the Claude app shows it: a headless run gets its thinking with no words unless
     // it asks for summaries (tested Nov 24, 2026, Claude Code 2.1.331: 0 characters without, 229 with).
     if (thinkingDisplayOk) args.push('--thinking-display', 'summarized');
-    args.push('--mcp-config', quoted(mcpConfigFile(chat.bridge)), '--append-system-prompt-file', quoted(RUN_NOTE));
+    args.push('--mcp-config', quoted(mcpConfigFile(chat.bridge)), '--append-system-prompt-file', quoted(notesLib.claudeFile(root, RUN_NOTE, chat.notes))); // the run note, and the shared notes after it when there are some (Dec 18, 2026)
     args.push(...claudeBrowserArgs(!!(chat.browserTools && chat.bridge)));
     // The "never allow" list of an unattended run (Dec 18, 2026): Claude Code checks deny rules first, in Bypass mode too
     if (chat.unattended) args.push(...unattendedRules.disallowedArgs(chat.never));
@@ -327,7 +329,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
   // Claude reads the message at once; without a priority the message waits for that step to end.
   const userMsg = (text, now) => { const m = { type: 'user', session_id: '', message: { role: 'user', content: String(text) }, parent_tool_use_id: null, uuid: crypto.randomUUID() }; if (now) m.priority = 'now'; return m; };
   if (twoWay) write(userMsg(prompt));
-  else child.stdin.end(prompt);
+  else child.stdin.end((notesLib.codexNotes(chat.notes).prefix || '') + prompt);
 
   let buf = ''; let errText = ''; let finished = false; let partial = ''; let thinking = '';
   // Claude Code's own limit stop as the turn's last words (Dec 7, 2026): a <synthetic> reply, tagged error "rate_limit",
