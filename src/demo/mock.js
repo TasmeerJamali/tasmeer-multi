@@ -9,6 +9,8 @@
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
     'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts', 'phone-dot': 'dot', 'phone-dot-waiting': 'dot-waiting' };
+  // Dec 18, 2026 (quick wins): the undo toast, the prompt stash and the context chip on the phone
+  Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -631,6 +633,89 @@
         { type: 'separator' }, { id: '4', label: 'Switch accounts at 2% left', type: 'checkbox', checked: true }, { type: 'separator' }, { id: '6', label: 'Remove...' }]),
       pickFolder: () => window.tmUI.folders(FOLDERS),
     });
+  }
+
+  // ---------- quick wins (Dec 18, 2026): stand-ins for the hub's undo toast, prompt stash, context chip and settings ----------
+  // Made-up and in this page only: window.__qw keeps what the window asked for, so the demo steps can check it.
+  const qw = { stash: {}, sent: [], ctx: {}, menus: 0, undoCalls: [], rec: null };
+  window.__qw = qw;
+  Object.assign(org, { keepAwake: true, canKeepAwake: !phone }); // the settings switch is the desktop's
+  const qwClip = (t, n = 40) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+  const qwText = (op, title) => {
+    const name = `"${qwClip(title)}"`;
+    if (op.kind === 'archive') return `${op.on ? 'Archived' : 'Unarchived'} ${name}`;
+    if (op.kind === 'pin') return `${op.on ? 'Pinned' : 'Unpinned'} ${name}`;
+    if (op.kind === 'star') return `${op.on ? 'Starred' : 'Unstarred'} ${name}`;
+    if (op.kind === 'rename') return `Renamed ${name} to "${qwClip(op.title)}"`;
+    if (op.kind === 'move') return op.to === 'project' ? `Moved ${name} back to its project` : `Moved ${name} to "${qwClip((org.folders.find((f) => f.id === op.to) || {}).name || 'a folder')}"`;
+    return '';
+  };
+  const qwSnap = () => JSON.stringify({ meta: org.meta, pinOrder: org.pinOrder, folders: org.folders, ses: sessions.map((s) => [s.key, s.title, !!s.archived]) });
+  const baseOrganise = window.multi.organise;
+  window.multi.organise = (op) => {
+    const s = sessions.find((x) => x.key === op.key); const kinds = ['archive', 'pin', 'star', 'move', 'rename'];
+    if (!s || !kinds.includes(op.kind)) return baseOrganise(op);
+    const snap = qwSnap(); const title = s.title;
+    if (op.kind === 'pin') { org.pinOrder = org.pinOrder.filter((k) => k !== op.key); if (op.on) org.pinOrder.push(op.key); (org.meta[op.key] ||= {}).pin = !!op.on; }
+    else if (op.kind === 'archive') { s.archived = !!op.on; if (op.on) { org.pinOrder = org.pinOrder.filter((k) => k !== op.key); for (const f of org.folders) f.order = f.order.filter((k) => k !== op.key); } emit('sessions', sessions); }
+    else if (op.kind === 'rename') { s.title = String(op.title); emit('sessions', sessions); }
+    const r = baseOrganise(op);
+    const id = 'q' + Date.now() + Math.random().toString(36).slice(2, 6);
+    qw.rec = { id, snap }; // one at a time: this replaces the last
+    emit('undo-toast', { id, text: qwText(op, title), ms: 6000 });
+    return r;
+  };
+  window.multi.undo = (id) => {
+    qw.undoCalls.push(id);
+    if (!qw.rec || qw.rec.id !== id) return Promise.resolve(false);
+    const o = JSON.parse(qw.rec.snap); qw.rec = null;
+    org.meta = o.meta; org.pinOrder = o.pinOrder; org.folders = o.folders;
+    for (const [key, title, archived] of o.ses) { const s = sessions.find((x) => x.key === key); if (s) { s.title = title; s.archived = archived; } }
+    emit('sessions', sessions); emit('org', JSON.parse(JSON.stringify(org)));
+    return Promise.resolve(true);
+  };
+  // prompt stash: newest first, 20 at most per chat, words and files
+  const qwLabel = (it) => { const first = String(it.text || '').split('\n').map((l) => l.trim()).find(Boolean) || ''; const c = first.length > 60 ? first.slice(0, 59) + '…' : first; const n = (it.files || []).length; const f = n ? `${n} file${n === 1 ? '' : 's'}` : ''; return c ? (f ? `${c} (${f})` : c) : f || 'Empty'; };
+  const qwItems = (k) => (qw.stash[k] || []).map((x) => ({ id: x.id, label: qwLabel(x), at: x.at }));
+  const qwPush = (k) => emit('stash', { key: k, items: qwItems(k) });
+  Object.assign(window.multi, {
+    onUndoToast: on('undo-toast'), onStash: on('stash'), onContext: on('context'),
+    stashAdd: (k, d) => {
+      if (!d || (!String(d.text || '').trim() && !(d.files || []).length)) return Promise.resolve(false);
+      qw.stash[k] = [{ id: 's' + Math.random().toString(36).slice(2, 8), text: d.text || '', files: d.files || [], at: Date.now() }, ...(qw.stash[k] || [])].slice(0, 20);
+      qwPush(k); return Promise.resolve(true);
+    },
+    stashPick: (k, id, typed, files) => {
+      const it = (qw.stash[k] || []).find((x) => x.id === id); if (!it) return Promise.resolve(null);
+      const have = String(typed || '').trim() ? typed : '';
+      return Promise.resolve({ text: it.text.trim() ? (have ? it.text + '\n\n' + have : it.text) : have, files: [...it.files, ...(files || []).filter((f) => !it.files.some((g) => g.path === f.path))] });
+    },
+    stashDrop: (k, id) => { qw.stash[k] = (qw.stash[k] || []).filter((x) => x.id !== id); qwPush(k); return Promise.resolve(true); },
+  });
+  // context chip: the numbers the hub would send (the same 80 % and 90 % lines as src/context.js)
+  const qwCtxOut = (key, tokens, win, engine) => {
+    if (!tokens) return { key, engine: '', tokens: 0, window: 0, chip: null };
+    const pct = Math.min(100, Math.round((tokens / win) * 100));
+    const chip = pct < 80 ? null : { pct, level: pct >= 90 ? 'warn' : 'quiet', text: `Context ${pct}% full`, compact: pct >= 90 && engine === 'claude' };
+    return { key, engine, tokens, window: win, chip };
+  };
+  window.__ctx = (key, tokens, win, engine = 'claude') => { qw.ctx[key] = [tokens, win, engine]; emit('context', qwCtxOut(key, tokens, win, engine)); };
+  const baseOpen = window.multi.open;
+  window.multi.open = (k) => { const r = baseOpen(k); qwPush(k); const c = qw.ctx[k]; emit('context', c ? qwCtxOut(k, ...c) : qwCtxOut(k, 0)); return r; };
+  const baseSend = window.multi.send;
+  window.multi.send = (k, t, f) => { if (t === '/compact') { qw.sent.push([k, t]); delete qw.ctx[k]; emit('context', qwCtxOut(k, 0)); return Promise.resolve('sent'); } return baseSend(k, t, f); };
+  if (!phone) { // the desktop's settings menu is a native one: here a stand-in with the same single item
+    window.multi.settingsMenu = () => {
+      qw.menus += 1; document.querySelector('.demo-menu')?.remove();
+      const b = document.querySelector('#settings-btn').getBoundingClientRect(); const m = document.createElement('div'); m.className = 'pop demo-menu'; m.setAttribute('role', 'menu');
+      m.style.cssText = `left:${Math.round(b.left)}px; top:${Math.round(b.bottom + 4)}px; width:auto; padding:5px;`;
+      // a real native menu always fits the screen: this stand-in opens upward when it would run off the bottom (Dec 19, 2026: the menu grew with schedules, messages, checkpoints and notes)
+      requestAnimationFrame(() => { const r = m.getBoundingClientRect(); if (r.bottom > innerHeight - 8) m.style.top = Math.max(8, Math.round(b.top - r.height - 4)) + 'px'; });
+      const row = document.createElement('button'); row.className = 'stashed-item'; row.setAttribute('role', 'menuitemcheckbox'); row.setAttribute('aria-checked', String(!!org.keepAwake));
+      row.append(window.iconEl('check', 14), Object.assign(document.createElement('span'), { textContent: 'Keep this PC awake while chats work' }));
+      row.style.gap = '8px'; row.onclick = () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); m.remove(); };
+      m.append(row); document.body.append(m);
+    };
   }
 
   // ---------- each state's last step: what a person would have done to get there ----------
@@ -1427,5 +1512,106 @@
       window.__cycleDone = true;
     },
   };
+  // ---------- quick wins (Dec 18, 2026): the states of the undo toast, prompt stash, context chip and settings ----------
+  // Each one checks itself and logs "<NAME>-CHECK FAILED: ..." (the gallery counts that as a problem).
+  {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const open = async (key) => { $('#chats .chat[data-key="' + key + '"]')?.click(); await wait(400); };
+    const shown = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const toastNode = () => document.querySelector('#undo-toast, .tm-toast');
+    const toastText = () => (toastNode()?.querySelector('.ut-text, .tm-label')?.textContent || '');
+    const undoButton = () => toastNode()?.querySelector('.ut-act, .tm-act');
+    const pressStash = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'S', ctrlKey: true, shiftKey: true, bubbles: true }));
+    const seed = (k, items) => { window.__qw.stash[k] = items.map((x, i) => ({ id: 'seed' + i, at: Date.now() - (i + 1) * 17 * 60e3, text: x[0], files: x[1] || [] })); window.multi.open(k); };
+    const file = (n) => ({ path: HOME + '\\Pictures\\' + n, name: n, ext: 'PNG', size: 52000 });
+    const SEEDS = [['Fix the upload path, then rerun the whole suite and tell me which tests still fail', [file('crash.png'), file('log.png')]], ['Also check the retry logic in the mailer, the backoff looks off by one'], ['a'.repeat(120)]];
+    Object.assign(STEPS, {
+      // ---- undo ----
+      undo: async () => {
+        await open('codex:mail'); await window.multi.organise({ kind: 'archive', key: 'codex:mail', on: true }); await wait(250);
+        const w = []; if (toastText() !== 'Archived "Fix the upload path on Windows"') w.push('text was "' + toastText() + '"');
+        if (!undoButton() || undoButton().textContent !== 'Undo') w.push('no Undo button'); bad('UNDO', w);
+      },
+      'undo-long': async () => { // a title with no break at all: it is clipped to 40 characters, and the toast stays inside the window
+        await window.multi.organise({ kind: 'pin', key: 'claude:longword', on: true }); await wait(250);
+        const w = []; if (!/^Pinned "BrowserReconnectWindowAutoFillFixFor/.test(toastText())) w.push('text was "' + toastText() + '"');
+        const r = toastNode()?.getBoundingClientRect(); if (!r || r.left < 0 || r.right > innerWidth + 0.5) w.push('the toast leaves the window'); bad('UNDO', w);
+      },
+      'undo-test': async () => {
+        const w = []; const rows = () => [...document.querySelectorAll('#chats .chat')].map((x) => x.dataset.key);
+        await window.multi.organise({ kind: 'archive', key: 'codex:mail', on: true }); await wait(250);
+        if (rows().includes('codex:mail') && !$('#chats .chat[data-key="codex:mail"].archived')) { /* archived chats leave the list unless the filter shows them */ }
+        const hidden = !rows().includes('codex:mail'); if (!hidden) w.push('the archived chat is still listed');
+        undoButton().click(); await wait(300);
+        if (!rows().includes('codex:mail')) w.push('Undo did not bring the chat back'); if (toastNode()) w.push('the toast stayed after Undo'); if (window.__qw.undoCalls.length !== 1) w.push('Undo was not asked once');
+        // one at a time
+        await window.multi.organise({ kind: 'pin', key: 'claude:g1', on: true }); await wait(120);
+        await window.multi.organise({ kind: 'star', key: 'claude:g3', on: true }); await wait(250);
+        const n = document.querySelectorAll('#undo-toast, .tm-toast').length; if (n !== 1) w.push(n + ' toasts at once'); if (!/^Starred/.test(toastText())) w.push('the old toast is still there: ' + toastText());
+        // it ends after 6 s
+        await wait(6300); if (toastNode()) w.push('the toast is still there after 6 s'); bad('UNDO', w);
+      },
+      'phone-undo': async () => {
+        await open('codex:mail'); await window.multi.organise({ kind: 'archive', key: 'codex:mail', on: true }); await wait(300);
+        const w = []; if (!/^Archived "Fix the upload path/.test(toastText())) w.push('text was "' + toastText() + '"'); if (!undoButton()) w.push('no Undo button');
+        const r = undoButton()?.getBoundingClientRect(); if (r && (r.height < 44 || r.width < 44)) w.push('the Undo button is under 44 px: ' + r.width + 'x' + r.height); bad('PHONE-UNDO', w);
+      },
+      // ---- prompt stash ----
+      stash: async () => {
+        seed('claude:long', SEEDS.slice(0, 2)); await wait(150);
+        const box = $('#input'); box.value = 'Fix the upload path, then rerun the suite'; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(100);
+        const w = []; if (!shown('#stash-btn')) w.push('no Stash button while words are typed'); if (!shown('#stashed-btn') || $('#stashed-btn').textContent !== 'Stashed (2)') w.push('Stashed (n) says "' + $('#stashed-btn').textContent + '"'); bad('STASH', w);
+      },
+      'stash-list': async () => {
+        seed('claude:long', SEEDS); await wait(150);
+        $('#stashed-btn').click(); await wait(200);
+        const items = [...document.querySelectorAll('#stashed .stashed-item')]; const w = [];
+        if (items.length !== 3) w.push(items.length + ' items, 3 expected'); if (!/\(2 files\)/.test(items[0]?.textContent || '')) w.push('the file count is missing from the first');
+        const r = $('#stashed').getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth + 0.5) w.push('the list leaves the window'); bad('STASH', w);
+      },
+      'stash-test': async () => {
+        const w = []; const box = $('#input'); const type = (t) => { box.value = t; box.dispatchEvent(new Event('input', { bubbles: true })); };
+        if (shown('#stashbar')) w.push('the stash row shows with nothing to do');
+        type('draft A'); await wait(80); if (!shown('#stash-btn')) w.push('no Stash button'); if (shown('#stashed-btn')) w.push('Stashed (n) shows with an empty stash');
+        const dt = new DataTransfer(); dt.items.add(await picture(400, 300, 'shot-one')); $('#main').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); await wait(300);
+        pressStash(); await wait(300);
+        if (box.value !== '') w.push('the box was not emptied: "' + box.value + '"'); if (shown('#attach')) w.push('the files stayed attached'); if ($('#stashed-btn').textContent !== 'Stashed (1)') w.push('count is ' + $('#stashed-btn').textContent);
+        type('newer words'); await wait(60); $('#stashed-btn').click(); await wait(150);
+        if (document.querySelectorAll('#stashed .stashed-item').length !== 1) w.push('the list does not hold one item');
+        document.querySelector('#stashed .stashed-item').click(); await wait(300);
+        if (box.value !== 'draft A\n\nnewer words') w.push('the box holds "' + box.value + '" (the stashed words go above what is typed)');
+        if (!document.querySelector('#attach .file-chip')) w.push('the files did not come back'); if (shown('#stashed-btn')) w.push('the stash still lists it'); if (!$('#stashed').hidden) w.push('the list stayed open');
+        for (let i = 0; i < 22; i++) { type('word ' + i); await window.multi.stashAdd('claude:long', { text: 'word ' + i, files: [] }); } await wait(150);
+        if ($('#stashed-btn').textContent !== 'Stashed (20)') w.push('the cap: ' + $('#stashed-btn').textContent); bad('STASH', w);
+      },
+      'phone-stash': async () => { seed('claude:long', SEEDS.slice(0, 2)); await wait(150); await open('claude:long'); const box = $('#input'); box.value = 'Fix the upload path, then rerun the suite'; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(150);
+        const w = []; const r = $('#stash-btn').getBoundingClientRect(); if (!shown('#stash-btn') || !shown('#stashed-btn')) w.push('a stash button is missing'); if (r.height < 32) w.push('Stash is ' + r.height + ' px tall'); bad('PHONE-STASH', w); },
+      'phone-stash-list': async () => { seed('claude:long', SEEDS); await wait(150); await open('claude:long'); $('#stashed-btn').click(); await wait(250);
+        const w = []; const items = [...document.querySelectorAll('#stashed .stashed-item')]; if (items.length !== 3) w.push(items.length + ' items'); if (items.some((i) => i.getBoundingClientRect().height < 44)) w.push('a row under 44 px');
+        const r = $('#stashed').getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth + 0.5) w.push('the list leaves the screen'); bad('PHONE-STASH', w); },
+      // ---- context chip ----
+      context: async () => { window.__ctx('claude:long', 172000, 200000); window.multi.open('claude:long'); await wait(200);
+        const w = []; if (!shown('#ctx') || $('#ctx-text').textContent !== 'Context 86% full') w.push('chip says "' + $('#ctx-text').textContent + '"'); if ($('#ctx').dataset.level !== 'quiet') w.push('level ' + $('#ctx').dataset.level); if (shown('#ctx-compact')) w.push('Compact shows under 90 %'); bad('CONTEXT', w); },
+      'context-warn': async () => { window.__ctx('claude:long', 190000, 200000); window.multi.open('claude:long'); await wait(200);
+        const w = []; if ($('#ctx-text').textContent !== 'Context 95% full' || $('#ctx').dataset.level !== 'warn') w.push('chip says "' + $('#ctx-text').textContent + '" at ' + $('#ctx').dataset.level); if (!shown('#ctx-compact')) w.push('no Compact'); if ($('#ctx-compact').disabled) w.push('Compact is disabled'); bad('CONTEXT', w); },
+      'context-codex': async () => { await open('codex:mail'); window.__ctx('codex:mail', 241000, 258400, 'codex'); await wait(200);
+        const w = []; if ($('#ctx-text').textContent !== 'Context 93% full' || $('#ctx').dataset.level !== 'warn') w.push('chip says "' + $('#ctx-text').textContent + '"'); if (shown('#ctx-compact')) w.push('Compact shows for Codex'); bad('CONTEXT', w); },
+      'context-running': async () => { await open('claude:desk'); window.__ctx('claude:desk', 184000, 200000); await wait(250);
+        const w = []; if (!shown('#ctx-compact')) w.push('no Compact'); else if (!$('#ctx-compact').disabled) w.push('Compact is on while a reply runs'); bad('CONTEXT', w); },
+      'context-test': async () => {
+        const w = []; window.__ctx('claude:long', 188000, 200000); window.multi.open('claude:long'); await wait(200);
+        if (!shown('#ctx-compact')) w.push('no Compact at 94 %'); else $('#ctx-compact').click(); await wait(200);
+        if (JSON.stringify(window.__qw.sent) !== JSON.stringify([['claude:long', '/compact']])) w.push('/compact was not sent as a message: ' + JSON.stringify(window.__qw.sent)); if (shown('#ctx')) w.push('the chip stayed after compacting');
+        window.__ctx('claude:long', 1000000 * 0.5, 1000000); await wait(100); if (shown('#ctx')) w.push('a 1M window at 50 % shows a chip');
+        window.__ctx('claude:long', 160000, 200000); await wait(100); if (!shown('#ctx')) w.push('80 % does not show'); window.__ctx('claude:long', 158000, 200000); await wait(100); if (shown('#ctx')) w.push('79 % shows'); bad('CONTEXT', w); },
+      'phone-context': async () => { await open('claude:long'); window.__ctx('claude:long', 172000, 200000); await wait(250); const w = []; if (!shown('#ctx')) w.push('no chip');
+        const r = $('#ctx').getBoundingClientRect(); if (r.right > innerWidth + 0.5) w.push('the chip leaves the screen'); bad('PHONE-CONTEXT', w); },
+      'phone-context-warn': async () => { await open('claude:long'); window.__ctx('claude:long', 192000, 200000); await wait(250); const w = []; if (!shown('#ctx-compact')) w.push('no Compact');
+        const r = $('#ctx-compact').getBoundingClientRect(); if (r.width < 44 || r.height < 22) w.push('Compact is small: ' + r.width + 'x' + r.height); const c = $('#ctx').getBoundingClientRect(); if (c.right > innerWidth + 0.5) w.push('the chip leaves the screen'); bad('PHONE-CONTEXT', w); },
+      // ---- settings (desktop) ----
+      settings: async () => { const w = []; if (!shown('#settings-btn')) w.push('no settings button'); $('#settings-btn').click(); await wait(150);
+        const row = document.querySelector('.demo-menu [role="menuitemcheckbox"]'); if (!row || !/Keep this PC awake while chats work/.test(row.textContent) || row.getAttribute('aria-checked') !== 'true') w.push('the switch is missing or not on by default'); bad('SETTINGS', w); },
+    });
+  }
   window.addEventListener('load', () => setTimeout(async () => { try { await (STEPS[phone || state] || (() => {}))(); } catch (e) { console.error('demo step', e); } window.__demoReady = true; }, 350));
 })();

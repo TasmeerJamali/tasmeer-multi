@@ -612,6 +612,22 @@ light, with the tap check), `tools/shoot-webkit.cjs` (the same states in Safari'
 `phone-test` self-test (list first, open, back, back closes a sheet first, long press, message box at
 the bottom, desktop-only controls gone).
 
+## Undo, stash and the context chip (Dec 18, 2026)
+
+Three small parts that answer a click or a number, so none of them moves anything at rest.
+
+| Part | Numbers | Why |
+|---|---|---|
+| Undo toast (desktop) | 40 px tall, bottom 156 px (clear of a one-line message box), centred, at most 460 px wide, `--raise` with `--float`, 1 px `--line-2`; Undo is an inverted 32 px button; it lives 6 s and leaves in 180 ms | a toast must not cover what you type; 6 s is long enough to notice and short enough to forget; the phone's own toast (`.tm-toast`, 44 px button) is used on the phone |
+| Toast text | one line, the chat's name in quotes, clipped to 40 characters with an ellipsis | a title with no break must not widen it |
+| One at a time | a new action replaces the toast and its Undo | an Undo for a change you can no longer see is a trap |
+| Stash buttons | 24 px text buttons above the box (32 px on the phone), only when they have something to do: Stash while the box holds words or files, Stashed (n) while the chat has any parked | nothing extra in a calm box |
+| Stashed list | opens above the box like the slash menu; one row per draft: its first line, clipped, files counted, and its age; rows 44 px on the phone | the same shape as the other pop-up lists |
+| Context chip | in the header, 22 px tall (26 px on the phone), 1 px border, 11.5 px text; under 80 % nothing; 80 to 89 % quiet (`--fg-3`); from 90 % `--warn` text and border with Compact as a second cell | amber means "numbers to look at", as on the usage rings; the chip never moves the title more than its own width |
+| Compact | disabled (`--fg-3`) while a reply runs; only where Claude answers next | `/compact` sent into a running reply would not be a command |
+
+Self-tests: `undo-test`, `stash-test`, `context-test` in the gallery (and the `phone-*` shots at 360, 390 and 412 px).
+
 ## Open
 
 - Account hues inside each engine family are tuned by eye.

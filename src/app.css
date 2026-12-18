@@ -183,6 +183,11 @@ kbd { font: 500 10.5px var(--mono); color: var(--fg-3); }
 .sect-toggle.shut .chev { transform: rotate(-90deg); }
 .sect-toggle .count { font-weight: 400; }
 .acct-dots { display: inline-flex; gap: 4px; align-items: center; margin-left: 4px; }
+/* Dec 18, 2026 (orchestrator review): with the settings button, a folded Accounts header with many account dots pushed the
+   theme button out of the sidebar. The dots give way (cut at the right) before any button or the label does. */
+.acct-head > .icon-btn, .acct-head > .sect-toggle { flex: none; }
+.acct-head > .acct-dots { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.acct-dots i { flex: none; } /* each dot stays square: the row is cut, the dots are not squeezed */
 .acct-dots i { width: 9px; height: 9px; border-radius: 2.5px; }
 .acct-dots i.off { opacity: .35; }
 #accounts { overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding-bottom: 2px; }
@@ -1006,3 +1011,38 @@ html.tm-offline-on:not(.phone) #shell { margin-top: 28px; height: calc(100vh - 2
   .tm-sheet { animation: fade 100ms ease-out both !important; }
   .tm-dot { animation: none !important; }
 }
+
+/* ---------- quick wins (Dec 18, 2026): undo toast, prompt stash, context chip ---------- */
+/* undo toast on the desktop: low and centred over the chat, above the message box; the phone uses .tm-toast. 6 s, one at a time. */
+.undo-toast { position: fixed; left: 16px; right: 16px; bottom: 156px; z-index: 75; width: max-content; max-width: min(460px, calc(100vw - 32px)); margin: 0 auto; box-sizing: border-box;
+  display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 3px 3px 3px 14px; border-radius: 10px; background: var(--raise); border: 1px solid var(--line-2); box-shadow: var(--float); color: var(--fg); font-size: 13px;
+  animation: pop-in 180ms var(--ease-out) both; }
+.undo-toast.leaving { animation: tm-out 180ms ease-in both; }
+.ut-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ut-act { flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: var(--invert); color: var(--invert-fg); font: 600 12.5px var(--sans); cursor: pointer; }
+.ut-act:hover { opacity: .88; }
+/* prompt stash: two small text buttons above the box, only when they have something to do */
+.stashbar { display: flex; align-items: center; gap: 4px; margin: -2px 0 0 -4px; }
+.stash-btn { height: 24px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-3); font: 500 12px var(--sans); cursor: pointer; transition: background-color 120ms, color 120ms; }
+.stash-btn:hover, .stash-btn[aria-expanded="true"] { background: var(--hover); color: var(--fg); }
+.stashed { position: absolute; left: 0; right: 0; bottom: calc(100% + 8px); max-height: 46vh; overflow-x: hidden; }
+.stashed-item { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; text-align: left; border: 0; background: transparent; color: var(--fg); padding: 8px 10px; border-radius: 7px; cursor: pointer; font: inherit; min-width: 0; }
+.stashed-item:hover, .stashed-item:focus-visible { background: var(--sel); outline: none; }
+.si-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.si-when { flex: none; color: var(--fg-3); font-size: 11.5px; }
+/* context chip in the chat header: quiet from 80 %, amber (the stale-numbers colour) with Compact from 90 % */
+.ctx { display: inline-flex; align-items: center; flex: none; height: 22px; border: 1px solid var(--line-2); border-radius: 6px; color: var(--fg-3); font-size: 11.5px; white-space: nowrap; overflow: hidden; }
+.ctx-text { padding: 0 8px; }
+.ctx[data-level="warn"] { color: var(--warn); border-color: var(--warn); }
+.ctx-compact { align-self: stretch; padding: 0 9px; border: 0; border-left: 1px solid var(--warn); background: transparent; color: var(--fg); font: 600 11.5px var(--sans); cursor: pointer; }
+.ctx-compact:hover:not(:disabled) { background: var(--hover); }
+.ctx-compact:disabled { color: var(--fg-3); cursor: default; }
+/* the phone: every tap target 44 x 44, so the chip is a 44 px row whose words carry the border and Compact is a plain button beside them */
+html.phone .ctx { height: 44px; border: 0; border-radius: 0; gap: 2px; overflow: visible; }
+html.phone .ctx-text { padding: 3px 8px; border: 1px solid var(--line-2); border-radius: 6px; }
+html.phone .ctx[data-level="warn"] .ctx-text { border-color: var(--warn); }
+html.phone .ctx-compact { min-width: 44px; height: 44px; align-self: auto; border: 0; padding: 0 8px; color: var(--warn); }
+html.phone .stash-btn { min-width: 44px; height: 44px; padding: 0 12px; font-size: 13px; }
+html.phone .stashed-item { min-height: 44px; align-items: center; }
+html.phone .ut-act { height: 44px; }
+@media (prefers-reduced-motion: reduce) { .undo-toast, .undo-toast.leaving { animation: none; } }

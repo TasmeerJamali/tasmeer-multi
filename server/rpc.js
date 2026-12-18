@@ -22,7 +22,8 @@ const { goodHost } = require('./static');
 // The window calls a phone may make: a fixed list (the spec's phase 1: every call but the browsers panel, Explorer,
 // local files and opening links), so a hub handler added later is not reachable until it is put here on purpose.
 const ALLOWED = new Set(['refresh-usage', 'commands', 'init', 'open', 'agent-liveness', 'mark-all-read', 'more', 'set-prefs', 'set-collapsed',
-  'organise', 'chat-menu', 'delete-chat', 'export-chat', 'folder-menu', 'pick-folder', 'send', 'send-now', 'queue-send-now', 'unqueue', 'stop',
+  'organise', 'undo', 'stash-add', 'stash-pick', 'stash-drop', 'chat-menu', // undo toast, prompt stash (Dec 18, 2026); the keep-awake menu is the desktop's only
+  'delete-chat', 'export-chat', 'folder-menu', 'pick-folder', 'send', 'send-now', 'queue-send-now', 'unqueue', 'stop',
   'read-now', 'take-back', 'answer', 'restart', 'add-account', 'account-menu', 'rename-account',
   'side-new', 'side-menu', 'side-open', 'side-set', 'side-delete',
   'key-providers', 'key-models', 'add-key-account', 'edit-key-account', // key accounts (Dec 5, 2026): the key goes in once and never comes back
