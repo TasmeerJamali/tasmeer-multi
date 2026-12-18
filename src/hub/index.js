@@ -34,6 +34,7 @@ const { createAwake } = require('../awake'); // keep the PC awake while chats wo
 const { killTreeSync } = require('../kill-tree');
 const { createSearch, redact: redactSecrets } = require('../search'); // search in the full text of every chat (Dec 18, 2026)
 const { createWtChats } = require('../wtchat'); // a worktree for each chat (Dec 18, 2026)
+const { createReviewHub } = require('../reviewhub'); // the Changes panel, review comments, commit / push / PR, Watch this PR (Dec 18, 2026)
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
 const isDotKey = (k) => typeof k === 'string' && k.startsWith('dot:');
 const envMs = (name, dflt) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : dflt; }; // test runs only
@@ -485,7 +486,7 @@ function refreshContext(key, force) { // at most every 1.5 s per chat (a run wri
 
 // ---------- open / follow a chat ----------
 // openChat() also sends the chat's stash list and its context reading (Dec 18, 2026); openChatBase() is the opening itself.
-function openChat(key) { openChatBase(key); pushStash(key); refreshContext(key, true); }
+function openChat(key) { openChatBase(key); pushStash(key); refreshContext(key, true); if (reviewHub) reviewHub.onOpen(key); } // reviewHub: the Changes panel's comments, watch and badge (Dec 18, 2026)
 function openChatBase(key) {
   if (isMixed(key)) {
     const s = sessions.find((x) => x.key === key); const m = mixedOf(key); if (!s || !m) return;
@@ -2524,9 +2525,9 @@ function start() { // what the desktop did once Electron was ready, before its w
 function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); } // back at the window: fresh numbers
 // The window is closing: stop the runs politely and save. Only after start(): before it the settings were never
 // read, and saving them would write the defaults over the real ones.
-function closing() { if (!started) return; awake.release(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
+function closing() { if (!started) return; awake.release(); stopOneOffs(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; awake.release(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; awake.release(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', commands);
@@ -2541,6 +2542,39 @@ function resync(key) {
     if (sm && sm.side.parent === key) openSide(sideView.key, { again: true }); else sideView = null;
   }
 }
+// ---------- the review loop (Dec 18, 2026): the Changes panel, review comments, commit / push / PR, Watch this PR (src/reviewhub.js) ----------
+// One quick helper run on a chat's own account, for "Write it for me" in the panel: it only reads (ask mode), its chat is not saved.
+const oneOffs = new Set();
+function stopOneOffs() { for (const h of oneOffs) { try { h.stop(); } catch { /* gone */ } } oneOffs.clear(); }
+function oneOffReply(key, prompt, { ms = 180000 } = {}) {
+  const s = sessions.find((x) => x.key === key); const acct = getAcct(chatAccountOf(key));
+  if (!s || !s.cwd || !acct) return Promise.resolve({ error: 'This chat has no account to ask.' });
+  if (acct.engine !== 'claude' && acct.engine !== 'codex') return Promise.resolve({ error: '"Write it for me" works with Claude and GPT accounts. Write the text yourself, or switch this chat to one of them.' });
+  if (!engine.isSignedIn(root(), acct)) return Promise.resolve({ error: `${label(acct)} is not signed in.` });
+  const p = chatPrefs(key, s.engine);
+  const chat = { cwd: s.cwd, mode: 'ask', model: byok.cleanModel(p.model), sessionId: null, chrome: false, effort: '', ephemeral: true };
+  return new Promise((resolve) => {
+    let reply = ''; let h = null; let over = false;
+    const done = (o) => { if (over) return; over = true; clearTimeout(timer); if (h) oneOffs.delete(h); resolve(o); };
+    const timer = setTimeout(() => { try { if (h) h.stop(); } catch { /* gone */ } done({ error: 'The helper took too long. Try again, or write it yourself.' }); }, ms);
+    try {
+      h = engine.run(root(), { acct, chat, prompt }, (ev) => {
+        if (ev.kind === 'text' && !ev.partial) reply = reply ? reply + '\n\n' + String(ev.text || '') : String(ev.text || '');
+        else if (ev.kind === 'done') { if (ev.error && !reply.trim()) done({ error: `The helper stopped: ${ev.error}` }); else done({ text: reply.trim() }); }
+      });
+      if (!over) oneOffs.add(h);
+    } catch (e) { done({ error: 'Could not start the helper: ' + ((e && e.message) || e) }); }
+  });
+}
+let reviewHub = null;
+function startReviewHub() {
+  reviewHub = createReviewHub({ prefs: () => prefs, save: savePrefs, send, handle, every, sessions: () => sessions, itemsOf: (s) => (s.engine === 'mixed' ? readMixed(s).items : history.readBefore(s.engine, s.file).items), enqueue, usageLog, oneOff: oneOffReply,
+    viewKey: () => (view && view.key !== 'new' ? view.key : null), worktreeRecord: (cwd) => wt.recordFor(cwd),
+    notify: (n) => host.notify({ title: n.title, body: n.body, onClick: () => showChat(n.key) }) });
+  handlers.send = reviewHub.wrapSend(handlers.send); // review comments go in front of the next message (src/review.js)
+  handlers['send-now'] = reviewHub.wrapSend(handlers['send-now']);
+}
+startReviewHub();
 function createAppHub({ root: dir, host: h, opts = {} }) {
   if (created) throw new Error('one hub per process');
   created = true; rootDir = dir; host = h; hubOpts = { ...hubOpts, ...opts };

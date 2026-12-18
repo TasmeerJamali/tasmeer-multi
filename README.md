@@ -260,6 +260,34 @@ chat's history to its folder.
   cannot remove. Uncommitted changes in the project itself are not copied into a new worktree (it starts from the last
   commit), and the chat says so.
 
+### Review the changes, commit and open a pull request
+
+For a chat whose folder is in a git repository, a **Changes** button (it says "3 files changed" when there are some) sits in
+the chat's header. It opens a panel beside the chat (a screen of its own on the phone). All git work runs through `git` with
+plain argument lists, never a shell.
+
+- **Three views.** *Uncommitted* is the working folder and the index against the last commit, new (untracked) files
+  included. *This branch* is everything since the branch started: for a chat with its own worktree, its recorded start
+  commit; for any other chat, the point where it left the project's main branch. *Last reply* lists the files the chat's
+  last reply edited (from its Edit, Write and apply_patch steps) with their changes as they are now. It is not an exact
+  snapshot of that one reply: exact per-reply snapshots come later.
+- **Files.** Each file folds open and shut, with + and - lines and line numbers. A very long file is cut, with **Show all**.
+  Binary files and renamed files are named as such. With nothing changed, outside a repository, or with git missing, the
+  panel says so in words.
+- **Review comments.** Click a line to write a comment on it. The comments collect in one chip above the message box ("3
+  review comments"; click it to see or remove them). On your next message they go in first, as a list (file and line, the
+  line's text, your comment), then what you typed. They stay when you close the panel, and they are kept for each chat.
+- **Commit... , Push, Open PR.** *Commit...* asks for a message (the **Write it for me** button has a quick one-off helper
+  on the chat's own account write it from the diff) and commits all files or just the ticked ones. *Push* runs
+  `git push -u origin <branch>`. *Open PR* uses your own GitHub CLI (`gh pr create`) and shows the link. The app never
+  merges. Committing or pushing on `main` or `master` asks an extra question first. If `gh` is missing or not signed in,
+  it says so and what to run (`gh auth login`).
+- **Watch this PR.** For a chat with an open pull request, the **Watch this PR** switch makes the app read `gh pr checks`
+  and the new review comments every 2 minutes. A new failed check or new comment sends the chat one message ("PR #12: the
+  test job failed: ... Please fix it."), once per failure or comment (comments already there when you switched it on are
+  not sent). It stops by itself after 3 wake-ups in a row that held only comments, or when the pull request is merged or
+  closed. The header shows "Watching PR #12" with **Stop**. The watch is kept across restarts.
+
 ### Needs you
 
 A section at the top of the chat list, with counts, shows the chats waiting for you: a question, a permission or a plan
