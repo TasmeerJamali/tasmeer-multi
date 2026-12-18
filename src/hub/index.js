@@ -27,6 +27,10 @@ const originals = require('../originals'); // changes go to the chats' own homes
 const sidechat = require('../sidechat'); // side chats: their keep times and how a chat is copied (Dec 3, 2026)
 const fork = require('../fork'); // a chat's copy under a new chat, carried on separately (Dec 10, 2026)
 const dots = require('../dots'); // Dot, OpenAI's agent in ChatGPT: each one a chat here (Dec 11, 2026)
+const undo = require('../undo'); // the toast's Undo after a chat-list action (Dec 18, 2026)
+const stash = require('../stash'); // parked message-box drafts, kept in prefs (Dec 18, 2026)
+const context = require('../context'); // how full a chat's context is (Dec 18, 2026)
+const { createAwake } = require('../awake'); // keep the PC awake while chats work (Dec 18, 2026)
 const { killTreeSync } = require('../kill-tree');
 const { createSearch, redact: redactSecrets } = require('../search'); // search in the full text of every chat (Dec 18, 2026)
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
@@ -48,7 +52,8 @@ const newId = () => crypto.randomBytes(6).toString('hex');
 
 // Only settings live here: your accounts, which account each chat uses, window size.
 let prefs = { accounts: [], chat: {}, lastAccount: { claude: 'main-claude', codex: 'main-codex' }, draft: null, bounds: null, collapsed: {},
-  meta: {}, folders: [], pinOrder: [], theme: 'dark', readAloud: false, chrome: true, sideWidth: 300, sideHidden: false };
+  meta: {}, folders: [], pinOrder: [], theme: 'dark', readAloud: false, chrome: true, sideWidth: 300, sideHidden: false,
+  stash: {}, keepAwake: true }; // stash: parked drafts per chat; keepAwake: hold the PC awake while chats work (Dec 18, 2026)
 function loadPrefs() {
   try { prefs = { ...prefs, ...JSON.parse(fs.readFileSync(prefsFile(), 'utf8')) }; } catch { /* first run */ }
   for (const eng of ['codex', 'claude']) {
@@ -118,6 +123,7 @@ function pushAccounts() {
   send('accounts', { accounts: list });
 }
 function pushOrg() { send('org', { meta: prefs.meta, folders: prefs.folders, pinOrder: prefs.pinOrder, listOrder: prefs.listOrder || null, theme: prefs.theme, readAloud: !!prefs.readAloud, chrome: chromeOn(), sideWidth: prefs.sideWidth || 300, sideHidden: !!prefs.sideHidden, sideChatWidth: prefs.sideChatWidth || 420,
+  keepAwake: prefs.keepAwake !== false, canKeepAwake: canKeepAwake(), // the settings switch: only where the PC is this app's own (Dec 18, 2026)
   // auto-switch (Dec 7, 2026): for the account switcher's panel: on or off, each account's rule, the sliders' range
   autoSwitch: { on: prefs.autoSwitch !== false, rules: prefs.autoSwitchRules || {}, range: autoswitch.RANGE, defaults: autoswitch.ruleOf({}, '') } }); }
 let wasActive = new Set(); let lastPushed = '';
@@ -141,7 +147,15 @@ function pushSessions() {
   const n = out.filter((s) => s.done).length; const q = out.filter((s) => s.asking).length;
   if (host) host.attention({ waiting: q, done: n });
   pushSides(); // whether a side chat is answering (sent only when something changed)
+  syncAwake();
 }
+// ---------- keep the PC awake while chats work (Dec 18, 2026; idea from T3 Code) ----------
+// A run or a helper agent working holds the host's "prevent app suspension" (the desktop: powerSaveBlocker); idle lets go.
+// The phone server's host has no such method and ignores it. The setting (prefs.keepAwake, on by default) is in the settings menu.
+const awake = createAwake(() => host);
+const canKeepAwake = () => !!(host && typeof host.keepAwake === 'function' && !(host.caps && host.caps.awake === false)); // the phone server's host has none
+function syncAwake() { awake.sync(runs.size > 0 || P.busy(), prefs.keepAwake !== false); }
+every(syncAwake, 5000); // a helper that ended or a setting changed with no list push
 let agySessions = []; let agyBusy = false; let agyReady = !agy.installed();
 // The chat list is YOUR order (Nov 24, 2026: a list sorted by recency kept moving under the pointer):
 // activity never moves a chat, only dragging does.
@@ -413,8 +427,60 @@ function pushLiveSoon(entry) {
 function queueOf(key) { return (prefs.queue && prefs.queue[key]) || []; }
 function pushQueue(key) { send('queue', { key, items: queueOf(key).map((i) => ({ id: i.id, text: i.prompt, by: i.by, from: i.from || null, at: i.at, note: i.note || '' })) }); }
 
+// ---------- prompt stash (Dec 18, 2026; idea from T3 Code) ----------
+// "Stash" parks the message box (words and attached files) for its chat and empties the box; "Stashed (n)" brings one back
+// above anything typed since. Kept in prefs (at most 20 per chat), so it survives a restart; the phone has it too.
+// The window picks in two steps (pick, apply, drop) so a phone link that drops in between never loses a draft.
+const stashKey = (k) => (typeof k === 'string' && k && k.length <= 200 ? k : null);
+function pushStash(key) { send('stash', { key, items: stash.listOf(prefs, key).map((x) => ({ id: x.id, label: stash.label(x), at: x.at })) }); }
+function setStash(key, list) { if (!prefs.stash) prefs.stash = {}; if (list.length) prefs.stash[key] = list; else delete prefs.stash[key]; savePrefs(); pushStash(key); }
+handle('stash-add', (_e, key, draft) => {
+  key = stashKey(key); if (!key) return false;
+  const was = stash.listOf(prefs, key); const now = stash.add(was, draft);
+  if (now === was) return false; // an empty box is not stashed
+  setStash(key, now); return true;
+});
+handle('stash-pick', (_e, key, id, typed, attached) => {
+  key = stashKey(key); const item = key && stash.listOf(prefs, key).find((x) => x.id === id);
+  if (!item) return null;
+  const c = stash.clean({ files: attached }); // what the box holds now: only well-formed files count
+  return stash.mergeBack(item, typeof typed === 'string' ? typed : '', c ? c.files : []);
+});
+handle('stash-drop', (_e, key, id) => { key = stashKey(key); if (!key) return false; const r = stash.take(stash.listOf(prefs, key), id); if (!r.item) return false; setStash(key, r.list); return true; });
+
+// ---------- context nearly full (Dec 18, 2026; idea from OpenCode and T3 Code) ----------
+// How full a chat's context is, from the CLI's own numbers (src/context.js): Claude's usage on its latest reply, Codex's
+// token_count events. Read from the chat file's end when the chat is opened and as it grows; a Claude run reports it live.
+const ctxByKey = new Map(); const ctxSent = new Map(); const ctxReadAt = new Map();
+function contextOut(key) {
+  const c = ctxByKey.get(key) || null;
+  return { key, engine: c ? c.engine : '', tokens: c ? c.tokens : 0, window: c ? c.window : 0, chip: c ? context.chip(c, c.engine, c.engine === 'claude') : null };
+}
+function setContext(key, c) {
+  if (c) ctxByKey.set(key, c); else ctxByKey.delete(key);
+  const out = contextOut(key); const sig = JSON.stringify(out);
+  if (ctxSent.get(key) !== sig) { ctxSent.set(key, sig); send('context', out); }
+}
+function readContextFile(key) { // the newest reading in the chat's file(s): a mixed chat looks at the file written last first
+  const s = sessions.find((x) => x.key === key); if (!s) return null;
+  let model = ''; try { model = chatPrefs(key, s.engine).model || ''; } catch { /* no settings for this kind of chat */ }
+  const parts = (s.engine === 'mixed' ? (s.parts || []) : [{ engine: s.engine, file: s.file }]).filter((x) => x.file && (x.engine === 'claude' || x.engine === 'codex'));
+  const at = (f) => { try { return fs.statSync(f).mtimeMs; } catch { return 0; } };
+  for (const part of parts.sort((a, b) => at(b.file) - at(a.file))) { const r = context.readLast(part.engine, part.file, part.engine === 'claude' ? model : ''); if (r) return { ...r, engine: part.engine }; }
+  return null;
+}
+const ctxLater = new Map();
+function refreshContext(key, force) { // at most every 1.5 s per chat (a run writes its file all the time); a read that waits is done once, when the time is up
+  const wait = 1500 - (Date.now() - (ctxReadAt.get(key) || 0));
+  if (!force && wait > 0) { if (!ctxLater.has(key)) ctxLater.set(key, setTimeout(() => { ctxLater.delete(key); refreshContext(key, true); }, wait)); return; }
+  ctxReadAt.set(key, Date.now());
+  try { setContext(key, readContextFile(key)); } catch { /* a busy file: the next check */ }
+}
+
 // ---------- open / follow a chat ----------
-function openChat(key) {
+// openChat() also sends the chat's stash list and its context reading (Dec 18, 2026); openChatBase() is the opening itself.
+function openChat(key) { openChatBase(key); pushStash(key); refreshContext(key, true); }
+function openChatBase(key) {
   if (isMixed(key)) {
     const s = sessions.find((x) => x.key === key); const m = mixedOf(key); if (!s || !m) return;
     const r = readMixed(s);
@@ -465,13 +531,13 @@ every(() => {
     if (s) for (const part of s.parts || []) if (!v.files.some((x) => x.file === part.file)) v.files.push({ engine: part.engine, file: part.file, end: 0 });
     const out = [];
     for (const fl of v.files) { try { const r = history.readAfter(fl.engine, fl.file, fl.end); if (r.end > fl.end) { fl.end = r.end; if (m) out.push(...mixedItems(m, fl.engine, r.items)); } } catch { /* busy */ } }
-    if (out.length && view === v) send('append', { key: v.key, items: byTime(out) });
+    if (out.length && view === v) { send('append', { key: v.key, items: byTime(out) }); refreshContext(v.key); }
     return;
   }
   if (!view || !view.file || view.engine === 'antigravity') return;
   try {
     const r = history.readAfter(view.engine, view.file, view.end);
-    if (r.end > view.end) { view.end = r.end; if (r.items.length) send('append', { key: view.key, items: r.items }); }
+    if (r.end > view.end) { view.end = r.end; if (r.items.length) send('append', { key: view.key, items: r.items }); refreshContext(view.key); }
   } catch { /* file busy */ }
 }, 800);
 every(refreshSessions, 3000);
@@ -615,7 +681,11 @@ handle('agent-liveness', (_e, key, ids) => {
   const h = procs.get(part.key || key);
   return { procAlive: !!(h && h.alive && h.alive()), files: history.agentLogTimes(part.file, Array.isArray(ids) ? ids.slice(0, 200) : []) };
 });
-handle('mark-all-read', () => { prefs.unread = {}; savePrefs(); pushSessions(); });
+handle('mark-all-read', () => {
+  const was = { ...(prefs.unread || {}) };
+  prefs.unread = {}; savePrefs(); pushSessions();
+  if (Object.keys(was).length) offerUndo({ op: 'mark-all-read', unread: was }, { kind: 'mark-all-read' }, null); // Undo marks them unread again (Dec 18, 2026)
+});
 handle('more', () => {
   if (view && view.engine === 'dot') { moreDot(view); return; }
   if (!view || !view.file || view.start <= 0 || view.engine === 'antigravity') return;
@@ -681,12 +751,13 @@ async function noteClaudeWrite(w) { // the Claude app is open: look at this chan
   const entry = { file: w.file, dir: w.dir, sessionId: w.sessionId, at: Date.now(), writtenAt, after: { ...(old ? old.after : {}), ...w.after }, before: { ...w.before, ...(old ? old.before : {}) } };
   prefs.originPending = prefs.originPending.filter((p) => p !== old).concat(entry);
 }
+// Returns true when the change was made, false when it was not (nothing to do, or it failed): Undo is offered only for true.
 async function changeChat(op) {
-  const s = sessions.find((x) => x.key === op.key); if (!s) return;
-  const mt = metaOf(op.key);
+  const s = sessions.find((x) => x.key === op.key); if (!s) return false;
+  const mt = metaOf(op.key); let ok = true;
   try {
     if (op.kind === 'rename') {
-      const title = String(op.title || '').trim().slice(0, 120); if (!title) return;
+      const title = String(op.title || '').trim().slice(0, 120); if (!title) return false;
       if (s.engine === 'claude') { history.rename('claude', s.id, s.file, title); await noteClaudeWrite(originals.renameClaudeRecord(s.id, title)); mt.title = null; }
       else if (s.engine === 'codex') { const r = await originals.renameCodex(s.id, title); if (r.error) history.rename('codex', s.id, s.file, title); mt.title = null; }
       else if (s.engine === 'antigravity') { agy.rename(s.id, title); mt.title = null; }
@@ -708,13 +779,15 @@ async function changeChat(op) {
       const w = s.engine === 'claude' ? originals.starClaudeRecord(s.id, !!op.on) : null;
       if (w) { await noteClaudeWrite(w); mt.star = false; } else mt.star = !!op.on;
     }
-  } catch (e) { host.message({ type: 'error', message: 'Could not change it.', detail: e.message }); }
+  } catch (e) { ok = false; host.message({ type: 'error', message: 'Could not change it.', detail: e.message }); }
   cleanMeta(op.key); savePrefs(); history.forgetAppChats();
   refreshSessions(); pushOrg();
   if (op.kind === 'rename' && view?.key === op.key) openChat(op.key);
+  return ok;
 }
 // One place for every sidebar change, from the right-click menu or from drag and drop.
-function organise(op) {
+// organise() wraps organiseNow() to offer Undo (below, Dec 18, 2026); organiseNow() is the change itself.
+function organiseNow(op) {
   const { key } = op;
   if (op.kind === 'rename' || op.kind === 'archive' || op.kind === 'star') return changeChat(op);
   if (op.kind === 'pin') setPin(key, op.on, op.index);
@@ -739,13 +812,68 @@ function organise(op) {
     if (i >= 0 && j >= 0 && j < prefs.folders.length) [prefs.folders[i], prefs.folders[j]] = [prefs.folders[j], prefs.folders[i]];
   } else if (op.kind === 'read-aloud') { prefs.readAloud = !!op.on; if (!op.on) voice.stopSpeaking();
   } else if (op.kind === 'chrome') { prefs.chrome = !!op.on;
+  } else if (op.kind === 'keep-awake') { prefs.keepAwake = !!op.on; syncAwake(); // the settings switch (Dec 18, 2026)
   } else if (op.kind === 'sidechat') { if (op.width) prefs.sideChatWidth = Math.max(320, Math.min(1600, Math.round(op.width))); // the side chat panel (Dec 3, 2026)
   } else if (op.kind === 'side') { if (op.width) prefs.sideWidth = Math.max(200, Math.min(640, Math.round(op.width))); if ('hidden' in op) prefs.sideHidden = !!op.hidden;
   } else if (op.kind === 'theme') { prefs.theme = ['dark', 'light', 'system'].includes(op.theme) ? op.theme : 'dark'; host.setTheme(prefs.theme); }
   savePrefs(); pushOrg();
   if (op.kind === 'rename' && view?.key === key) openChat(key);
 }
+// ---------- Undo (Dec 18, 2026; idea from T3 Code) ----------
+// After archive, unarchive, pin, unpin, star, unstar, a move (to a folder or back to its project), a rename and "mark all
+// read" the window shows a toast for 6 s with Undo. One toast at a time: a new action replaces the old one and its Undo.
+// Undo goes through the same paths the action took (changeChat: the Claude app's records, Codex's own archive and
+// rename, Antigravity) with the old values, then puts the chat's place back (pin position, folder and place in it).
+// Not for "Delete permanently" (it asks first) and not for sending.
+const UNDO_MS = envMs('TM_UNDO_MS', undo.TOAST_MS);
+const undoSlot = undo.createUndo({ ttl: UNDO_MS + 1000 }); // a second more than the toast, so a tap at the last moment still works
+function offerUndo(rec, op, before, folderName) {
+  const id = undoSlot.set(rec);
+  send('undo-toast', { id, text: undo.toastText(op, before, folderName), ms: UNDO_MS });
+}
+// Did the action really change anything? (An archive of an archived chat, a pin of a pinned one: no toast.)
+function didChange(op, before) {
+  switch (op.kind) {
+    case 'archive': return !!op.on !== before.archived;
+    case 'star': return !!op.on !== before.starred;
+    case 'pin': return !!op.on !== before.placement.pin;
+    case 'rename': return String(op.title || '').trim() !== '' && String(op.title).trim().slice(0, 120) !== before.title;
+    case 'move': return JSON.stringify(undo.placementOf(prefs, op.key)) !== JSON.stringify(before.placement);
+    default: return false;
+  }
+}
+async function organise(op) {
+  const s = undo.undoable(op) ? sessions.find((x) => x.key === op.key) : null;
+  if (!s) return organiseNow(op);
+  const before = undo.snapshot(prefs, s, op.key);
+  const r = await organiseNow(op);
+  if (r === false || !didChange(op, before)) return r;
+  const folder = op.kind === 'move' ? prefs.folders.find((f) => f.id === op.to) : null;
+  offerUndo({ op: op.kind, key: op.key, before }, op.kind === 'move' && op.to === 'pinned' ? { kind: 'pin', on: true } : op, before, folder && folder.name);
+  return r;
+}
+async function doUndo(id) {
+  const rec = undoSlot.take(id); if (!rec) return false;
+  if (rec.op === 'mark-all-read') { prefs.unread = { ...(rec.unread || {}) }; savePrefs(); lastPushed = ''; pushSessions(); return true; }
+  const s = sessions.find((x) => x.key === rec.key); if (!s) return false; // the chat is gone (deleted since)
+  const b = rec.before; const key = rec.key; let ok = true;
+  if (rec.op === 'archive') ok = (await changeChat({ kind: 'archive', key, on: b.archived })) !== false;
+  else if (rec.op === 'star') ok = (await changeChat({ kind: 'star', key, on: b.starred })) !== false;
+  else if (rec.op === 'rename') {
+    if (s.engine === 'claude' || s.engine === 'codex' || s.engine === 'antigravity') ok = (await changeChat({ kind: 'rename', key, title: b.title })) !== false; // the chat's own app again
+    else { const mt = metaOf(key); mt.title = b.metaTitle; mt.appTitle = b.appTitle; cleanMeta(key); savePrefs(); refreshSessions(); if (view?.key === key) openChat(key); } // this app's own title (a mixed chat)
+  }
+  if (ok && (rec.op === 'archive' || rec.op === 'pin' || rec.op === 'move')) undo.restorePlacement(prefs, key, b.placement); // an archive had unpinned it and taken it out of its folder
+  savePrefs(); pushOrg();
+  return ok;
+}
+handle('undo', (_e, id) => doUndo(String(id || '')));
 handle('organise', (_e, op) => organise(op || {}));
+// The app's settings (Dec 18, 2026): for now the one switch. A menu, so the desktop and a server's host both draw it.
+handle('settings-menu', () => {
+  if (!canKeepAwake()) return;
+  host.menu([{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => organise({ kind: 'keep-awake', on: prefs.keepAwake === false }) }]);
+});
 handle('chat-menu', (_e, key) => {
   const s = sessions.find((x) => x.key === key); if (!s) return;
   const mt = prefs.meta[key] || {};
@@ -1449,6 +1577,7 @@ function onRunEvent(entry, ev) {
     return;
   }
   if (ev.kind === 'retired') { if (!prefs.hiddenChats) prefs.hiddenChats = {}; prefs.hiddenChats[ev.engine + ':' + ev.id] = Date.now(); savePrefs(); return; } // a refused attempt's empty thread
+  if (ev.kind === 'context') { setContext(entry.key, ev.reset ? null : { tokens: ev.tokens, window: ev.window, model: ev.model, engine: acct.engine }); return; } // the reply's own numbers (Dec 18, 2026)
   if (ev.kind === 'model') { if (entry.turn) { entry.turn.model = ev.model; const m = mixed.get(entry.mixed.id); if (m) mixed.save(m); } return; }
   if (ev.kind === 'usage') { mergeRunUsage(acct.id, ev.usage); return; } // the limits this run reports, folded in live
   if (ev.kind === 'ask') { // Claude Code asks you something (a question, a permission, a plan): show it, ping you if you are elsewhere
@@ -2328,9 +2457,9 @@ function start() { // what the desktop did once Electron was ready, before its w
 function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); } // back at the window: fresh numbers
 // The window is closing: stop the runs politely and save. Only after start(): before it the settings were never
 // read, and saving them would write the defaults over the real ones.
-function closing() { if (!started) return; for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
+function closing() { if (!started) return; awake.release(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; awake.release(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', commands);

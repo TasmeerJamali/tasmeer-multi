@@ -22,6 +22,7 @@
   // window.multi name -> the channel the server answers (the hub's IPC names, and the server's own)
   const CALLS = {
     refreshUsage: 'refresh-usage', commands: 'commands', organise: 'organise', chatMenu: 'chat-menu', folderMenu: 'folder-menu',
+    undo: 'undo', stashAdd: 'stash-add', stashPick: 'stash-pick', stashDrop: 'stash-drop', // undo toast and prompt stash (Dec 18, 2026)
     markAllRead: 'mark-all-read', deleteChat: 'delete-chat', exportChat: 'export-chat', init: 'init', more: 'more',
     setPrefs: 'set-prefs', setCollapsed: 'set-collapsed', pickFolder: 'pick-folder', send: 'send', stop: 'stop', unqueue: 'unqueue',
     searchChats: 'search-chats', agentLiveness: 'agent-liveness', sendNow: 'send-now', queueSendNow: 'queue-send-now', answer: 'answer', restart: 'restart',
@@ -34,6 +35,7 @@
   const EVENTS = {
     onAccounts: 'accounts', onSessions: 'sessions', onView: 'view', onAppend: 'append', onPrepend: 'prepend', onLive: 'live',
     onPrefs: 'chat-prefs', onAsk: 'ask', onSelect: 'select', onCollapsed: 'collapsed', onCommands: 'commands', onUsageDone: 'usage-done',
+    onUndoToast: 'undo-toast', onStash: 'stash', onContext: 'context', // Dec 18, 2026
     onOrg: 'org', onSearchStatus: 'search-status', onQueue: 'queue', onAgentLive: 'agent-live', onUpdate: 'update',
     onSides: 'sides', onSideView: 'side-view', onSideAppend: 'side-append', onSideGone: 'side-gone',
   };
