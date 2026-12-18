@@ -125,7 +125,7 @@ test('the Changes panel through the hub: views, the badge count, "last reply" fr
     const nokey = await hub.handlers.changes(null, 'claude:nobody', 'uncommitted');
     return { files: u.files.map((f) => f.path), count, last: last.files.map((f) => f.path), lastNote: last.note, branch: [branch.ok, branch.files.map((f) => f.path)], one: one.file.add, nokey };`);
   assert.deepEqual(got.files, ['a.txt', 'fresh.txt']); assert.equal(got.count.repo, true); assert.equal(got.count.branch, 'topic');
-  assert.deepEqual(got.last, ['a.txt'], 'only what the last reply edited'); assert.match(got.lastNote, /come later/);
+  assert.deepEqual(got.last, ['a.txt', 'fresh.txt'], 'exact (checkpoints, Dec 18, 2026): everything changed since the copy saved before the message'); assert.match(got.lastNote, /^Exact: compared with the copy/);
   assert.equal(got.branch[0], true); assert.deepEqual(got.branch[1], ['a.txt', 'fresh.txt']);
   assert.equal(got.one, 1); assert.equal(got.nokey.ok, false);
 });

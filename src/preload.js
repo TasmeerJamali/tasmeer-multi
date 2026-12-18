@@ -34,6 +34,10 @@ contextBridge.exposeInMainWorld('multi', {
   stashPick: (key, id, typed, files) => ipcRenderer.invoke('stash-pick', key, id, typed, files),
   stashDrop: (key, id) => ipcRenderer.invoke('stash-drop', key, id),
   onContext: on('context'),
+  // Checkpoints and rewind (Dec 18, 2026)
+  checkpoints: (key) => ipcRenderer.invoke('checkpoints', key), checkpointInfo: (key, n) => ipcRenderer.invoke('checkpoint-info', key, n),
+  rewind: (key, n, what) => ipcRenderer.invoke('rewind', key, n, what), rewindRedo: (key) => ipcRenderer.invoke('rewind-redo', key),
+  checkpointNow: (key) => ipcRenderer.invoke('checkpoint-now', key), checkpointMode: (m) => ipcRenderer.invoke('checkpoint-mode', m), onCheckpoints: on('checkpoints'),
   // The review loop (Dec 18, 2026): the Changes panel, review comments, commit / push / pull request, Watch this PR
   onChangesCount: on('changes-count'), onReview: on('review'), onPrWatch: on('pr-watch'),
   changes: (key, view) => ipcRenderer.invoke('changes', key, view),

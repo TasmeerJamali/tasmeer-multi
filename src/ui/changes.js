@@ -14,7 +14,7 @@
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + 's'}`;
   const VIEWS = [['uncommitted', 'Uncommitted'], ['branch', 'This branch'], ['last', 'Last reply']];
   const HELP = { uncommitted: 'Everything not committed yet: files you changed, files you added (untracked too) and files you removed, against the last commit.',
-    branch: 'Everything this branch changed since it started, committed or not.', last: 'The files the last reply edited, with their changes as they are now.' };
+    branch: 'Everything this branch changed since it started, committed or not.', last: 'What changed in this folder since the copy saved just before your last message. With no copy: the files the last reply edited, as they are now.' };
 
   const S = { key: null, cwd: '', open: false, view: 'uncommitted', data: null, loading: false, token: 0, openFiles: {}, edit: null, pr: null, prFor: null, busy: '', msg: null };
   const counts = {}; const reviews = {}; const watches = {};
@@ -120,7 +120,7 @@
       body.append(msgCard(t, r.message || '')); renderSum(); renderSub(); return;
     }
     renderSub();
-    if (r.note) { const n = el('p', 'ch-note', r.note); body.append(n); }
+    if (r.note) { const n = el('p', 'ch-note' + (r.exact ? ' exact' : ''), r.note); body.append(n); } // r.exact: the copy saved before the last message (checkpoints, Dec 18, 2026)
     if (r.outside && r.outside.length) body.append(el('p', 'ch-note', `${plural(r.outside.length, 'file')} outside this project ${r.outside.length === 1 ? 'was' : 'were'} edited too and ${r.outside.length === 1 ? 'is' : 'are'} not shown.`));
     if (!r.files.length && !r.note) body.append(msgCard('No changes', S.view === 'uncommitted' ? 'Nothing is changed in this folder since the last commit.' : S.view === 'branch' ? 'This branch has not changed anything yet.' : 'The last reply did not change any file.'));
     const open = openSet();
@@ -197,7 +197,7 @@
   const humanSize = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n > 1024 ? Math.round(n / 1024) + ' KB' : n + ' bytes');
   async function loadFile(f, box) {
     const k = repoKey(); const tok = S.token;
-    let r; try { r = await M.changesFile(k, S.view === 'branch' ? 'branch' : 'uncommitted', f.path, f.oldPath); } catch (e) { r = { ok: false, message: String((e && e.message) || e) }; }
+    let r; try { r = await M.changesFile(k, S.view === 'branch' ? 'branch' : S.view === 'last' ? 'last' : 'uncommitted', f.path, f.oldPath); } catch (e) { r = { ok: false, message: String((e && e.message) || e) }; }
     if (tok !== S.token || k !== repoKey()) return;
     if (!r.ok) { box.textContent = ''; box.append(el('p', 'ch-note', r.message || 'Could not load this file.')); return; }
     Object.assign(f, r.file, { lazy: false, cut: r.file.cut || 0 }); if (!r.file.cut) delete f.cut;

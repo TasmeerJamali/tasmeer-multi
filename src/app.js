@@ -762,6 +762,7 @@ function blockNode(b, mixedChat = !!(cur && cur.engine === 'mixed')) { // mixedC
     const via = rel || b.midRun ? '' : b.via; // a message from another chat says so above it, not "sent from headless"
     const told = b.caughtUp ? 'with what the other agent did since' : ''; // a mixed chat: the app passed the other engine's turns along
     if (b.ts || via || b.midRun || told) { const st = el('div', 'stamp', [b.ts ? when(b.ts) : '', b.midRun ? 'sent while it worked' : via ? 'sent from ' + via : '', told].filter(Boolean).join(', ')); if (told) st.title = 'Tasmeer Multi put a short account of the turns this agent did not see in front of your message'; w.append(st); }
+    if (window.cpUI && !b.midRun && arguments.length < 2) window.cpUI.mark(w, b.ts); // (a side chat passes 2 arguments: it has no copies of its own) // "Rewind to here" on a message that has a saved copy (checkpoints, Dec 18, 2026)
     return w;
   }
   const box = el('div', 'msg assistant blk'); box.dataset.fit = '';
@@ -2293,7 +2294,8 @@ $('#phone-more').addEventListener('click', async () => {
   if (!window.tmUI) return;
   const ask = async (f) => { try { return typeof M[f] === 'function' ? await M[f]() : null; } catch { return null; } };
   const [info, devices, gh] = await Promise.all([ask('serverInfo'), ask('devices'), ask('ghStatus')]);
-  window.tmUI.settings({ server: location.host || (info && info.hostname), rttMs: M.rttMs, build: info && info.build, devices: devices || [], gh, theme: org.theme,
+  const checkpoints = window.cpUI ? await window.cpUI.settingsSpec().catch(() => null) : null; // how often a copy of the folder is saved (Dec 18, 2026)
+  window.tmUI.settings({ server: location.host || (info && info.hostname), rttMs: M.rttMs, build: info && info.build, devices: devices || [], gh, theme: org.theme, checkpoints,
     // scheduled messages and unattended runs open their own screens above the sheet; so do messages when you are away (Dec 18, 2026)
     schedules: window.schedUI ? () => window.schedUI.open() : null, unattended: window.schedUI ? () => window.schedUI.openUnattended() : null,
     onReach: () => { if (window.openReach) window.openReach(); } });

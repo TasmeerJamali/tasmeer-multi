@@ -268,9 +268,10 @@ plain argument lists, never a shell.
 
 - **Three views.** *Uncommitted* is the working folder and the index against the last commit, new (untracked) files
   included. *This branch* is everything since the branch started: for a chat with its own worktree, its recorded start
-  commit; for any other chat, the point where it left the project's main branch. *Last reply* lists the files the chat's
-  last reply edited (from its Edit, Write and apply_patch steps) with their changes as they are now. It is not an exact
-  snapshot of that one reply: exact per-reply snapshots come later.
+  commit; for any other chat, the point where it left the project's main branch. *Last reply* is exact when the app saved a
+  copy of the folder just before your last message (see Checkpoints and rewind): it shows what changed in the folder since
+  that copy, and says so ("Exact: compared with the copy saved at 3:41 PM ..."). With no copy (the setting is off, or the
+  folder is not a git repository) it falls back to the files the last reply edited, with their changes as they are now.
 - **Files.** Each file folds open and shut, with + and - lines and line numbers. A very long file is cut, with **Show all**.
   Binary files and renamed files are named as such. With nothing changed, outside a repository, or with git missing, the
   panel says so in words.
@@ -287,6 +288,40 @@ plain argument lists, never a shell.
   test job failed: ... Please fix it."), once per failure or comment (comments already there when you switched it on are
   not sent). It stops by itself after 3 wake-ups in a row that held only comments, or when the pull request is merged or
   closed. The header shows "Watching PR #12" with **Stop**. The watch is kept across restarts.
+
+### Checkpoints and rewind
+
+For a chat whose folder is in a git repository, the app saves a copy of the folder just before each message goes out (from
+you, a schedule or another chat). The copy holds tracked changes **and** new files, as a hidden git commit under
+`refs/tasmeer/checkpoints/<chat>/<n>` (it does not touch your branches, your index or your files), plus a record in
+`checkpoints.json` in the app's data folder: the message's first words, the time, and where in the chat it started. It is
+saved beside the send, never in front of it: if saving fails for any reason the message goes anyway and one quiet line goes
+to `errors.log`.
+
+- **Rewind to here.** On each of your messages that has a copy, a small **Rewind to here** button (always shown on the phone;
+  on the desktop it shows when you point at the message). Three choices: **Files** puts the folder back as it was just
+  before that message (the folder as it is now is saved first, so the rewind can be undone); **Chat** forks the chat from
+  just before that message with the fork machinery (the fork opens, the original stays); **Both** does both. Chat works
+  in Claude chats and in chats Claude and GPT share when GPT did not answer from that message on (a GPT conversation cannot
+  be cut in the middle). The dialog always says what commands did outside the folder (databases, installs, pushes) is not
+  undone, and git history (commits, branches) is not changed.
+- **When it says no.** Files is refused, in words, while this chat is working, while another chat is working in the same
+  folder (a chat in its own worktree has its own folder and is not in the way), and when the folder is not a git
+  repository. Chat is refused for the first message (nothing is before it). A refusal changes nothing.
+- **Undo and redo.** After a files rewind a strip under the header says "Rewound to 3:41 PM." with **Redo**, which puts
+  back the state from before the rewind. Redo only works while the folder is still as the rewind left it (it will not
+  overwrite newer work). Your next message makes the rewind final; the saved copy from before it is kept for 14 days.
+- **How often** (Settings menu, "Checkpoints"; the phone's settings sheet has the same four choices): *Before each
+  message* (the default), *Also before risky commands* (a shell step that deletes, resets, rebases, cleans or force-pushes
+  saves a copy first, at most one every 20 seconds, and only when the folder changed), *Only when I press "Checkpoint
+  now"* (in the chat's menu), or *Off*.
+- **Kept small.** Each chat keeps its newest 50 copies and anything newer than 14 days (never more than 200 per chat); a
+  timer (hourly, and 30 seconds after start) deletes the older refs from git and from the list. A chat that is gone from
+  the list keeps only what is under 14 days. **Delete checkpoints (N)...** in the chat's menu deletes them all for that
+  chat, after asking. A copy git has already cleaned up cannot be rewound to, and the dialog says so.
+- **What is not copied.** Files git ignores (`node_modules`, build folders) are neither saved nor touched. File changes
+  are matched by content, so a rewind makes the folder the same as the copy, not just similar (it checks the result and
+  notes in the usage log if a file could not be put back exactly).
 
 ### Needs you
 
