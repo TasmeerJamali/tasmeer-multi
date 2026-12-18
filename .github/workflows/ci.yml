@@ -68,6 +68,9 @@ jobs:
           test/gh.test.cjs
           test/prwatch.test.cjs
           test/hub-review.test.cjs
+          test/term-core.test.cjs
+          test/term.test.cjs
+          test/hub-term.test.cjs
           test/schedules.test.cjs
           test/unattended.test.cjs
           test/hub-schedules.test.cjs

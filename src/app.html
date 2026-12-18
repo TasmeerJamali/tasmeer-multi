@@ -68,6 +68,7 @@
       <button id="folder" class="ghost-btn folder-btn"><span data-icon="folder" data-size="15"></span><span id="folder-path" class="folder-path"></span></button>
       <button id="reveal" class="icon-btn" title="Show the history file"><span data-icon="file" data-size="15"></span></button>
       <button id="changes-btn" class="chg-btn" type="button" hidden aria-expanded="false"><span data-icon="changes" data-size="15"></span><span id="changes-long" class="chg-long"></span><span id="changes-short" class="chg-short"></span></button><!-- the Changes panel, with how many files changed (Dec 18, 2026) -->
+      <button id="term-btn" class="icon-btn term-btn" type="button" hidden aria-expanded="false" title="Terminal: run commands in this chat's folder" aria-label="Terminal"><span data-icon="terminal" data-size="16"></span><span id="term-dot" class="term-dot" hidden></span></button><!-- the terminal panel; the dot shows a command running (Dec 19, 2026) -->
       <button id="side-chat" class="icon-btn" type="button" hidden title="Side chat: a copy of this chat beside it, deleted after the time you pick" aria-label="Side chat"><span data-icon="sidechat" data-size="16"></span><span id="side-count" class="side-count" hidden></span></button>
       <button id="chat-more" class="icon-btn phone-only" type="button" aria-label="Chat menu"><span data-icon="more" data-size="20"></span></button>
     </header>
@@ -154,6 +155,37 @@
       </div>
     </footer>
     <div id="ch-dlg" class="ch-dlg" hidden></div>
+  </aside>
+  <aside id="term" hidden aria-label="Terminal"><!-- a terminal for this chat: pipes, not a PTY; up to 4 tabs, history, Stop, Copy and Send to chat (Dec 19, 2026) -->
+    <header id="tm-head" data-fit>
+      <button id="tm-close" class="icon-btn" type="button" title="Hide the terminal (a running command keeps running)" aria-label="Hide the terminal"><span class="sc-x" data-icon="close" data-size="15"></span><span class="sc-back" data-icon="chevronLeft" data-size="22"></span></button>
+      <div class="sc-titles"><div class="sc-title">Terminal</div><div id="tm-sub" class="sc-parent"></div></div>
+      <button id="tm-clear" class="ghost-btn tm-clear" type="button" title="Clear this terminal's output (Ctrl+L)">Clear</button>
+    </header>
+    <div id="tm-tabs" class="tm-tabs" role="tablist" aria-label="Terminals of this chat" hidden></div>
+    <p id="tm-note" class="tm-note"></p>
+    <div id="tm-confirm" class="tm-confirm" role="alertdialog" hidden></div>
+    <section id="tm-out" class="tm-out" tabindex="0" aria-label="Terminal output">
+      <p id="tm-top" class="tm-top" hidden></p>
+      <div id="tm-lines" class="tm-lines"></div>
+      <div id="tm-empty" class="tm-emptyline"></div>
+      <button id="tm-jump" class="tm-jump" type="button" hidden>Jump to latest</button>
+    </section>
+    <div id="tm-selbar" class="tm-selbar" hidden></div>
+    <form id="tm-box" data-fit>
+      <p id="tm-msg" class="tm-msg" role="status" hidden></p>
+      <div class="tm-row">
+        <span id="tm-prompt" class="tm-prompt" aria-hidden="true">$</span>
+        <textarea id="tm-in" rows="1" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" aria-label="Command"></textarea>
+        <button id="tm-stop" class="ghost-btn tm-stopbtn" type="button" title="Stop the running command (Ctrl+C)" hidden>Stop</button>
+        <button id="tm-go" class="send" type="submit" aria-label="Run" title="Run (Enter)" disabled><span data-icon="send" data-size="16"></span></button>
+      </div>
+      <div id="tm-tools" class="tm-tools">
+        <button id="tm-selmode" class="ghost-btn tm-tool" type="button" aria-pressed="false" title="Pick lines of the output to copy or send to the chat">Select lines</button>
+        <button id="tm-copy" class="ghost-btn tm-tool" type="button" title="Copy the picked lines">Copy</button>
+        <button id="tm-send" class="ghost-btn tm-tool" type="button" title="Put the picked lines in your message as a code block, so Claude can see them">Send to chat</button>
+      </div>
+    </form>
   </aside>
   <aside id="sidechat" hidden aria-label="Side chat">
     <header id="sc-head" data-fit>
@@ -304,6 +336,7 @@
 <script src="net/ui.js"></script>
 <script src="group.js"></script>
 <script src="ui/changes.js"></script>
+<script src="ui/term-core.js"></script><script src="ui/terminal.js"></script><!-- the terminal (Dec 19, 2026) -->
 <script src="ui/checkpoints.js"></script><!-- Rewind to here, the redo strip (Dec 18, 2026) -->
 <script src="app.js"></script>
 <script src="schedui.js"></script><!-- schedules, unattended runs, continue at reset (Dec 18, 2026) -->

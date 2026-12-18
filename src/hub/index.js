@@ -34,6 +34,7 @@ const { createAwake } = require('../awake'); // keep the PC awake while chats wo
 const { killTreeSync } = require('../kill-tree');
 const { createSearch, redact: redactSecrets } = require('../search'); // search in the full text of every chat (Dec 18, 2026)
 const { createWtChats } = require('../wtchat'); // a worktree for each chat (Dec 18, 2026)
+const { createTermHub } = require('../termhub'); // a terminal for each chat, pipes not a PTY (Dec 19, 2026)
 const { createReviewHub } = require('../reviewhub'); // the Changes panel, review comments, commit / push / PR, Watch this PR (Dec 18, 2026)
 const { createCheckpointHub } = require('../checkpointhub'); // a copy of the folder before each message, rewind to here, undo (Dec 18, 2026)
 const { createSchedHub } = require('../schedhub'); // scheduled messages, unattended-run safety, continue at reset (Dec 18, 2026)
@@ -511,7 +512,7 @@ function refreshContext(key, force) { // at most every 1.5 s per chat (a run wri
 
 // ---------- open / follow a chat ----------
 // openChat() also sends the chat's stash list and its context reading (Dec 18, 2026); openChatBase() is the opening itself.
-function openChat(key) { openChatBase(key); pushStash(key); refreshContext(key, true); if (reviewHub) reviewHub.onOpen(key); } // reviewHub: the Changes panel's comments, watch and badge (Dec 18, 2026)
+function openChat(key) { openChatBase(key); pushStash(key); refreshContext(key, true); if (reviewHub) reviewHub.onOpen(key); if (termHub) termHub.onOpen(key); } // reviewHub: the Changes panel's comments, watch and badge (Dec 18, 2026)
 function openChatBase(key) {
   if (isMixed(key)) {
     const s = sessions.find((x) => x.key === key); const m = mixedOf(key); if (!s || !m) return;
@@ -921,8 +922,9 @@ const act = {
   schedules: () => send('ask', { kind: 'schedules' }),
   unattended: () => send('ask', { kind: 'unattended' }),
   reach: () => send('ask', { kind: 'reach' }),
+  terminal: (key) => send('term-show', { key }), // only OPENS the panel; a terminal is started by the window's own term-open call (Dec 19, 2026)
 };
-const ACT_NEEDS_CHAT = new Set(['open', 'side', 'fork', 'pin', 'star', 'schedule', 'rename', 'archive', 'export']);
+const ACT_NEEDS_CHAT = new Set(['terminal', 'open', 'side', 'fork', 'pin', 'star', 'schedule', 'rename', 'archive', 'export']);
 handle('act', (_e, id, key, arg) => {
   id = String(id || ''); key = key == null ? '' : String(key);
   if (!Object.prototype.hasOwnProperty.call(act, id)) return { error: 'No such action.' };
@@ -966,6 +968,7 @@ handle('chat-menu', (_e, key) => {
     { label: 'Open', click: () => act.open(key) },
     ...(canSide(s) ? [{ label: 'Side chat', submenu: keepItems((min) => act.side(key, min)) }] : []), // how long to keep it
     ...(canSide(s) ? [{ label: 'Fork', click: () => act.fork(key) }] : []), // a copy in the list, carried on separately (Dec 10, 2026)
+    ...(s.cwd && termHub && termHub.available() ? [{ label: 'Terminal', click: () => act.terminal(key) }] : []), // opens the panel; the phone has no header room for a button (Dec 19, 2026)
     { type: 'separator' },
     { label: mt.pin ? 'Unpin' : 'Pin to top', click: () => act.pin(key) },
     { label: starred ? 'Remove star' : 'Star', click: () => act.star(key) },
@@ -2660,9 +2663,9 @@ function start() { // what the desktop did once Electron was ready, before its w
 function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); } // back at the window: fresh numbers
 // The window is closing: stop the runs politely and save. Only after start(): before it the settings were never
 // read, and saving them would write the defaults over the real ones.
-function closing() { if (!started) return; awake.release(); stopOneOffs(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
+function closing() { if (!started) return; awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; awake.release(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', commands);
@@ -2711,6 +2714,11 @@ function startReviewHub() {
   handlers['send-now'] = reviewHub.wrapSend(handlers['send-now']);
 }
 startReviewHub();
+// ---------- the terminal (Dec 19, 2026): src/termhub.js. Started only by the window's own calls; never by a chat's tool or a schedule ----------
+let termHub = null;
+termHub = createTermHub({ handle, send, sessions: () => sessions, where: () => hubOpts.where, dataDir: () => root(), envFor: (cwd) => wt.envFor(cwd),
+  pref: (k) => prefs[k], setPref: (k, v) => { prefs[k] = v; savePrefs(); } });
+{ const del = handlers['delete-chat']; handlers['delete-chat'] = async (...a) => { const r = await del(...a); const k = String(a[1] || ''); if (k && !sessions.some((x) => x.key === k)) termHub.closeChat(k); return r; }; } // a deleted chat's terminals end with it
 // ---------- checkpoints and rewind (Dec 18, 2026; src/checkpointhub.js, src/checkpoints.js) ----------
 let cph = null;
 cph = createCheckpointHub({ root, prefs: () => prefs, save: savePrefs, send, handle, every, atStart: (fn) => atStart.push(fn), sessions: () => sessions, runs: () => runs, forkChat, host: () => host,

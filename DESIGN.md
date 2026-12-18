@@ -650,6 +650,28 @@ Self-tests: `undo-test`, `stash-test`, `context-test` in the gallery (and the `p
 
 Self-tests in the gallery: `pal-test`, `pal-rebound`, `big-prepend`, `big-stream`, `big-resize` (and the `phone-pal-*` shots at 360, 390 and 412 px).
 
+## The terminal (Dec 19, 2026)
+
+A pipe-based terminal for each chat (no PTY, so no full-screen programs; the panel says so in its top line).
+
+- **Place.** The Changes panel's column (5): `clamp(420px, 44vw, 720px)` wide, one panel at a time (opening it closes Changes and the side
+  chat, and the other way round). On the phone, a screen of its own (`data-screen="terminal"`, the same slide as Changes). The header
+  button is a 28 px icon button with a 7 px green dot while a command runs; hiding the panel does not stop anything.
+- **Output.** The code-block surface (`--code-bg`) with a 1 px line and a 10 px radius, 12px/1.5 Cascadia Mono, lines wrapped (never a
+  sideways scroll). Colours come from 16 tokens per theme (`--tc0` to `--tc15`, checked for contrast on `--code-bg`); 256 and true colours
+  are drawn as they come. A tool's own colours are the only colour: the echoed command is bold with a teal `$`, a failed exit is red, a stop is
+  amber, a clean exit is dim. At the bottom you stay at the bottom; scrolled up, a "Jump to latest" button waits.
+- **Tabs.** At most 4 (`.tm-tab`, 28 px high, 12.5px, a close x on each, a green dot and "running" while a command runs). Closing a
+  running one asks inline ("Stop it and close" or "Keep it running"), never a pop-up.
+- **Input.** A rounded box like the side chat's: a green `$` (amber `>` while a command runs and the line goes to it), a monospace
+  textarea (Enter runs, Shift+Enter adds a line, Up and Down walk the history), Stop in red text, Run as the round send button, and a row
+  of three small buttons: Select lines, Copy, Send to chat.
+- **Phone.** Every target is 44 px; the input is 16 px so the phone does not zoom; Stop is a button because there is no Ctrl+C.
+- **Cap.** 5,000 lines in the hub and the window; a line over 8,000 characters is split.
+
+Self-tests in the gallery: `term-test` and the `term-*` states (each checks itself and logs `TERM-CHECK FAILED: ...`), and `phone-term-*`
+at 360, 390 and 412 px.
+
 ## Open
 
 - Account hues inside each engine family are tuned by eye.

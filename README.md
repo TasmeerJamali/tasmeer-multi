@@ -292,6 +292,41 @@ plain argument lists, never a shell.
   not sent). It stops by itself after 3 wake-ups in a row that held only comments, or when the pull request is merged or
   closed. The header shows "Watching PR #12" with **Stop**. The watch is kept across restarts.
 
+### A terminal for each chat
+
+A **Terminal** button (a small window with a prompt) sits in the chat's header. It opens a panel beside the chat (a screen
+of its own on the phone) where you run commands in the chat's folder: its worktree when it has one. The header button shows
+a green dot while a command is running, even with the panel closed.
+
+**What works, and what does not.** There is no real terminal behind it (no PTY): each command is run by your shell with its
+output, errors and input on pipes. Ordinary commands, builds, tests, installs and dev servers work. **Programs that draw on
+the whole screen or read single keys do not work: vim, nano, top, htop, less, man, tmux, an ssh or sudo password prompt,
+anything that asks you to press arrow keys in a menu.** They see no terminal and either refuse to start or print garbage.
+For those, use your own terminal window. The panel says this in one line at the top.
+
+- **Your shell.** PowerShell on Windows (a menu in the panel switches new terminals to Command Prompt), bash on Linux. Each
+  command is a fresh shell in the terminal's folder. A `cd` is remembered for the next command; variables you set
+  (`$env:X = ...`, `export X=...`) are not. Colours work (the tools are told to use them), and a chat's `TM_PORT_BASE` is set
+  when it has a worktree.
+- **Running commands.** Type in the line at the bottom and press Enter. Up and Down walk the history of that chat (kept
+  while the app runs, 200 commands). The output streams in with colours and bold; a progress bar that rewrites its line
+  with `\r` ends as one line; errors and normal output come in the order they were written, as far as pipes allow. The last
+  5,000 lines are kept, with a note when older lines were dropped. **Ctrl+C** (or the **Stop** button, which the phone
+  needs) ends the running command and everything it started. While a command runs, the line sends your text to it, for a
+  "y/n?" question; Ctrl+D ends its input. **Ctrl+L** clears the output.
+- **Several terminals.** Up to 4 per chat, as tabs. A tab says "running" while its command runs. A long-running process, such
+  as a dev server, keeps running while you use the chat and when you hide the panel. Closing a tab with a command running
+  asks first ("Stop it and close" or "Keep it running"). Terminals live only while the app runs: they are gone after a
+  restart, and a deleted chat takes its terminals with it.
+- **Copy and Send to chat.** **Select lines** lets you tap or click lines (Shift+click for a range; *Last command*, *All*).
+  **Copy** puts them on the clipboard as plain text. **Send to chat** puts them in your message box as a fenced code block
+  ("Output of `npm test`:" and the lines), after what you already typed, so Claude can see the error.
+- **Safety.** A terminal runs with your rights: anything you could type in your own terminal. It is for your own hands only:
+  it is started only by the panel's own buttons, never by a chat's tool, a schedule, a recipe or the palette (the palette
+  only opens the panel). Commands and output are kept in memory in the panel and nowhere else: no log, no settings file.
+  On the phone's server it is **off by default**: run `tasmeer-multi-server terminal on` on the server to allow it (and
+  `terminal off` to stop it; the app reads the setting on every call). Until then the phone's panel says how to turn it on.
+
 ### Checkpoints and rewind
 
 For a chat whose folder is in a git repository, the app saves a copy of the folder just before each message goes out (from
@@ -583,6 +618,7 @@ internet, and each phone is paired with a one-time code.
 A Dot shows there too when a Codex account on the server is signed in with ChatGPT (not tried on a server yet).
 
 - [Run your own server](docs/server.md): install, Tailscale, pairing, accounts, folders, updates, backups.
+- A terminal for each chat works on the phone too, but only when you turn it on at the server (`tasmeer-multi-server terminal on`): see "A terminal for each chat".
 - [A free server on Oracle Cloud](docs/oracle-free-tier.md).
 
 ## Requirements

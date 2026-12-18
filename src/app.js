@@ -1496,6 +1496,7 @@ if (window.TMPalette) window.TMPalette.init({
   sessions: () => sessions, isSide: (k) => /^side:/.test(String(k)), canKeepAwake: () => !!M.settingsMenu && !isPhone(),
   keeps: () => [{ min: 30, label: '30 minutes' }, { min: 120, label: '2 hours' }, { min: 1440, label: '1 day' }, { min: 10080, label: '1 week' }], // as the menu's (src/sidechat.js KEEP)
   changesAvailable: () => { const b = $('#changes-btn'); return !!b && !b.hidden; },
+  terminalAvailable: () => { const b = $('#term-btn'); return !!b && !b.hidden; }, // the terminal's header button (Dec 19, 2026)
   where: (s) => { const p = String(s.cwd || '').split(/[\\/]/).filter(Boolean); return p.length ? p[p.length - 1] : ''; },
   folders: () => org.folders.map((f) => ({ id: f.id, name: f.name, count: f.order.length })),
   focusSearch: () => { if (isPhone()) showScreen('list'); $('#search').focus(); $('#search').select(); },
@@ -2328,7 +2329,7 @@ function showScreen(name) {
   if (!isPhone()) return;
   const d = document.documentElement.dataset;
   if (d.screen === name) return;
-  if (name === 'chat' || name === 'sidechat' || name === 'changes') history.pushState({ tmScreen: name }, ''); // back returns from it (the Changes panel is a screen too, Dec 18, 2026)
+  if (name === 'chat' || name === 'sidechat' || name === 'changes' || name === 'terminal') history.pushState({ tmScreen: name }, ''); // back returns from it (the Changes panel is a screen too, Dec 18, 2026)
   d.screen = name;
 }
 window.addEventListener('tm-show-chat', () => showScreen('chat')); // a notification's Open on the phone
@@ -2487,6 +2488,7 @@ function renderSideLive(stick) {
 }
 function showSidePanel({ again = false } = {}) {
   if (window.TMChanges && window.TMChanges.isOpen()) window.TMChanges.close(); // the Changes panel has the same place (Dec 18, 2026)
+  if (window.TMTerm && window.TMTerm.isOpen()) window.TMTerm.close(); // so does the terminal (Dec 19, 2026)
   $('#sidechat').hidden = false; $('#sc-resizer').hidden = false; $('#shell').classList.add('sc-on');
   // the phone shows it as its own screen; one sent again (the phone came back online) does not pull it off its list
   if (isPhone() && !(again && document.documentElement.dataset.screen === 'list')) showScreen('sidechat');

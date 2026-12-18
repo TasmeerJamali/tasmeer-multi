@@ -28,6 +28,7 @@
   const CALLS = {
     refreshUsage: 'refresh-usage', commands: 'commands', organise: 'organise', chatMenu: 'chat-menu', folderMenu: 'folder-menu',
     changes: 'changes', changesFile: 'changes-file', changesRefresh: 'changes-refresh', changesCommit: 'changes-commit', changesPush: 'changes-push', changesPrCreate: 'changes-pr-create', changesPr: 'changes-pr', changesDraft: 'changes-draft', // the review loop (Dec 18, 2026)
+    termOpen: 'term-open', termNew: 'term-new', termBuffer: 'term-buffer', termRun: 'term-run', termInput: 'term-input', termEof: 'term-eof', termStop: 'term-stop', termClose: 'term-close', termClear: 'term-clear', termShell: 'term-shell', // the terminal (Dec 19, 2026)
     reviewAdd: 'review-add', reviewRemove: 'review-remove', reviewClear: 'review-clear', prWatch: 'pr-watch', prWatchDismiss: 'pr-watch-dismiss',
     schedules: 'schedules', scheduleSave: 'schedule-save', schedulePause: 'schedule-pause', scheduleDelete: 'schedule-delete', // scheduled messages (Dec 18, 2026)
     unattended: 'unattended', unattendedSet: 'unattended-set', continueAtReset: 'continue-at-reset',
@@ -49,6 +50,7 @@
   const EVENTS = {
     onAccounts: 'accounts', onSessions: 'sessions', onView: 'view', onAppend: 'append', onPrepend: 'prepend', onLive: 'live',
     onPrefs: 'chat-prefs', onAsk: 'ask', onSelect: 'select', onCollapsed: 'collapsed', onCommands: 'commands', onUsageDone: 'usage-done',
+    onTerm: 'term', onTermStatus: 'term-status', onTermShow: 'term-show', // the terminal (Dec 19, 2026)
     onChangesCount: 'changes-count', onReview: 'review', onPrWatch: 'pr-watch', // the review loop (Dec 18, 2026)
     onUndoToast: 'undo-toast', onStash: 'stash', onContext: 'context', onSchedules: 'schedules', onReach: 'reach', onCheckpoints: 'checkpoints', // Dec 18, 2026
     onRemember: 'remember', onLearnOffer: 'learn-offer', // notes waiting for Keep, the quiet skill offer (Dec 18, 2026)

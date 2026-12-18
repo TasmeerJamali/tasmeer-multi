@@ -40,6 +40,11 @@ contextBridge.exposeInMainWorld('multi', {
   checkpoints: (key) => ipcRenderer.invoke('checkpoints', key), checkpointInfo: (key, n) => ipcRenderer.invoke('checkpoint-info', key, n),
   rewind: (key, n, what) => ipcRenderer.invoke('rewind', key, n, what), rewindRedo: (key) => ipcRenderer.invoke('rewind-redo', key),
   checkpointNow: (key) => ipcRenderer.invoke('checkpoint-now', key), checkpointMode: (m) => ipcRenderer.invoke('checkpoint-mode', m), onCheckpoints: on('checkpoints'),
+  // The terminal (Dec 19, 2026): up to 4 per chat, pipes not a PTY (src/termhub.js)
+  onTerm: on('term'), onTermStatus: on('term-status'), onTermShow: on('term-show'),
+  termOpen: (key, o) => ipcRenderer.invoke('term-open', key, o), termNew: (key) => ipcRenderer.invoke('term-new', key), termBuffer: (key, id) => ipcRenderer.invoke('term-buffer', key, id),
+  termRun: (key, id, cmd) => ipcRenderer.invoke('term-run', key, id, cmd), termInput: (key, id, text) => ipcRenderer.invoke('term-input', key, id, text), termEof: (key, id) => ipcRenderer.invoke('term-eof', key, id),
+  termStop: (key, id) => ipcRenderer.invoke('term-stop', key, id), termClose: (key, id, o) => ipcRenderer.invoke('term-close', key, id, o), termClear: (key, id) => ipcRenderer.invoke('term-clear', key, id), termShell: (name) => ipcRenderer.invoke('term-shell', name),
   // The review loop (Dec 18, 2026): the Changes panel, review comments, commit / push / pull request, Watch this PR
   onChangesCount: on('changes-count'), onReview: on('review'), onPrWatch: on('pr-watch'),
   changes: (key, view) => ipcRenderer.invoke('changes', key, view),
