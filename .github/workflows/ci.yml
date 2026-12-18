@@ -64,6 +64,10 @@ jobs:
           test/hub-quickwins.test.cjs
           test/search.test.cjs
           test/hub-search.test.cjs
+          test/changes.test.cjs
+          test/gh.test.cjs
+          test/prwatch.test.cjs
+          test/hub-review.test.cjs
           test/schedules.test.cjs
           test/unattended.test.cjs
           test/hub-schedules.test.cjs

@@ -176,6 +176,8 @@ function onUser(text) {
     return;
   }
   if (text.includes('[STEP]')) return step(text);
+  // TM_FAKE_ANSWER (Dec 18, 2026, "Write it for me"): every plain message is answered with exactly this text (\n for a new line)
+  if (process.env.TM_FAKE_ANSWER) { say(process.env.TM_FAKE_ANSWER.replace(/\\n/g, '\n')); result('ANSWER'); return; }
   say('ANSWER ' + text.replace(/\[[A-Z]+\]/g, '').trim()); result('ANSWER');
 }
 // [STEP]: a Bash step of TM_FAKE_STEP_MS (default 400). Messages that come in meanwhile wait in a queue, as in

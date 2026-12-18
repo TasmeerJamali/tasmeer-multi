@@ -67,9 +67,11 @@
       <span id="ctx" class="ctx" hidden><span id="ctx-text" class="ctx-text"></span><button id="ctx-compact" class="ctx-compact" type="button" hidden>Compact</button></span><!-- how full the chat's context is (Dec 18, 2026) -->
       <button id="folder" class="ghost-btn folder-btn"><span data-icon="folder" data-size="15"></span><span id="folder-path" class="folder-path"></span></button>
       <button id="reveal" class="icon-btn" title="Show the history file"><span data-icon="file" data-size="15"></span></button>
+      <button id="changes-btn" class="chg-btn" type="button" hidden aria-expanded="false"><span data-icon="changes" data-size="15"></span><span id="changes-long" class="chg-long"></span><span id="changes-short" class="chg-short"></span></button><!-- the Changes panel, with how many files changed (Dec 18, 2026) -->
       <button id="side-chat" class="icon-btn" type="button" hidden title="Side chat: a copy of this chat beside it, deleted after the time you pick" aria-label="Side chat"><span data-icon="sidechat" data-size="16"></span><span id="side-count" class="side-count" hidden></span></button>
       <button id="chat-more" class="icon-btn phone-only" type="button" aria-label="Chat menu"><span data-icon="more" data-size="20"></span></button>
     </header>
+    <div id="prw" class="prw" hidden data-fit><span id="prw-text" class="prw-text"></span><button id="prw-act" class="prw-act" type="button">Stop</button></div><!-- Watch this PR: "Watching PR #12" with Stop (Dec 18, 2026) -->
 
     <section id="welcome" hidden data-fit>
       <h1>New chat</h1>
@@ -86,6 +88,8 @@
         <div id="wt-row" class="wt-row" hidden><button type="button" id="wt-switch" class="switch" role="switch" aria-checked="false" aria-labelledby="wt-label"></button><span id="wt-label" class="wt-label">Own worktree</span><span id="wt-hint" class="wt-hint"></span></div>
         <div id="voice-hint" class="notice voice" hidden><span data-icon="mic" data-size="14"></span><span>Listening with Windows voice typing. Talk and it types here. Click anywhere or press Esc to stop, then Enter to send.</span></div>
         <div id="attach" class="attach" hidden></div>
+        <div id="reviewbar" class="reviewbar" hidden><button type="button" id="review-chip" class="review-chip" aria-haspopup="true" aria-expanded="false"></button></div><!-- review comments from the Changes panel: one chip (Dec 18, 2026) -->
+        <div id="reviewlist" class="pop stashed reviewlist" hidden data-fit></div>
         <div id="stashbar" class="stashbar" hidden><!-- prompt stash (Dec 18, 2026): park the box, bring it back -->
           <button type="button" id="stash-btn" class="stash-btn" title="Park what is in the box and its files, to bring back later (Ctrl+Shift+S)" hidden>Stash</button>
           <button type="button" id="stashed-btn" class="stash-btn" aria-haspopup="true" aria-expanded="false" title="Bring a parked message back" hidden>Stashed (0)</button>
@@ -124,6 +128,31 @@
     </div>
   </main>
   <div id="sc-resizer" hidden title="Drag to resize the side chat. Double-click to reset."></div>
+  <aside id="changes" hidden aria-label="Changes"><!-- what this chat changed: three views, a comment on any line, commit, push, pull request (Dec 18, 2026) -->
+    <header id="ch-head" data-fit>
+      <button id="ch-close" class="icon-btn" type="button" title="Close the Changes panel" aria-label="Close the Changes panel"><span class="sc-x" data-icon="close" data-size="15"></span><span class="sc-back" data-icon="chevronLeft" data-size="22"></span></button>
+      <div class="sc-titles"><div class="sc-title">Changes</div><div id="ch-sub" class="sc-parent"></div></div>
+      <button id="ch-refresh" class="icon-btn" type="button" title="Read the changes again" aria-label="Read the changes again"><span data-icon="refresh" data-size="15"></span></button>
+    </header>
+    <div id="ch-views" class="ch-views" role="tablist" aria-label="What to compare">
+      <button id="ch-view-uncommitted" type="button" role="tab" class="on">Uncommitted</button>
+      <button id="ch-view-branch" type="button" role="tab">This branch</button>
+      <button id="ch-view-last" type="button" role="tab">Last reply</button>
+    </div>
+    <p id="ch-help" class="ch-help"></p>
+    <div id="ch-sum" class="ch-sum" hidden></div>
+    <section id="ch-body" class="ch-body" aria-live="polite"></section>
+    <footer id="ch-foot" data-fit>
+      <div id="ch-pr" class="ch-pr" hidden></div>
+      <p id="ch-msg" class="ch-msg" role="status" hidden></p>
+      <div class="ch-actions">
+        <button id="ch-commit" class="ghost-btn ch-act" type="button">Commit...</button>
+        <button id="ch-push" class="ghost-btn ch-act" type="button">Push</button>
+        <button id="ch-open" class="ghost-btn ch-act" type="button">Open PR...</button>
+      </div>
+    </footer>
+    <div id="ch-dlg" class="ch-dlg" hidden></div>
+  </aside>
   <aside id="sidechat" hidden aria-label="Side chat">
     <header id="sc-head" data-fit>
       <button id="sc-close" class="icon-btn" type="button" title="Close the side chat (it stays until its time is up)" aria-label="Close the side chat"><span class="sc-x" data-icon="close" data-size="15"></span><span class="sc-back" data-icon="chevronLeft" data-size="22"></span></button>
@@ -231,6 +260,7 @@
 <script src="demo/mock.js"></script>
 <script src="net/ui.js"></script>
 <script src="group.js"></script>
+<script src="ui/changes.js"></script>
 <script src="app.js"></script>
 <script src="schedui.js"></script><!-- schedules, unattended runs, continue at reset (Dec 18, 2026) -->
 </body>

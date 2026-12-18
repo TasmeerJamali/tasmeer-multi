@@ -1,8 +1,8 @@
 # Tasmeer Multi
 
-One desktop window over the Claude Code, Codex and Gemini (Antigravity) chats already on your PC.
-Any of your accounts can answer any chat: when one account runs out of usage, pick another and the
-same chat carries on.
+One desktop window over the Claude Code, Codex and Gemini (Antigravity) chats already on your PC, and your
+Dots in ChatGPT. Any of your accounts can answer any chat: when one account runs out of usage, pick another
+and the same chat carries on.
 
 ![A chat at work: its steps, what it is doing right now, and messages waiting](docs/screenshot.png)
 
@@ -13,15 +13,16 @@ same chat carries on.
 ### All your agent chats in one list
 
 It reads the history that Claude Code (`~/.claude/projects`), Codex (`~/.codex/sessions`) and
-Antigravity already keep, so chats started in a terminal, an IDE or the vendors' own apps show up too.
-The app keeps no chats of its own (only a search index of their words, see below). The list is in your order: drag a chat above or below another, pin
+Antigravity already keep, so chats started in a terminal, an IDE or the vendors' own apps show up too. Your
+Dots (OpenAI's agent in ChatGPT) are read from ChatGPT itself (see [Dot](#dot-chatgpt)). The app keeps no chats
+of its own (only a search index of their words, see below). The list is in your order: drag a chat above or below another, pin
 it, or put it in a folder; activity never reshuffles it.
 
 A rename, an archive, a star or a delete made here is made where the chat lives, so every app shows the
 same: the Claude desktop app's own record of a chat (its name, archive and star) and Claude Code's transcript,
 Codex's own rename, archive and delete, and Antigravity's own notes. The Archive view lists the chats any of
 them archived. Only what no app keeps stays in this list: the archive or star of a chat only Claude Code has,
-and a star on a Codex or Gemini chat. While the Claude desktop app is open it may write its old copy of a chat
+a star on a Codex or Gemini chat, and a Dot's rename, archive and star (they are not written back to ChatGPT). While the Claude desktop app is open it may write its old copy of a chat
 back over a change; the app writes the change again until the Claude app has been closed with it in place.
 
 ### Any account answers any chat, Claude or GPT
@@ -167,7 +168,7 @@ this version). A message is read up to 4,000 characters.
 ### Chats can talk to each other
 
 A Claude chat can list your chats, read one, send one a message (that chat's own account answers it
-there) or start a new chat for a side task, and get the reply back. This mirrors what the Claude desktop
+there, or the Dot itself in a Dot's chat) or start a new chat for a side task, and get the reply back. This mirrors what the Claude desktop
 app gives its sessions.
 
 ![A chat handing work to another chat, starting a new one, and getting the reply back](docs/chats-talk.png)
@@ -188,6 +189,8 @@ that side chat until you send them. A file dropped on the side panel goes to the
 ![A side chat beside its chat on the desktop, answering in Ask mode while the chat stays as it was](docs/side-chat.png)
 
 <img src="docs/side-chat-files.png" width="420" alt="A side chat's box with a pasted screenshot and a PDF ready to send, and its own paperclip">
+
+<img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
 
 ### Fork a chat
 
@@ -260,6 +263,34 @@ chat's history to its folder.
   cannot remove. Uncommitted changes in the project itself are not copied into a new worktree (it starts from the last
   commit), and the chat says so.
 
+### Review the changes, commit and open a pull request
+
+For a chat whose folder is in a git repository, a **Changes** button (it says "3 files changed" when there are some) sits in
+the chat's header. It opens a panel beside the chat (a screen of its own on the phone). All git work runs through `git` with
+plain argument lists, never a shell.
+
+- **Three views.** *Uncommitted* is the working folder and the index against the last commit, new (untracked) files
+  included. *This branch* is everything since the branch started: for a chat with its own worktree, its recorded start
+  commit; for any other chat, the point where it left the project's main branch. *Last reply* lists the files the chat's
+  last reply edited (from its Edit, Write and apply_patch steps) with their changes as they are now. It is not an exact
+  snapshot of that one reply: exact per-reply snapshots come later.
+- **Files.** Each file folds open and shut, with + and - lines and line numbers. A very long file is cut, with **Show all**.
+  Binary files and renamed files are named as such. With nothing changed, outside a repository, or with git missing, the
+  panel says so in words.
+- **Review comments.** Click a line to write a comment on it. The comments collect in one chip above the message box ("3
+  review comments"; click it to see or remove them). On your next message they go in first, as a list (file and line, the
+  line's text, your comment), then what you typed. They stay when you close the panel, and they are kept for each chat.
+- **Commit... , Push, Open PR.** *Commit...* asks for a message (the **Write it for me** button has a quick one-off helper
+  on the chat's own account write it from the diff) and commits all files or just the ticked ones. *Push* runs
+  `git push -u origin <branch>`. *Open PR* uses your own GitHub CLI (`gh pr create`) and shows the link. The app never
+  merges. Committing or pushing on `main` or `master` asks an extra question first. If `gh` is missing or not signed in,
+  it says so and what to run (`gh auth login`).
+- **Watch this PR.** For a chat with an open pull request, the **Watch this PR** switch makes the app read `gh pr checks`
+  and the new review comments every 2 minutes. A new failed check or new comment sends the chat one message ("PR #12: the
+  test job failed: ... Please fix it."), once per failure or comment (comments already there when you switched it on are
+  not sent). It stops by itself after 3 wake-ups in a row that held only comments, or when the pull request is merged or
+  closed. The header shows "Watching PR #12" with **Stop**. The watch is kept across restarts.
+
 ### Needs you
 
 A section at the top of the chat list, with counts, shows the chats waiting for you: a question, a permission or a plan
@@ -327,8 +358,6 @@ to it like any chat. Its messages live in ChatGPT, so there is no history file a
 
 ![A Dot's chat: its check-ins and answers, each with its own time, a message just sent, and "Waiting for TAS"](docs/dot.png)
 
-<img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
-
 ### Your own browsers, in any chat
 
 The Browsers panel lists every Chrome, Edge and Brave profile on your PC. Plug one in once (Connect, then
@@ -379,6 +408,8 @@ internet, and each phone is paired with a one-time code.
 
 <img src="docs/phone-list.png" width="260" alt="The phone app: the chat list"> <img src="docs/phone-chat.png" width="260" alt="The phone app: a chat with its message box">
 
+A Dot shows there too when a Codex account on the server is signed in with ChatGPT (not tried on a server yet).
+
 - [Run your own server](docs/server.md): install, Tailscale, pairing, accounts, folders, updates, backups.
 - [A free server on Oracle Cloud](docs/oracle-free-tier.md).
 
@@ -392,6 +423,7 @@ internet, and each phone is paired with a one-time code.
   it is not running, the app starts Antigravity's local service on its own, hidden (no Antigravity window),
   and stops it after 10 minutes with nothing at work. Gemini usage shows while that service or Antigravity runs.
   The Gemini model picker is Antigravity's own list, with its names; a Gemini chat keeps the model it started with.
+- Dot chats need a Codex account signed in with ChatGPT (not an API key), on a ChatGPT plan that has Dot.
 
 ## Install and run
 
@@ -429,12 +461,22 @@ there (your browser handles the password, the app never sees it).
   after another unless the tool changes nothing, so the app starts a call's tasks together itself, as
   one-off `codex exec --ephemeral` or `claude -p --no-session-persistence` runs, and answers with every
   result.
-- **Usage:** Claude Code's `/usage`, the limits Claude Code reports during runs, Codex's own session
-  files, and Antigravity's local quota service.
+- **Usage:** Claude Code's `/usage`, the limits Claude Code reports during runs, Codex's own app server
+  (`account/rateLimits/read`, once a minute), and Antigravity's local quota service.
+- **Limit resets:** Claude's are read from Anthropic's usage service with the account's own sign-in and used
+  there (as Claude Code's `/limit-reset` does); Codex's come from the same app-server answer and are used
+  through it (`account/rateLimitResetCredit/consume`). Nothing is used without your second click.
 - **Auto-switch:** `src/autoswitch.js` decides from those same numbers, so it is as fresh as the account
   list (checked every few minutes, after each reply and live during runs). The 5-hour and the weekly
   limit count; a one-model weekly limit (such as Fable's) does not. A window whose reset time has passed
   counts as full again. Each move is written to `usage.log`.
+- **Fork:** a Claude chat's history file is copied beside it under a new id (each line's chat id changed, the
+  fork's name first and last), so Claude Code resumes the copy like any chat; Codex forks a GPT chat itself.
+- **Dot:** `src/dots.js` makes the same ChatGPT calls Codex's own Dot view makes, with the ChatGPT sign-in in
+  the Codex account's `auth.json` (read for each call, never copied). The list is asked for once a minute, in
+  two calls (the Dots, and every room's newest message), an open Dot chat every 10 s (2.5 s while it waits
+  for an answer). A message is sent once (one id as its request and idempotency id); the Dot's messages after
+  it are its answer, until it has been quiet for 8 s.
 
 ## Privacy
 
@@ -459,9 +501,14 @@ account's limit resets, and ChatGPT (chatgpt.com), for your Dots: to list them, 
 
 ## Developing
 
-Plain JavaScript on Electron, no framework. `src/main.js` (runs, accounts, the bridge),
-`src/engine.js` (starting the CLIs and reading their output), `src/history.js` (reading chats),
-`src/app.js` (the window). [DESIGN.md](DESIGN.md) records every design decision with its numbers.
+Plain JavaScript on Electron, no framework. `src/hub/index.js` is the app's brain (chats, runs, accounts,
+usage, the bridge), with no Electron in it: `src/main.js` gives it the desktop window, and `server/` gives it the
+phone. `src/engine.js` starts the CLIs and reads their output, `src/history.js` reads chats, `src/dots.js`
+talks to ChatGPT for Dots, and `src/app.js` is the window (the phone uses the same one).
+[DESIGN.md](DESIGN.md) records every design decision with its numbers.
+
+Tests: `node --test --test-concurrency=1 test/*.test.cjs`. Most run anywhere with stand-ins for the CLIs and
+services (no account needed); with `TM_E2E=1` the ones that start the real app and real browsers run too.
 
 The window has a demo mode with made-up data (`src/demo/mock.js`), used by the test tools, which need
 no account:

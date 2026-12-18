@@ -7,6 +7,7 @@ const fs = require('fs');
 
 const ROOT = path.join(__dirname, '..');
 const OUT = path.join(__dirname, 'shots');
+const STEPS_REVIEW = [];
 const STATES = [ // [state, width, height]
   ['search-results', 1280, 860], ['search-none', 1280, 860], ['search-indexing', 1280, 860], ['search-indexing-none', 1280, 860], ['search-off', 1280, 860], ['search-many', 1280, 860], ['search-long', 1280, 860], ['search-long', 720, 860], ['search-error', 1280, 860], ['search-progress', 1280, 860], ['search-open', 1280, 860], // search in the messages (Dec 18, 2026)
   ['wt-new', 1280, 860], ['wt-setup', 1280, 860], ['wt-gone', 1280, 860], ['needs', 1280, 860], ['needs', 720, 860], // a worktree for each chat, and "Needs you" (Dec 18, 2026)
@@ -29,6 +30,11 @@ for (const s of PHONE_STATES) for (const [w, h] of [[360, 780], [390, 844], [412
 for (const s of ['undo', 'undo-long', 'undo-test', 'stash', 'stash-list', 'stash-test', 'context', 'context-warn', 'context-codex', 'context-running', 'context-test', 'settings']) STATES.push([s, 1280, 860]);
 for (const s of ['stash', 'context-warn']) STATES.push([s, 720, 860]);
 for (const s of ['phone-undo', 'phone-stash', 'phone-stash-list', 'phone-context', 'phone-context-warn']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// the review loop (Dec 18, 2026): the Changes panel, review comments, commit / push / PR and Watch this PR, on the desktop and the phone
+for (const s of ['chg-open', 'chg-binary', 'chg-huge', 'chg-many', 'chg-branch', 'chg-nobranch', 'chg-last', 'chg-empty', 'chg-norepo', 'chg-nogit', 'chg-error', 'chg-loading', 'chg-comment', 'chg-chip', 'chg-chip-list', 'chg-commit', 'chg-commit-write', 'chg-commit-ticks', 'chg-commit-main', 'chg-commit-error', 'chg-pr', 'chg-pr-done', 'chg-gh-missing', 'chg-gh-signedout', 'chg-draft-error', 'chg-push', 'chg-push-main', 'watch', 'watch-stop', 'watch-ended', 'watch-error', 'watch-long', 'chg-test']) STEPS_REVIEW.push([s, 1280, 860]);
+for (const s of ['chg-open', 'chg-comment', 'chg-commit', 'watch']) STEPS_REVIEW.push([s, 1100, 860]);
+STATES.push(...STEPS_REVIEW);
+for (const s of ['phone-chg-open', 'phone-chg-comment', 'phone-chg-chip', 'phone-chg-chip-list', 'phone-chg-commit', 'phone-chg-pr', 'phone-watch', 'phone-watch-strip', 'phone-chg-norepo', 'phone-chg-many', 'phone-chg-empty']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // schedules, unattended runs and continue at reset (Dec 18, 2026), on the desktop and the phone
 for (const s of ['sched-list', 'sched-empty', 'sched-many', 'sched-long', 'sched-edit', 'sched-edit-new', 'sched-edit-cron', 'sched-error', 'sched-from-chat', 'sched-test', 'sched-chat', 'sched-queue', 'unattended', 'unattended-empty', 'unattended-test', 'cont-offer', 'cont-on', 'cont-unknown', 'cont-test']) STATES.push([s, 1280, 860]);
 for (const s of ['sched-list', 'sched-edit', 'cont-offer']) STATES.push([s, 720, 860]);

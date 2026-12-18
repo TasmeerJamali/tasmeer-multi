@@ -1,7 +1,7 @@
 // A worktree for each chat, the hub's side (Dec 18, 2026): what is remembered, the steps before a first message, the
 // words shown, and the menu. The git work itself is in src/worktrees.js. State lives in prefs.json:
 //   prefs.worktreeOn   { <project folder>: true|false }   the "Own worktree" switch, remembered per project
-//   prefs.worktrees    { <worktree folder>: { path, repo, slug, branch, port, at, note, removed? } }
+//   prefs.worktrees    { <worktree folder>: { path, repo, slug, branch, base, port, at, note, removed? } }  (base: the commit the branch started from, for the Changes panel's "This branch" view)
 //   prefs.limited      { <chat key>: { at } }              chats a usage limit stopped (the "Needs you" section)
 const fs = require('fs');
 const path = require('path');
@@ -64,7 +64,7 @@ function createWtChats({ get, save }) {
       if (x.ok) await W.git(['branch', '-D', made.branch], { cwd: made.repo });
       return { error: 'The setup script failed, so the message was not sent. ' + (s.reason || ''), output: s.output };
     }
-    const rec = { path: made.path, repo: made.repo, slug: made.slug, branch: made.branch, port, at: Date.now(), note: made.note || '', setup: s.ran ? s.script : '' };
+    const rec = { path: made.path, repo: made.repo, slug: made.slug, branch: made.branch, port, base: made.base || '', at: Date.now(), note: made.note || '', setup: s.ran ? s.script : '' };
     table()[norm(made.path)] = rec; save();
     return { ...rec, setupOutput: s.output };
   }

@@ -1255,7 +1255,7 @@ const isRunning = () => !!(cur && lives[cur.key] && !lives[cur.key].done && !liv
 // Helper agents still working in this chat's process with no reply running: the button stops them (Dec 2, 2026).
 const idleAgents = () => { if (!cur || cur.key === 'new' || isRunning()) return 0; const s = sessions.find((x) => x.key === cur.key); return s && s.agents > 0 ? s.agents : 0; };
 function renderSend() {
-  const running = isRunning(); const typed = !!($('#input').value.trim() || attachments.length);
+  const running = isRunning(); const typed = !!($('#input').value.trim() || attachments.length || reviewCount());
   const helpers = idleAgents(); const stop = (running || helpers > 0) && !typed;
   const go = $('#go'); const want = stop ? 'stop' : 'send';
   go.classList.toggle('stop', stop);
@@ -1279,6 +1279,7 @@ function renderSend() {
   renderStash(); renderCtx(); // the stash buttons follow what is typed; Compact waits while a reply runs (Dec 18, 2026)
 }
 const key = () => (cur ? cur.key : 'new');
+const reviewCount = () => (window.TMChanges ? window.TMChanges.count(key()) : 0); // review comments waiting for this chat (src/ui/changes.js, Dec 18, 2026)
 $('#acct').addEventListener('change', async (e) => { applyChrome(); await M.setPrefs(key(), { accountId: e.target.value }); $('#input').focus(); });
 
 // ---------- auto-switch, inside the account switcher (Dec 7, 2026) ----------
@@ -1404,7 +1405,7 @@ $('#composer').addEventListener('submit', (e) => {
   if ((isRunning() || idleAgents()) && !input.value.trim() && !attachments.length) M.stop(cur.key); else submit();
 });
 function submit(opts = {}) { // opts.now: while a reply runs, send into it instead of queueing
-  const text = input.value.trim(); if (!text && !attachments.length) return;
+  const text = input.value.trim(); if (!text && !attachments.length && !reviewCount()) return; // review comments alone are a message too (Dec 18, 2026)
   const running = isRunning();
   if (running && key() === 'new') return; // a brand-new chat takes its next message once it has its name
   if (!running) delete lives[key()];
@@ -2262,7 +2263,7 @@ function showScreen(name) {
   if (!isPhone()) return;
   const d = document.documentElement.dataset;
   if (d.screen === name) return;
-  if (name === 'chat' || name === 'sidechat') history.pushState({ tmScreen: name }, ''); // back returns from it
+  if (name === 'chat' || name === 'sidechat' || name === 'changes') history.pushState({ tmScreen: name }, ''); // back returns from it (the Changes panel is a screen too, Dec 18, 2026)
   d.screen = name;
 }
 window.addEventListener('tm-show-chat', () => showScreen('chat')); // a notification's Open on the phone
@@ -2416,6 +2417,7 @@ function renderSideLive(stick) {
   renderSideHead(); renderSideSend();
 }
 function showSidePanel({ again = false } = {}) {
+  if (window.TMChanges && window.TMChanges.isOpen()) window.TMChanges.close(); // the Changes panel has the same place (Dec 18, 2026)
   $('#sidechat').hidden = false; $('#sc-resizer').hidden = false; $('#shell').classList.add('sc-on');
   // the phone shows it as its own screen; one sent again (the phone came back online) does not pull it off its list
   if (isPhone() && !(again && document.documentElement.dataset.screen === 'list')) showScreen('sidechat');
