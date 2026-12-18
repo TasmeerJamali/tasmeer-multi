@@ -42,17 +42,26 @@ function createReviewHub(d) {
     const s = sessionOf(key); if (!s || s.engine === 'antigravity' || s.engine === 'dot') return [];
     try { return editedFromItems(d.itemsOf(s)); } catch { return []; }
   }
+  // When your last message was sent (the chat's last user item): the exact "Last reply" only trusts a checkpoint taken for it.
+  async function exactOf(key, cwd) {
+    if (!d.exactLast) return null;
+    const s = sessionOf(key); let ts = 0;
+    try { const it = s ? d.itemsOf(s) : []; for (let i = it.length - 1; i >= 0; i--) if (it[i].role === 'user' && !it[i].midRun) { ts = Date.parse(it[i].ts) || 0; break; } } catch { /* no time: the hub decides */ }
+    try { return await d.exactLast(key, cwd, ts); } catch { return null; }
+  }
   const nobody = { ok: false, state: 'no-folder', message: 'This chat has no folder on this computer.' };
   d.handle('changes', async (_e, key, which) => {
     key = norm(key); const cwd = key && cwdOf(key); if (!cwd) return nobody;
     which = ['uncommitted', 'branch', 'last'].includes(which) ? which : 'uncommitted';
-    const r = await C.view(cwd, which, { base: baseOf(cwd), files: which === 'last' ? await editedFiles(key) : null });
+    const exact = which === 'last' ? await exactOf(key, cwd) : null; // the saved copy from before the last message (src/checkpointhub.js), Dec 18, 2026
+    const r = await C.view(cwd, which, { base: baseOf(cwd), files: which === 'last' ? await editedFiles(key) : null, exact });
     if (r.ok) { countKnown(key, r); }
     return r;
   });
   d.handle('changes-file', async (_e, key, which, rel, oldPath) => {
     key = norm(key); const cwd = key && cwdOf(key); if (!cwd) return nobody;
-    return C.fileView(cwd, which === 'branch' ? 'branch' : 'uncommitted', rel, { base: baseOf(cwd), oldPath });
+    const exact = which === 'last' ? await exactOf(key, cwd) : null;
+    return C.fileView(cwd, which === 'branch' ? 'branch' : exact ? 'last' : 'uncommitted', rel, { base: baseOf(cwd), oldPath, exact });
   });
   // the header badge: files changed now, for the open chat; sent only when it changed
   const counts = new Map(); let counting = false;

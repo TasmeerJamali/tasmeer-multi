@@ -28,6 +28,7 @@ const { goodHost } = require('./static');
 // local files and opening links), so a hub handler added later is not reachable until it is put here on purpose.
 const ALLOWED = new Set(['refresh-usage', 'commands', 'init', 'open', 'agent-liveness', 'mark-all-read', 'act', 'keybindings', 'keybindings-open', 'more', 'set-prefs', 'set-collapsed',
   'changes', 'changes-file', 'changes-refresh', 'changes-commit', 'changes-push', 'changes-pr-create', 'changes-pr', 'changes-draft', // the review loop (Dec 18, 2026): changes, commit, push, pull request
+  'checkpoints', 'checkpoint-info', 'rewind', 'rewind-redo', 'checkpoint-now', 'checkpoint-mode', // checkpoints and rewind (Dec 18, 2026)
   'review-add', 'review-remove', 'review-clear', 'pr-watch', 'pr-watch-dismiss', // review comments and Watch this PR
   'organise', 'undo', 'stash-add', 'stash-pick', 'stash-drop', 'chat-menu', // undo toast, prompt stash (Dec 18, 2026); the keep-awake menu is the desktop's only
   'delete-chat', 'export-chat', 'folder-menu', 'pick-folder', 'send', 'send-now', 'queue-send-now', 'unqueue', 'stop',

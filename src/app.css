@@ -726,7 +726,7 @@ html.phone .as-head .switch[aria-checked="true"]::after { transform: translateX(
 .slash-empty { padding: 10px 12px; color: var(--fg-3); font-size: 12.5px; }
 
 /* ---------- dialog ---------- */
-#modal, #bsetup, #keydlg, #resetdlg, #reachdlg { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 60; animation: fade 140ms ease-out both; }
+#modal, #bsetup, #keydlg, #resetdlg, #reachdlg, #cpdlg { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 60; animation: fade 140ms ease-out both; }
 /* messages when you are away (Dec 18, 2026): Telegram and the phone's push, one section each; a phone sheet opens it, so it sits above the sheet (70), under the toasts (75) */
 #reachdlg { z-index: 72; }
 #reachdlg .dialog { width: min(480px, 92vw); max-height: calc(100vh - 48px); overflow: auto; }
@@ -930,7 +930,7 @@ html.phone .select > .dd-native { pointer-events: auto; top: 0; left: 0; width: 
 html.phone .send { width: 44px; height: 44px; margin-left: 2px; padding: 4px; background-clip: content-box; } /* a 36 px circle inside a 44 px target */
 html.phone .send-now { height: 44px; padding: 0 12px; border-radius: 12px; font-size: 14px; }
 html.phone .usage-line { font-size: 12px; }
-html.phone #modal .dialog, html.phone #bsetup .dialog, html.phone #keydlg .dialog, html.phone #resetdlg .dialog, html.phone #reachdlg .dialog { width: calc(100vw - 24px); border-radius: 16px; }
+html.phone #modal .dialog, html.phone #bsetup .dialog, html.phone #keydlg .dialog, html.phone #resetdlg .dialog, html.phone #reachdlg .dialog, html.phone #cpdlg .dialog { width: calc(100vw - 24px); border-radius: 16px; }
 html.phone #resetdlg .dialog { max-height: calc(100dvh - 24px); }
 html.phone .rs-act button, html.phone #rs-close { min-height: 44px; min-width: 44px; }
 /* the chip on the phone: a 44 px target that still looks like the 28 px chip (the pill is drawn inside, like .send) */
@@ -1131,6 +1131,31 @@ html.phone .ut-act { height: 44px; }
 .prw-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
 .prw-act { flex: none; height: 24px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 6px; background: transparent; color: var(--fg); font: 600 12px var(--sans); cursor: pointer; }
 .prw-act:hover { background: var(--hover); }
+/* checkpoints (Dec 18, 2026): "Rewind to here" under a message, its dialog, and the redo strip (src/ui/checkpoints.js) */
+.cp-row { display: flex; justify-content: flex-end; min-height: 0; }
+.cp-btn { padding: 1px 2px; border: 0; background: transparent; color: var(--fg-3); font: 500 11px var(--sans); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; opacity: 0; transition: opacity 120ms ease-out; }
+.user-wrap:hover .cp-btn, .cp-btn:focus-visible { opacity: 1; } .cp-btn:hover { color: var(--fg); }
+html.phone .cp-btn { opacity: 1; min-height: 44px; min-width: 44px; padding: 0 6px; font-size: 12.5px; }
+html.phone .cp-row { margin-top: -12px; }
+@media (hover: none) { .cp-btn { opacity: 1; } }
+.cpstrip::before { background: var(--warn); } .cpstrip.err::before { background: var(--err); }
+#cpdlg { z-index: 72; }
+#cpdlg .dialog { width: min(500px, 92vw); max-height: calc(100vh - 48px); overflow: auto; }
+html.phone #cpdlg .dialog { max-height: calc(100dvh - 24px); }
+.cp-what, .cp-note { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--fg-2); overflow-wrap: anywhere; } .cp-note { font-size: 11.5px; color: var(--fg-3); }
+.cp-choices { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.cp-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); color: var(--fg); text-align: left; cursor: pointer; min-width: 0; }
+.cp-choice:hover:not(:disabled) { background: var(--hover); }
+.cp-choice:disabled { cursor: default; } .cp-choice:disabled .cp-name, .cp-choice:disabled .cp-help { opacity: .55; }
+.cp-name { font: 600 13px var(--display); } .cp-help { font-size: 12.5px; line-height: 1.4; color: var(--fg-2); overflow-wrap: anywhere; }
+.cp-why { font-size: 12px; line-height: 1.4; color: var(--warn); overflow-wrap: anywhere; }
+.cp-loading { margin: 0; font-size: 12.5px; color: var(--fg-3); }
+.cp-msg { margin: 0; font-size: 12.5px; color: var(--done); overflow-wrap: anywhere; } .cp-msg.bad { color: var(--err); } .cp-msg[hidden] { display: none; }
+html.phone #cpdlg button { min-height: 44px; }
+.ch-note.exact { color: var(--fg); }
+.tm-radios { display: flex; flex-direction: column; gap: 2px; margin: 0 8px; }
+.tm-radio { min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: var(--fg-2); font: 500 14px var(--sans); text-align: left; cursor: pointer; }
+.tm-radio.on { background: var(--btn); color: var(--fg); }
 /* review comments: one chip above the box, a list to remove them */
 .reviewbar { display: flex; align-items: center; margin: -2px 0 0 -4px; }
 .review-chip { height: 24px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 6px; background: transparent; color: var(--fg-2); font: 500 12px var(--sans); cursor: pointer; }

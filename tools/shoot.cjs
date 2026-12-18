@@ -43,6 +43,10 @@ for (const s of ['phone-sched-list', 'phone-sched-empty', 'phone-sched-edit', 'p
 for (const s of ['reach-off', 'reach-error', 'reach-ready', 'reach-waiting', 'reach-expired', 'reach-linked', 'reach-blocked', 'reach-long', 'reach-menu', 'reach-test']) STATES.push([s, 1280, 860]);
 for (const s of ['reach-waiting', 'reach-long']) STATES.push([s, 720, 860]);
 for (const s of ['phone-reach-off', 'phone-reach-error', 'phone-reach-waiting', 'phone-reach-linked', 'phone-reach-push-off', 'phone-reach-push-on', 'phone-reach-push-blocked', 'phone-reach-push-unsupported', 'phone-reach-long', 'phone-reach-settings', 'phone-reach-test', 'phone-pair-check', 'phone-pair-check-test']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// checkpoints and rewind (Dec 18, 2026): "Rewind to here", its dialog (all choices, refused, first message, error), the redo strip, the setting, and the exact Last reply
+for (const s of ['cp-btn', 'cp-dialog', 'cp-dialog-refused', 'cp-dialog-first', 'cp-dialog-notgit', 'cp-dialog-error', 'cp-strip', 'cp-strip-error', 'cp-test', 'cp-settings', 'chg-last-nocopy']) STATES.push([s, 1280, 860]);
+for (const s of ['cp-dialog', 'cp-strip']) STATES.push([s, 720, 860]);
+for (const s of ['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // the command palette, the shortcuts list and long chats (Dec 18, 2026), on the desktop and the phone
 for (const s of ['pal-open', 'pal-results', 'pal-many', 'pal-long', 'pal-none', 'pal-keys', 'pal-keys-notes', 'pal-rebound', 'pal-test', 'big-open', 'big-prepend', 'big-stream', 'big-resize']) STATES.push([s, 1280, 860]);
 for (const s of ['pal-results', 'pal-keys']) STATES.push([s, 720, 860]);

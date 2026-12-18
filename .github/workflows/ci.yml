@@ -76,6 +76,8 @@ jobs:
           test/reach.test.cjs
           test/hub-reach.test.cjs
           test/server-reach.test.cjs
+          test/checkpoints.test.cjs
+          test/hub-checkpoints.test.cjs
           test/security-audit.test.cjs
           test/net-sw.test.cjs
           test/palette.test.cjs

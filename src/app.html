@@ -73,6 +73,8 @@
     </header>
     <div id="prw" class="prw" hidden data-fit><span id="prw-text" class="prw-text"></span><button id="prw-act" class="prw-act" type="button">Stop</button></div><!-- Watch this PR: "Watching PR #12" with Stop (Dec 18, 2026) -->
 
+    <div id="cpstrip" class="prw cpstrip" hidden data-fit role="status"><span id="cps-text" class="prw-text"></span><button id="cps-act" class="prw-act" type="button">Redo</button></div><!-- "Rewound to 3:41 PM. Redo" (checkpoints, Dec 18, 2026): src/ui/checkpoints.js -->
+
     <section id="welcome" hidden data-fit>
       <h1>New chat</h1>
       <p>Pick who answers. You can switch accounts in the middle of a chat.</p>
@@ -234,6 +236,16 @@
     <div class="row end"><button type="button" class="ghost-btn rc-close">Close</button></div>
   </div>
 </div>
+<div id="cpdlg" hidden><!-- Rewind to here (checkpoints, Dec 18, 2026): src/ui/checkpoints.js -->
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="cp-title" data-fit>
+    <h2 id="cp-title">Rewind to here</h2>
+    <p class="cp-what"></p>
+    <div class="cp-choices"></div>
+    <p class="cp-note"></p>
+    <p class="cp-msg" role="status" hidden></p>
+    <div class="row end"><button type="button" class="ghost-btn cp-cancel">Cancel</button></div>
+  </div>
+</div>
 <div id="palette" hidden><!-- the command palette (Dec 18, 2026): src/ui/palette.js, matching in src/ui/palette-core.js -->
   <div class="pal-box" role="dialog" aria-modal="true" aria-label="Command palette">
     <input class="pal-in" type="text" role="combobox" aria-expanded="false" aria-controls="pal-list" aria-autocomplete="list" placeholder="Find a chat, a folder or an action" spellcheck="false" autocomplete="off">
@@ -292,6 +304,7 @@
 <script src="net/ui.js"></script>
 <script src="group.js"></script>
 <script src="ui/changes.js"></script>
+<script src="ui/checkpoints.js"></script><!-- Rewind to here, the redo strip (Dec 18, 2026) -->
 <script src="app.js"></script>
 <script src="schedui.js"></script><!-- schedules, unattended runs, continue at reset (Dec 18, 2026) -->
 </body>
