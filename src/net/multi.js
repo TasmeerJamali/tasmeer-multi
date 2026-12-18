@@ -27,6 +27,10 @@
   // window.multi name -> the channel the server answers (the hub's IPC names, and the server's own)
   const CALLS = {
     refreshUsage: 'refresh-usage', commands: 'commands', organise: 'organise', chatMenu: 'chat-menu', folderMenu: 'folder-menu',
+    changes: 'changes', changesFile: 'changes-file', changesRefresh: 'changes-refresh', changesCommit: 'changes-commit', changesPush: 'changes-push', changesPrCreate: 'changes-pr-create', changesPr: 'changes-pr', changesDraft: 'changes-draft', // the review loop (Dec 18, 2026)
+    reviewAdd: 'review-add', reviewRemove: 'review-remove', reviewClear: 'review-clear', prWatch: 'pr-watch', prWatchDismiss: 'pr-watch-dismiss',
+    schedules: 'schedules', scheduleSave: 'schedule-save', schedulePause: 'schedule-pause', scheduleDelete: 'schedule-delete', // scheduled messages (Dec 18, 2026)
+    unattended: 'unattended', unattendedSet: 'unattended-set', continueAtReset: 'continue-at-reset',
     undo: 'undo', stashAdd: 'stash-add', stashPick: 'stash-pick', stashDrop: 'stash-drop', // undo toast and prompt stash (Dec 18, 2026)
     markAllRead: 'mark-all-read', deleteChat: 'delete-chat', exportChat: 'export-chat', init: 'init', more: 'more',
     setPrefs: 'set-prefs', setCollapsed: 'set-collapsed', pickFolder: 'pick-folder', send: 'send', stop: 'stop', unqueue: 'unqueue',
@@ -41,7 +45,8 @@
   const EVENTS = {
     onAccounts: 'accounts', onSessions: 'sessions', onView: 'view', onAppend: 'append', onPrepend: 'prepend', onLive: 'live',
     onPrefs: 'chat-prefs', onAsk: 'ask', onSelect: 'select', onCollapsed: 'collapsed', onCommands: 'commands', onUsageDone: 'usage-done',
-    onUndoToast: 'undo-toast', onStash: 'stash', onContext: 'context', onReach: 'reach', // Dec 18, 2026
+    onChangesCount: 'changes-count', onReview: 'review', onPrWatch: 'pr-watch', // the review loop (Dec 18, 2026)
+    onUndoToast: 'undo-toast', onStash: 'stash', onContext: 'context', onSchedules: 'schedules', onReach: 'reach', // Dec 18, 2026
     onOrg: 'org', onSearchStatus: 'search-status', onQueue: 'queue', onAgentLive: 'agent-live', onUpdate: 'update',
     onSides: 'sides', onSideView: 'side-view', onSideAppend: 'side-append', onSideGone: 'side-gone',
   };

@@ -60,7 +60,7 @@ function toolDetail(input) {
 // Your words for a title: drop wrapper blocks that tools put in front of a message, keep pasted text.
 const KEEP_INNER = /^(pasted_content|pasted|user_query|user_message|request)$/i;
 // A message one chat sent another (send_message / start_chat) starts with the app's own header line.
-const RELAY_HEAD = /^\[Tasmeer Multi: (?:message|reply) from the chat "[^"\n]*" \([^)\n]*\)[^\]\n]*\]\s*/;
+const RELAY_HEAD = /^\[Tasmeer Multi: (?:Scheduled: [^\]\n]*\]|(?:message|reply) from the chat "[^"\n]*" \([^)\n]*\)[^\]\n]*\])\s*/; // or a scheduled message's mark (Dec 18, 2026)
 function cleanTitle(t) {
   let s = String(t || '').replace(RELAY_HEAD, '').split(/\s+Attached files? \(open from these paths\):/)[0].trim();
   for (let i = 0; i < 8; i++) {

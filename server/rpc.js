@@ -27,6 +27,8 @@ const { goodHost } = require('./static');
 // The window calls a phone may make: a fixed list (the spec's phase 1: every call but the browsers panel, Explorer,
 // local files and opening links), so a hub handler added later is not reachable until it is put here on purpose.
 const ALLOWED = new Set(['refresh-usage', 'commands', 'init', 'open', 'agent-liveness', 'mark-all-read', 'more', 'set-prefs', 'set-collapsed',
+  'changes', 'changes-file', 'changes-refresh', 'changes-commit', 'changes-push', 'changes-pr-create', 'changes-pr', 'changes-draft', // the review loop (Dec 18, 2026): changes, commit, push, pull request
+  'review-add', 'review-remove', 'review-clear', 'pr-watch', 'pr-watch-dismiss', // review comments and Watch this PR
   'organise', 'undo', 'stash-add', 'stash-pick', 'stash-drop', 'chat-menu', // undo toast, prompt stash (Dec 18, 2026); the keep-awake menu is the desktop's only
   'delete-chat', 'export-chat', 'folder-menu', 'pick-folder', 'send', 'send-now', 'queue-send-now', 'unqueue', 'stop',
   'read-now', 'take-back', 'answer', 'restart', 'add-account', 'account-menu', 'rename-account',
@@ -34,6 +36,7 @@ const ALLOWED = new Set(['refresh-usage', 'commands', 'init', 'open', 'agent-liv
   'key-providers', 'key-models', 'add-key-account', 'edit-key-account', // key accounts (Dec 5, 2026): the key goes in once and never comes back
   'auto-switch', // the account switcher's auto-switch panel (Dec 7, 2026): rules and on/off, nothing else
   'resets', 'use-reset', // limit resets (Dec 8, 2026): see them, use one on a click (the sign-in stays on the server)
+  'schedules', 'schedule-save', 'schedule-pause', 'schedule-delete', 'unattended', 'unattended-set', 'continue-at-reset', // scheduled messages, unattended runs, continue at reset (Dec 18, 2026)
   'search-chats', // search in the text of every chat (Dec 18, 2026)
   'reach-status', 'telegram-token', 'telegram-link', 'telegram-unlink', 'telegram-forget', 'telegram-test', 'show-chat']); // Telegram set-up and a tap on a push (Dec 18, 2026): the token goes in once and never comes back
 const BUF_EVENTS = 500; const BUF_MS = 10 * 60e3; const BUF_BYTES = 8 * 1024 * 1024; // the catch-up buffer (Dec 18, 2026)

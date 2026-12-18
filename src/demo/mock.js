@@ -10,6 +10,11 @@
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
     'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts', 'phone-dot': 'dot', 'phone-dot-waiting': 'dot-waiting', 'phone-search-results': 'chat-long', 'phone-search-none': 'chat-long', 'phone-search-indexing': 'chat-long', 'phone-search-off': 'chat-long', 'phone-search-many': 'chat-long', 'phone-search-long': 'chat-long', 'phone-wt-new': 'wt-new', 'phone-wt-gone': 'wt-gone', 'phone-needs': 'needs' };
   // Dec 18, 2026 (quick wins): the undo toast, the prompt stash and the context chip on the phone
+  // Dec 18, 2026 (review loop): the Changes panel, review comments and Watch this PR on the phone
+  Object.assign(PHONE, Object.fromEntries(['phone-chg-open', 'phone-chg-comment', 'phone-chg-chip', 'phone-chg-chip-list', 'phone-chg-commit', 'phone-chg-pr', 'phone-watch', 'phone-watch-strip', 'phone-chg-norepo', 'phone-chg-many', 'phone-chg-empty'].map((s) => [s, 'chat-long'])));
+  // Dec 18, 2026 (schedules): the Schedules screen, the editor, Unattended runs and Continue at reset on the phone
+  Object.assign(PHONE, { 'phone-sched-list': 'chat-long', 'phone-sched-empty': 'chat-long', 'phone-sched-edit': 'chat-long', 'phone-sched-edit-new': 'chat-long', 'phone-sched-error': 'chat-long', 'phone-sched-chat': 'sched-chat', 'phone-sched-queue': 'sched-queue',
+    'phone-unattended': 'chat-long', 'phone-unattended-empty': 'chat-long', 'phone-cont-offer': 'cont-offer', 'phone-cont-on': 'cont-on', 'phone-sched-from-chat': 'chat-long' });
   // Dec 18, 2026 (reach): Telegram and push set-up, the pairing check
   Object.assign(PHONE, Object.fromEntries(['phone-reach-off', 'phone-reach-error', 'phone-reach-waiting', 'phone-reach-linked', 'phone-reach-push-off', 'phone-reach-push-on', 'phone-reach-push-blocked', 'phone-reach-push-unsupported', 'phone-reach-long', 'phone-reach-settings', 'phone-reach-test'].map((k) => [k, 'chat-long'])), { 'phone-pair-check': 'empty', 'phone-pair-check-test': 'empty' });
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
@@ -126,7 +131,7 @@
     // auto-switch (Dec 7, 2026): main@ moves at 10% of its 5-hour, to work@
     autoSwitch: { on: true, rules: { 'c-main': { fiveHour: 10, weekly: 2, to: 'c-tc' } }, range: { fiveHour: [0, 50], weekly: [0, 25] }, defaults: { fiveHour: 2, weekly: 2, to: 'any' } },
   };
-  let collapsed = state === 'tucked' ? { __accounts: true } : /^(wt-|needs)/.test(state) ? { __accounts: true, __browsers: true, __pinned: true } : {}; // the worktree states tuck the panels away so the list has room
+  let collapsed = state === 'tucked' ? { __accounts: true } : /^(wt-|needs|cont-)/.test(state) ? { __accounts: true, __browsers: true, __pinned: true } : {}; // the worktree states tuck the panels away so the list has room
   if (/^(dnd|dnd-test|reorder|reorder-test|side-test|side-idle)$/.test(state)) { org.pinOrder = []; org.folders = []; } // a list with nothing pinned and no folders
 
   const tools = (list, from, step) => list.map(([name, detail], i) => ({ role: 'tool', name, detail, ts: iso(from - i * step) }));
@@ -399,6 +404,22 @@
     Object.assign(sx('claude:team'), { asking: true, askKind: 'plan' }); Object.assign(sx('claude:err'), { limited: true });
     Object.assign(sx('claude:g1'), { limited: true });
   }
+  if (/^cont-/.test(state)) { // Continue at reset (Dec 18, 2026): chats a limit stopped with no account to move to
+    const sx = (k) => sessions.find((x) => x.key === k);
+    Object.assign(sx('claude:err'), { limited: true, cont: state === 'cont-on' || state === 'cont-test-on' ? { on: true, at: now + 1.4 * HOUR + 60e3, canOffer: true } : { on: false, at: 0, canOffer: true } });
+    Object.assign(sx('claude:g1'), { limited: true, cont: { on: true, at: state === 'cont-unknown' ? 0 : now + 28 * HOUR, canOffer: true } });
+    Object.assign(sx('claude:desk'), { limited: true });
+  }
+  if (state === 'sched-chat') { // a message a schedule sent, and what the app did when nobody answered (Dec 18, 2026)
+    chats['claude:long'].push(
+      { role: 'user', text: '[Tasmeer Multi: Scheduled: Morning check]\n\nRun the test suite and tell me what is red. If something needs a permission, ask.', ts: iso(26 * MIN) },
+      { role: 'tool', name: 'Bash', detail: 'npm test', ts: iso(25 * MIN) },
+      { role: 'note', text: 'Nobody answered "Bash" for 10 minutes, so it was denied automatically (this run was started without you)', ts: iso(14 * MIN) },
+      { role: 'assistant', text: 'I could not run the tests: the permission to run `npm test` was denied automatically because nobody answered. Run them yourself, or answer next time.', ts: iso(13 * MIN), model: 'claude-opus-5-5' },
+      { role: 'user', text: '[Tasmeer Multi: Scheduled: Continue at limit reset]\n\ncontinue', ts: iso(2 * MIN) },
+    );
+  }
+  if (state === 'sched-queue') queues['claude:desk'] = [{ id: 'q-sched', text: '[Tasmeer Multi: Scheduled: Evening review]\n\nLook at today\'s changes and list anything left undone.', by: 'schedule', from: null, at: now - MIN, note: 'Scheduled: Evening review. Goes when this chat is free.' }];
   const commands = [
     { name: 'unslop-ui', kind: 'skill', desc: 'Turn an interface that looks AI-generated, generic or lifeless into a crafted, distinctive, alive one' },
     { name: 'reviewer', kind: 'skill', desc: 'Review a PR end to end: tests, risks, rollout' },
@@ -420,7 +441,7 @@
 
   // ---------- what the app asks for ----------
   if (state === 'empty') { accounts = []; sessions = []; }
-  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice', moved: 'claude:desk', 'moved-limit': 'claude:err', dot: 'dot:dot_tas', 'dot-waiting': 'dot:dot_tas', 'wt-new': 'new', 'wt-setup': 'new', 'wt-gone': 'claude:wt2' }[state] || 'claude:long';
+  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice', moved: 'claude:desk', 'moved-limit': 'claude:err', dot: 'dot:dot_tas', 'dot-waiting': 'dot:dot_tas', 'wt-new': 'new', 'wt-setup': 'new', 'wt-gone': 'claude:wt2', 'sched-queue': 'claude:desk', 'cont-offer': 'claude:err', 'cont-on': 'claude:err', 'cont-unknown': 'claude:err', 'cont-test': 'claude:err', 'cont-test-on': 'claude:err' }[state] || 'claude:long';
   let firstOpen = true; let view = null;
   function open(key) {
     if (firstOpen && key === 'new') key = START;
@@ -773,12 +794,16 @@
       qw.menus += 1; document.querySelector('.demo-menu')?.remove();
       const b = document.querySelector('#settings-btn').getBoundingClientRect(); const m = document.createElement('div'); m.className = 'pop demo-menu'; m.setAttribute('role', 'menu');
       m.style.cssText = `left:${Math.round(b.left)}px; top:${Math.round(b.bottom + 4)}px; width:auto; padding:5px;`;
+      // a real native menu always fits the screen: this stand-in opens upward when it would run off the bottom (Dec 19, 2026: the menu grew with schedules, messages, checkpoints and notes)
+      requestAnimationFrame(() => { const r = m.getBoundingClientRect(); if (r.bottom > innerHeight - 8) m.style.top = Math.max(8, Math.round(b.top - r.height - 4)) + 'px'; });
       const row = document.createElement('button'); row.className = 'stashed-item'; row.setAttribute('role', 'menuitemcheckbox'); row.setAttribute('aria-checked', String(!!org.keepAwake));
       row.append(window.iconEl('check', 14), Object.assign(document.createElement('span'), { textContent: 'Keep this PC awake while chats work' }));
       row.style.gap = '8px'; row.onclick = () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); m.remove(); };
+      m.append(row);
+      for (const [label, kind] of [['Schedules...', 'schedules'], ['Unattended runs...', 'unattended']]) { const r2 = document.createElement('button'); r2.className = 'stashed-item'; r2.setAttribute('role', 'menuitem'); r2.textContent = label; r2.onclick = () => { m.remove(); emit('ask', { kind }); }; m.append(r2); }
       const msgs = document.createElement('button'); msgs.className = 'stashed-item'; msgs.setAttribute('role', 'menuitem'); msgs.textContent = 'Messages when you are away...'; msgs.style.gap = '8px'; // Dec 18, 2026
       msgs.onclick = () => { m.remove(); emit('ask', { kind: 'reach' }); };
-      m.append(row, msgs); document.body.append(m);
+      m.append(msgs); document.body.append(m);
     };
   }
 
@@ -1759,6 +1784,301 @@
       settings: async () => { const w = []; if (!shown('#settings-btn')) w.push('no settings button'); $('#settings-btn').click(); await wait(150);
         const row = document.querySelector('.demo-menu [role="menuitemcheckbox"]'); if (!row || !/Keep this PC awake while chats work/.test(row.textContent) || row.getAttribute('aria-checked') !== 'true') w.push('the switch is missing or not on by default'); bad('SETTINGS', w); },
     });
+  }
+  // ---------- the review loop (Dec 18, 2026): the Changes panel, review comments, commit / push / PR, Watch this PR ----------
+  // Made-up data in this page only (window.__rv keeps what the window asked for). Every state checks itself and logs "<NAME>-CHECK FAILED: ...".
+  {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const shown = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const KEY = 'claude:long';
+    const rv = { mode: 'ok', key: KEY, comments: {}, watch: {}, pr: null, calls: [], onMain: false, ghMissing: false, draftError: false, files: 0, ahead: 2 };
+    window.__rv = rv;
+    // a hunk from rows like ' keep', '+added', '-removed'; line numbers are counted from the starts
+    const hunk = (o, n, rows, ctx = '') => { const lines = []; for (const r of rows) { const t = r[0]; const text = r.slice(1); if (t === '+') lines.push(['+', null, n++, text]); else if (t === '-') lines.push(['-', o++, null, text]); else lines.push([' ', o++, n++, text]); } return { h: '', ctx, lines }; };
+    const file = (path, status, hunks, extra = {}) => { const add = hunks.reduce((s, h) => s + h.lines.filter((l) => l[0] === '+').length, 0); const del = hunks.reduce((s, h) => s + h.lines.filter((l) => l[0] === '-').length, 0); return { path, status, add, del, hunks, ...extra }; };
+    const gen = (n, prefix) => Array.from({ length: n }, (_, i) => '+' + prefix + ' ' + i + ': const value' + i + ' = compute(' + i + ');');
+    const LONG = 'https://example.com/a/very/long/address/that/has/no/spaces/at/all/and/keeps/going/and/going/for/a/long/time/so/the/line/must/wrap/' + 'x'.repeat(60);
+    const sample = () => [
+      file('src/hub/index.js', 'M', [hunk(210, 210, [' function pushSessions() {', ' ', '-  const nowActive = new Set();', '+  const nowActive = new Set(); let changed = false;', '+  const url = "' + LONG + '";', ' ', ' const out = sessions.map((s) => ({', '+  key: s.key,', ' })); '], 'function pushSessions() {'), hunk(300, 302, [' }', '-// old comment', '+// new comment', ' '])]),
+      file('src/ui/changes.js', 'A', [hunk(0, 1, ['+// The Changes panel', '+(function () {', '+  const $ = (s) => document.querySelector(s);', '+  return null;', '+})();'])], { untracked: true }),
+      file('docs/old-notes.md', 'D', [hunk(1, 0, ['-# Old notes', '-', '-Nothing here matters any more.', '-It was written in March.'])]),
+      file('src/app.css', 'R', [hunk(40, 40, [' .a { color: red; }', '-.b { color: blue; }', '+.b { color: green; }', '+.c { color: black; }', ' .d { margin: 0; }'])], { oldPath: 'src/style.css' }),
+      file('assets/logo.png', 'M', [], { binary: true }),
+      file('test/very/deeply/nested/folder/structure/with/a/long/path/name/example-feature-handles-many-cases.test.cjs', 'M', [hunk(5, 5, [' test("a", () => {', '-  assert.equal(1, 2);', '+  assert.equal(1, 1);', ' });'])]),
+      file('data/seed.json', 'M', [{ h: '', ctx: '', lines: [[' ', 1, 1, '['], ...Array.from({ length: 398 }, (_, i) => ['+', null, i + 2, '  { "id": ' + i + ', "name": "item ' + i + '" },'])] }], { cut: 1102 }),
+    ].map((f) => (f.path === 'data/seed.json' ? { ...f, add: 1500, lineCount: 1500 } : f));
+    const many = () => Array.from({ length: 60 }, (_, i) => file('packages/module-' + String(i).padStart(2, '0') + '/src/feature' + i + '.js', i % 7 === 0 ? 'A' : 'M', i < 22 ? [hunk(1, 1, [' // module ' + i, ...gen(7, 'line')])] : [], i < 22 ? (i % 7 === 0 ? { untracked: true } : {}) : { lazy: true, add: 7, lineCount: 8 })).map((f) => (f.lazy ? { ...f, add: 7, del: 0 } : f));
+    const repoInfo = () => ({ branch: rv.onMain ? 'main' : 'tm/fix-the-login-bug-3f2a91', detached: false, hasCommits: true, upstream: rv.upstream === false ? '' : 'origin/tm/fix-the-login-bug-3f2a91', ahead: rv.ahead, behind: 0, onDefault: rv.onMain, defaultBranch: 'main', top: '/home/demo/shed-planner' });
+    const read = (view) => {
+      if (rv.mode === 'norepo') return { ok: false, state: 'no-repo', message: 'This folder is not a git repository, so there are no changes to show.' };
+      if (rv.mode === 'nogit') return { ok: false, state: 'no-git', message: 'Git is not installed on this computer (or it is not on the PATH). Install Git for Windows, then open this panel again.' };
+      if (rv.mode === 'error') return { ok: false, state: 'error', message: 'Another git command is running in this project right now (it left a lock file). Wait a moment and try again.' };
+      let files = rv.mode === 'empty' ? [] : rv.mode === 'many' ? many() : sample(); let note = '';
+      if (view === 'branch') { files = files.slice(0, 4); note = ''; if (rv.mode === 'nobranch') { files = []; note = "You are on main, the project's main branch, so no separate branch is open. Use \"Uncommitted\" for your changes."; } }
+      if (view === 'last') { files = rv.mode === 'empty' ? [] : [sample()[0], { path: 'src/gone-since.js', status: 'same', add: 0, del: 0, hunks: [], note: 'No uncommitted change: it matches the last commit now (perhaps it was committed, or the edit was undone).' }]; note = 'The files the last reply edited, with their changes as they are now. Exact snapshots of each reply come later.'; if (rv.mode === 'empty') note = 'The last reply did not edit any files.'; }
+      const stats = { files: files.length, add: files.reduce((s, f) => s + f.add, 0), del: files.reduce((s, f) => s + f.del, 0) };
+      return { ok: true, view, repo: repoInfo(), files, note, stats, outside: view === 'last' && rv.mode !== 'empty' ? ['/tmp/outside.txt'] : [] };
+    };
+    const countOf = () => (rv.mode === 'norepo' || rv.mode === 'nogit' ? { repo: false, state: rv.mode === 'nogit' ? 'no-git' : 'no-repo' } : { repo: true, files: rv.mode === 'empty' ? 0 : rv.mode === 'many' ? 60 : 7, ...repoInfo() });
+    const pushState = (key) => { emit('changes-count', { key, ...countOf() }); emit('review', { key, items: rv.comments[key] || [] }); emit('pr-watch', { key, watch: rv.watch[key] || null }); };
+    const wd = (ms) => new Promise((r) => setTimeout(r, ms));
+    Object.assign(window.multi, {
+      onChangesCount: on('changes-count'), onReview: on('review'), onPrWatch: on('pr-watch'),
+      changes: async (_k, view) => { rv.calls.push(['changes', view]); await wd(rv.slow ? 4000 : 60); return read(view); },
+      changesFile: async (_k, _view, p) => { rv.calls.push(['file', p]); await wd(80); if (p === 'data/seed.json') return { ok: true, file: file(p, 'M', [{ h: '', ctx: '', lines: [[' ', 1, 1, '['], ...Array.from({ length: 1499 }, (_, i) => ['+', null, i + 2, '  { "id": ' + i + ', "name": "item ' + i + '" },'])] }]) }; return { ok: true, file: file(p, 'M', [hunk(1, 1, [' // module', ...gen(7, 'line')])]) }; },
+      changesRefresh: async (k) => { pushState(k); return true; },
+      changesCommit: async (k, o) => { rv.calls.push(['commit', o]); await wd(150); if (rv.onMain && !o.confirmMain) return { needsConfirm: 'main', branch: 'main', message: "You are on main, the project's main branch. Commits and pushes there go straight to the main line. Do it anyway?" }; if (rv.commitError) return { error: 'A git hook stopped it: pre-commit: lint failed in src/app.js' }; rv.ahead += 1; return { ok: true, sha: 'a1b2c3d', subject: String(o.message).split('\n')[0], branch: repoInfo().branch, count: o.files ? o.files.length : 7 }; },
+      changesPush: async (k, o) => { rv.calls.push(['push', o]); await wd(150); if (rv.onMain && !o.confirmMain) return { needsConfirm: 'main', branch: 'main', message: "You are on main, the project's main branch. Commits and pushes there go straight to the main line. Do it anyway?" }; rv.ahead = 0; rv.upstream = true; return { ok: true, branch: repoInfo().branch }; },
+      changesPrCreate: async (k, o) => { rv.calls.push(['pr', o]); await wd(200); if (rv.ghMissing) return { error: 'The GitHub CLI (gh) is not installed on this computer, so this cannot talk to GitHub. Install it from cli.github.com, then run "gh auth login" in a terminal once.', missing: true }; if (rv.ghOut) return { error: 'The GitHub CLI (gh) is not signed in. Run "gh auth login" in a terminal once, then try again.', signedOut: true }; rv.pr = { number: 12, url: 'https://github.com/example/shed-planner/pull/12', state: 'OPEN', title: o.title, branch: repoInfo().branch }; return { ok: true, number: 12, url: rv.pr.url }; },
+      changesPr: async () => { await wd(60); return rv.pr ? { pr: rv.pr } : { none: true }; },
+      changesDraft: async (_k, kind) => { rv.calls.push(['draft', kind]); await wd(rv.slow ? 5000 : 350); if (rv.draftError) return { error: 'The helper took too long. Try again, or write it yourself.' }; return kind === 'pr' ? { subject: 'Fix the login code being asked twice', body: 'The code was asked once on the sign-in screen and again after the redirect.\nIt is now kept after the first check.\nThe two tests that covered this are updated.' } : { subject: 'Ask for the login code only once', body: 'Keeps the code after the first check, so the redirect does not ask again.' }; },
+      reviewAdd: async (k, c) => { const list = rv.comments[k] ||= []; const id = 'c' + Math.random().toString(36).slice(2, 7); list.push({ id, ...c }); emit('review', { key: k, items: list.slice() }); return id; },
+      reviewRemove: async (k, id) => { rv.comments[k] = (rv.comments[k] || []).filter((c) => c.id !== id); emit('review', { key: k, items: rv.comments[k].slice() }); return true; },
+      reviewClear: async (k) => { rv.comments[k] = []; emit('review', { key: k, items: [] }); return true; },
+      prWatch: async (k, on_) => { rv.calls.push(['watch', on_]); await wd(120); if (on_) { rv.watch[k] = { on: true, number: 12, url: 'https://github.com/example/shed-planner/pull/12', branch: 'x', wakes: 0, lastAt: Date.now(), lastError: '', ended: null }; } else delete rv.watch[k]; emit('pr-watch', { key: k, watch: rv.watch[k] || null }); return { ok: true }; },
+      prWatchDismiss: async (k) => { delete rv.watch[k]; emit('pr-watch', { key: k, watch: null }); return true; },
+    });
+    const baseOpen2 = window.multi.open;
+    window.multi.open = (k) => { const r = baseOpen2(k); setTimeout(() => pushState(k), 30); return r; };
+    window.__rvPush = pushState;
+    const open = async (key = KEY) => { $('#chats .chat[data-key="' + key + '"]')?.click(); await wait(450); };
+    const setup = async (mode = 'ok', extra = {}) => { Object.assign(rv, { mode, ...extra }); await open(); await wait(150); };
+    const panel = async (view) => { if (!shown('#changes')) { $('#changes-btn').click(); await wait(350); } if (view) { $('#ch-view-' + view).click(); await wait(300); } };
+    const ln = (path, text) => [...document.querySelectorAll('#ch-body .ch-ln')].find((r) => r.dataset.file === path && (!text || r.textContent.includes(text)));
+    const noXScroll = (w, what) => { const b = $('#ch-body'); if (b && b.scrollWidth > b.clientWidth + 1) w.push(what + ' scrolls sideways: ' + b.scrollWidth + ' > ' + b.clientWidth); const c = $('#changes'); if (c) { const r = c.getBoundingClientRect(); if (r.right > innerWidth + 0.5 || r.left < -0.5) w.push('the panel leaves the window'); } };
+    const phoneGate = (w) => { for (const b of ['#ch-commit', '#ch-push', '#ch-open', '#ch-close', '#ch-refresh', '#changes-btn']) { const n = $(b); if (!n || !n.getClientRects().length) continue; const r = n.getBoundingClientRect(); if (r.height < 43.5 || r.width < 43.5) w.push(b + ' is ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' (the phone wants 44)'); } };
+    const typeIn = (node, text) => { node.value = text; node.dispatchEvent(new Event('input', { bubbles: true })); };
+    const comment = async (path, text, words) => { ln(path, text).click(); await wait(120); const ta = $('#ch-body .ch-edit textarea'); typeIn(ta, words); [...document.querySelectorAll('#ch-body .ch-edit button')].find((b) => /Add comment/.test(b.textContent)).click(); await wait(200); };
+    Object.assign(STEPS, {
+      'chg-open': async () => { await setup(); await panel();
+        const w = []; if (!shown('#changes-btn') || !/7 files changed/.test($('#changes-btn').title)) w.push('the header badge says "' + $('#changes-btn').textContent + '"'); if (!shown('#changes')) w.push('no panel');
+        const files = document.querySelectorAll('#ch-body .ch-file'); if (files.length !== 7) w.push(files.length + ' files drawn, wanted 7');
+        const first = files[0]; if (!first || first.querySelector('.ch-fhead').getAttribute('aria-expanded') !== 'true') w.push('the first file is not open');
+        if (!document.querySelector('.ch-ln.add .ln-n') || !document.querySelector('.ch-ln.del .ln-o')) w.push('no line numbers on + and - lines');
+        if (!/Renamed from src\/style\.css/.test($('#ch-body').textContent)) w.push('no rename note'); if (!/\+\d/.test($('.ch-nums').textContent)) w.push('no +/- counts');
+        noXScroll(w, 'the body'); bad('CHG', w); },
+      'chg-binary': async () => { await setup(); await panel(); [...document.querySelectorAll('.ch-file')].forEach((f) => { if (f.dataset.path === 'assets/logo.png' || f.dataset.path === 'docs/old-notes.md') f.querySelector('.ch-fhead').click(); }); await wait(200);
+        const w = []; if (!/A binary file/.test($('#ch-body').textContent)) w.push('no binary note'); $('.ch-file[data-path="assets/logo.png"]').scrollIntoView(); noXScroll(w, 'the body'); bad('CHG', w); },
+      'chg-huge': async () => { await setup(); await panel(); const f = $('.ch-file[data-path="data/seed.json"]'); f.querySelector('.ch-fhead').click(); await wait(250); f.scrollIntoView(); await wait(100);
+        const w = []; if (!/1,?102 more lines are hidden/.test(f.textContent.replace(/(\d)(\d{3})/, '$1,$2')) && !/1102 more lines are hidden/.test(f.textContent)) w.push('no "more lines are hidden": ' + f.querySelector('.ch-cut')?.textContent);
+        const b = [...f.querySelectorAll('.ch-cut .ch-link')][0]; if (!b) w.push('no Show all'); else { b.click(); await wait(400); if (f.querySelectorAll('.ch-ln').length < 1500) w.push('Show all gave ' + f.querySelectorAll('.ch-ln').length + ' lines'); if (f.querySelector('.ch-cut')) w.push('the cut note stayed'); } bad('CHG', w); },
+      'chg-many': async () => { await setup('many'); await panel(); const w = []; const n = document.querySelectorAll('#ch-body .ch-file').length; if (n !== 60) w.push(n + ' files'); if (!/60 files changed/.test($('#ch-sum').textContent)) w.push('summary says "' + $('#ch-sum').textContent + '"');
+        const last = document.querySelectorAll('#ch-body .ch-file')[59]; last.scrollIntoView(); last.querySelector('.ch-fhead').click(); await wait(400); if (!last.querySelector('.ch-ln')) w.push('a file past the budget did not load its lines when opened'); noXScroll(w, 'the body'); bad('CHG', w); },
+      'chg-branch': async () => { await setup(); await panel('branch'); const w = []; if (document.querySelectorAll('#ch-body .ch-file').length !== 4) w.push('the branch view shows ' + document.querySelectorAll('#ch-body .ch-file').length + ' files'); if ($('#ch-view-branch').getAttribute('aria-selected') !== 'true') w.push('the tab is not selected'); bad('CHG', w); },
+      'chg-nobranch': async () => { await setup('nobranch', { onMain: true }); await panel('branch'); const w = []; if (!/no separate branch is open/.test($('#ch-body').textContent)) w.push('no explanation'); bad('CHG', w); },
+      'chg-last': async () => { await setup(); await panel('last'); const w = []; if (!/Exact snapshots of each reply come later/.test($('#ch-body').textContent)) w.push('no "snapshots come later" note'); if (!/1 file outside this project/.test($('#ch-body').textContent)) w.push('no outside note'); if (!/No uncommitted change/.test($('#ch-body').textContent)) w.push('no "no change now" file'); bad('CHG', w); },
+      'chg-empty': async () => { await setup('empty'); await panel(); const w = []; if (!/No changes/.test($('#ch-body').textContent)) w.push('no "No changes"'); if ($('#ch-commit').disabled !== true) w.push('Commit is on with nothing to commit'); bad('CHG', w); },
+      'chg-norepo': async () => { await setup('ok'); await panel(); rv.mode = 'norepo'; $('#ch-refresh').click(); await wait(300); const w = []; if (!/not a git repository/.test($('#ch-body').textContent)) w.push('no explanation'); if (!shown('#changes')) w.push('the panel closed'); bad('CHG', w); },
+      'chg-nogit': async () => { await setup('ok'); await panel(); rv.mode = 'nogit'; $('#ch-refresh').click(); await wait(300); const w = []; if (!/Git is not installed/.test($('#ch-body').textContent)) w.push('no "Git is not installed"'); bad('CHG', w); },
+      'chg-error': async () => { await setup('ok'); await panel(); rv.mode = 'error'; $('#ch-refresh').click(); await wait(300); const w = []; if (!/lock file/.test($('#ch-body').textContent)) w.push('no lock-file words'); bad('CHG', w); },
+      'chg-loading': async () => { rv.slow = true; Object.assign(rv, { mode: 'ok' }); await open(); $('#changes-btn').click(); await wait(500); const w = []; if (!/Reading the changes/.test($('#ch-body').textContent)) w.push('no loading line'); bad('CHG', w); },
+      'chg-comment': async () => { await setup(); await panel(); const row = ln('src/hub/index.js', 'nowActive = new Set(); let changed'); row.click(); await wait(150);
+        const w = []; const ta = $('#ch-body .ch-edit textarea'); if (!ta) w.push('no comment box under the line'); else { typeIn(ta, 'Why is changed declared here? It is never read after the loop, so it could go.'); }
+        const c1 = rv.comments[KEY] ? rv.comments[KEY].length : 0; if (c1) w.push('a comment was kept before Add was pressed'); noXScroll(w, 'the body'); bad('CHG', w); },
+      'chg-chip': async () => { await setup(); await panel(); await comment('src/hub/index.js', 'let changed', 'Why is changed declared here?'); await comment('src/app.css', '.b { color: green; }', 'Use the token, not a colour.'); await comment('src/app.css', 'color: blue', 'Was this used anywhere?');
+        const w = []; if (!shown('#review-chip') || $('#review-chip').textContent !== '3 review comments') w.push('the chip says "' + $('#review-chip').textContent + '"'); if (document.querySelectorAll('#ch-body .ch-cmt').length !== 3) w.push(document.querySelectorAll('#ch-body .ch-cmt').length + ' comments under their lines, wanted 3');
+        const r = $('#reviewbar').getBoundingClientRect(); const t = $('#input').getBoundingClientRect(); if (r.bottom > t.top + 1) w.push('the chip is not above the message box'); bad('CHG', w); },
+      'chg-chip-list': async () => { await STEPS['chg-chip'](); $('#review-chip').click(); await wait(200); const w = []; const items = document.querySelectorAll('#reviewlist .rv-item'); if (items.length !== 3) w.push(items.length + ' rows in the list'); const r = $('#reviewlist').getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth + 0.5) w.push('the list leaves the window');
+        items[1].querySelector('.rv-x').click(); await wait(200); if ($('#review-chip').textContent !== '2 review comments') w.push('after removing one: "' + $('#review-chip').textContent + '"'); if (document.querySelectorAll('#reviewlist .rv-item').length !== 2) w.push('the list was not redrawn'); bad('CHG', w); },
+      'chg-commit': async () => { await setup(); await panel(); $('#ch-commit').click(); await wait(300); const w = []; if (!shown('#ch-dlg .ch-card')) w.push('no commit dialog'); else { if ($('#ch-dlg input[type="text"]').value !== '') w.push('the message is not empty'); if (document.querySelectorAll('#ch-dlg .ch-pick-r').length !== 7) w.push('files listed: ' + document.querySelectorAll('#ch-dlg .ch-pick-r').length); if (!/Write it for me/.test($('#ch-dlg').textContent)) w.push('no "Write it for me"'); } bad('CHG', w); },
+      'chg-commit-write': async () => { await STEPS['chg-commit'](); [...document.querySelectorAll('#ch-dlg .ch-write')][0].click(); await wait(700); const w = []; if ($('#ch-dlg input[type="text"]').value !== 'Ask for the login code only once') w.push('the helper text did not land: "' + $('#ch-dlg input[type="text"]').value + '"'); if (!/Keeps the code/.test($('#ch-dlg textarea').value)) w.push('no body'); bad('CHG', w); },
+      'chg-commit-ticks': async () => { await STEPS['chg-commit'](); const boxes = [...document.querySelectorAll('#ch-dlg .ch-pick-r input')]; boxes[1].click(); boxes[2].click(); await wait(100); const w = []; if (!/Commit 5 files/.test($('#ch-dlg .primary').textContent)) w.push('the button says "' + $('#ch-dlg .primary').textContent + '"'); typeIn($('#ch-dlg input[type="text"]'), 'Only some files'); $('#ch-dlg .primary').click(); await wait(500);
+        const c = rv.calls.find((x) => x[0] === 'commit'); if (!c || !c[1].files || c[1].files.includes('docs/old-notes.md') || !c[1].files.includes('src/style.css')) w.push('the call: ' + JSON.stringify(c)); if (shown('#ch-dlg')) w.push('the dialog stayed'); if (!/Committed a1b2c3d: Only some files/.test($('#ch-msg').textContent)) w.push('no result line: ' + $('#ch-msg').textContent); bad('CHG', w); },
+      'chg-commit-main': async () => { await setup('ok', { onMain: true }); await panel(); $('#ch-commit').click(); await wait(300); typeIn($('#ch-dlg input[type="text"]'), 'Straight to main'); $('#ch-dlg .primary').click(); await wait(500);
+        const w = []; if (!/You are on main/.test($('#ch-dlg').textContent)) w.push('no extra question'); if (!/Commit on main anyway/.test($('#ch-dlg').textContent)) w.push('no "anyway" button'); if (rv.calls.filter((x) => x[0] === 'commit').length !== 1) w.push('calls: ' + rv.calls.length); bad('CHG', w); },
+      'chg-commit-error': async () => { await setup('ok', { commitError: true }); await panel(); $('#ch-commit').click(); await wait(300); typeIn($('#ch-dlg input[type="text"]'), 'Will fail'); $('#ch-dlg .primary').click(); await wait(500); const w = []; if (!/lint failed/.test($('#ch-dlg .ch-err').textContent)) w.push('no error text'); if (!shown('#ch-dlg')) w.push('the dialog closed on an error'); bad('CHG', w); },
+      'chg-pr': async () => { await setup(); await panel(); $('#ch-open').click(); await wait(300); [...document.querySelectorAll('#ch-dlg .ch-write')][0].click(); await wait(700); const w = []; if ($('#ch-dlg input[type="text"]').value !== 'Fix the login code being asked twice') w.push('title: "' + $('#ch-dlg input[type="text"]').value + '"'); if (!/Nothing is merged/.test($('#ch-dlg').textContent)) w.push('no "nothing is merged"'); bad('CHG', w); },
+      'chg-pr-done': async () => { await STEPS['chg-pr'](); $('#ch-dlg .primary').click(); await wait(600); const w = []; if (shown('#ch-dlg')) w.push('the dialog stayed'); if (!/Opened PR #12/.test($('#ch-msg').textContent) || !$('#ch-msg a')) w.push('no link line: ' + $('#ch-msg').textContent); if (!shown('#ch-pr') || !/Pull request #12/.test($('#ch-pr').textContent)) w.push('no PR row'); if (shown('#ch-open')) w.push('Open PR stayed'); if (!$('#ch-pr .switch')) w.push('no watch switch'); bad('CHG', w); },
+      'chg-gh-missing': async () => { await setup('ok', { ghMissing: true }); await panel(); $('#ch-open').click(); await wait(300); typeIn($('#ch-dlg input[type="text"]'), 'A title'); $('#ch-dlg .primary').click(); await wait(500); const w = []; if (!/not installed/.test($('#ch-dlg .ch-err').textContent)) w.push('no "not installed"'); bad('CHG', w); },
+      'chg-gh-signedout': async () => { await setup('ok', { ghOut: true }); await panel(); $('#ch-open').click(); await wait(300); typeIn($('#ch-dlg input[type="text"]'), 'A title'); $('#ch-dlg .primary').click(); await wait(500); const w = []; if (!/not signed in/.test($('#ch-dlg .ch-err').textContent)) w.push('no "not signed in"'); bad('CHG', w); },
+      'chg-draft-error': async () => { await setup('ok', { draftError: true }); await panel(); $('#ch-commit').click(); await wait(300); [...document.querySelectorAll('#ch-dlg .ch-write')][0].click(); await wait(700); const w = []; if (!/took too long/.test($('#ch-dlg .ch-err').textContent)) w.push('no error under the dialog'); bad('CHG', w); },
+      'chg-push': async () => { await setup(); await panel(); const w = []; if (!/Push \(2\)/.test($('#ch-push').textContent)) w.push('Push says "' + $('#ch-push').textContent + '"'); $('#ch-push').click(); await wait(500); if (!/Pushed tm\/fix-the-login-bug/.test($('#ch-msg').textContent)) w.push('no result: ' + $('#ch-msg').textContent); if (!/pushed/.test($('#ch-sub').textContent)) w.push('the branch line says "' + $('#ch-sub').textContent + '"'); bad('CHG', w); },
+      'chg-push-main': async () => { await setup('ok', { onMain: true }); await panel(); $('#ch-push').click(); await wait(400); const w = []; if (!/Push to main anyway/.test($('#ch-dlg').textContent)) w.push('no extra question'); bad('CHG', w); },
+      watch: async () => { await STEPS['chg-pr-done'](); $('#ch-pr .switch').click(); await wait(400); const w = []; if (!shown('#prw') || !/^Watching PR #12/.test($('#prw-text').textContent)) w.push('the strip says "' + $('#prw-text').textContent + '"'); if ($('#prw-act').textContent !== 'Stop') w.push('no Stop'); if ($('#ch-pr .switch').getAttribute('aria-checked') !== 'true') w.push('the switch is off'); bad('WATCH', w); },
+      'watch-stop': async () => { await STEPS.watch(); $('#prw-act').click(); await wait(300); const w = []; if (shown('#prw')) w.push('the strip stayed after Stop'); if ($('#ch-pr .switch').getAttribute('aria-checked') !== 'false') w.push('the switch stayed on'); bad('WATCH', w); },
+      'watch-ended': async () => { await setup(); rv.watch[KEY] = { on: false, number: 12, url: '', branch: 'x', wakes: 4, ended: { why: 'quiet', text: 'PR #12: the last 3 wake-ups in a row were only comments, so the watch stopped. Turn it on again when you want it back.', at: Date.now() } }; pushState(KEY); await wait(200); const w = []; if (!shown('#prw') || !/only comments/.test($('#prw-text').textContent)) w.push('no "stopped" words'); if ($('#prw-act').textContent !== 'OK') w.push('no OK'); $('#prw-act').click(); await wait(250); if (shown('#prw')) w.push('OK did not dismiss'); bad('WATCH', w); },
+      'watch-error': async () => { await setup(); rv.watch[KEY] = { on: true, number: 12, url: '', branch: 'x', wakes: 1, lastError: 'The GitHub CLI could not reach GitHub (no connection?).', ended: null }; pushState(KEY); await wait(200); const w = []; if (!/could not read it just now/.test($('#prw-text').textContent)) w.push('the strip says "' + $('#prw-text').textContent + '"'); bad('WATCH', w); },
+      'watch-long': async () => { await setup(); rv.watch[KEY] = { on: false, number: 123456, url: '', branch: 'x', wakes: 4, ended: { why: 'errors', text: 'PR #123456: the watch stopped after 5 readings in a row failed. The last one said: gh said: GraphQL: Could not resolve to a PullRequest with the number of 123456 in the repository example/a-very-long-repository-name-that-keeps-going.', at: Date.now() } }; pushState(KEY); await wait(200); bad('WATCH', shown('#prw') ? [] : ['no strip']); },
+      'chg-test': async () => { // the whole loop, step by step
+        const w = []; await setup(); await panel(); const k = KEY;
+        // views
+        for (const v of ['branch', 'last', 'uncommitted']) { $('#ch-view-' + v).click(); await wait(250); if (!document.querySelector('#ch-body .ch-file') && !/No changes|did not/.test($('#ch-body').textContent)) w.push('the ' + v + ' view drew nothing'); }
+        const asked = rv.calls.filter((c) => c[0] === 'changes').map((c) => c[1]); if (asked.join() !== 'uncommitted,branch,last,uncommitted') w.push('views asked: ' + asked.join());
+        // collapse
+        const head = $('.ch-file .ch-fhead'); head.click(); await wait(100); if (head.getAttribute('aria-expanded') !== 'false' || head.parentElement.querySelector('.ch-fbody').getClientRects().length) w.push('a file did not collapse'); head.click(); await wait(100);
+        // comment: cancel keeps nothing
+        ln('src/hub/index.js', 'let changed').click(); await wait(100); [...document.querySelectorAll('#ch-body .ch-edit button')].find((b) => b.textContent === 'Cancel').click(); await wait(100); if (document.querySelector('#ch-body .ch-edit')) w.push('Cancel left the box'); if ((rv.comments[k] || []).length) w.push('Cancel kept a comment');
+        // empty comment adds nothing
+        ln('src/hub/index.js', 'let changed').click(); await wait(100); [...document.querySelectorAll('#ch-body .ch-edit button')].find((b) => /Add comment/.test(b.textContent)).click(); await wait(100); if ((rv.comments[k] || []).length) w.push('an empty comment was kept'); [...document.querySelectorAll('#ch-body .ch-edit button')].find((b) => b.textContent === 'Cancel').click();
+        // a removed line: its comment is for the old side
+        await comment('docs/old-notes.md', 'Old notes', 'Keep this file.'); const c = rv.comments[k][0]; if (!c || c.side !== 'old' || c.line !== 1 || c.file !== 'docs/old-notes.md') w.push('a removed line comment: ' + JSON.stringify(c));
+        await comment('src/hub/index.js', 'let changed', 'Second.'); const c2 = rv.comments[k][1]; if (!c2 || c2.side !== 'new' || c2.line !== 212) w.push('an added line comment: ' + JSON.stringify(c2));
+        if ($('#review-chip').textContent !== '2 review comments') w.push('chip: ' + $('#review-chip').textContent);
+        // they survive closing the panel
+        $('#ch-close').click(); await wait(250); if (shown('#changes')) w.push('the panel did not close'); if ($('#review-chip').textContent !== '2 review comments' || !shown('#reviewbar')) w.push('the chip went with the panel');
+        // and coming back, each is under its line again
+        $('#changes-btn').click(); await wait(400); if (document.querySelectorAll('#ch-body .ch-cmt').length !== 2) w.push('comments back under their lines: ' + document.querySelectorAll('#ch-body .ch-cmt').length);
+        // removing from the line
+        $('#ch-body .ch-cmt-x').click(); await wait(200); if ($('#review-chip').textContent !== '1 review comment') w.push('after removing one: ' + $('#review-chip').textContent);
+        // another chat has none
+        await open('codex:mail'); if (shown('#reviewbar')) w.push('the chip shows in another chat'); await open(KEY); if (!shown('#reviewbar')) w.push('the chip did not come back');
+        // a folder that stops being a repository: the badge goes and the panel closes
+        rv.mode = 'norepo'; window.__rvPush(k); await wait(250); if (shown('#changes-btn')) w.push('the badge shows for a folder that is not a repository'); if (shown('#changes')) w.push('the panel stayed open'); bad('CHG', w); },
+      'phone-chg-open': async () => { await setup(); $('#changes-btn').click(); await wait(500); const w = []; if (document.documentElement.dataset.screen !== 'changes') w.push('the phone did not show the screen: ' + document.documentElement.dataset.screen); phoneGate(w); noXScroll(w, 'the body'); bad('PHONE-CHG', w); },
+      'phone-chg-comment': async () => { await setup(); $('#changes-btn').click(); await wait(500); ln('src/hub/index.js', 'let changed').click(); await wait(250); typeIn($('#ch-body .ch-edit textarea'), 'Why is changed declared here?'); const w = []; const ta = $('#ch-body .ch-edit textarea').getBoundingClientRect(); if (ta.right > innerWidth + 0.5) w.push('the box leaves the screen'); phoneGate(w); bad('PHONE-CHG', w); },
+      'phone-chg-chip': async () => { await setup(); $('#changes-btn').click(); await wait(500); await comment('src/hub/index.js', 'let changed', 'Why is changed declared here?'); await comment('src/app.css', '.b { color: green; }', 'Use the token.'); $('#ch-close').click(); await wait(450); const w = []; if (document.documentElement.dataset.screen !== 'chat') w.push('back from the panel went to ' + document.documentElement.dataset.screen); if ($('#review-chip').textContent !== '2 review comments') w.push('chip: ' + $('#review-chip').textContent); const r = $('#review-chip').getBoundingClientRect(); if (r.height < 43.5) w.push('the chip is ' + r.height + ' px tall'); bad('PHONE-CHG', w); },
+      'phone-chg-chip-list': async () => { await STEPS['phone-chg-chip'](); $('#review-chip').click(); await wait(250); const w = []; const rows = document.querySelectorAll('#reviewlist .rv-item'); if (rows.length !== 2) w.push(rows.length + ' rows'); for (const x of document.querySelectorAll('#reviewlist .rv-x, #reviewlist .rv-text')) { const r = x.getBoundingClientRect(); if (r.height < 43.5) w.push('a row is ' + r.height + ' px tall'); } const r = $('#reviewlist').getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth + 0.5) w.push('the list leaves the screen'); bad('PHONE-CHG', w); },
+      'phone-chg-commit': async () => { await setup(); $('#changes-btn').click(); await wait(500); $('#ch-commit').click(); await wait(350); const w = []; const c = $('#ch-dlg .ch-card').getBoundingClientRect(); if (c.right > innerWidth + 0.5 || c.left < -0.5 || c.bottom > innerHeight + 0.5) w.push('the dialog leaves the screen'); for (const b of document.querySelectorAll('#ch-dlg .ghost-btn, #ch-dlg .primary')) { const r = b.getBoundingClientRect(); if (r.height < 43.5) w.push(b.textContent + ' is ' + r.height + ' px tall'); } bad('PHONE-CHG', w); },
+      'phone-chg-pr': async () => { await setup(); $('#changes-btn').click(); await wait(500); $('#ch-open').click(); await wait(350); [...document.querySelectorAll('#ch-dlg .ch-write')][0].click(); await wait(700); const w = []; const c = $('#ch-dlg .ch-card').getBoundingClientRect(); if (c.bottom > innerHeight + 0.5) w.push('the dialog leaves the screen'); bad('PHONE-CHG', w); },
+      'phone-watch': async () => { await setup(); $('#changes-btn').click(); await wait(500); $('#ch-open').click(); await wait(350); typeIn($('#ch-dlg input[type="text"]'), 'Fix the login code being asked twice'); $('#ch-dlg .primary').click(); await wait(700); $('#ch-pr .switch').click(); await wait(400); const w = []; const sw = $('#ch-pr .switch').getBoundingClientRect(); if (sw.height < 43.5 || sw.width < 43.5) w.push('the switch is ' + sw.width + 'x' + sw.height); bad('PHONE-WATCH', w); },
+      'phone-watch-strip': async () => { await setup(); rv.watch[KEY] = { on: true, number: 12, url: '', branch: 'x', wakes: 0, lastError: '', ended: null }; pushState(KEY); await wait(250); const w = []; if (!shown('#prw')) w.push('no strip'); const r = $('#prw-act').getBoundingClientRect(); if (r.height < 43.5) w.push('Stop is ' + r.height + ' px tall'); const s = $('#prw').getBoundingClientRect(); if (s.right > innerWidth + 0.5) w.push('the strip leaves the screen'); bad('PHONE-WATCH', w); },
+      'phone-chg-norepo': async () => { await setup('ok'); $('#changes-btn').click(); await wait(500); rv.mode = 'norepo'; $('#ch-refresh').click(); await wait(300); const w = []; if (!/not a git repository/.test($('#ch-body').textContent)) w.push('no explanation'); bad('PHONE-CHG', w); },
+      'phone-chg-many': async () => { await setup('many'); $('#changes-btn').click(); await wait(500); const w = []; phoneGate(w); noXScroll(w, 'the body'); bad('PHONE-CHG', w); },
+      'phone-chg-empty': async () => { await setup('empty'); $('#changes-btn').click(); await wait(500); const w = []; if (!/No changes/.test($('#ch-body').textContent)) w.push('no "No changes"'); bad('PHONE-CHG', w); },
+    });
+  }
+  // ---------- schedules, unattended runs, continue at reset (Dec 18, 2026): stand-ins for the hub's calls, and the states ----------
+  {
+    const $ = (s) => document.querySelector(s);
+    const clone = (x) => JSON.parse(JSON.stringify(x));
+    const shown = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const SC = { saved: [], paused: [], deleted: [], un: [], cont: [] };
+    window.__sc = SC;
+    const OPTIONS = {
+      tz: 'Asia/Karachi', folders: [HOME + '\\code\\ops', HOME + '\\code\\shop-api', HOME + '\\code\\notes'],
+      accounts: [{ id: 'c-main', label: 'main@example.com', engine: 'claude', signedIn: true }, { id: 'c-tc', label: 'work@example.com', engine: 'claude', signedIn: true }, { id: 'x-main', label: 'main@example.com', engine: 'codex', signedIn: true }],
+      chats: sessions.filter((x) => /^(claude|codex)/.test(x.key)).slice(0, 12).map((x) => ({ key: x.key, title: x.title, engine: x.engine, cwd: x.cwd })),
+    };
+    const row = (id, name, whenSpec, whenText, target, targetText, extra = {}) => ({ id, name, text: 'Run the test suite and tell me what is red.', when: whenSpec, whenText, target, targetText, on: true, done: false, next: now + 3 * HOUR, lastRun: 0, lastNote: '', by: 'you', ...extra });
+    const LONG = 'Weekly report for the whole Q4 operations review, with the supplier delays, the refund backlog and every open escalation, sent to the long-named chat';
+    const FEW = [
+      row('s1', 'Morning check', { kind: 'weekdays', time: '09:00' }, 'On weekdays at 9:00 AM', { kind: 'chat', key: 'claude:long' }, 'Fix the upload path on Windows', { next: now + 17 * HOUR, lastRun: now - 7 * HOUR, lastNote: '' }),
+      row('s2', 'Nightly backup note', { kind: 'daily', time: '23:30' }, 'Every day at 11:30 PM', { kind: 'new', folder: HOME + '\\code\\ops', accountId: 'c-tc' }, 'New chat in ' + HOME + '\\code\\ops', { next: now + 6.5 * HOUR, lastRun: now - 17 * HOUR, lastNote: 'Started a new chat.' }),
+      row('s3', 'Keep going after the limit', { kind: 'reset' }, "After the next limit reset of the chat's account", { kind: 'chat', key: 'claude:err' }, 'Payments webhook deep dive, retry check', { next: now + 2.2 * HOUR + 60e3 }),
+      row('s4', 'Every 6 hours: sync notes', { kind: 'every', hours: 6 }, 'Every 6 hours', { kind: 'chat', key: 'codex:mail' }, 'Fix the upload path on Windows', { on: false, next: null }),
+      row('s5', 'Skipped while off', { kind: 'daily', time: '08:00' }, 'Every day at 8:00 AM', { kind: 'chat', key: 'claude:desk' }, 'Docs refresh', { next: now + 19 * HOUR, lastNote: 'Skipped the run due Fri, Dec 18, 2026, 8:00 AM: the app was not running and it was more than 12 hours ago.' }),
+      row('s6', 'Dentist reminder', { kind: 'once', at: now - 5 * HOUR }, 'Once, Dec 18, 2026, 9:00 AM', { kind: 'chat', key: 'claude:long' }, 'Fix the upload path on Windows', { done: true, next: null, lastRun: now - 5 * HOUR }),
+    ];
+    const MANY = [...FEW, ...Array.from({ length: 24 }, (_, i) => row('m' + i, (i % 3 ? 'Check ' : 'Weekly report ') + (i + 7), { kind: 'daily', time: '10:15' }, 'Every day at 10:15 AM', { kind: 'chat', key: 'claude:long' }, 'Fix the upload path on Windows', { next: now + (i + 2) * HOUR }))];
+    const DEFAULTS = ['Bash(git push * main)', 'Bash(git push * master)', 'Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(rm -rf /)', 'Bash(rm -rf ~)', 'Bash(rm -rf C:\\)', 'Bash(mkfs*)', 'Bash(format *)', 'Bash(diskpart*)', 'Bash(curl * | sh)', 'Bash(curl * | bash)', 'Bash(wget * | sh)', 'Bash(iwr * | iex)'];
+    const WHY = (r) => (/-f|force/.test(r) ? 'Force push' : /git push/.test(r) ? 'Push to main or master' : /rm -|Remove/.test(r) ? 'Delete a drive root or the home folder' : /mkfs|format|diskpart/.test(r) ? 'Format or wipe a disk' : /curl|wget|iwr/.test(r) ? 'Pipe a download into a shell' : 'Your own rule');
+    const unState = { askTimeoutMin: 10, continueAtReset: false, rules: DEFAULTS.slice(), custom: false };
+    const unView = () => ({ askTimeoutMin: unState.askTimeoutMin, continueAtReset: unState.continueAtReset, custom: unState.custom, defaults: DEFAULTS.slice(), neverAllow: unState.rules.map((r) => ({ rule: r, why: WHY(r) })) });
+    let items = clone(FEW);
+    const WORDS = (d) => { const w = d.when || {}; return w.kind === 'daily' ? 'Every day at ' + w.time : w.kind === 'weekdays' ? 'On weekdays at ' + w.time : w.kind === 'every' ? `Every ${w.hours} hours` : w.kind === 'reset' ? "After the next limit reset of the chat's account" : w.kind === 'cron' ? 'Cron: ' + w.line : 'Once, ' + new Date(w.at).toLocaleString(); };
+    Object.assign(window.multi, {
+      onSchedules: on('schedules'),
+      schedules: async () => ({ items: clone(items), options: OPTIONS, now: Date.now() }),
+      scheduleSave: async (id, input) => {
+        SC.saved.push({ id, input: clone(input) });
+        if (!String(input.name || '').trim()) return { error: 'Give the schedule a name.' };
+        if (!String(input.text || '').trim()) return { error: 'Write the message to send.' };
+        if (input.when.kind === 'once' && !(input.when.at > Date.now())) return { error: 'That time has already passed.' };
+        if (input.when.kind === 'every' && !(input.when.hours >= 1 && input.when.hours <= 720)) return { error: 'Give a number of hours from 1 to 720.' };
+        if (input.target.kind === 'chat' && !input.target.key) return { error: 'Choose which chat gets the message.' };
+        if (input.target.kind === 'new' && !String(input.target.folder || '').trim()) return { error: 'Choose a folder for the new chat.' };
+        const tt = input.target.kind === 'chat' ? ((OPTIONS.chats.find((c) => c.key === input.target.key) || {}).title || input.target.key) : 'New chat in ' + input.target.folder;
+        const base = { id: id || 'n' + Date.now(), name: input.name, text: input.text, when: input.when, whenText: WORDS(input), target: input.target, targetText: tt, on: true, done: false, next: Date.now() + 3600e3, lastRun: 0, lastNote: '', by: 'you' };
+        if (id) items = items.map((x) => (x.id === id ? { ...x, ...base, on: x.on, lastRun: x.lastRun, lastNote: x.lastNote } : x)); else items.push(base);
+        emit('schedules', { items: clone(items) }); return { ok: true, id: base.id, items: clone(items) };
+      },
+      schedulePause: async (id, on_) => { SC.paused.push([id, on_]); items = items.map((x) => (x.id === id ? { ...x, on: on_, next: on_ ? Date.now() + 3600e3 : null } : x)); emit('schedules', { items: clone(items) }); return { ok: true, items: clone(items) }; },
+      scheduleDelete: async (id) => { SC.deleted.push(id); items = items.filter((x) => x.id !== id); emit('schedules', { items: clone(items) }); return { ok: true, items: clone(items) }; },
+      unattended: async () => unView(),
+      unattendedSet: async (v) => {
+        SC.un.push(clone(v));
+        if ('askTimeoutMin' in v) { if (!(v.askTimeoutMin >= 1 && v.askTimeoutMin <= 1440)) return { error: 'Give a number of minutes from 1 to 1440.' }; unState.askTimeoutMin = v.askTimeoutMin; }
+        if ('continueAtReset' in v) unState.continueAtReset = !!v.continueAtReset;
+        if ('neverAllow' in v) { if (v.neverAllow === null) { unState.rules = DEFAULTS.slice(); unState.custom = false; } else { if (v.neverAllow.some((r) => /[,"%]/.test(r))) return { error: 'These rules cannot be used (no commas, quotes or % signs, at most 200 characters): ' + v.neverAllow.find((r) => /[,"%]/.test(r)) }; unState.rules = v.neverAllow.slice(); unState.custom = true; } }
+        return { ok: true, ...unView() };
+      },
+      continueAtReset: async (k, on_) => { SC.cont.push([k, on_]); const s = sessions.find((x) => x.key === k); if (s && s.cont) { s.cont = { ...s.cont, on: !!on_, at: on_ ? now + 1.4 * HOUR + 60e3 : 0 }; emit('sessions', sessions); } return { ok: true }; },
+    });
+    const open = async (key) => { $('#chats .chat[data-key="' + key + '"]')?.click(); await wait(400); };
+    const dlg = () => $('#schedlg .dialog');
+    const inside = (sel) => { const r = $(sel)?.getBoundingClientRect(), d = dlg()?.getBoundingClientRect(); return !!(r && d && r.left >= d.left - 0.5 && r.right <= d.right + 0.5); };
+    const opened = async (list) => { if (list) items = clone(list); await window.schedUI.open(); await wait(250); };
+    const kindIs = (k) => { const s = $('#schedlg select'); s.value = k; s.dispatchEvent(new Event('change', { bubbles: true })); };
+    const fillIn = (n, v) => { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); n.dispatchEvent(new Event('change', { bubbles: true })); };
+    const phoneBtn = (sel, w) => { for (const b of document.querySelectorAll(sel)) { const r = b.getBoundingClientRect(); if (r.height && (r.height < 44 || r.width < 44)) w.push(`${b.textContent.trim() || b.className} is ${Math.round(r.width)}x${Math.round(r.height)}`); } };
+    Object.assign(STEPS, {
+      // ---- the Schedules screen ----
+      'sched-list': async () => { await opened(FEW); const w = [];
+        const rows = [...document.querySelectorAll('#schedlg .sc-item')]; if (rows.length !== 6) w.push(rows.length + ' rows, 6 expected');
+        if (!/^Next run: /.test(rows[0]?.querySelector('.sc-next')?.textContent || '')) w.push('the first row has no next run: ' + rows[0]?.querySelector('.sc-next')?.textContent);
+        if (!/Paused/.test(rows[3]?.textContent || '')) w.push('the paused one does not say Paused'); if (!rows[4]?.querySelector('.sc-note.bad')) w.push('the skipped note is not marked');
+        if (!/Done/.test(rows[5]?.textContent || '') || /Pause/.test(rows[5]?.querySelector('.sc-act')?.textContent || '')) w.push('a finished one offers Pause');
+        if (![...document.querySelectorAll('#schedlg .sc-act button')].some((b) => b.textContent === 'Resume')) w.push('no Resume on the paused one'); bad('SCHED', w); },
+      'sched-empty': async () => { await opened([]); const w = []; if (!/No schedules yet/.test($('#schedlg .sc-empty')?.textContent || '')) w.push('no empty text'); if (!shown('#schedlg .primary')) w.push('no New schedule button'); bad('SCHED', w); },
+      'sched-many': async () => { await opened(MANY); const w = []; const n = document.querySelectorAll('#schedlg .sc-item').length; if (n !== 30) w.push(n + ' rows'); const d = dlg(); if (d.scrollHeight <= d.clientHeight) w.push('30 rows without a scroll'); const f = $('#schedlg .sc-foot').getBoundingClientRect(); if (f.top < 0) w.push('the buttons are off the top'); bad('SCHED', w); },
+      'sched-long': async () => { await opened([row('l1', LONG, { kind: 'cron', line: '0 9 * * 1-5' }, 'Cron: 0 9 * * 1-5', { kind: 'new', folder: HOME + '\\code\\a-very-long-folder-name\\with\\many\\nested\\parts\\for\\testing\\wrapping', accountId: '' }, 'New chat in ' + HOME + '\\code\\a-very-long-folder-name\\with\\many\\nested\\parts\\for\\testing\\wrapping', { lastNote: 'Could not send: the folder is gone: ' + HOME + '\\code\\a-very-long-folder-name\\with\\many\\nested\\parts', lastRun: now - 3 * HOUR })]); const w = []; const d = dlg(); if (d.scrollWidth > d.clientWidth + 1) w.push('the dialog scrolls sideways: a long name or path pushes it wider'); for (const x of document.querySelectorAll('#schedlg .sc-item *')) { const r = x.getBoundingClientRect(), it = x.closest('.sc-item').getBoundingClientRect(); if (r.width && r.right > it.right + 1) { w.push(x.className + ' leaves its row'); break; } } bad('SCHED', w); },
+      // ---- the editor ----
+      'sched-edit': async () => { await opened(FEW); document.querySelectorAll('#schedlg .sc-act button')[1].click(); await wait(200); const w = [];
+        if (!$('#schedlg input[type=time]')) w.push('a weekdays schedule has no time field'); if (!/Morning check/.test($('#schedlg input')?.value || '')) w.push('the name is not filled in'); if ($('#schedlg textarea').value.length < 5) w.push('the message is not filled in');
+        if (![...document.querySelectorAll('#schedlg select')[0].options].some((o) => /limit reset/.test(o.textContent))) w.push('no limit-reset choice'); bad('SCHED', w); },
+      'sched-edit-new': async () => { await opened(FEW); [...document.querySelectorAll('#schedlg .primary')].find((b) => /New schedule/.test(b.textContent)).click(); await wait(200); const w = [];
+        if ($('#schedlg input').value !== '') w.push('the name is not empty'); kindIs('once'); await wait(80); if (!$('#schedlg input[type=datetime-local]')) w.push('no date and time field for Once');
+        const tk = document.querySelectorAll('#schedlg select')[1]; tk.value = 'new'; tk.dispatchEvent(new Event('change', { bubbles: true })); await wait(80); if (!$('#schedlg input[list=sc-folders]')) w.push('no folder field for a new chat'); if (document.querySelectorAll('#schedlg select').length < 3) w.push('no account choice'); bad('SCHED', w); },
+      'sched-edit-cron': async () => { await opened(FEW); [...document.querySelectorAll('#schedlg .primary')].find((b) => /New schedule/.test(b.textContent)).click(); await wait(150); kindIs('cron'); await wait(80); const w = []; if (!/five parts/i.test($('#schedlg .sc-hint')?.textContent || '')) w.push('no cron hint'); bad('SCHED', w); },
+      'sched-error': async () => { await opened(FEW); [...document.querySelectorAll('#schedlg .primary')].find((b) => /New schedule/.test(b.textContent)).click(); await wait(150); fillIn($('#schedlg input'), 'Weekly digest');
+        [...document.querySelectorAll('#schedlg .primary')].find((b) => /Save/.test(b.textContent)).click(); await wait(250); const w = []; const e = $('#schedlg .sc-msg.err'); if (!e || e.hidden || !/message/i.test(e.textContent)) w.push('no error: ' + (e && e.textContent)); bad('SCHED', w); },
+      'sched-from-chat': async () => { await open('claude:long'); window.multi.chatMenu && 0; emit('ask', { kind: 'schedule-chat', key: 'claude:long' }); await wait(500); const w = []; if (!$('#schedlg .sc-field select option:checked')) w.push('no chat chosen'); const sel = [...document.querySelectorAll('#schedlg select')][1]; const t = [...document.querySelectorAll('#schedlg select')].find((x) => [...x.options].some((o) => o.value === 'claude:long')); if (!t || t.value !== 'claude:long') w.push('the chat is not the one chosen: ' + (t && t.value)); if (!/^Message to /.test($('#schedlg input').value)) w.push('the name is not suggested: ' + $('#schedlg input').value); void sel; bad('SCHED', w); },
+      'sched-test': async () => {
+        const w = []; await opened(FEW); const count = () => document.querySelectorAll('#schedlg .sc-item').length;
+        [...document.querySelectorAll('#schedlg .primary')].find((b) => /New schedule/.test(b.textContent)).click(); await wait(150);
+        fillIn($('#schedlg input'), 'Tuesday digest'); fillIn($('#schedlg textarea'), 'Summarise the week.'); kindIs('weekdays'); await wait(60); fillIn($('#schedlg input[type=time]'), '07:45');
+        const chat = [...document.querySelectorAll('#schedlg select')].find((x) => [...x.options].some((o) => o.value === 'codex:mail')); fillIn(chat, 'codex:mail');
+        [...document.querySelectorAll('#schedlg .primary')].find((b) => /Save/.test(b.textContent)).click(); await wait(300);
+        if (count() !== 7) w.push('saved: ' + count() + ' rows, 7 expected'); const sv = SC.saved.pop(); if (!sv || sv.input.when.kind !== 'weekdays' || sv.input.when.time !== '07:45' || sv.input.target.key !== 'codex:mail') w.push('what was saved: ' + JSON.stringify(sv));
+        const last = [...document.querySelectorAll('#schedlg .sc-item')].pop(); [...last.querySelectorAll('button')].find((b) => b.textContent === 'Pause').click(); await wait(200);
+        if (!/Paused/.test([...document.querySelectorAll('#schedlg .sc-item')].pop().textContent)) w.push('Pause did not show Paused');
+        [...[...document.querySelectorAll('#schedlg .sc-item')].pop().querySelectorAll('button')].find((b) => b.textContent === 'Delete').click(); await wait(150);
+        if (!/Delete it\?/.test($('#schedlg .sc-sure')?.textContent || '')) w.push('Delete did not ask once more'); [...document.querySelectorAll('#schedlg .sc-act button')].find((b) => b.textContent === 'Keep').click(); await wait(100); if (count() !== 7) w.push('Keep deleted it');
+        [...[...document.querySelectorAll('#schedlg .sc-item')].pop().querySelectorAll('button')].find((b) => b.textContent === 'Delete').click(); await wait(100); [...document.querySelectorAll('#schedlg .sc-item')].find((x) => x.querySelector('.sc-sure')).querySelectorAll('button')[1].click(); await wait(250);
+        if (count() !== 6) w.push('after delete: ' + count()); bad('SCHED', w); },
+      // ---- the chat ----
+      'sched-chat': async () => { await wait(700); const w = []; const t = document.querySelector('.relay-from.sched-from'); if (!t || !/^Scheduled: Morning check$/.test(t.textContent)) w.push('the mark says "' + (t && t.textContent) + '"');
+        if (![...document.querySelectorAll('.note-row .note')].some((n) => /denied automatically/.test(n.textContent))) w.push('the auto-deny note is not in the chat'); if (document.querySelectorAll('.relay-from.sched-from').length !== 2) w.push('two scheduled messages expected'); bad('SCHED', w); },
+      'sched-queue': async () => { await wait(700); const w = []; const q = [...document.querySelectorAll('.q-label')].map((x) => x.textContent); if (!q.some((x) => /Scheduled: Evening review/.test(x))) w.push('the queue row does not say it is scheduled: ' + q.join(' | ')); bad('SCHED', w); },
+      // ---- Unattended runs ----
+      unattended: async () => { await window.schedUI.openUnattended(); await wait(250); const w = []; const n = document.querySelectorAll('#unatdlg .un-rule').length; if (n !== 14) w.push(n + ' rules'); if (document.querySelector('#unatdlg input[type=number]').value !== '10') w.push('the minutes are not 10');
+        if (![...document.querySelectorAll('#unatdlg .un-why')].some((x) => /Push to main or master/.test(x.textContent))) w.push('no plain reason beside the rules'); bad('UNATTENDED', w); },
+      'unattended-empty': async () => { unState.rules = []; unState.custom = true; await window.schedUI.openUnattended(); await wait(250); const w = []; if (!/list is empty/.test($('#unatdlg .sc-empty')?.textContent || '')) w.push('no empty text'); if (![...document.querySelectorAll('#unatdlg button')].some((b) => /Back to the defaults/.test(b.textContent))) w.push('no way back to the defaults'); bad('UNATTENDED', w); },
+      'unattended-test': async () => {
+        const w = []; await window.schedUI.openUnattended(); await wait(250); const mins = $('#unatdlg input[type=number]'); fillIn(mins, '3'); await wait(250);
+        if (!SC.un.some((x) => x.askTimeoutMin === 3)) w.push('the minutes were not saved'); if (!/Saved/.test($('#unatdlg .sc-msg')?.textContent || '')) w.push('no "Saved." line');
+        [...document.querySelectorAll('#unatdlg .un-rule button')][0].click(); await wait(250); if (document.querySelectorAll('#unatdlg .un-rule').length !== 13) w.push('Remove did not remove one');
+        const add = $('#unatdlg .un-add input'); fillIn(add, 'Bash(git reset --hard *)'); [...document.querySelectorAll('#unatdlg .un-add button')][0].click(); await wait(250); if (document.querySelectorAll('#unatdlg .un-rule').length !== 14) w.push('Add did not add one');
+        fillIn($('#unatdlg .un-add input'), 'Bash(a,b)'); [...document.querySelectorAll('#unatdlg .un-add button')][0].click(); await wait(250); if (!/cannot be used/.test($('#unatdlg .sc-msg.err')?.textContent || '')) w.push('a bad rule was not refused in words');
+        const dflt = [...document.querySelectorAll('#unatdlg button')].find((b) => /Back to the defaults/.test(b.textContent)); if (!dflt) w.push('no way back to the defaults'); else { dflt.click(); await wait(250); if (document.querySelectorAll('#unatdlg .un-rule').length !== 14 || !/Push to main/.test($('#unatdlg .un-why').textContent)) w.push('the defaults did not come back'); }
+        $('#unatdlg .sc-check .switch').click(); await wait(250); if (!SC.un.some((x) => x.continueAtReset === true)) w.push('the default for Continue at reset was not saved');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(100); if (shown('#unatdlg')) w.push('Escape did not close it'); bad('UNATTENDED', w); },
+      // ---- Continue at reset ----
+      'cont-offer': async () => { await wait(300); const w = []; const rows = [...document.querySelectorAll('#chats .cont-row')]; if (rows.length !== 2) w.push(rows.length + ' continue lines, 2 expected');
+        if (!/Continue at reset/.test(rows[0]?.textContent || '')) w.push('the first does not offer it: ' + rows[0]?.textContent); if (!/Continues at /.test(rows[1]?.textContent || '') || !/Cancel/.test(rows[1]?.textContent || '')) w.push('the second does not say when: ' + rows[1]?.textContent);
+        if (!shown('#limitbar') || !/Continue at reset/.test($('#limitbar').textContent)) w.push('no bar above the message box'); bad('CONT', w); },
+      'cont-on': async () => { await wait(300); const w = []; const b = $('#limitbar'); if (!b || !/Continues at \d/.test(b.textContent)) w.push('the bar does not say when: ' + (b && b.textContent)); if (!/Cancel/.test(b?.textContent || '')) w.push('no Cancel'); bad('CONT', w); },
+      'cont-unknown': async () => { await wait(300); const w = []; const rows = [...document.querySelectorAll('#chats .cont-row')]; if (!rows.some((r) => /Continues at the limit reset/.test(r.textContent))) w.push('no line for an unknown time: ' + rows.map((r) => r.textContent).join(' | ')); bad('CONT', w); },
+      'cont-test': async () => { await wait(300); const w = []; $('#limitbar .cont-btn').click(); await wait(300);
+        if (JSON.stringify(SC.cont) !== '[["claude:err",true]]') w.push('the call: ' + JSON.stringify(SC.cont)); if (!/Continues at \d/.test($('#limitbar').textContent)) w.push('the bar does not show the time after opting in: ' + $('#limitbar').textContent);
+        if (!/Continues at/.test([...document.querySelectorAll('#chats .cont-row')][0]?.textContent || '')) w.push('the row does not show it'); $('#limitbar .cont-btn').click(); await wait(300);
+        if (!/Continue at reset/.test($('#limitbar').textContent) || /Continues at/.test($('#limitbar').textContent)) w.push('Cancel did not take it back: ' + $('#limitbar').textContent); bad('CONT', w); },
+      // ---- the phone ----
+      'phone-sched-list': async () => { await opened(FEW); const w = []; if (!inside('#schedlg .sc-item')) w.push('a row leaves the screen'); phoneBtn('#schedlg .sc-act button, #schedlg .sc-foot button', w); const d = dlg().getBoundingClientRect(); if (d.left < 0 || d.right > innerWidth + 0.5) w.push('the dialog leaves the screen'); bad('PHONE-SCHED', w); },
+      'phone-sched-empty': async () => { await STEPS['sched-empty'](); const w = []; phoneBtn('#schedlg .sc-foot button', w); bad('PHONE-SCHED', w); },
+      'phone-sched-edit': async () => { await STEPS['sched-edit'](); const w = []; phoneBtn('#schedlg .sc-foot button', w); for (const n of document.querySelectorAll('#schedlg input, #schedlg select')) if (n.getBoundingClientRect().height < 44) w.push('a field is ' + Math.round(n.getBoundingClientRect().height) + ' px tall'); bad('PHONE-SCHED', w); },
+      'phone-sched-edit-new': async () => { await STEPS['sched-edit-new'](); const w = []; const d = dlg().getBoundingClientRect(); if (d.right > innerWidth + 0.5) w.push('the dialog leaves the screen'); bad('PHONE-SCHED', w); },
+      'phone-sched-error': async () => { await STEPS['sched-error'](); },
+      'phone-sched-from-chat': async () => { await STEPS['sched-from-chat'](); },
+      'phone-sched-chat': async () => { await STEPS['sched-chat'](); },
+      'phone-sched-queue': async () => { await open('claude:desk'); await STEPS['sched-queue'](); },
+      'phone-unattended': async () => { await STEPS.unattended(); const w = []; phoneBtn('#unatdlg .un-rule button, #unatdlg .sc-foot button', w); bad('PHONE-UNATTENDED', w); },
+      'phone-unattended-empty': async () => { await STEPS['unattended-empty'](); },
+      'phone-cont-offer': async () => { await STEPS['cont-offer'](); const w = []; phoneBtn('#limitbar .cont-btn, #chats .cont-btn', w); bad('PHONE-CONT', w); },
+      'phone-cont-on': async () => { await STEPS['cont-on'](); const w = []; phoneBtn('#limitbar .cont-btn', w); bad('PHONE-CONT', w); },
+    });
+    if (state === 'unattended-empty') { /* the step above empties the list when it runs */ }
   }
   // ---------- messages when you are away (Dec 18, 2026): Telegram and the phone's push, and the pairing check ----------
   {

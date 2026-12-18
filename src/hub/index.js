@@ -34,6 +34,9 @@ const { createAwake } = require('../awake'); // keep the PC awake while chats wo
 const { killTreeSync } = require('../kill-tree');
 const { createSearch, redact: redactSecrets } = require('../search'); // search in the full text of every chat (Dec 18, 2026)
 const { createWtChats } = require('../wtchat'); // a worktree for each chat (Dec 18, 2026)
+const { createReviewHub } = require('../reviewhub'); // the Changes panel, review comments, commit / push / PR, Watch this PR (Dec 18, 2026)
+const { createSchedHub } = require('../schedhub'); // scheduled messages, unattended-run safety, continue at reset (Dec 18, 2026)
+const unattendedRules = require('../unattended');
 const { localCallOk } = require('../localguard'); // who may call a local server (Dec 18, 2026 audit)
 const { createReach } = require('../reach'); // Telegram and push messages when you are away (Dec 18, 2026)
 const { createTelegram } = require('../telegram'); // the Telegram bot link: token, code, send (Dec 18, 2026)
@@ -164,12 +167,12 @@ function pushSessions() {
     const askLive = runs.get(s.key) && runs.get(s.key).live && runs.get(s.key).live.ask; const asking = !!askLive; // waiting for your answer
     // "Needs you" (Dec 18, 2026): what it waits for (a question, a permission, a plan) and whether a usage limit stopped it; wt: its own worktree
     const askKind = askLive ? (askLive.kind === 'question' ? 'question' : askLive.kind === 'plan' ? 'plan' : 'permission') : '';
-    const limited = !!(prefs.limited && prefs.limited[s.key]) && !runs.has(s.key); const wtree = wt.info(s.cwd);
-    return { key: s.key, engine: s.engine, title: s.title, cwd: s.cwd, updated: s.updated, running: runs.has(s.key), active, asking, askKind, limited, ...(wtree ? { wt: wtree } : {}), done: !!prefs.unread[s.key], archivedFile: !!s.archivedFile, archived: !!s.archived, starred: !!s.starred, record: !!s.record, agents: P.agentsOf(s.key), ...(s.engines ? { engines: s.engines } : {}) };
+    const limited = !!(prefs.limited && prefs.limited[s.key]) && !runs.has(s.key); const cont = limited ? sched.contView(s.key) : null; const wtree = wt.info(s.cwd); // "Continue at reset": cont (Dec 18, 2026)
+    return { key: s.key, engine: s.engine, title: s.title, cwd: s.cwd, updated: s.updated, running: runs.has(s.key), active, asking, askKind, limited, ...(cont ? { cont } : {}), ...(wtree ? { wt: wtree } : {}), done: !!prefs.unread[s.key], archivedFile: !!s.archivedFile, archived: !!s.archived, starred: !!s.starred, record: !!s.record, agents: P.agentsOf(s.key), ...(s.engines ? { engines: s.engines } : {}) };
   });
   wasActive = nowActive;
   if (changed) savePrefs();
-  const sig = JSON.stringify(out.map((s) => [s.key, s.title, s.running, s.active, s.asking, s.askKind, s.limited, s.wt && [s.wt.branch, s.wt.gone, s.wt.note], s.done, s.updated, s.agents, s.archived, s.starred]));
+  const sig = JSON.stringify(out.map((s) => [s.key, s.title, s.running, s.active, s.asking, s.askKind, s.limited, s.cont && [s.cont.on, s.cont.at], s.wt && [s.wt.branch, s.wt.gone, s.wt.note], s.done, s.updated, s.agents, s.archived, s.starred]));
   if (sig !== lastPushed) { lastPushed = sig; send('sessions', out); }
   const n = out.filter((s) => s.done).length; const q = out.filter((s) => s.asking).length;
   if (host) host.attention({ waiting: q, done: n });
@@ -506,7 +509,7 @@ function refreshContext(key, force) { // at most every 1.5 s per chat (a run wri
 
 // ---------- open / follow a chat ----------
 // openChat() also sends the chat's stash list and its context reading (Dec 18, 2026); openChatBase() is the opening itself.
-function openChat(key) { openChatBase(key); pushStash(key); refreshContext(key, true); }
+function openChat(key) { openChatBase(key); pushStash(key); refreshContext(key, true); if (reviewHub) reviewHub.onOpen(key); } // reviewHub: the Changes panel's comments, watch and badge (Dec 18, 2026)
 function openChatBase(key) {
   if (isMixed(key)) {
     const s = sessions.find((x) => x.key === key); const m = mixedOf(key); if (!s || !m) return;
@@ -539,7 +542,7 @@ function openChatBase(key) {
   let r;
   try { r = history.readBefore(s.engine, s.file); } catch (e) { send('view', { key, engine: s.engine, cwd: s.cwd, title: s.title, items: [], more: false, error: e.message }); return; }
   view = { key, engine: s.engine, id: s.id, file: s.file, start: r.start, end: r.size };
-  send('view', { key, engine: s.engine, cwd: s.cwd, title: prefs.meta[key]?.title || s.title, items: r.items, more: r.start > 0 });
+  send('view', { key, engine: s.engine, cwd: s.cwd, title: prefs.meta[key]?.title || s.title, items: sched.withNotes(key, r.items, r.start), more: r.start > 0 });
   pushPrefsFor(key, s.engine); pushLive(key); pushQueue(key);
 }
 // Follow the open file: anything written by this app, Orca, a terminal or the desktop app shows up here.
@@ -900,7 +903,9 @@ handle('organise', (_e, op) => organise(op || {}));
 // The app's settings (Dec 18, 2026): for now the one switch. A menu, so the desktop and a server's host both draw it.
 handle('settings-menu', () => {
   host.menu([
-    ...(canKeepAwake() ? [{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => organise({ kind: 'keep-awake', on: prefs.keepAwake === false }) }] : []),
+    ...(canKeepAwake() ? [{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => organise({ kind: 'keep-awake', on: prefs.keepAwake === false }) }, { type: 'separator' }] : []),
+    { label: 'Schedules...', click: () => send('ask', { kind: 'schedules' }) }, // Dec 18, 2026
+    { label: 'Unattended runs...', click: () => send('ask', { kind: 'unattended' }) },
     { label: 'Messages when you are away...', click: () => send('ask', { kind: 'reach' }) }, // Telegram, and on a server the phone's push (Dec 18, 2026)
   ]);
 });
@@ -916,6 +921,7 @@ handle('chat-menu', (_e, key) => {
     { type: 'separator' },
     { label: mt.pin ? 'Unpin' : 'Pin to top', click: () => organise({ kind: 'pin', key, on: !mt.pin }) },
     { label: starred ? 'Remove star' : 'Star', click: () => organise({ kind: 'star', key, on: !starred }) },
+    { label: 'Schedule a message...', click: () => send('ask', { kind: 'schedule-chat', key }) }, // Dec 18, 2026
     { label: 'Rename...', click: () => send('ask', { kind: 'rename-chat', key, name: (s.engine === 'mixed' && mt.title) || s.title }) },
     { label: 'Move to folder', submenu: [
       ...folderItems, ...(folderItems.length ? [{ type: 'separator' }] : []),
@@ -1505,7 +1511,7 @@ function moveAfterLimit(entry) {
     && !(live.said || []).some((m) => m.taken) && !!String(live.user || '').trim();
   const moved = { from: label(acct), to: label(to), why: 'limit', window: '', left: 0, resetsAt: 0, resent: true, carry: !untouched };
   const prompt = untouched ? live.user : carryNote(moved);
-  const opts = { from: entry.from, hop: entry.hop, reportBack: entry.reportBack, message: entry.message, tried, moved, fromDraft: !!entry.fromDraft };
+  const opts = { from: entry.from, hop: entry.hop, reportBack: entry.reportBack, message: entry.message, tried, moved, fromDraft: !!entry.fromDraft, schedule: entry.schedule, unattended: entry.unattended };
   const busy = P.helpersOf(key);
   usageLog(`auto-switch: ${label(acct)} (${acct.id}) hit its limit; chat ${key} moves to ${label(to)} (${to.id}), ${untouched ? 'message sent again' : 'carries on'}${busy ? ' once its agents end' : ''}`);
   if (busy) {
@@ -1528,6 +1534,7 @@ function startRun(key, prompt, opts = {}) {
   if (key === 'new') p = { ...prefs.draft };
   else if (fresh) p = { ...(opts.newChat || {}) };
   if (opts.cwd && key === 'new') p = { ...p, cwd: opts.cwd }; // a new chat in its own worktree (Dec 18, 2026)
+  if (fresh) { /* p is set above: a new chat has no chat in the list yet (round 1 had cut this chain in two, so start_chat and every new: chat said "not in the list"; fixed Dec 18, 2026) */ }
   else if (isMixed(key)) { mx = mixedOf(key); if (!mx) return { error: 'That chat is not in the list any more.' }; p = chatPrefs(key, 'mixed'); }
   else { s = sessions.find((x) => x.key === key); if (!s) return { error: 'That chat is not in the list any more.' }; if (s.engine === 'dot') return startDotRun(key, s, prompt, opts); p = chatPrefs(key, s.engine); }
   let acct = getAcct(p.accountId); if (!acct) return { error: 'No account is set for this chat.' };
@@ -1581,7 +1588,11 @@ function startRun(key, prompt, opts = {}) {
   // keep going); "send now" forces a restart (src/reuse.js).
   const prevKey = mx && chat.sessionId && acct.engine === 'claude' ? acct.engine + ':' + chat.sessionId : key;
   const prev = procs.get(prevKey); const pinfo = prev ? P.of(prev) : null;
-  const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: p.effort || '', chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd) };
+  // A run nobody started at the screen (a schedule, another chat, a continue at a reset; Dec 18, 2026): the never-allow list goes
+  // to it, and a question left unanswered is denied after a while. It is one of the settings a live process was started with.
+  const unattended = !!(opts.unattended || opts.from || opts.schedule);
+  chat.unattended = unattended; if (unattended) chat.never = unattendedRules.neverList(prefs);
+  const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: p.effort || '', chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd), ...(unattended ? { unattended: true } : {}) }; // only when true: a run you watch has the same settings as the chat
   let decision = decideStart({ canTake: !!(pinfo && prev.canTake && prev.canTake()), held: pinfo && pinfo.settings, want: settings, force: !!opts.force || forceNew });
   if (decision === 'queue') {
     P.block(key);
@@ -1606,7 +1617,8 @@ function startRun(key, prompt, opts = {}) {
   }
   P.unblock(key);
   if (fresh) browserTabs.delete(key); // a new chat starts without another new chat's last tab
-  const entry = { live, handle: null, key, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: opts.tried || [], fromDraft: !!opts.fromDraft };
+  const entry = { live, handle: null, key, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: opts.tried || [], fromDraft: !!opts.fromDraft,
+    unattended, schedule: opts.schedule || null, contAgain: !!opts.contAgain, contN: opts.contN || 0, contText: opts.contText || '', contRan: !!opts.contRan };
   if (mx) { // the turn is logged now (so its replies know who wrote them) and completed when the run ends
     entry.mixed = { id: mx.id, engine: acct.engine, sid: chat.sessionId };
     entry.turn = { at: live.startedAt, engine: acct.engine, accountId: acct.id, account: label(acct), model: p.model || (acct.engine === 'codex' ? engine.codexDefaultModel(root(), acct) : ''), sid: chat.sessionId, user: prompt.slice(0, 6000), reply: '', steps: [], stepCount: 0, pending: true };
@@ -1670,9 +1682,9 @@ function onRunEvent(entry, ev) {
   if (ev.kind === 'usage') { mergeRunUsage(acct.id, ev.usage); return; } // the limits this run reports, folded in live
   if (ev.kind === 'ask') { // Claude Code asks you something (a question, a permission, a plan): show it, ping you if you are elsewhere
     askSlot(entry).claude({ id: ev.id, tool: ev.tool, input: ev.input, detail: ev.detail, kind: ev.tool === 'AskUserQuestion' ? 'question' : ev.tool === 'ExitPlanMode' ? 'plan' : 'permission' });
-    askNotify(entry.key, live); return;
+    askNotify(entry.key, live); sched.watchAsk(entry, ev.id, ev.tool === 'AskUserQuestion' ? 'a question' : ev.tool); return; // unattended: denied after a while (Dec 18, 2026)
   }
-  if (ev.kind === 'ask-cancel') { askSlot(entry).claudeDone(ev.id); return; }
+  if (ev.kind === 'ask-cancel') { askSlot(entry).claudeDone(ev.id); sched.clearAsk(entry, ev.id); return; }
   if (ev.kind === 'done') { finishRun(entry, ev); return; }
   if (ev.kind === 'handback') { // Claude Code never took these (the engine withdrew them): they go after this reply
     const back = (ev.untaken || []).filter((t) => typeof t === 'string' && t.trim());
@@ -1809,6 +1821,7 @@ function finishRun(entry, ev) {
     const m = mixed.get(entry.mixed.id); if (m) mixed.save(m);
   }
   const live = entry.live; const acct = entry.acct; const key = entry.key;
+  sched.clearAsk(entry); // the timers of questions nobody answered (Dec 18, 2026)
   let limitHit = false; // stopped by a usage limit and not moved on (Telegram and push say so, Dec 18, 2026)
   if (entry.asks) entry.asks.cancelAll('deny'); // what still waits for an answer is a no
   if (entry.slot) entry.slot.clearAll();
@@ -1836,7 +1849,7 @@ function finishRun(entry, ev) {
         return;
       }
       if (!prefs.limited) prefs.limited = {};
-      prefs.limited[key] = { at: Date.now(), account: acct.id }; savePrefs(); limitHit = true; // "Needs you": stopped by a usage limit (Dec 18, 2026)
+      prefs.limited[key] = sched.limitedRecord(entry, { noRoom: !after && !pickedOther }); savePrefs(); limitHit = true; // "Needs you": stopped by a usage limit; Telegram and push say so (Dec 18, 2026)
       if (after) live.moved = after.moved;
       else if (!pickedOther) { // nowhere with room (or switched off): the old button, for an account this message has not tried
         const tried = [...(entry.tried || []), acct.id];
@@ -1958,6 +1971,7 @@ async function bridgeTool(entry, tool, args) {
   if (tool === 'send_message') return sendMessageTool(entry, args);
   if (tool === 'start_chat') return startChatTool(entry, args);
   if (tool === 'run_agent') return runAgentTool(entry, args);
+  if (tool === 'schedule_message') return sched.toolText(entry, args); // Dec 18, 2026
   return { error: 'Unknown tool: ' + tool };
 }
 const titleFor = (key) => { const real = renamed.get(key) || key; const s = sessions.find((x) => x.key === real); return (prefs.meta[real] && prefs.meta[real].title) || (s && s.title) || (real.startsWith('new') ? 'a new chat' : real); };
@@ -2155,7 +2169,9 @@ function enqueue(key, item) {
   if (q.length >= 20) return { error: 'That chat already has 20 messages waiting.' };
   const it = { id: newId(), at: Date.now(), by: item.by || 'chat', prompt: item.prompt, from: item.from || null, hop: item.hop || 0, reportBack: !!item.reportBack, message: item.message || '', note: item.note || '',
     // auto-switch (Dec 6, 2026): the accounts this message already ran out on, the note for the window, the new-chat picker
-    ...(Array.isArray(item.tried) && item.tried.length ? { tried: item.tried.slice(0, 20) } : {}), ...(item.moved ? { moved: item.moved } : {}), ...(item.fromDraft ? { fromDraft: true } : {}) };
+    ...(Array.isArray(item.tried) && item.tried.length ? { tried: item.tried.slice(0, 20) } : {}), ...(item.moved ? { moved: item.moved } : {}), ...(item.fromDraft ? { fromDraft: true } : {}),
+    // a message a schedule sends, and runs that go without you (Dec 18, 2026)
+    ...(item.schedule ? { schedule: item.schedule } : {}), ...(item.unattended ? { unattended: true } : {}) };
   q.push(it); savePrefs(); pushQueue(key); pushSessions(); setTimeout(pumpQueue, 50);
   return { queued: q.length, item: it };
 }
@@ -2239,7 +2255,7 @@ handle('answer', (_e, key, id, reply = {}) => {
       response = { behavior: 'allow', updatedInput: { ...a.input, answers } };
     } else response = { behavior: 'allow', updatedInput: a.input };
   } else {
-    response = { behavior: 'deny', message: a.kind === 'question' ? 'The user skipped this question' + (why ? ': ' + why : '. Go on with your best judgment and say what you assumed.') : a.kind === 'plan' ? 'The user wants to keep planning' + (why ? ': ' + why : '.') : 'The user said no to this' + (why ? ': ' + why : '.') };
+    response = { behavior: 'deny', message: reply.auto ? why : a.kind === 'question' ? 'The user skipped this question' + (why ? ': ' + why : '. Go on with your best judgment and say what you assumed.') : a.kind === 'plan' ? 'The user wants to keep planning' + (why ? ': ' + why : '.') : 'The user said no to this' + (why ? ': ' + why : '.') };
   }
   const ok = r.handle.answer(id, response);
   if (ok) askSlot(r).claudeDone(id);
@@ -2540,6 +2556,17 @@ async function searchChatsText(args) { // the chat tool search_chats
   return `${r.results.length} message${r.results.length === 1 ? '' : 's'} matching "${q}" across the user's chats, best first${r.full ? ` (showing the first ${limit})` : ''}. Use read_chat with a key to read the whole chat:\n${lines.join('\n') || '(nothing found)'}${note}`;
 }
 
+// ---------- scheduled messages, unattended runs, continue at reset (Dec 18, 2026; src/schedhub.js) ----------
+const sched = createSchedHub({
+  prefs: () => prefs, save: () => savePrefs(), send: (c, x) => send(c, x), handle: (n, f) => handle(n, f), every: (f, ms) => every(f, ms), root: () => root(), log: (l) => usageLog(l),
+  getAcct: (id) => getAcct(id), chatPrefs: (k, e) => chatPrefs(k, e), sessions: () => sessions, runs, renamed, queueOf: (k) => queueOf(k), enqueue: (k, i) => enqueue(k, i),
+  busyElsewhere: (s) => busyElsewhere(s), startRun: (k, p, o) => startRun(k, p, o), newId: () => newId(), titleFor: (k) => titleFor(k), accounts: () => accountsOut(),
+  isSideKey: (k) => isSideKey(k), recentFolders: () => [...new Set(sessions.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).map((s) => s.cwd).filter(Boolean))],
+  usDate: (ms) => usDate(ms), resolveChat: (r) => resolveChat(r), findAccount: (r) => findAccount(r), answer: (k, id, reply) => handlers.answer(null, k, id, reply),
+  viewKey: () => (view ? view.key : null), lastTalk: (s) => { let mt = s.mtime || s.updated; try { mt = fs.statSync(s.file).mtimeMs; } catch { /* gone */ } return history.lastTalk(s.engine, s.file, mt); },
+  pushSessions: () => pushSessions(),
+});
+
 // ---------- the hub: what each shell (the desktop window, the server) starts and calls ----------
 let created = false; let started = false; let stopped = false;
 function start() { // what the desktop did once Electron was ready, before its window opened
@@ -2551,6 +2578,7 @@ function start() { // what the desktop did once Electron was ready, before its w
   for (const m of mixed.all()) for (const t of m.turns) if (t.pending) { t.pending = false; if (!t.error) t.error = 'cut off when the app closed'; } // a run the app never saw end
   for (const a of prefs.accounts) if (!a.main) { try { engine.prepare(root(), a); } catch (e) { console.error(e); } }
   startBridge();
+  sched.start(); // the schedules and the timer that sends them (Dec 18, 2026)
   startReach(); // Telegram and push
   if (hubOpts.browsers) startBrowsers();
   for (const f of atStart.splice(0)) f();
@@ -2558,13 +2586,13 @@ function start() { // what the desktop did once Electron was ready, before its w
 function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); } // back at the window: fresh numbers
 // The window is closing: stop the runs politely and save. Only after start(): before it the settings were never
 // read, and saving them would write the defaults over the real ones.
-function closing() { if (!started) return; awake.release(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
+function closing() { if (!started) return; awake.release(); stopOneOffs(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; awake.release(); if (telegram) telegram.stop(); if (reach) reach.close(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; awake.release(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', commands);
-  lastPushed = ''; pushSessions(); send('search-status', searchStatus); // after the list: the first events keep their order
+  lastPushed = ''; pushSessions(); sched.push(); send('search-status', searchStatus); // after the list: the first events keep their order
   if (updateReady) send('update', { ready: true, waiting: restartWhenIdle });
   for (const k of Object.keys(prefs.queue || {})) if (queueOf(k).length) pushQueue(k);
   for (const k of runs.keys()) pushLive(k);
@@ -2575,6 +2603,39 @@ function resync(key) {
     if (sm && sm.side.parent === key) openSide(sideView.key, { again: true }); else sideView = null;
   }
 }
+// ---------- the review loop (Dec 18, 2026): the Changes panel, review comments, commit / push / PR, Watch this PR (src/reviewhub.js) ----------
+// One quick helper run on a chat's own account, for "Write it for me" in the panel: it only reads (ask mode), its chat is not saved.
+const oneOffs = new Set();
+function stopOneOffs() { for (const h of oneOffs) { try { h.stop(); } catch { /* gone */ } } oneOffs.clear(); }
+function oneOffReply(key, prompt, { ms = 180000 } = {}) {
+  const s = sessions.find((x) => x.key === key); const acct = getAcct(chatAccountOf(key));
+  if (!s || !s.cwd || !acct) return Promise.resolve({ error: 'This chat has no account to ask.' });
+  if (acct.engine !== 'claude' && acct.engine !== 'codex') return Promise.resolve({ error: '"Write it for me" works with Claude and GPT accounts. Write the text yourself, or switch this chat to one of them.' });
+  if (!engine.isSignedIn(root(), acct)) return Promise.resolve({ error: `${label(acct)} is not signed in.` });
+  const p = chatPrefs(key, s.engine);
+  const chat = { cwd: s.cwd, mode: 'ask', model: byok.cleanModel(p.model), sessionId: null, chrome: false, effort: '', ephemeral: true };
+  return new Promise((resolve) => {
+    let reply = ''; let h = null; let over = false;
+    const done = (o) => { if (over) return; over = true; clearTimeout(timer); if (h) oneOffs.delete(h); resolve(o); };
+    const timer = setTimeout(() => { try { if (h) h.stop(); } catch { /* gone */ } done({ error: 'The helper took too long. Try again, or write it yourself.' }); }, ms);
+    try {
+      h = engine.run(root(), { acct, chat, prompt }, (ev) => {
+        if (ev.kind === 'text' && !ev.partial) reply = reply ? reply + '\n\n' + String(ev.text || '') : String(ev.text || '');
+        else if (ev.kind === 'done') { if (ev.error && !reply.trim()) done({ error: `The helper stopped: ${ev.error}` }); else done({ text: reply.trim() }); }
+      });
+      if (!over) oneOffs.add(h);
+    } catch (e) { done({ error: 'Could not start the helper: ' + ((e && e.message) || e) }); }
+  });
+}
+let reviewHub = null;
+function startReviewHub() {
+  reviewHub = createReviewHub({ prefs: () => prefs, save: savePrefs, send, handle, every, sessions: () => sessions, itemsOf: (s) => (s.engine === 'mixed' ? readMixed(s).items : history.readBefore(s.engine, s.file).items), enqueue, usageLog, oneOff: oneOffReply,
+    viewKey: () => (view && view.key !== 'new' ? view.key : null), worktreeRecord: (cwd) => wt.recordFor(cwd),
+    notify: (n) => host.notify({ title: n.title, body: n.body, onClick: () => showChat(n.key) }) });
+  handlers.send = reviewHub.wrapSend(handlers.send); // review comments go in front of the next message (src/review.js)
+  handlers['send-now'] = reviewHub.wrapSend(handlers['send-now']);
+}
+startReviewHub();
 function createAppHub({ root: dir, host: h, opts = {} }) {
   if (created) throw new Error('one hub per process');
   created = true; rootDir = dir; host = h; hubOpts = { ...hubOpts, ...opts };

@@ -8,6 +8,7 @@
 //              TM_FAKE_HELPER_MS more (list empty, no turn of its own).
 //   [ERR]      an error result.
 //   [STAMP]    first words 'STAMP:<ms>' (when written), the reply ends 700 ms later.
+//   [PERM]     asks for a permission (Bash), answers 'PERM <allow|deny>: <words>'.
 //   [ASK]      asks with AskUserQuestion ('Pick one': Red / Blue), answers 'PICKED <answer>'.
 //   [LIMIT]    on an account TM_FAKE_LIMIT_FOR names: out of usage at once ([LIMITSTEP]: after one step).
 // Any other message: init, echo, "ANSWER <text>", result. Every message taken is echoed (isReplay).
@@ -146,6 +147,13 @@ function onUser(text) {
     waitingAsk = (resp) => { const ans = (resp && resp.response && resp.response.updatedInput && resp.response.updatedInput.answers) || {}; say('PICKED ' + (Object.values(ans)[0] || 'nothing')); result('PICKED'); };
     return;
   }
+  // [PERM] (Dec 18, 2026): asks for a permission (Bash: echo hi) and answers 'PERM <allow or deny>: <the app's words>' once the app replies
+  if (text.includes('[PERM]')) {
+    const rid = 'perm-' + Date.now();
+    out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'echo hi' } } });
+    waitingAsk = (resp) => { const r = (resp && resp.response) || {}; say('PERM ' + (r.behavior || 'nothing') + (r.message ? ': ' + r.message : '')); result('PERM'); };
+    return;
+  }
   if (text.includes('[BG]') || text.includes('[FLICKER]')) {
     msgStart();
     out({ type: 'assistant', session_id: SID, parent_tool_use_id: null, message: { role: 'assistant', model: 'fake', content: [{ type: 'tool_use', id: 'toolu_agent1', name: 'Agent', input: { run_in_background: true, description: 'sleeper' } }] } });
@@ -168,6 +176,8 @@ function onUser(text) {
     return;
   }
   if (text.includes('[STEP]')) return step(text);
+  // TM_FAKE_ANSWER (Dec 18, 2026, "Write it for me"): every plain message is answered with exactly this text (\n for a new line)
+  if (process.env.TM_FAKE_ANSWER) { say(process.env.TM_FAKE_ANSWER.replace(/\\n/g, '\n')); result('ANSWER'); return; }
   say('ANSWER ' + text.replace(/\[[A-Z]+\]/g, '').trim()); result('ANSWER');
 }
 // [STEP]: a Bash step of TM_FAKE_STEP_MS (default 400). Messages that come in meanwhile wait in a queue, as in
