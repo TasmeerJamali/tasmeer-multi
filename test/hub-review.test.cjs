@@ -195,7 +195,10 @@ test('Watch this PR: a failing check wakes the chat once, comments wake it, thre
       await until(() => prompts(key).some((p) => p.includes('comment number ' + i)), 30000, 'comment ' + i);
     }
     await until(() => watches(key).some((w) => w && w.ended && w.ended.why === 'quiet'), 30000, 'the watch to stop');
-    const last = watches(key).filter(Boolean).pop(); const note = ev('(notify)').pop();
+    // the chat's own "Claude finished." can land just after the stop notice on a fast Linux runner: wait for the notice itself (CI, Dec 19, 2026)
+    const stopNote = () => ev('(notify)').filter((n) => /watch stopped/.test(String(n && n.body))).pop();
+    await until(() => stopNote(), 10000, 'the watch-stopped notice');
+    const last = watches(key).filter(Boolean).pop(); const note = stopNote();
     await wait(600); const saved = prefsNow().prWatch[key]; // prefs.json is written 250 ms after a change
     const commentMsgs = prompts(key).filter((p) => /^PR #12: a new comment/.test(p));
     return { none, on, baseline, failMsgs, sawWatching, last, note, saved: { on: saved.on, wakes: saved.wakes }, commentMsgs: commentMsgs.length, firstQuote: commentMsgs[0], dismissed: await hub.handlers['pr-watch-dismiss'](null, key), after: watches(key).pop() };`);
