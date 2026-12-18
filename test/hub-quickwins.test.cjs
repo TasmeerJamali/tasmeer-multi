@@ -336,8 +336,11 @@ test('awake: a host with no keepAwake (the phone server) works as before and sho
   const got = inChild(`
     await hub.handlers.send(null, ${JSON.stringify(CHAT)}, 'hello'); await wait(1500);
     await hub.handlers['settings-menu']();
-    return { org: ev('org').pop() || null, menus: rec.filter(([c]) => c === '(menu)').filter(([, m]) => m.some((i) => /Keep this PC awake/.test(i.label || ''))).length, reply: listed(${JSON.stringify(CHAT)}).running };`, { noKeepAwake: true });
-  assert.equal(got.menus, 0); assert.equal(got.reply, false);
+    const menu = rec.filter(([c]) => c === '(menu)').pop();
+    return { org: ev('org').pop() || null, labels: menu ? menu[1].map((i) => i.label) : [], reply: listed(${JSON.stringify(CHAT)}).running };`, { noKeepAwake: true });
+  // Dec 18, 2026 (round 2): the settings menu also holds "Messages when you are away..." (Telegram, phone push), so a
+  // host that cannot keep the PC awake still has the menu: only the keep-awake switch must be missing from it
+  assert.ok(!got.labels.includes('Keep this PC awake while chats work'), got.labels.join(' | ')); assert.equal(got.reply, false);
   assert.ok(!got.org || got.org.canKeepAwake === false);
 });
 
