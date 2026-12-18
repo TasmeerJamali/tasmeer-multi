@@ -726,7 +726,30 @@ html.phone .as-head .switch[aria-checked="true"]::after { transform: translateX(
 .slash-empty { padding: 10px 12px; color: var(--fg-3); font-size: 12.5px; }
 
 /* ---------- dialog ---------- */
-#modal, #bsetup, #keydlg, #resetdlg { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 60; animation: fade 140ms ease-out both; }
+#modal, #bsetup, #keydlg, #resetdlg, #reachdlg { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 60; animation: fade 140ms ease-out both; }
+/* messages when you are away (Dec 18, 2026): Telegram and the phone's push, one section each; a phone sheet opens it, so it sits above the sheet (70), under the toasts (75) */
+#reachdlg { z-index: 72; }
+#reachdlg .dialog { width: min(480px, 92vw); max-height: calc(100vh - 48px); overflow: auto; }
+html.phone #reachdlg .dialog { max-height: calc(100dvh - 24px); }
+.rc-lead, .rc-note, .rc-fine { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--fg-2); overflow-wrap: anywhere; }
+.rc-note, .rc-fine { font-size: 11.5px; color: var(--fg-3); }
+.rc-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.rc-sec { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); min-width: 0; }
+.rc-h { margin: 0; font: 600 13px var(--display); color: var(--fg); }
+.rc-state, .rc-say { margin: 0; font-size: 13px; line-height: 1.45; color: var(--fg); overflow-wrap: anywhere; }
+.rc-err { margin: 0; font-size: 12.5px; color: var(--err); overflow-wrap: anywhere; }
+.rc-steps { margin: 0; padding-left: 20px; font-size: 12.5px; line-height: 1.5; color: var(--fg-2); }
+.rc-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.rc-in { flex: 1 1 180px; min-width: 0; height: 34px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg); color: var(--fg); font: 13.5px var(--sans); outline: none; }
+.rc-in:focus { border-color: var(--fg-3); }
+.rc-code { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--raise); min-width: 0; }
+.rc-cmd { flex: 1; min-width: 0; font: 600 15px var(--mono, ui-monospace, Consolas, monospace); letter-spacing: .04em; overflow-wrap: anywhere; user-select: all; }
+.rc-code .ghost-btn { flex: none; }
+.rc-msg { margin: 0; font-size: 12.5px; color: var(--done); overflow-wrap: anywhere; } .rc-msg.bad { color: var(--err); } .rc-msg[hidden] { display: none; }
+html.phone #reachdlg .rc-in { font-size: 16px; height: 44px; }
+html.phone #reachdlg button { min-height: 44px; }
+/* the pairing check (Dec 18, 2026): six digits to compare with the server's terminal */
+.tm-check { margin: 14px 0 4px; padding: 16px 12px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--raise); text-align: center; font: 600 38px/1.1 var(--display); letter-spacing: .12em; font-variant-numeric: tabular-nums; }
 /* limit resets (Dec 8, 2026): one row per reset, what it clears, when it ends; Use asks once more in place */
 #resetdlg { z-index: 72; } /* on the phone it opens from the accounts sheet (.tm-layer, 70): above it, under the toasts (75) */
 #resetdlg .dialog { width: min(480px, 92vw); max-height: calc(100vh - 48px); overflow: auto; }
@@ -907,7 +930,7 @@ html.phone .select > .dd-native { pointer-events: auto; top: 0; left: 0; width: 
 html.phone .send { width: 44px; height: 44px; margin-left: 2px; padding: 4px; background-clip: content-box; } /* a 36 px circle inside a 44 px target */
 html.phone .send-now { height: 44px; padding: 0 12px; border-radius: 12px; font-size: 14px; }
 html.phone .usage-line { font-size: 12px; }
-html.phone #modal .dialog, html.phone #bsetup .dialog, html.phone #keydlg .dialog, html.phone #resetdlg .dialog { width: calc(100vw - 24px); border-radius: 16px; }
+html.phone #modal .dialog, html.phone #bsetup .dialog, html.phone #keydlg .dialog, html.phone #resetdlg .dialog, html.phone #reachdlg .dialog { width: calc(100vw - 24px); border-radius: 16px; }
 html.phone #resetdlg .dialog { max-height: calc(100dvh - 24px); }
 html.phone .rs-act button, html.phone #rs-close { min-height: 44px; min-width: 44px; }
 /* the chip on the phone: a 44 px target that still looks like the 28 px chip (the pill is drawn inside, like .send) */

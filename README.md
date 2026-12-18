@@ -266,6 +266,42 @@ A section at the top of the chat list, with counts, shows the chats waiting for 
 card open, and chats stopped by a usage limit. Each row says which. A chat leaves the section when you answer it, or
 (for a limit) when you write to it again, and it is listed there and nowhere else meanwhile. The phone has it too.
 
+### Reach you away from the desk
+
+Four things, so you do not have to sit and watch:
+
+- **Telegram messages.** In the settings menu, "Messages when you are away..." (on the phone too). Make a bot with
+  BotFather, paste its token, and the app checks it. The app shows a code: send `/start <code>` to your bot. The app
+  reads the bot's messages only until that exact message arrives, and links only that one chat. You can unlink and link
+  again. After that the bot messages you when a chat finished while you were away, needs your answer (a question, a
+  permission or a plan), or hit a usage limit. Each message names the chat. A burst of events becomes one message
+  ("3 chats need you"), and at most six messages go out a minute. The desktop and the server both send. The token is
+  kept in `telegram.json` in the data folder (owner only), never shown again, never sent to the window or the phone,
+  and left out of exports. Scheduled runs call the same hook (`notify`, in `src/reach.js`).
+- **Messages to a closed phone app.** Allow notifications on the phone (Messages when you are away, "Turn on") and the
+  server pushes the same events to it, even with the app closed. A tap opens that chat. It is built on Node's own
+  crypto (VAPID, RFC 8292, and the aes128gcm coding of RFC 8291), no extra package. A phone that is unpaired, or that
+  the push service says is gone, is dropped.
+- **Catch-up after a dropped link.** The server numbers what it sends each phone. A phone that reconnects says the last
+  number it saw and gets only what it missed, from the last 500 events or 10 minutes. Past that, it gets the full
+  refresh as before.
+- **Pairing check.** When you pair a phone, both the phone and the server's terminal show the same six digits, made from
+  a random value from each side. Confirm that they match (`tasmeer-multi-server pair` asks, `devices confirm <id>`
+  does it later). If they do not, answer no: that phone is removed. A phone left unconfirmed is dropped after 5
+  minutes.
+
+**Local servers: the audit (Dec 18, 2026, after Vibe Kanban's Dec 5 fixes).** Each local server was checked for the
+address it binds, a key on every request, Origin and Host, path traversal, reflected content and errors that leak.
+- Fine already: the phone server binds 127.0.0.1 (Tailscale serves it) and every call needs a paired device's proof;
+  its socket refuses a wrong Origin; its RPC list is an allowlist; static files are served only from a list made at
+  start (no path from the URL reaches the disk), with a Host check and a strict security policy; the browsers'
+  extension server binds 127.0.0.1 on ports 47835-47839 and only takes the extension's own origin with its pairing key;
+  the phone server proxies nothing.
+- Fixed, each with a test (`test/security-audit.test.cjs`): the chat-tool bridge now refuses a web page (any Origin) or
+  a foreign Host, and its key file is owner-only; the browsers' profile keys are saved owner-only; a pairing body that
+  was JSON but not an object gave a server error, now a plain refusal; the new Telegram and push files are on the
+  export's never-copy list.
+
 ### Dot (ChatGPT)
 
 A Dot is OpenAI's own agent in ChatGPT: it writes to you by itself (a check-in, a reminder) and answers when you

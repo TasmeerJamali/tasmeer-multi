@@ -1594,6 +1594,7 @@ $('#rs-close').addEventListener('click', closeResets);
 $('#resetdlg').addEventListener('mousedown', (e) => { if (e.target.id === 'resetdlg') closeResets(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#resetdlg').hidden) { e.preventDefault(); e.stopPropagation(); closeResets(); } }, true);
 M.onAsk(({ kind, id, name, key: k, byok: kb }) => {
+  if (kind === 'reach' && window.openReach) window.openReach(); // settings menu: Telegram and phone messages (Dec 18, 2026)
   if (kind === 'resets' && id) openResets(id); // an account's menu: its limit resets
   if (kind === 'edit-key' && kb) openKeyDialog({ id, name, byok: kb }); // a key account's menu: change its key or model
   if (kind === 'rename') ask({ title: 'Rename account', value: name, ok: 'Save' }, (v) => M.renameAccount(id, v));
@@ -2006,7 +2007,7 @@ $('#ctx-compact').addEventListener('click', () => { if (cur && cur.key !== 'new'
 if (M.onContext) M.onContext((d) => { if (d.chip) ctxs[d.key] = d; else delete ctxs[d.key]; if (cur && cur.key === d.key) renderCtx(); });
 
 // Settings: for now the one switch (keep the PC awake while chats work), in a menu; only the desktop has it.
-function applySettingsBtn() { const b = $('#settings-btn'); if (b) b.hidden = !(M.settingsMenu && org.canKeepAwake); }
+function applySettingsBtn() { const b = $('#settings-btn'); if (b) b.hidden = !M.settingsMenu; } // the desktop's menu: keep awake, and messages when you are away (Dec 18, 2026)
 $('#settings-btn').addEventListener('click', () => { if (M.settingsMenu) M.settingsMenu(); });
 
 // ---------- attach, paste and drop files ----------
@@ -2283,7 +2284,7 @@ $('#phone-more').addEventListener('click', async () => {
   if (!window.tmUI) return;
   const ask = async (f) => { try { return typeof M[f] === 'function' ? await M[f]() : null; } catch { return null; } };
   const [info, devices, gh] = await Promise.all([ask('serverInfo'), ask('devices'), ask('ghStatus')]);
-  window.tmUI.settings({ server: location.host || (info && info.hostname), rttMs: M.rttMs, build: info && info.build, devices: devices || [], gh, theme: org.theme });
+  window.tmUI.settings({ server: location.host || (info && info.hostname), rttMs: M.rttMs, build: info && info.build, devices: devices || [], gh, theme: org.theme, onReach: () => { if (window.openReach) window.openReach(); } });
 });
 // The accounts button on the list screen shows the seat token of the account that answers next.
 const phoneSeat = new Map();

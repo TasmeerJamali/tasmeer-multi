@@ -13,6 +13,7 @@ const { createRpc } = require('./rpc');
 const { createServerHost, okFolder } = require('./host');
 const { createSignIns, LOGIN_COMMANDS } = require('./signin');
 const { createFolders, ghStatus } = require('./folders');
+const { createPush } = require('../src/webpush'); // pushes to a closed phone app (Dec 18, 2026)
 const engine = require('../src/engine');
 
 const LOGIN_FILE = { claude: '.credentials.json', codex: 'auth.json' };
@@ -70,11 +71,14 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
   const stop = () => { if (stopped) return; stopped = true; try { if (signinsRef) signinsRef.stopAll(); } catch { /* best effort */ } try { hub.closing(); } catch (e) { log('closing: ' + e.message); } try { hub.shutdown(); } catch (e) { log('shutdown: ' + e.message); } };
   const signins = createSignIns({ emit: (u) => rpc.tell('signin', u), ...loginParts(dataDir) });
   const folders = createFolders({ home: os.homedir() });
+  const push = createPush({ dataDir, log });
   const host = createServerHost(rpc, {
     restart: () => { stop(); process.exit(75); }, // systemd starts it again (Restart=always)
     signIn: (a) => signins.start({ kind: a.engine, account: a, label: engine.accountEmail(dataDir, a) || a.name || '' }),
     validFolder: folders.valid,
+    push: (m) => push.send({ title: m.title, body: m.body, key: m.key }), // the same events as Telegram, to every phone that allowed them
   });
+  auth.onRemoved((id) => push.unsubscribe(id)); // an unpaired phone gets no more pushes
   hub = createAppHub({ root: dataDir, host, opts: { where: 'server', browsers: false } });
   rpc.attach(hub);
   signinsRef = signins;
@@ -88,6 +92,10 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
   rpc.method('folder-create', (_c, name) => folders.create(name));
   rpc.method('folder-clone', (_c, url) => folders.clone(url, (line) => rpc.emit('folder-progress', { line })));
   rpc.method('gh-status', () => ghStatus());
+  rpc.method('push-key', () => push.publicKey());
+  rpc.method('push-subscribe', (c, sub) => push.subscribe(c.deviceId, sub));
+  rpc.method('push-unsubscribe', (c) => { push.unsubscribe(c.deviceId); return true; });
+  rpc.method('push-status', (c) => ({ on: push.has(c.deviceId) }));
   rpc.method('server-info', () => ({ build, hostname: os.hostname(), port: srv.address() && srv.address().port }));
   rpc.method('set-prefs', (_c, key, patch) => hub.handlers['set-prefs'](null, key, cleanPrefs(patch)));
   rpc.method('send', (_c, key, text) => hub.handlers.send(null, key, text, []));
@@ -104,7 +112,8 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
         // JSON only: a page on another site cannot send JSON here without asking first (which this server never allows)
         if (!/^application\/json\b/i.test(String(req.headers['content-type'] || ''))) { sendJson(res, 415, { error: 'json only' }); return; }
         let body = {}; try { body = JSON.parse(await readBody(req)); } catch { sendJson(res, 400, { error: 'bad request' }); return; }
-        const r = auth.pair(body.code, body.name);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) { sendJson(res, 400, { error: 'bad request' }); return; } // null, a list or a bare value (Dec 18, 2026 audit)
+        const r = auth.pair(body.code, body.name, body.cn);
         if (r.error) { sendJson(res, 403, { error: r.error }); return; }
         sendJson(res, 200, r); return;
       }

@@ -18,6 +18,9 @@ contextBridge.exposeInMainWorld('multi', {
   commands: () => ipcRenderer.invoke('commands'),
   onOrg: on('org'),
   searchChats: (q) => ipcRenderer.invoke('search-chats', q), // search in the text of every chat (Dec 18, 2026)
+  reachStatus: () => ipcRenderer.invoke('reach-status'), telegramToken: (t) => ipcRenderer.invoke('telegram-token', t), telegramLink: () => ipcRenderer.invoke('telegram-link'), // Telegram (Dec 18, 2026)
+  telegramUnlink: () => ipcRenderer.invoke('telegram-unlink'), telegramForget: () => ipcRenderer.invoke('telegram-forget'), telegramTest: () => ipcRenderer.invoke('telegram-test'),
+  showChat: (key) => ipcRenderer.invoke('show-chat', key), onReach: on('reach'),
   onSearchStatus: on('search-status'),
   organise: (op) => ipcRenderer.invoke('organise', op),
   chatMenu: (key) => ipcRenderer.invoke('chat-menu', key),

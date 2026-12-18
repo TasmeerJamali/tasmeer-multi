@@ -164,6 +164,20 @@
       setTimeout(() => (pair.codeIn.value ? pair.nameIn : pair.codeIn).focus(), 50);
     });
   }
+  // The check code (Dec 18, 2026): after the code is accepted, six digits to compare with the server's terminal before the phone
+  // is trusted. It stays until the person confirms there (the page keeps asking), or the person cancels here.
+  let check = null;
+  function pairCheck(digits, { onCancel } = {}) {
+    if (check) { check.digits.textContent = digits; return; }
+    const root = el('div', 'tm-layer tm-pair'); const card = el('div', 'tm-pair-card'); card.setAttribute('role', 'alertdialog'); card.setAttribute('aria-live', 'polite');
+    const d = el('div', 'tm-check', digits); d.setAttribute('aria-label', 'Check code ' + digits.replace(' ', ' '));
+    const cancel = btn('tm-act quiet wide', 'Cancel', () => { pairCheckClose(); if (onCancel) onCancel(); });
+    card.append(el('h1', 'tm-pair-title', 'Check the code'),
+      el('p', 'tm-detail', 'The server shows the same six digits where you ran tasmeer-multi-server pair. If they match, answer y there. If they do not, answer n: someone else may be pairing.'),
+      d, el('p', 'tm-detail', 'Waiting for you to confirm on the server. This phone is not trusted until you do.'), cancel);
+    root.append(card); doc.body.append(root); check = { root, digits: d };
+  }
+  function pairCheckClose() { if (!check) return; const r = check.root; check = null; r.classList.add('leaving'); setTimeout(() => r.remove(), reduced() ? 0 : 200); }
   function pairError(text) { if (!pair) return; pair.err.textContent = text; pair.err.hidden = false; pair.go.disabled = false; pair.go.textContent = 'Pair this device'; }
   function pairClose() { if (!pair) return; const r = pair.root; pair = null; r.classList.add('leaving'); setTimeout(() => r.remove(), reduced() ? 0 : 200); }
   function defaultName() {
@@ -303,6 +317,7 @@
       }));
       body.append(r);
     }
+    if (d.onReach) body.append(el('div', 'tm-group', 'Messages'), btn('tm-act quiet wide', 'Messages when you are away...', d.onReach));
     if (d.gh) body.append(el('div', 'tm-sep'), ghRow(d.gh));
     box.append(body);
     return layer;
@@ -339,5 +354,5 @@
     return t;
   }
 
-  window.tmUI = { sheet, dialog, panel, pairScreen, pairError, pairClose, signin, folders, folderProgress, settings, offline, inactive, closeAll, toast, layers: () => layers.length };
+  window.tmUI = { sheet, dialog, panel, pairScreen, pairError, pairClose, pairCheck, pairCheckClose, signin, folders, folderProgress, settings, offline, inactive, closeAll, toast, layers: () => layers.length };
 })();

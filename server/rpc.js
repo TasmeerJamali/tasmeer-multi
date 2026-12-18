@@ -11,6 +11,11 @@
 //   server -> device  { t: 'host', id, kind, d }                device -> server  { t: 'host-ret', id, v }
 //   device -> server  { t: 'vis', visible } | { t: 'focus', view } | { t: 'ping', at }   server -> device { t: 'pong', at } | { t: 'inactive' }
 //
+//   Catch-up (Dec 18, 2026, from Happy): every event has a number (`n`, in order, from 1 for each run of the server; `epoch` names
+//   the run). A device that reconnects sends the last number it saw (`auth`/`focus` carry `epoch` and `last`) and, if it was the
+//   last device in charge and the buffer (the last 500 events or 10 minutes, at most 8 MB) still holds everything after that
+//   number, gets just the missed events (`ready.resumed` is true, then `caught-up`). Otherwise it gets today's full resync.
+//   4425 close: the key is right but the person has not confirmed the pairing check code on the server yet.
 // One device is in charge at a time (Tasmeer's server has one owner, several devices): the one that proved its key
 // while visible, or by asking (focus). The one before is told it is not in charge any more; its open question is
 // answered as Cancel at once. A hidden device that reconnects never takes over.
@@ -29,13 +34,19 @@ const ALLOWED = new Set(['refresh-usage', 'commands', 'init', 'open', 'agent-liv
   'key-providers', 'key-models', 'add-key-account', 'edit-key-account', // key accounts (Dec 5, 2026): the key goes in once and never comes back
   'auto-switch', // the account switcher's auto-switch panel (Dec 7, 2026): rules and on/off, nothing else
   'resets', 'use-reset', // limit resets (Dec 8, 2026): see them, use one on a click (the sign-in stays on the server)
-  'search-chats']); // search in the text of every chat (Dec 18, 2026)
+  'search-chats', // search in the text of every chat (Dec 18, 2026)
+  'reach-status', 'telegram-token', 'telegram-link', 'telegram-unlink', 'telegram-forget', 'telegram-test', 'show-chat']); // Telegram set-up and a tap on a push (Dec 18, 2026): the token goes in once and never comes back
+const BUF_EVENTS = 500; const BUF_MS = 10 * 60e3; const BUF_BYTES = 8 * 1024 * 1024; // the catch-up buffer (Dec 18, 2026)
+// events that are a whole picture each time: a device catching up needs only the newest of each
+const SNAPSHOT = new Set(['sessions', 'accounts', 'org', 'collapsed', 'commands', 'search-status', 'reach']);
 const PROOF_MS = Number(process.env.TM_PROOF_MS) || 15e3; // a device that has not proved its key by then is asked to try again
 const PING_MS = 25e3;
 const HOST_MS = 5 * 60e3; // a question nobody answers ends as Cancel after 5 minutes
 
 function createRpc({ auth, build, now = Date.now, log = () => {} }) {
   let hub = null;
+  const epoch = require('crypto').randomBytes(6).toString('hex'); // names this run of the server: its event numbers mean nothing to a later one
+  let seq = 0; let lastActiveId = null; let buf = []; let bufBytes = 0; // buf: { n, at, ch, text }
   const own = {};            // the server's own calls: name -> (client, ...args)
   const clients = new Set(); // { ws, deviceId, authed, visible, alive, nonce }
   let active = null;
@@ -46,17 +57,40 @@ function createRpc({ auth, build, now = Date.now, log = () => {} }) {
   function finish(id, value) { const p = pending.get(id); if (!p) return; pending.delete(id); clearTimeout(p.timer); p.resolve(value); }
   function cancelFor(c) { for (const [id, p] of pending) if (p.client === c) finish(id, p.cancel); }
 
-  function makeActive(c, view) {
+  const sendRaw = (c, text) => { if (c && c.ws.readyState === 1) { try { c.ws.send(text); } catch (e) { log('send failed: ' + e.message); } } };
+  function trim() {
+    while (buf.length && (buf.length > BUF_EVENTS || bufBytes > BUF_BYTES || now() - buf[0].at > BUF_MS)) bufBytes -= buf.shift().text.length;
+  }
+  // the events a device missed after number `last`, newest-only for whole-picture events; null when the buffer no longer reaches back that far
+  function missedAfter(last) {
+    trim();
+    if (!Number.isInteger(last) || last < 0 || last > seq) return null;
+    if (last === seq) return [];
+    if (!buf.length || buf[0].n > last + 1) return null;
+    const list = buf.filter((e) => e.n > last);
+    const newest = new Map(); for (const e of list) if (SNAPSHOT.has(e.ch)) newest.set(e.ch, e.n);
+    return list.filter((e) => !SNAPSHOT.has(e.ch) || newest.get(e.ch) === e.n).map((e) => e.text);
+  }
+  function makeActive(c, view, resume) {
     if (active && active !== c) { send(active, { t: 'inactive' }); cancelFor(active); }
     active = c;
-    send(c, { t: 'ready', active: true });
-    try { hub.resync(typeof view === 'string' ? view : undefined); } catch (e) { log('resync failed: ' + e.message); }
+    // catching up instead of a full resync: only the device that was last in charge, from this run of the server
+    const missed = resume && resume.epoch === epoch && lastActiveId === c.deviceId ? missedAfter(resume.last) : null;
+    lastActiveId = c.deviceId;
+    send(c, { t: 'ready', active: true, epoch, n: seq, resumed: !!missed });
+    if (missed) { for (const text of missed) sendRaw(c, text); send(c, { t: 'caught-up', n: seq, count: missed.length }); }
+    else { try { hub.resync(typeof view === 'string' ? view : undefined); } catch (e) { log('resync failed: ' + e.message); } }
     for (const fn of activeFns) { try { fn(c); } catch (e) { log('on active failed: ' + e.message); } } // e.g. a sign-in still running
   }
   const activeFns = [];
 
   // events from the hub: only the device in charge gets them (the others show "Use here")
-  const emit = (ch, d) => { if (active) send(active, { t: 'ev', ch, d }); };
+  // every event is numbered and kept for a while, whether or not a device is listening
+  const emit = (ch, d) => {
+    seq += 1; const text = JSON.stringify({ t: 'ev', ch, d, n: seq });
+    buf.push({ n: seq, at: now(), ch, text }); bufBytes += text.length; trim();
+    if (active) sendRaw(active, text);
+  };
   // a question to the person on the device in charge: resolves with the answer, or `cancel` when that device goes
   function ask(kind, d, cancel, ms = HOST_MS) {
     return new Promise((resolve) => {
@@ -80,7 +114,7 @@ function createRpc({ auth, build, now = Date.now, log = () => {} }) {
   function connected(ws) {
     const c = { ws, deviceId: null, authed: false, visible: false, alive: true, nonce: auth.challenge() };
     clients.add(c);
-    send(c, { t: 'hello', nonce: c.nonce, build, now: now() });
+    send(c, { t: 'hello', nonce: c.nonce, build, now: now(), epoch });
     const proofTimer = setTimeout(() => { if (!c.authed) ws.close(4408, 'too slow'); }, PROOF_MS); // slow is not wrong: the device keeps its key
     ws.on('pong', () => { c.alive = true; });
     ws.on('message', (data) => { onMessage(c, data).catch((e) => log('message failed: ' + (e && e.stack || e))); });
@@ -102,12 +136,13 @@ function createRpc({ auth, build, now = Date.now, log = () => {} }) {
       if (m.t !== 'auth') return;
       const why = auth.check(String(m.device || ''), c.nonce, String(m.sig || ''));
       if (why === 'locked') { send(c, { t: 'denied', why }); c.ws.close(4429, 'try later'); return; } // too many failed proofs: wait
+      if (why === 'pending') { send(c, { t: 'denied', why }); c.ws.close(4425, 'confirm on the server'); return; } // not a failure: the phone shows the check code and tries again
       if (why === 'stale') { c.ws.close(4408, 'try again'); return; } // the challenge ran out: a new connection gets a new one
       if (why !== 'ok') { send(c, { t: 'denied', why }); c.ws.close(4401, 'denied'); return; } // a key that is no good
       c.authed = true; c.deviceId = String(m.device); c.visible = m.visible !== false; c.view = m.view;
       auth.touch(c.deviceId);
       // in view, nobody in charge, or the same device back on a new link (its old socket is stale): it takes over
-      if (c.visible || !active || active.deviceId === c.deviceId) makeActive(c, m.view); else send(c, { t: 'ready', active: false });
+      if (c.visible || !active || active.deviceId === c.deviceId) makeActive(c, m.view, m); else send(c, { t: 'ready', active: false, epoch, n: seq });
       return;
     }
     switch (m.t) {
@@ -116,7 +151,7 @@ function createRpc({ auth, build, now = Date.now, log = () => {} }) {
         c.visible = !!m.visible; if (m.view !== undefined) c.view = m.view;
         if (c.visible && active !== c && (!active || active.deviceId === c.deviceId)) makeActive(c, c.view);
         return;
-      case 'focus': c.view = m.view; makeActive(c, m.view); return;
+      case 'focus': c.view = m.view; makeActive(c, m.view, m); return;
       case 'host-ret': { const p = pending.get(m.id); if (p && p.client === c) finish(m.id, m.v); return; }
       case 'call': break;
       default: return;

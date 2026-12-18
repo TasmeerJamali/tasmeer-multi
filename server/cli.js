@@ -11,9 +11,10 @@ const USAGE = `usage: tasmeer-multi-server <command>
   start                 run the server (systemd runs this)
   setup [--dry-run] [--tz <zone>]
                         the service that starts on boot, Tailscale serve in front, the first pairing code
-  pair                  a new one-time code to pair a phone (10 minutes)
-  devices               the paired devices
-  devices remove <id>   unpair one (it is cut off at once)
+  pair                  a new one-time code to pair a phone (10 minutes); then it shows the phone's check code to confirm
+  devices               the paired devices, and phones waiting for your confirmation
+  devices confirm <id>  trust a waiting phone whose check code matches
+  devices remove <id>   unpair one (it is cut off at once), or refuse a waiting one
   export [--out <file>] the chats and settings in one file, never a sign-in
   update [--main] [--dry-run]
                         move to the newest release (or main) and restart
@@ -25,7 +26,11 @@ const flag = (args, name) => args.includes(name);
 const opt = (args, name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const when = (ms) => (ms ? new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'never');
 
-function pair() {
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const CHECK_HELP = 'The same six digits must show on the phone. If they do not, someone else may be pairing: say no.';
+// After the code: wait for the phone, show its check code, and ask (Dec 18, 2026). Without a keyboard there is nothing to wait for:
+// `devices` shows the waiting phone and `devices confirm <id>` trusts it.
+async function pair() {
   const { createAuth } = require('./auth');
   const { address } = require('./setup');
   const { code } = createAuth({ dataDir: dataDir() }).newPairing();
@@ -33,17 +38,39 @@ function pair() {
   console.log(`Pairing code: ${code} (valid 10 minutes)`);
   console.log(`Open ${link} on your phone, or open the address and type the code.`);
   try { require('qrcode-terminal').generate(link, { small: true }); } catch { /* the QR library is optional: the link and the code are enough */ }
+  if (!(process.stdin.isTTY && process.stdout.isTTY)) { console.log('When the phone shows a check code, run: tasmeer-multi-server devices   (then: devices confirm <id>)'); return; }
+  const auth = createAuth({ dataDir: dataDir() }); const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
+  console.log('Waiting for the phone... (Ctrl+C to stop; you can confirm later with: tasmeer-multi-server devices confirm <id>)');
+  try {
+    for (const end = Date.now() + 10 * 60e3 + 5 * 60e3; Date.now() < end; await sleep(700)) {
+      const p = auth.pending()[0]; if (!p) continue;
+      console.log(`"${p.name}" is pairing. Check code: ${p.check}`); console.log(CHECK_HELP);
+      const yes = await new Promise((r) => rl.question('Does the phone show the same code? [y/N] ', (a) => r(/^y/i.test(String(a).trim()))));
+      if (yes && auth.confirm(p.id)) console.log(`Trusted ${p.name}. It can connect now.`);
+      else { auth.remove(p.id); console.log(`Refused ${p.name}. It cannot connect.`); }
+      return;
+    }
+    console.log('No phone paired. Run tasmeer-multi-server pair for a new code.');
+  } finally { rl.close(); }
 }
 
 function devices(args) {
   const { createAuth } = require('./auth');
   const auth = createAuth({ dataDir: dataDir() });
   if (args[0] === 'remove') {
-    const id = String(args[1] || ''); const d = auth.devices().find((x) => x.id === id);
+    const id = String(args[1] || ''); const d = auth.devices().find((x) => x.id === id) || auth.pending().find((x) => x.id === id);
     if (!d) { console.log(`No paired device ${id}.`); process.exitCode = 1; return; }
     auth.remove(id); console.log(`Removed ${d.name}. It needs a new pairing code to come back.`); return;
   }
+  if (args[0] === 'confirm') {
+    const id = String(args[1] || ''); const p = auth.pending().find((x) => x.id === id);
+    if (!p) { console.log(`No phone is waiting with id ${id}. Run tasmeer-multi-server devices.`); process.exitCode = 1; return; }
+    auth.confirm(id); console.log(`Trusted ${p.name}. It can connect now.`); return;
+  }
+  const waiting = auth.pending();
+  for (const p of waiting) console.log(`${p.id}  ${p.name}  WAITING for you: check code ${p.check}  (the phone must show the same; then: devices confirm ${p.id}, or devices remove ${p.id})`);
   const list = auth.devices();
+  if (!list.length && waiting.length) return;
   if (!list.length) { console.log('No devices paired yet. Run tasmeer-multi-server pair.'); return; }
   for (const d of list) console.log(`${d.id}  ${d.name}  paired ${when(d.pairedAt)}, last used ${when(d.lastSeen)}`);
 }
@@ -114,7 +141,7 @@ async function main(argv) {
       console.log(`listening on 127.0.0.1:${s.port}`); return;
     }
     case 'setup': require('./setup').setup({ dryRun: flag(args, '--dry-run'), tz: opt(args, '--tz'), port: port(), dataDir: dataDir(), pair }); return;
-    case 'pair': pair(); return;
+    case 'pair': await pair(); return;
     case 'devices': devices(args); return;
     case 'export': exportCmd(args); return;
     case 'update': update(args); return;

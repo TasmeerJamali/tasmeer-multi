@@ -29,8 +29,9 @@ function okFolder(p, home = os.homedir()) {
   } catch { return false; }
 }
 
-function createServerHost(rpc, { restart, signIn, validFolder = okFolder } = {}) {
+function createServerHost(rpc, { restart, signIn, validFolder = okFolder, push } = {}) {
   return {
+    ...(push ? { push } : {}), // push(message): to the phones that allowed it (Dec 18, 2026); the desktop's host has none
     emit: (ch, d) => rpc.emit(ch, d),
     menu(items) {
       const clicks = new Map();

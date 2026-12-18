@@ -158,7 +158,8 @@ function mcpConfigFile(bridge) {
   const f = bridge && bridge.file ? bridge.file : path.join(__dirname, 'mcp', 'tm-mcp.json');
   const want = JSON.stringify({ mcpServers: { tasmeer_multi: { type: 'stdio', command: process.execPath, args: [MCP_SCRIPT], env } } }, null, 2);
   let have = ''; try { have = fs.readFileSync(f, 'utf8'); } catch { /* first run */ }
-  if (have !== want) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, want); }
+  // the file holds this run's key to the app's bridge: for its owner only (a shared server's other users must not read it; Dec 18, 2026 audit)
+  if (have !== want) { fs.mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 }); fs.writeFileSync(f, want, { mode: 0o600 }); try { fs.chmodSync(f, 0o600); } catch { /* Windows */ } }
   return f;
 }
 const quoted = (p) => `"${String(p).replace(/"/g, '')}"`; // the run goes through cmd.exe: paths with spaces need quotes

@@ -34,6 +34,9 @@ const { createAwake } = require('../awake'); // keep the PC awake while chats wo
 const { killTreeSync } = require('../kill-tree');
 const { createSearch, redact: redactSecrets } = require('../search'); // search in the full text of every chat (Dec 18, 2026)
 const { createWtChats } = require('../wtchat'); // a worktree for each chat (Dec 18, 2026)
+const { localCallOk } = require('../localguard'); // who may call a local server (Dec 18, 2026 audit)
+const { createReach } = require('../reach'); // Telegram and push messages when you are away (Dec 18, 2026)
+const { createTelegram } = require('../telegram'); // the Telegram bot link: token, code, send (Dec 18, 2026)
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
 const isDotKey = (k) => typeof k === 'string' && k.startsWith('dot:');
 const envMs = (name, dflt) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : dflt; }; // test runs only
@@ -91,6 +94,24 @@ function savePrefs() { clearTimeout(saveTimer); saveTimer = setTimeout(writePref
 function savePrefsNow() { clearTimeout(saveTimer); saveTimer = null; writePrefs(); }
 // A worktree for each chat (Dec 18, 2026): the switch, the records, the menu (src/wtchat.js)
 const wt = createWtChats({ get: () => prefs, save: () => savePrefs() });
+
+// ---------- reaching you away from the desk (Dec 18, 2026; src/reach.js, src/telegram.js, src/webpush.js) ----------
+// notifyAway(event) is the ONE hook: a chat finished, needs an answer or hit a limit while you were not looking, or (package E)
+// a scheduled run finished: { kind: 'done'|'ask'|'limit'|'schedule', key, title, detail }. It is also on the hub as hub.notify.
+// Telegram is linked from the settings (handlers below); the phone's push goes through the host (a server's host has `push`).
+let telegram = null; let reach = null;
+function startReach() {
+  telegram = createTelegram({ dataDir: root(), onChange: () => send('reach', reachStatus()) });
+  reach = createReach({ telegram, mergeMs: envMs('TM_REACH_MERGE_MS', 8000), push: typeof host.push === 'function' ? (m) => host.push(m) : null, log: (s) => { try { fs.appendFileSync(path.join(root(), 'errors.log'), new Date().toISOString() + ' ' + s + '\n'); } catch { /* nowhere to write */ } } });
+}
+const notifyAway = (e) => { try { if (reach) reach.notify(e); } catch { /* a notice must never stop a run */ } };
+const reachStatus = () => ({ telegram: telegram ? telegram.status() : { state: 'off' }, canPush: typeof host.push === 'function' }); // never the token
+handle('reach-status', () => reachStatus());
+handle('telegram-token', async (_e, token) => { const r = telegram ? await telegram.setToken(token) : { error: 'Not ready yet.' }; return r.error ? { error: r.error } : reachStatus(); });
+handle('telegram-link', () => { const r = telegram ? telegram.startLink() : { error: 'Not ready yet.' }; return r.error ? { error: r.error } : reachStatus(); });
+handle('telegram-unlink', () => { if (telegram) telegram.unlink(); return reachStatus(); });
+handle('telegram-forget', () => { if (telegram) telegram.forget(); return reachStatus(); });
+handle('telegram-test', async () => { const r = telegram ? await telegram.send('Test message from Tasmeer Multi. If you can read this, Telegram works.') : { error: 'Not ready yet.' }; return r.error ? { error: r.error } : { ok: true }; });
 
 let sessions = [];          // from history files
 const runs = new Map();     // chat key -> { handle, live }
@@ -878,8 +899,10 @@ handle('undo', (_e, id) => doUndo(String(id || '')));
 handle('organise', (_e, op) => organise(op || {}));
 // The app's settings (Dec 18, 2026): for now the one switch. A menu, so the desktop and a server's host both draw it.
 handle('settings-menu', () => {
-  if (!canKeepAwake()) return;
-  host.menu([{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => organise({ kind: 'keep-awake', on: prefs.keepAwake === false }) }]);
+  host.menu([
+    ...(canKeepAwake() ? [{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => organise({ kind: 'keep-awake', on: prefs.keepAwake === false }) }] : []),
+    { label: 'Messages when you are away...', click: () => send('ask', { kind: 'reach' }) }, // Telegram, and on a server the phone's push (Dec 18, 2026)
+  ]);
 });
 handle('chat-menu', (_e, key) => {
   const s = sessions.find((x) => x.key === key); if (!s) return;
@@ -1786,6 +1809,7 @@ function finishRun(entry, ev) {
     const m = mixed.get(entry.mixed.id); if (m) mixed.save(m);
   }
   const live = entry.live; const acct = entry.acct; const key = entry.key;
+  let limitHit = false; // stopped by a usage limit and not moved on (Telegram and push say so, Dec 18, 2026)
   if (entry.asks) entry.asks.cancelAll('deny'); // what still waits for an answer is a no
   if (entry.slot) entry.slot.clearAll();
   live.ask = null;
@@ -1812,7 +1836,7 @@ function finishRun(entry, ev) {
         return;
       }
       if (!prefs.limited) prefs.limited = {};
-      prefs.limited[key] = { at: Date.now(), account: acct.id }; savePrefs(); // "Needs you": stopped by a usage limit (Dec 18, 2026)
+      prefs.limited[key] = { at: Date.now(), account: acct.id }; savePrefs(); limitHit = true; // "Needs you": stopped by a usage limit (Dec 18, 2026)
       if (after) live.moved = after.moved;
       else if (!pickedOther) { // nowhere with room (or switched off): the old button, for an account this message has not tried
         const tried = [...(entry.tried || []), acct.id];
@@ -1830,6 +1854,9 @@ function finishRun(entry, ev) {
   if (acct.engine === 'claude') setTimeout(() => engine.probeUsage(root(), acct).then((u) => { if (u && u.windows) { setUsage(acct.id, u); usageLog(label(acct) + ' after a reply: ' + u.windows.map((w) => w.label + ' ' + w.used + '%').join('; ')); } }), 1500);
   if (!looking) {
     const title = titleFor(key);
+    // Telegram and push (Dec 18, 2026): the same moment as the desktop notice, with the chat's name in the words
+    if (limitHit) notifyAway({ kind: 'limit', key, title, detail: `${label(acct) || 'The account'} reached its usage limit.` });
+    else notifyAway({ kind: 'done', key, title, ...(live.error ? { failed: true, detail: String(live.error).slice(0, 100) } : entry.dot ? { detail: String(entry.reply).replace(/\s+/g, ' ').trim().slice(0, 140) } : entry.from ? { detail: `it did what "${entry.from.title}" asked.` } : {}) });
     host.notify({ title, body: live.error ? `${label(acct)}: ${live.error.slice(0, 120)}` : entry.dot ? String(entry.reply).replace(/\s+/g, ' ').trim().slice(0, 140) : entry.from ? `${label(acct)} finished what "${entry.from.title}" asked.` : `${label(acct)} finished.`, onClick: () => showChat(entry.key) });
   }
   afterRun(entry, ev);
@@ -1898,7 +1925,10 @@ function startBridge() {
     for (const f of fs.readdirSync(d)) if (/^mcp-[0-9a-f]{12}\.json$/.test(f)) { try { fs.unlinkSync(path.join(d, f)); } catch { /* in use */ } }
   } catch { /* none yet */ }
   const srv = http.createServer((req, res) => {
-    const reply = (code, obj) => { if (res.headersSent) return; res.writeHead(code, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(obj)); };
+    const reply = (code, obj) => { if (res.headersSent) return; res.writeHead(code, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+    // Only the run's own MCP helper (plain Node, no Origin) calls this, on 127.0.0.1. A web page in your browser can reach 127.0.0.1 too,
+    // and a page on a rebinding name arrives with another Host: both are refused whatever key they hold (Dec 18, 2026 audit).
+    if (!localCallOk(req)) { reply(403, { error: 'not allowed' }); return; }
     if (req.method !== 'POST' || req.url !== '/tool') { reply(404, { error: 'not found' }); return; }
     let body = '';
     req.on('data', (d) => { body += d; if (body.length > 512 * 1024) { reply(413, { error: 'too big' }); req.destroy(); } });
@@ -2218,6 +2248,7 @@ handle('answer', (_e, key, id, reply = {}) => {
 function askNotify(key, live) {
   if (host.isLooking() && view?.key === key) return;
   const a = live.ask; const q = a.kind === 'site' ? `${a.who} wants to use ${a.site} in ${a.label}` : a.kind === 'question' ? (a.input.questions?.[0]?.question || 'A question for you') : a.kind === 'plan' ? 'A plan is waiting for your OK' : `${a.tool} is waiting for your OK`;
+  notifyAway({ kind: 'ask', key, title: prefs.meta[key]?.title || sessions.find((x) => x.key === key)?.title || 'Chat', detail: q }); // Telegram and push (Dec 18, 2026)
   host.notify({ title: sessions.find((x) => x.key === key)?.title || 'Chat', body: `${live.account} asks: ${q}`.slice(0, 220), onClick: () => showChat(key) });
 }
 // Files a run showed you (send_user_file): open with their app, or show in their folder. Programs and
@@ -2497,6 +2528,8 @@ async function searchChats(q, limit) {
   return { ok: true, results, hits: r.hits, building: r.building, progress: r.progress, full: results.length >= limit };
 }
 handle('search-chats', (_e, q) => searchChats(q, 50));
+// a tap on a push opens that chat (a side chat opens beside its parent); an unknown key does nothing (Dec 18, 2026)
+handle('show-chat', (_e, key) => { if (typeof key !== 'string' || !(sessions.some((x) => x.key === key) || sideOf(key))) return false; showChat(key); return true; });
 async function searchChatsText(args) { // the chat tool search_chats
   const q = String(args.query || '').trim(); if (!q) throw new Error('Say what to look for in "query".');
   const limit = Math.max(1, Math.min(50, Number(args.limit) || 10));
@@ -2518,6 +2551,7 @@ function start() { // what the desktop did once Electron was ready, before its w
   for (const m of mixed.all()) for (const t of m.turns) if (t.pending) { t.pending = false; if (!t.error) t.error = 'cut off when the app closed'; } // a run the app never saw end
   for (const a of prefs.accounts) if (!a.main) { try { engine.prepare(root(), a); } catch (e) { console.error(e); } }
   startBridge();
+  startReach(); // Telegram and push
   if (hubOpts.browsers) startBrowsers();
   for (const f of atStart.splice(0)) f();
 }
@@ -2526,7 +2560,7 @@ function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun
 // read, and saving them would write the defaults over the real ones.
 function closing() { if (!started) return; awake.release(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; awake.release(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; awake.release(); if (telegram) telegram.stop(); if (reach) reach.close(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', commands);
@@ -2545,7 +2579,7 @@ function createAppHub({ root: dir, host: h, opts = {} }) {
   if (created) throw new Error('one hub per process');
   created = true; rootDir = dir; host = h; hubOpts = { ...hubOpts, ...opts };
   return {
-    handlers, start, focused, closing, shutdown, resync, readLastReply,
+    handlers, start, focused, closing, shutdown, resync, readLastReply, notify: notifyAway, // notify(event): the hook for scheduled runs (package E, Dec 18, 2026)
     recentFolders: () => [...new Set(sessions.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).map((s) => s.cwd).filter(Boolean))], // the folders the chats ran in, newest first
     windowBounds: { get: () => prefs.bounds, set: (b) => { prefs.bounds = b; savePrefs(); } }, // the desktop window's size and place
   };

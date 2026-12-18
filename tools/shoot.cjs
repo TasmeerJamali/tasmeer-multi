@@ -29,6 +29,10 @@ for (const s of PHONE_STATES) for (const [w, h] of [[360, 780], [390, 844], [412
 for (const s of ['undo', 'undo-long', 'undo-test', 'stash', 'stash-list', 'stash-test', 'context', 'context-warn', 'context-codex', 'context-running', 'context-test', 'settings']) STATES.push([s, 1280, 860]);
 for (const s of ['stash', 'context-warn']) STATES.push([s, 720, 860]);
 for (const s of ['phone-undo', 'phone-stash', 'phone-stash-list', 'phone-context', 'phone-context-warn']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// reach you away from the desk (Dec 18, 2026): Telegram and push set-up, and the pairing check
+for (const s of ['reach-off', 'reach-error', 'reach-ready', 'reach-waiting', 'reach-expired', 'reach-linked', 'reach-blocked', 'reach-long', 'reach-menu', 'reach-test']) STATES.push([s, 1280, 860]);
+for (const s of ['reach-waiting', 'reach-long']) STATES.push([s, 720, 860]);
+for (const s of ['phone-reach-off', 'phone-reach-error', 'phone-reach-waiting', 'phone-reach-linked', 'phone-reach-push-off', 'phone-reach-push-on', 'phone-reach-push-blocked', 'phone-reach-push-unsupported', 'phone-reach-long', 'phone-reach-settings', 'phone-reach-test', 'phone-pair-check', 'phone-pair-check-test']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 const THEMES = ['dark', 'light'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

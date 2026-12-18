@@ -33,7 +33,8 @@ function loadStore(file) {
 }
 function saveStore(file, store) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file + '.tmp', JSON.stringify(store, null, 1));
+  fs.writeFileSync(file + '.tmp', JSON.stringify(store, null, 1), { mode: 0o600 }); // it holds each profile's key (Dec 18, 2026 audit: owner only)
+  try { fs.chmodSync(file + '.tmp', 0o600); } catch { /* Windows */ }
   fs.renameSync(file + '.tmp', file);
 }
 function ensureKey(store, id) {

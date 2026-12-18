@@ -3,10 +3,11 @@
 // update shows on the next open (the page also offers a reload when the server's build changes). The API and the
 // socket are never touched: chats are never kept here.
 // Registered as /sw.js?v=<build>: a new server build is a new worker, which drops the old files.
+// Push (Dec 18, 2026): a message from the server (src/webpush.js) is shown even when the app is closed; a tap opens that chat.
 const VERSION = new URL(self.location.href).searchParams.get('v') || 'dev';
 const CACHE = 'tm-ui-' + VERSION;
 const FILES = ['/', '/app.css', '/app.js', '/markdown.js', '/agents.js', '/dropdown.js', '/group.js', '/demo/mock.js',
-  '/ui/spring.js', '/ui/icons.js', '/ui/token.js', '/net/multi.js', '/net/ui.js', '/manifest.webmanifest',
+  '/ui/spring.js', '/ui/icons.js', '/ui/token.js', '/ui/reach.js', '/net/multi.js', '/net/ui.js', '/manifest.webmanifest',
   '/net/icons/icon-192.png', '/net/icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {
@@ -15,6 +16,24 @@ self.addEventListener('install', (e) => {
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('tm-ui-') && k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
+});
+// The server's push: { title, body, key }, already decrypted by the browser. Shown at once (a browser needs that), named by the chat.
+self.addEventListener('push', (e) => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch { d = {}; }
+  const key = typeof d.key === 'string' ? d.key.slice(0, 300) : null;
+  e.waitUntil(self.registration.showNotification(String(d.title || 'Tasmeer Multi').slice(0, 80), {
+    body: String(d.body || '').slice(0, 240), tag: key ? 'chat:' + key : 'tm', renotify: true, icon: '/net/icons/icon-192.png', badge: '/net/icons/icon-192.png', data: { key },
+  }));
+});
+// A tap: an open page of the app comes forward and is told which chat; with none open, one opens on /?chat=<key>.
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const key = e.notification.data && e.notification.data.key;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
+    const w = list.find((c) => { try { return new URL(c.url).origin === self.location.origin; } catch { return false; } });
+    if (w) { try { await w.focus(); } catch { /* the page decides */ } w.postMessage({ tm: 'open-chat', key }); return undefined; }
+    return self.clients.openWindow(key ? '/?chat=' + encodeURIComponent(key) : '/');
+  }));
 });
 self.addEventListener('fetch', (e) => {
   const req = e.request; const url = new URL(req.url);
