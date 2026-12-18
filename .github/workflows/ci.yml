@@ -23,6 +23,8 @@ jobs:
         run: >-
           node --test --test-concurrency=1 --test-timeout=60000
           test/kill-tree.test.cjs
+          test/worktrees.test.cjs
+          test/hub-worktrees.test.cjs
           test/platform-guards.test.cjs
           test/engine-sendnow.test.cjs
           test/engine-background.test.cjs

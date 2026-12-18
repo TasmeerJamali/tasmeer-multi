@@ -261,6 +261,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
   if (acct.engine === 'antigravity') return require('./agy').run({ chat, prompt }, on);
   prepare(root, acct);
   const env = envFor(root, acct);
+  if (chat.env) Object.assign(env, chat.env); // a chat in its own worktree: TM_PORT_BASE (Dec 18, 2026)
   const cwd = chat.cwd && fs.existsSync(chat.cwd) ? chat.cwd : HOME;
   let args; let exe;
   if (acct.engine === 'claude') {
