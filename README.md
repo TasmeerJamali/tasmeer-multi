@@ -376,6 +376,46 @@ screen.
   it ran. It never sends if you wrote to the chat yourself since (here or in another app), and it gives up after three
   tries in a row that hit the limit again. The reset time is the one the app already keeps for the account (under
   Accounts); if it is not known yet the row says so.
+### Memory and learning
+
+Four things that make the chats remember, and let you take a chat with you:
+
+- **Notes for every chat.** Open the settings menu (on the phone: Settings, Memory) and choose **Notes...**. Write a few
+  lines that every Claude and GPT chat should know: your name, how you like answers, rules that always hold. The most is
+  2,000 characters; the counter turns red past that and Save stays off. The notes live in `notes.md` in the app's data
+  folder, and every run gets them from then on, in every folder. Claude gets them as one extra file
+  (`--append-system-prompt-file`: the run note, then your notes), never as text on the command line. GPT (Codex) gets them
+  as `developer_instructions` through `-c`; the text is written so that only letters, digits, spaces and `. , ; : / _ - ?`
+  are plain and everything else is a `\u` escape, so nothing in it can break the command line. (Notes so long that the
+  escaped text would pass the command line limit go in front of the message instead.) Claude can **propose** a note with
+  the chat tool `remember`. A card shows "Claude wants to remember: ..." with **Keep** and **Discard**; nothing is added
+  without Keep, and if the notes are full or the note is already there it says so. A run that nobody watches (a schedule,
+  another chat, a continue at a limit reset) can read the notes but its `remember` is refused.
+- **Learn from this chat.** In a chat's menu choose **Learn from this chat...**. A cheap helper run on the chat's own account
+  reads the chat (what `read_chat` gives, with secrets hidden) and suggests ONE reusable skill: a name, a description and the
+  instructions. Each suggestion costs one helper run, and the dialog says so. You can edit all three, save it, or discard it.
+  A saved skill goes to `~/.claude/skills/<name>/SKILL.md`, which Claude Code reads in new chats. If a skill of that name
+  exists, the dialog shows what changes line by line, and saving keeps the old one as `SKILL.md.bak`. **Undo** (in the
+  dialog after saving) removes a new skill, or puts the old one back; it refuses if you changed the file since. Optional and
+  **off by default**: switch on "offer to make a skill after a chat with 15 or more steps goes quiet" in the same dialog; a
+  small card then asks "Make a skill from this chat?" once per chat, and nothing is written without you.
+- **Export and import a chat.** In a chat's menu: **Export chat bundle...** saves one JSON file with the chat's own history
+  file, its engine (Claude or Codex), its folder and its title. **Export as Markdown (secrets hidden)...** sits next to
+  the plain Markdown export and hides keys, tokens and passwords the way search does. **Import chat bundle...** (settings
+  menu; on the phone Settings, Memory) writes the history under a NEW chat id, where its engine looks for it
+  (`~/.claude/projects/<the folder's encoded name>/<id>.jsonl` for Claude, `~/.codex/sessions/YYYY/MM/DD/` for Codex), and
+  opens it. It never overwrites a file, and a file that is not a bundle is refused in plain words. If the folder the chat
+  ran in is not on this PC, it says so: pick another folder before you send a message.
+- **Recipes.** **Save as recipe...** (a chat's menu, or the link on the new-chat screen) keeps a name, a folder, an
+  account, a model, an effort, a mode, a first message and, if you like, a schedule that starts a new chat from the recipe
+  by itself (made through the Schedules code, so it also shows under Schedules; a scheduled new chat uses the folder,
+  account and first message, not the model, effort or mode). The new-chat screen shows your recipes as buttons, and
+  **Recipes...** in the settings menu lists them with **New chat from it**, Edit and Delete. A recipe with a first message
+  starts at once; one without only sets up the new-chat screen. Deleting a recipe leaves its schedule, and says so.
+
+Not built: a skill proposal never edits other skills' files, a bundle holds one chat (not a Gemini, mixed or Dot chat), and
+`notes.md` is not synced between PCs.
+
 ### Reach you away from the desk
 
 Four things, so you do not have to sit and watch:

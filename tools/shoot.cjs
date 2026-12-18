@@ -51,6 +51,10 @@ for (const s of ['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-c
 for (const s of ['pal-open', 'pal-results', 'pal-many', 'pal-long', 'pal-none', 'pal-keys', 'pal-keys-notes', 'pal-rebound', 'pal-test', 'big-open', 'big-prepend', 'big-stream', 'big-resize']) STATES.push([s, 1280, 860]);
 for (const s of ['pal-results', 'pal-keys']) STATES.push([s, 720, 860]);
 for (const s of ['phone-pal-open', 'phone-pal-results', 'phone-pal-none', 'phone-pal-keys', 'phone-pal-run']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// memory and learning (Dec 18, 2026, package I): notes, the note cards, learn from a chat, recipes, import, on the desktop and the phone
+for (const s of ['notes', 'notes-empty', 'notes-over', 'notes-test', 'remember-card', 'remember-many', 'remember-test', 'learn-intro', 'learn-working', 'learn-proposal', 'learn-diff', 'learn-error', 'learn-saved', 'learn-test', 'learn-offer', 'recipes-list', 'recipes-empty', 'recipes-many', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'recipe-from-chat', 'recipes-test', 'recipes-new', 'recipes-new-empty', 'import', 'import-test']) STATES.push([s, 1280, 860]);
+for (const s of ['notes', 'learn-diff', 'recipes-list', 'remember-card']) STATES.push([s, 720, 860]);
+for (const s of ['phone-notes', 'phone-notes-over', 'phone-remember-card', 'phone-remember-many', 'phone-learn-intro', 'phone-learn-proposal', 'phone-learn-diff', 'phone-learn-saved', 'phone-learn-offer', 'phone-recipes-list', 'phone-recipes-long', 'phone-recipe-edit', 'phone-recipe-edit-new', 'phone-recipe-error', 'phone-recipes-new', 'phone-import', 'phone-settings-memory', 'phone-notes-test', 'phone-recipes-test', 'phone-learn-test']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 const THEMES = ['dark', 'light'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

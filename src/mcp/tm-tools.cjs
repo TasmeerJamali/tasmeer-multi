@@ -133,6 +133,15 @@ CHAT_TOOLS.push({
     required: ['action'],
   },
 });
+CHAT_TOOLS.push({
+  name: 'remember',
+  description: "Propose a short note for the user's shared notes in Tasmeer Multi, which every chat and every Claude and GPT run is given from then on. The note is added only if the user presses Keep on the card they see; nothing is saved by this call, so never say it is saved. Use it when the user asks you to remember something, or states a lasting preference or fact that should hold in every chat (not a detail of this task). Write one plain sentence. A run that a schedule or another chat started cannot add notes.",
+  inputSchema: {
+    type: 'object',
+    properties: { text: { type: 'string', description: 'The note: one plain sentence, at most 400 characters.' } },
+    required: ['text'],
+  },
+});
 const LISTED = ONLY_BROWSERS ? [] : [...TOOLS, ...(BRIDGE ? CHAT_TOOLS : [])];
 if (BROWSERS_ON) LISTED.push(...BROWSER_TOOLS);
 const isBrowserTool = (name) => BROWSER_TOOLS.some((t) => t.name === name);
