@@ -38,6 +38,8 @@ const ALLOWED = new Set(['refresh-usage', 'commands', 'init', 'open', 'agent-liv
   'resets', 'use-reset', // limit resets (Dec 8, 2026): see them, use one on a click (the sign-in stays on the server)
   'schedules', 'schedule-save', 'schedule-pause', 'schedule-delete', 'unattended', 'unattended-set', 'continue-at-reset', // scheduled messages, unattended runs, continue at reset (Dec 18, 2026)
   'search-chats', // search in the text of every chat (Dec 18, 2026)
+  'notes', 'notes-set', 'remember-list', 'remember-answer', 'learn-settings', 'learn-auto', 'learn-run', 'learn-preview', 'learn-save', 'learn-undo', // memory and learning (Dec 18, 2026)
+  'chat-export-bundle', 'chat-export-safe', 'chat-import-bundle', 'recipes', 'recipe-defaults', 'recipe-save', 'recipe-delete', 'recipe-start',
   'reach-status', 'telegram-token', 'telegram-link', 'telegram-unlink', 'telegram-forget', 'telegram-test', 'show-chat']); // Telegram set-up and a tap on a push (Dec 18, 2026): the token goes in once and never comes back
 const BUF_EVENTS = 500; const BUF_MS = 10 * 60e3; const BUF_BYTES = 8 * 1024 * 1024; // the catch-up buffer (Dec 18, 2026)
 // events that are a whole picture each time: a device catching up needs only the newest of each

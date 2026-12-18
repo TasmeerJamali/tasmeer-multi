@@ -76,6 +76,8 @@ jobs:
           test/reach.test.cjs
           test/hub-reach.test.cjs
           test/server-reach.test.cjs
+          test/memory.test.cjs
+          test/hub-memory.test.cjs
           test/security-audit.test.cjs
           test/net-sw.test.cjs
   # the one-line install, from the checkout, in a fresh Ubuntu container on both processors: no systemd, no

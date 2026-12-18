@@ -31,6 +31,8 @@
     reviewAdd: 'review-add', reviewRemove: 'review-remove', reviewClear: 'review-clear', prWatch: 'pr-watch', prWatchDismiss: 'pr-watch-dismiss',
     schedules: 'schedules', scheduleSave: 'schedule-save', schedulePause: 'schedule-pause', scheduleDelete: 'schedule-delete', // scheduled messages (Dec 18, 2026)
     unattended: 'unattended', unattendedSet: 'unattended-set', continueAtReset: 'continue-at-reset',
+    notes: 'notes', notesSet: 'notes-set', rememberList: 'remember-list', rememberAnswer: 'remember-answer', learnSettings: 'learn-settings', learnAuto: 'learn-auto', learnRun: 'learn-run', learnPreview: 'learn-preview', learnSave: 'learn-save', learnUndo: 'learn-undo', // memory and learning (Dec 18, 2026)
+    chatExportBundle: 'chat-export-bundle', chatExportSafe: 'chat-export-safe', chatImportBundle: 'chat-import-bundle', recipes: 'recipes', recipeDefaults: 'recipe-defaults', recipeSave: 'recipe-save', recipeDelete: 'recipe-delete', recipeStart: 'recipe-start',
     undo: 'undo', stashAdd: 'stash-add', stashPick: 'stash-pick', stashDrop: 'stash-drop', // undo toast and prompt stash (Dec 18, 2026)
     markAllRead: 'mark-all-read', deleteChat: 'delete-chat', exportChat: 'export-chat', init: 'init', more: 'more',
     setPrefs: 'set-prefs', setCollapsed: 'set-collapsed', pickFolder: 'pick-folder', send: 'send', stop: 'stop', unqueue: 'unqueue',
@@ -47,6 +49,7 @@
     onPrefs: 'chat-prefs', onAsk: 'ask', onSelect: 'select', onCollapsed: 'collapsed', onCommands: 'commands', onUsageDone: 'usage-done',
     onChangesCount: 'changes-count', onReview: 'review', onPrWatch: 'pr-watch', // the review loop (Dec 18, 2026)
     onUndoToast: 'undo-toast', onStash: 'stash', onContext: 'context', onSchedules: 'schedules', onReach: 'reach', // Dec 18, 2026
+    onRemember: 'remember', onLearnOffer: 'learn-offer', // notes waiting for Keep, the quiet skill offer (Dec 18, 2026)
     onOrg: 'org', onSearchStatus: 'search-status', onQueue: 'queue', onAgentLive: 'agent-live', onUpdate: 'update',
     onSides: 'sides', onSideView: 'side-view', onSideAppend: 'side-append', onSideGone: 'side-gone',
   };
