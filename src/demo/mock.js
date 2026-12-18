@@ -15,6 +15,8 @@
   // Dec 18, 2026 (schedules): the Schedules screen, the editor, Unattended runs and Continue at reset on the phone
   Object.assign(PHONE, { 'phone-sched-list': 'chat-long', 'phone-sched-empty': 'chat-long', 'phone-sched-edit': 'chat-long', 'phone-sched-edit-new': 'chat-long', 'phone-sched-error': 'chat-long', 'phone-sched-chat': 'sched-chat', 'phone-sched-queue': 'sched-queue',
     'phone-unattended': 'chat-long', 'phone-unattended-empty': 'chat-long', 'phone-cont-offer': 'cont-offer', 'phone-cont-on': 'cont-on', 'phone-sched-from-chat': 'chat-long' });
+  // Dec 18, 2026 (reach): Telegram and push set-up, the pairing check
+  Object.assign(PHONE, Object.fromEntries(['phone-reach-off', 'phone-reach-error', 'phone-reach-waiting', 'phone-reach-linked', 'phone-reach-push-off', 'phone-reach-push-on', 'phone-reach-push-blocked', 'phone-reach-push-unsupported', 'phone-reach-long', 'phone-reach-settings', 'phone-reach-test'].map((k) => [k, 'chat-long'])), { 'phone-pair-check': 'empty', 'phone-pair-check-test': 'empty' });
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
@@ -799,7 +801,9 @@
       row.style.gap = '8px'; row.onclick = () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); m.remove(); };
       m.append(row);
       for (const [label, kind] of [['Schedules...', 'schedules'], ['Unattended runs...', 'unattended']]) { const r2 = document.createElement('button'); r2.className = 'stashed-item'; r2.setAttribute('role', 'menuitem'); r2.textContent = label; r2.onclick = () => { m.remove(); emit('ask', { kind }); }; m.append(r2); }
-      document.body.append(m);
+      const msgs = document.createElement('button'); msgs.className = 'stashed-item'; msgs.setAttribute('role', 'menuitem'); msgs.textContent = 'Messages when you are away...'; msgs.style.gap = '8px'; // Dec 18, 2026
+      msgs.onclick = () => { m.remove(); emit('ask', { kind: 'reach' }); };
+      m.append(msgs); document.body.append(m);
     };
   }
 
@@ -2075,6 +2079,106 @@
       'phone-cont-on': async () => { await STEPS['cont-on'](); const w = []; phoneBtn('#limitbar .cont-btn', w); bad('PHONE-CONT', w); },
     });
     if (state === 'unattended-empty') { /* the step above empties the list when it runs */ }
+  }
+  // ---------- messages when you are away (Dec 18, 2026): Telegram and the phone's push, and the pairing check ----------
+  {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const shown = (sel) => { const n = document.querySelector(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const q = (s) => document.querySelector(s);
+    const BOT = '@tasmeer_multi_bot'; const CODE = 'K7PX2M9Q';
+    const S = {
+      off: { state: 'off' },
+      token: { state: 'token', bot: BOT }, expired: { state: 'expired', bot: BOT },
+      waiting: () => ({ state: 'waiting', bot: BOT, code: CODE, command: '/start ' + CODE, expiresAt: Date.now() + 8 * 60e3 + 24e3 }),
+      linked: { state: 'linked', bot: BOT, chat: 'Tasmeer Jamali', linkedAt: Date.now() - 3 * 3600e3 },
+      blocked: { state: 'linked', bot: BOT, chat: 'Tasmeer Jamali', error: 'The bot cannot message you. Open the chat with the bot in Telegram and press Start, or unblock it.' },
+      long: { state: 'linked', bot: '@a_very_long_bot_name_that_goes_on_and_on_bot', chat: 'Tasmeer Jamali-Khan of the Karachi Office and Friends Group Chat', error: 'This bot has a webhook set or is read by another program. Remove that, then try again. ' + 'More words to make this line long. '.repeat(3) },
+    };
+    let cur = { telegram: S.off, canPush: true }; const calls = []; window.__reachCalls = calls;
+    const set = (t) => { cur = { telegram: typeof t === 'function' ? t() : t, canPush: true }; emit('reach', cur); return cur; };
+    Object.assign(window.multi, {
+      reachStatus: async () => cur,
+      telegramToken: async (t) => { calls.push(['token', t]); if (!/^\d{5,15}:[A-Za-z0-9_-]{30,}$/.test(String(t))) return { error: 'That does not look like a bot token. It looks like 123456789:ABC... and BotFather sends it when you make the bot.' }; return set(S.waiting); },
+      telegramLink: async () => { calls.push(['link']); return set(S.waiting); },
+      telegramUnlink: async () => { calls.push(['unlink']); return set(S.token); },
+      telegramForget: async () => { calls.push(['forget']); return set(S.off); },
+      telegramTest: async () => { calls.push(['test']); return { ok: true }; },
+      onReach: on('reach'),
+    });
+    let pushNow = 'off'; const pushCalls = [];
+    if (phone) window.multi.push = { state: async () => pushNow, enable: async () => { pushCalls.push('on'); pushNow = 'on'; return { ok: true }; }, disable: async () => { pushCalls.push('off'); pushNow = 'off'; return { ok: true }; } };
+    const open = async (t, p) => { if (p) pushNow = p; set(t); await window.openReach(); await wait(250); };
+    const word = (sel) => (q(sel) || {}).textContent || '';
+    const inside = (w) => {
+      const d = q('#reachdlg .dialog').getBoundingClientRect();
+      if (d.left < -0.5 || d.right > innerWidth + 0.5 || d.top < -0.5 || d.bottom > innerHeight + 0.5) w.push('the dialog leaves the window: ' + [d.left, d.top, d.right, d.bottom].map(Math.round));
+      for (const n of document.querySelectorAll('#reachdlg .dialog *')) { if (n.closest('.rc-cmd')) continue; if (n.scrollWidth > n.clientWidth + 1 && getComputedStyle(n).overflow === 'visible' && n.children.length === 0 && n.clientWidth > 0) w.push('text sticks out of its box: ' + (n.className || n.tagName)); }
+    };
+    const small = (w) => { if (!phone) return; for (const b of document.querySelectorAll('#reachdlg button, #reachdlg input')) { const r = b.getBoundingClientRect(); if (r.height < 43.5 && r.width > 0) w.push('"' + (b.textContent || b.placeholder) + '" is ' + Math.round(r.height) + ' px tall'); } };
+    const base = (name, t, words, p) => async () => {
+      await open(t, p); const w = []; if (!shown('#reachdlg')) w.push('the dialog is not open');
+      const got = word('#reachdlg .rc-sec .rc-state'); if (words && !words.test(got)) w.push('the first section says "' + got + '"');
+      inside(w); small(w); bad(name, w);
+    };
+    const E = { off: /^Telegram is not set up\.$/, token: /^Your bot @tasmeer_multi_bot is ready, but it is not linked to your chat yet\.$/, waiting: /^Waiting for your message to @tasmeer_multi_bot\.\.\.$/, linked: /^Linked to Tasmeer Jamali through @tasmeer_multi_bot\./ };
+    const PUSHW = { off: /^Off\. Turn it on/, on: /^On\. This phone gets a message/, blocked: /^Notifications are blocked/, unsupported: /^This browser cannot get messages/ };
+    const pushLine = () => (q('#reachdlg .rc-sec:nth-of-type(2) .rc-state') || {}).textContent || '';
+    const press = (label) => [...document.querySelectorAll('#reachdlg button')].find((b) => b.textContent === label);
+    Object.assign(STEPS, {
+      'reach-off': base('REACH', S.off, E.off),
+      'reach-error': async () => { await open(S.off); window.__reach.say('Telegram does not know this token. Copy it again from BotFather.', true); await wait(150); const w = []; if (!/does not know this token/.test(word('#reachdlg .rc-msg'))) w.push('no error shown'); inside(w); bad('REACH', w); },
+      'reach-ready': base('REACH', S.token, E.token), 'reach-waiting': base('REACH', S.waiting, E.waiting), 'reach-expired': base('REACH', S.expired, /^The code ran out\./),
+      'reach-linked': base('REACH', S.linked, E.linked),
+      'reach-blocked': async () => { await base('REACH', S.blocked, E.linked)(); const w = []; if (!/cannot message you/.test(word('#reachdlg .rc-err'))) w.push('the blocked-bot line is missing'); bad('REACH', w); },
+      'reach-long': base('REACH', S.long, /^Linked to Tasmeer Jamali-Khan/),
+      'reach-menu': async () => { const w = []; if (!shown('#settings-btn')) w.push('no settings button'); q('#settings-btn').click(); await wait(200); const rows = [...document.querySelectorAll('.demo-menu [role^="menuitem"]')].map((x) => x.textContent); if (!rows.includes('Messages when you are away...')) w.push('the menu has: ' + rows.join(' | ')); bad('REACH', w); },
+      'reach-test': async () => { // the whole way on the desktop: paste a token, link by /start, test, unlink, remove
+        const w = []; await open(S.off);
+        const input = q('#rc-token'); if (!input || input.type !== 'password') w.push('the token box is not a password field');
+        input.value = 'nope'; q('#reachdlg form').requestSubmit(); await wait(200);
+        if (!/does not look like a bot token/.test(word('#reachdlg .rc-msg'))) w.push('a bad token was not explained'); if (q('#rc-token') && q('#rc-token').value) w.push('the typed token stayed in the box');
+        q('#rc-token').value = '123456789:AAFakeTokenForTestsOnly_abcdefghijklmnopq'; q('#reachdlg form').requestSubmit(); await wait(250);
+        if (!E.waiting.test(word('#reachdlg .rc-state'))) w.push('no waiting state: ' + word('#reachdlg .rc-state')); if (word('#reachdlg .rc-cmd') !== '/start ' + CODE) w.push('the command is "' + word('#reachdlg .rc-cmd') + '"');
+        if (document.body.innerHTML.includes('AAFakeToken')) w.push('the token is on the page after it was sent');
+        set(S.linked); await wait(200); if (!E.linked.test(word('#reachdlg .rc-state'))) w.push('the dialog did not show the link made from the Telegram side');
+        press('Send a test message').click(); await wait(200); if (!calls.some((c) => c[0] === 'test')) w.push('no test message asked'); if (!/Check Telegram/.test(word('#reachdlg .rc-msg'))) w.push('no "Sent" line');
+        press('Unlink').click(); await wait(200); if (!E.token.test(word('#reachdlg .rc-state'))) w.push('unlink did not show the ready state');
+        press('Link my chat').click(); await wait(200); if (!E.waiting.test(word('#reachdlg .rc-state'))) w.push('link again did not wait');
+        press('Remove bot').click(); await wait(200); if (!E.off.test(word('#reachdlg .rc-state'))) w.push('remove did not go back to not set up');
+        q('#reachdlg .rc-close').click(); if (shown('#reachdlg')) w.push('Close did not close'); bad('REACH', w);
+      },
+      // ---- the phone ----
+      'phone-reach-off': base('PHONE-REACH', S.off, E.off, 'off'), 'phone-reach-error': async () => { await STEPS['reach-error'](); },
+      'phone-reach-waiting': base('PHONE-REACH', S.waiting, E.waiting, 'off'), 'phone-reach-linked': base('PHONE-REACH', S.linked, E.linked, 'on'),
+      'phone-reach-push-off': async () => { await base('PHONE-REACH', S.linked, E.linked, 'off')(); const w = []; if (!PUSHW.off.test(pushLine())) w.push('push says "' + pushLine() + '"'); bad('PHONE-REACH', w); },
+      'phone-reach-push-on': async () => { await base('PHONE-REACH', S.linked, E.linked, 'on')(); const w = []; if (!PUSHW.on.test(pushLine())) w.push('push says "' + pushLine() + '"'); bad('PHONE-REACH', w); },
+      'phone-reach-push-blocked': async () => { await base('PHONE-REACH', S.linked, E.linked, 'blocked')(); const w = []; if (!PUSHW.blocked.test(pushLine())) w.push('push says "' + pushLine() + '"'); if (document.querySelectorAll('#reachdlg .rc-sec:nth-of-type(2) button').length) w.push('a blocked phone has a button that cannot work'); bad('PHONE-REACH', w); },
+      'phone-reach-push-unsupported': async () => { await base('PHONE-REACH', S.off, E.off, 'unsupported')(); const w = []; if (!PUSHW.unsupported.test(pushLine())) w.push('push says "' + pushLine() + '"'); bad('PHONE-REACH', w); },
+      'phone-reach-long': base('PHONE-REACH', S.long, /^Linked to Tasmeer Jamali-Khan/, 'off'),
+      'phone-reach-settings': async () => {
+        q('#phone-more').click(); await wait(500); const b = [...document.querySelectorAll('.tm-body button')].find((x) => /Messages when you are away/.test(x.textContent)); const w = [];
+        if (!b) w.push('the settings sheet has no Messages button'); else { const r = b.getBoundingClientRect(); if (r.height < 43.5) w.push('the button is ' + r.height + ' px tall'); if (r.right > innerWidth + 0.5) w.push('the button leaves the screen'); }
+        bad('PHONE-REACH', w);
+      },
+      'phone-reach-test': async () => {
+        const w = []; q('#phone-more').click(); await wait(450); [...document.querySelectorAll('.tm-body button')].find((x) => /Messages when you are away/.test(x.textContent)).click(); await wait(400);
+        if (!shown('#reachdlg')) w.push('the dialog did not open from the sheet'); else { const z = document.elementFromPoint(innerWidth / 2, innerHeight / 2); if (!z || !z.closest('#reachdlg')) w.push('the dialog is under the sheet'); }
+        const turn = press('Turn on'); if (!turn) w.push('no Turn on button (push is ' + pushNow + ')'); else { turn.click(); await wait(300); if (!pushCalls.includes('on') || !PUSHW.on.test(pushLine())) w.push('Turn on did not turn it on: ' + pushLine()); }
+        const off = press('Turn off'); if (!off) w.push('no Turn off button'); else { off.click(); await wait(300); if (!PUSHW.off.test(pushLine())) w.push('Turn off did not turn it off'); }
+        small(w); inside(w); bad('PHONE-REACH', w);
+      },
+      'phone-pair-check': async () => {
+        window.tmUI.pairCheck('482 913', { onCancel() {} }); await wait(300); const w = []; const d = q('.tm-check');
+        if (!d || d.textContent !== '482 913') w.push('no digits shown'); else { const r = d.getBoundingClientRect(); if (r.right > innerWidth + 0.5 || r.left < 0) w.push('the digits leave the screen'); }
+        if (!/same six digits/.test(word('.tm-pair-card'))) w.push('no instruction'); bad('PHONE-PAIR', w);
+      },
+      'phone-pair-check-test': async () => {
+        const w = []; let cancelled = 0; window.tmUI.pairCheck('482 913', { onCancel() { cancelled += 1; } }); window.tmUI.pairCheck('482 913'); await wait(200);
+        if (document.querySelectorAll('.tm-check').length !== 1) w.push('shown twice'); const c = [...document.querySelectorAll('.tm-pair-card button')].find((b) => b.textContent === 'Cancel');
+        if (!c) w.push('no Cancel'); else { if (c.getBoundingClientRect().height < 43.5) w.push('Cancel is small'); c.click(); } await wait(300);
+        if (cancelled !== 1) w.push('Cancel was not told'); if (document.querySelector('.tm-check')) w.push('the check stayed after Cancel'); bad('PHONE-PAIR', w);
+      },
+    });
   }
   window.addEventListener('load', () => setTimeout(async () => { try { await (STEPS[phone || state] || (() => {}))(); } catch (e) { console.error('demo step', e); } window.__demoReady = true; }, 350));
 })();

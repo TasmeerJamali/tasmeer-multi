@@ -7,10 +7,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { startTestServer, sleep, freePort } = require('./helpers/server.cjs');
+const { createAuth } = require('../server/auth');
 
 const E2E = !!process.env.TM_E2E;
 const CHAT = 'claude:0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
-const PHASE1_OUT = ['browsers', 'browserConnect', 'browserAllow', 'browserAskSites', 'browserForgetSite', 'onBrowsers', 'voiceType', 'speakLast', 'stopSpeaking', 'reveal', 'revealFile', 'openFile', 'saveAttachment', 'pathOf'];
+const PHASE1_OUT = ['browsers', 'browserConnect', 'browserAllow', 'browserAskSites', 'browserForgetSite', 'onBrowsers', 'voiceType', 'speakLast', 'stopSpeaking', 'reveal', 'revealFile', 'openFile', 'saveAttachment', 'pathOf', 'settingsMenu']; // settingsMenu: the desktop's native menu; the phone has its settings sheet
 
 let chromium = null; let browser = null;
 test.before(async () => { if (!E2E) return; ({ chromium } = require('playwright-core')); browser = await chromium.launch({ channel: 'chromium' }); }); // the installed Chromium build (no separate headless shell)
@@ -28,7 +29,13 @@ async function pairIn(page, srv, name = 'Test phone') {
   await page.fill('.tm-pair .tm-code', srv.pairCode());
   await page.fill('.tm-pair input[name="name"]', name);
   await page.click('.tm-pair button[type="submit"]');
-  await page.waitForSelector('.tm-pair', { state: 'detached', timeout: 10000 });
+  // the page sends a value of its own, so it shows six digits and waits for the person's yes on the server (Dec 18, 2026)
+  await page.waitForSelector('.tm-check', { timeout: 10000 });
+  const digits = await page.textContent('.tm-check');
+  const auth = createAuth({ dataDir: srv.dataDir }); const waiting = auth.pending();
+  assert.equal(waiting.length, 1, 'one phone waits'); assert.equal(waiting[0].check, digits, 'the browser and the server work out the same six digits');
+  auth.confirm(waiting[0].id);
+  await page.waitForSelector('.tm-pair', { state: 'detached', timeout: 15000 });
   await page.waitForSelector(`#chats .chat[data-key="${CHAT}"]`, { timeout: 15000 });
 }
 const openChat = async (page) => { await page.click(`#chats .chat[data-key="${CHAT}"]`); await page.waitForFunction(() => document.documentElement.dataset.screen === 'chat'); };
@@ -339,6 +346,71 @@ test('sign-ins told again on coming back: a running one reopens, an old ending s
     await sleep(500);
     assert.equal(await page.evaluate((s) => document.querySelector(s + ' .tm-bigcode code').textContent, sheet), 'ABCD-EFGH', 'the GitHub sign-in is still on screen');
     assert.ok(!calls.includes('signin-cancel'), 'nothing was cancelled');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); await srv.stop(); }
+});
+
+// ---------- reach you away from the desk (Dec 18, 2026) ----------
+test('pairing check: the phone shows the digits, stays untrusted until the server confirms, and Cancel forgets it', { skip: !E2E && 'set TM_E2E=1' }, async () => {
+  const srv = await startTestServer();
+  const { ctx, page, errors } = await phone(srv);
+  const seen = []; page.on('websocket', (ws) => ws.on('framereceived', (f) => { try { seen.push(JSON.parse(String(f.payload)).t); } catch { /* binary */ } }));
+  try {
+    await page.waitForSelector('.tm-pair .tm-code', { timeout: 10000 });
+    await page.fill('.tm-pair .tm-code', srv.pairCode()); await page.click('.tm-pair button[type="submit"]');
+    await page.waitForSelector('.tm-check', { timeout: 10000 });
+    assert.match(await page.textContent('.tm-check'), /^\d{3} \d{3}$/);
+    await sleep(2600); // it keeps asking (4425) and stays on the check, never on the list
+    assert.ok(seen.length && seen.every((t) => t === 'hello' || t === 'denied'), 'the server sent nothing but hello and denied before the yes: ' + seen.join(','));
+    assert.equal(createAuth({ dataDir: srv.dataDir }).devices().length, 0);
+    await page.click('.tm-pair-card .tm-act.quiet'); // Cancel
+    await page.waitForSelector('.tm-pair .tm-code', { timeout: 8000 }); // back at the code screen
+    await sleep(400); // the check card fades out first
+    assert.equal(await page.evaluate(() => !!document.querySelector('.tm-check')), false);
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); await srv.stop(); }
+});
+
+test('a dropped link comes back by catching up: the server sends what was missed, not the whole list again', { skip: !E2E && 'set TM_E2E=1' }, async () => {
+  const srv = await startTestServer();
+  const { ctx, page, errors } = await phone(srv);
+  const frames = []; let conns = 0; let frozen = false;
+  try {
+    await page.routeWebSocket(/\/ws$/, (ws) => { // the first link goes silent both ways, still open (as in the test above); the second is watched
+      conns += 1; const mine = conns; const server = ws.connectToServer();
+      ws.onMessage((msg) => { if (frozen && mine === 1) return; server.send(msg); });
+      server.onMessage((msg) => { if (frozen && mine === 1) return; try { frames.push({ mine, ...JSON.parse(String(msg)) }); } catch { /* binary */ } ws.send(msg); });
+    });
+    await page.reload();
+    await pairIn(page, srv);
+    await sleep(500);
+    frozen = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await until(() => frames.some((m) => m.mine === 2 && m.t === 'ready'), 15000, 'the second link ready');
+    await sleep(400);
+    const after = frames.filter((m) => m.mine === 2); const ready = after.find((m) => m.t === 'ready');
+    assert.ok(ready, 'it connected again'); assert.equal(ready.resumed, true, 'and the server resumed it: ' + JSON.stringify(after.slice(0, 4).map((m) => m.t + (m.ch ? ':' + m.ch : '') + (m.n ? '#' + m.n : '') + (m.t === 'ready' ? JSON.stringify(m) : ''))));
+    assert.ok(after.some((m) => m.t === 'caught-up'));
+    assert.ok(!after.some((m) => m.t === 'ev' && m.ch === 'sessions'), 'no full list again');
+    assert.deepEqual(errors, []);
+  } finally { await ctx.close(); await srv.stop(); }
+});
+
+test('the phone settings open the messages screen; with notifications unavailable it says so in plain words', { skip: !E2E && 'set TM_E2E=1' }, async () => {
+  const srv = await startTestServer();
+  const { ctx, page, errors } = await phone(srv);
+  try {
+    await pairIn(page, srv);
+    await page.click('#phone-more'); await page.waitForSelector('.tm-body .tm-act.quiet.wide');
+    await page.click('.tm-body .tm-act.quiet.wide');
+    await page.waitForSelector('#reachdlg:not([hidden]) .rc-sec');
+    assert.match(await page.textContent('#reachdlg .rc-sec .rc-state'), /^Telegram is not set up\.$/);
+    assert.equal(await page.evaluate(() => document.querySelector('#rc-token').type), 'password');
+    // a bad token is explained by the server, and the box is emptied
+    await page.fill('#rc-token', 'nope'); await page.click('#reachdlg form button[type="submit"]');
+    await page.waitForFunction(() => /does not look like a bot token/.test(document.querySelector('#reachdlg .rc-msg').textContent));
+    assert.equal(await page.inputValue('#rc-token'), '');
+    assert.ok(['unsupported', 'off', 'blocked', 'on'].includes(await page.evaluate(() => window.multi.push.state())));
     assert.deepEqual(errors, []);
   } finally { await ctx.close(); await srv.stop(); }
 });

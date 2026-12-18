@@ -60,13 +60,15 @@ function post(port, p, obj, headers = {}) {
 }
 
 // device: { deviceId, key } from pair(); badKey signs with a made-up key; origin overrides the Origin header
-async function client(port, { device, visible = true, view = null, origin, badKey = false } = {}) {
+// resume: { epoch, last } as the phone sends it to catch up (Dec 18, 2026); c.epoch and c.lastN are what a phone would remember
+async function client(port, { device, visible = true, view = null, origin, badKey = false, resume = null } = {}) {
   const msgs = []; const waiters = [];
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: origin || `http://127.0.0.1:${port}` } });
   let closed = null; let nextId = 1; const rets = new Map();
   const c = {
     ws, msgs, device,
     get closed() { return closed; },
+    epoch: null, get lastN() { return msgs.reduce((n, m) => (m.t === 'ev' && m.n > n ? m.n : n), 0); },
     send: (m) => ws.send(JSON.stringify(m)),
     call(m, ...a) { const id = nextId++; c.send({ t: 'call', id, m, a }); return new Promise((resolve) => rets.set(id, resolve)); },
     async waitFor(pred, ms = 8000, what = 'a message') {
@@ -84,8 +86,9 @@ async function client(port, { device, visible = true, view = null, origin, badKe
     if (m.t === 'hello' && device) {
       const key = badKey ? crypto.randomBytes(32).toString('base64url') : device.key;
       const sig = crypto.createHmac('sha256', Buffer.from(key, 'base64url')).update('tm-auth-1\n' + m.nonce + '\n' + device.deviceId).digest('base64url');
-      c.send({ t: 'auth', device: device.deviceId, sig, visible, view });
+      c.send({ t: 'auth', device: device.deviceId, sig, visible, view, ...(resume || {}) });
     }
+    if (m.t === 'hello') c.epoch = m.epoch;
     if (m.t === 'ret' && rets.has(m.id)) { const r = rets.get(m.id); rets.delete(m.id); r(m); }
     msgs.push(m);
     for (const w of waiters.slice()) if (w.pred(m)) { waiters.splice(waiters.indexOf(w), 1); w.resolve(m); }
