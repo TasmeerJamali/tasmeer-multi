@@ -209,6 +209,7 @@ async function view(cwd, which, opts = {}) {
   if (info.state !== 'ok') return { ok: false, state: info.state, message: info.message };
   const top = info.top; const out = { ok: true, view: which, repo: summary(info), files: [], note: '' };
   let against = info.hasCommits ? 'HEAD' : EMPTY_TREE; let paths = null;
+  if (which === 'last' && opts.exact && opts.exact.from && opts.exact.to) return exactView(top, out, opts); // checkpoints (Dec 18, 2026)
   if (which === 'branch') {
     const b = await branchBase(info, opts.base);
     out.note = b.note; out.base = b.base;
@@ -240,6 +241,24 @@ async function view(cwd, which, opts = {}) {
   out.stats = { files: files.length, add: files.reduce((s, f) => s + f.add, 0), del: files.reduce((s, f) => s + f.del, 0) };
   return out;
 }
+// "Last reply", exact (Dec 18, 2026): the saved copy of the folder from just before your last message against the folder now
+// (src/checkpoints.js). `exact` is { from: the checkpoint's commit, to: the folder now as a tree, at: when it was saved }.
+// Both sides are saved trees, so new files, removed files and renames are all in it, and nothing else is.
+async function exactView(top, out, opts) {
+  const d = await git(['diff', '--no-color', '--no-ext-diff', '-M', '-U3', opts.exact.from, opts.exact.to], { cwd: top, maxBytes: LIMITS.diffBytes });
+  if (d.missing) return { ok: false, state: 'no-git', message: MISSING };
+  if (d.code !== 0 && !d.capped) return { ok: false, state: 'error', message: plain(d.err) };
+  const files = parseDiff(d.out);
+  out.exact = { at: opts.exact.at || 0 };
+  out.note = opts.exact.note || 'Exact: compared with the copy saved just before your last message.';
+  if (d.capped) out.note += ' This change is very large: only the first part of it is shown.';
+  if (!files.length) out.note = 'Nothing in this folder has changed since the copy saved just before your last message.';
+  files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  out.truncatedFiles = Math.max(0, files.length - LIMITS.maxFiles);
+  out.files = limit(files.slice(0, LIMITS.maxFiles), { full: !!opts.full });
+  out.stats = { files: files.length, add: files.reduce((s, f) => s + f.add, 0), del: files.reduce((s, f) => s + f.del, 0) };
+  return out;
+}
 const summary = (i) => ({ branch: i.branch, detached: i.detached, hasCommits: i.hasCommits, upstream: i.upstream, ahead: i.ahead, behind: i.behind, onDefault: i.onDefault, defaultBranch: i.defaultBranch, top: i.top });
 
 // One file in full: "show all", and a file the window did not get lines for.
@@ -251,10 +270,11 @@ async function fileView(cwd, which, rel, opts = {}) {
   let against = info.hasCommits ? 'HEAD' : EMPTY_TREE;
   if (which === 'branch') { const b = await branchBase(info, opts.base); if (!b.base) return { ok: false, state: 'error', message: b.note }; against = b.base; }
   const names = [rel]; if (opts.oldPath && opts.oldPath !== rel) names.push(String(opts.oldPath));
-  const d = await git(['diff', '--no-color', '--no-ext-diff', '-M', '-U3', against, '--', ...names], { cwd: top, maxBytes: LIMITS.diffBytes });
+  const ex = which === 'last' && opts.exact && opts.exact.from && opts.exact.to ? opts.exact : null; // the exact "Last reply" (checkpoints)
+  const d = await git(['diff', '--no-color', '--no-ext-diff', '-M', '-U3', ...(ex ? [ex.from, ex.to] : [against]), '--', ...names], { cwd: top, maxBytes: LIMITS.diffBytes });
   if (d.code !== 0 && !d.capped) return { ok: false, state: 'error', message: plain(d.err) };
   let f = parseDiff(d.out).find((x) => x.path === rel);
-  if (!f && (await untrackedList(top, [rel])).includes(rel)) f = readUntracked(top, rel, { full: true });
+  if (!f && !ex && (await untrackedList(top, [rel])).includes(rel)) f = readUntracked(top, rel, { full: true });
   if (!f) return { ok: true, file: { path: rel, status: 'same', add: 0, del: 0, hunks: [], note: 'No change to show.' } };
   if (f.hunks) { const n = f.hunks.reduce((s, h) => s + h.lines.length, 0); f.lineCount = n; if (n > LIMITS.full) { let keep = LIMITS.full; f.hunks = f.hunks.map((h) => { const lines = h.lines.slice(0, Math.max(0, keep)); keep -= lines.length; return { ...h, lines }; }).filter((h) => h.lines.length); f.cut = n - LIMITS.full; } }
   return { ok: true, file: f };

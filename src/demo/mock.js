@@ -17,6 +17,8 @@
     'phone-unattended': 'chat-long', 'phone-unattended-empty': 'chat-long', 'phone-cont-offer': 'cont-offer', 'phone-cont-on': 'cont-on', 'phone-sched-from-chat': 'chat-long' });
   // Dec 18, 2026 (reach): Telegram and push set-up, the pairing check
   Object.assign(PHONE, Object.fromEntries(['phone-reach-off', 'phone-reach-error', 'phone-reach-waiting', 'phone-reach-linked', 'phone-reach-push-off', 'phone-reach-push-on', 'phone-reach-push-blocked', 'phone-reach-push-unsupported', 'phone-reach-long', 'phone-reach-settings', 'phone-reach-test'].map((k) => [k, 'chat-long'])), { 'phone-pair-check': 'empty', 'phone-pair-check-test': 'empty' });
+  // Dec 18, 2026 (checkpoints): Rewind to here, its dialog, the redo strip and the setting, on the phone
+  Object.assign(PHONE, Object.fromEntries(['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last'].map((k) => [k, 'chat-long'])));
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
@@ -803,7 +805,10 @@
       for (const [label, kind] of [['Schedules...', 'schedules'], ['Unattended runs...', 'unattended']]) { const r2 = document.createElement('button'); r2.className = 'stashed-item'; r2.setAttribute('role', 'menuitem'); r2.textContent = label; r2.onclick = () => { m.remove(); emit('ask', { kind }); }; m.append(r2); }
       const msgs = document.createElement('button'); msgs.className = 'stashed-item'; msgs.setAttribute('role', 'menuitem'); msgs.textContent = 'Messages when you are away...'; msgs.style.gap = '8px'; // Dec 18, 2026
       msgs.onclick = () => { m.remove(); emit('ask', { kind: 'reach' }); };
-      m.append(msgs); document.body.append(m);
+      m.append(msgs);
+      const cph = document.createElement('div'); cph.className = 'tm-group'; cph.textContent = 'Checkpoints'; cph.style.padding = '8px 10px 2px'; m.append(cph); // Dec 18, 2026 (checkpoints): the real menu has these as a Checkpoints submenu
+      for (const [v, label] of [['each', 'Before each message'], ['risky', 'Also before risky commands'], ['manual', 'Only when I press "Checkpoint now"'], ['off', 'Off']]) { const r3 = document.createElement('button'); r3.className = 'stashed-item'; r3.setAttribute('role', 'menuitemradio'); r3.setAttribute('aria-checked', String((window.__cp ? window.__cp.mode : 'each') === v)); r3.textContent = label; r3.onclick = () => { m.remove(); window.multi.checkpointMode(v); }; m.append(r3); }
+      document.body.append(m);
     };
   }
 
@@ -1815,9 +1820,11 @@
       if (rv.mode === 'error') return { ok: false, state: 'error', message: 'Another git command is running in this project right now (it left a lock file). Wait a moment and try again.' };
       let files = rv.mode === 'empty' ? [] : rv.mode === 'many' ? many() : sample(); let note = '';
       if (view === 'branch') { files = files.slice(0, 4); note = ''; if (rv.mode === 'nobranch') { files = []; note = "You are on main, the project's main branch, so no separate branch is open. Use \"Uncommitted\" for your changes."; } }
-      if (view === 'last') { files = rv.mode === 'empty' ? [] : [sample()[0], { path: 'src/gone-since.js', status: 'same', add: 0, del: 0, hunks: [], note: 'No uncommitted change: it matches the last commit now (perhaps it was committed, or the edit was undone).' }]; note = 'The files the last reply edited, with their changes as they are now. Exact snapshots of each reply come later.'; if (rv.mode === 'empty') note = 'The last reply did not edit any files.'; }
+      if (view === 'last') { // Dec 18, 2026 (checkpoints): exact against the copy saved before the last message; rv.noCopy shows the older fallback
+        if (rv.noCopy) { files = rv.mode === 'empty' ? [] : [sample()[0], { path: 'src/gone-since.js', status: 'same', add: 0, del: 0, hunks: [], note: 'No uncommitted change: it matches the last commit now (perhaps it was committed, or the edit was undone).' }]; note = 'The files the last reply edited, with their changes as they are now.'; if (rv.mode === 'empty') note = 'The last reply did not edit any files.'; }
+        else { files = rv.mode === 'empty' ? [] : sample().slice(0, 2); note = rv.mode === 'empty' ? 'Nothing in this folder has changed since the copy saved just before your last message.' : 'Exact: compared with the copy saved at ' + new Date(now - 4 * MIN).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) + ', just before your last message. Everything in this folder that changed since then is here, whoever changed it.'; } }
       const stats = { files: files.length, add: files.reduce((s, f) => s + f.add, 0), del: files.reduce((s, f) => s + f.del, 0) };
-      return { ok: true, view, repo: repoInfo(), files, note, stats, outside: view === 'last' && rv.mode !== 'empty' ? ['/tmp/outside.txt'] : [] };
+      return { ok: true, view, repo: repoInfo(), files, note, stats, outside: view === 'last' && rv.noCopy && rv.mode !== 'empty' ? ['/tmp/outside.txt'] : [], ...(view === 'last' && !rv.noCopy ? { exact: { at: now - 4 * MIN } } : {}) };
     };
     const countOf = () => (rv.mode === 'norepo' || rv.mode === 'nogit' ? { repo: false, state: rv.mode === 'nogit' ? 'no-git' : 'no-repo' } : { repo: true, files: rv.mode === 'empty' ? 0 : rv.mode === 'many' ? 60 : 7, ...repoInfo() });
     const pushState = (key) => { emit('changes-count', { key, ...countOf() }); emit('review', { key, items: rv.comments[key] || [] }); emit('pr-watch', { key, watch: rv.watch[key] || null }); };
@@ -1866,7 +1873,8 @@
         const last = document.querySelectorAll('#ch-body .ch-file')[59]; last.scrollIntoView(); last.querySelector('.ch-fhead').click(); await wait(400); if (!last.querySelector('.ch-ln')) w.push('a file past the budget did not load its lines when opened'); noXScroll(w, 'the body'); bad('CHG', w); },
       'chg-branch': async () => { await setup(); await panel('branch'); const w = []; if (document.querySelectorAll('#ch-body .ch-file').length !== 4) w.push('the branch view shows ' + document.querySelectorAll('#ch-body .ch-file').length + ' files'); if ($('#ch-view-branch').getAttribute('aria-selected') !== 'true') w.push('the tab is not selected'); bad('CHG', w); },
       'chg-nobranch': async () => { await setup('nobranch', { onMain: true }); await panel('branch'); const w = []; if (!/no separate branch is open/.test($('#ch-body').textContent)) w.push('no explanation'); bad('CHG', w); },
-      'chg-last': async () => { await setup(); await panel('last'); const w = []; if (!/Exact snapshots of each reply come later/.test($('#ch-body').textContent)) w.push('no "snapshots come later" note'); if (!/1 file outside this project/.test($('#ch-body').textContent)) w.push('no outside note'); if (!/No uncommitted change/.test($('#ch-body').textContent)) w.push('no "no change now" file'); bad('CHG', w); },
+      'chg-last': async () => { await setup(); await panel('last'); const w = []; const t = $('#ch-body').textContent; if (!/Exact: compared with the copy saved at \d{1,2}:\d{2} (AM|PM), just before your last message/.test(t)) w.push('no "Exact" note'); if (!$('#ch-body .ch-note.exact')) w.push('the note is not marked exact'); if (/No uncommitted change/.test(t)) w.push('a file that did not change is listed'); if (document.querySelectorAll('#ch-body .ch-file').length !== 2) w.push(document.querySelectorAll('#ch-body .ch-file').length + ' files listed'); bad('CHG', w); },
+      'chg-last-nocopy': async () => { rv.noCopy = true; await setup(); await panel('last'); const w = []; const t = $('#ch-body').textContent; if (/Exact: compared/.test(t)) w.push('says exact with no copy'); if (!/1 file outside this project/.test(t)) w.push('no outside note'); if (!/No uncommitted change/.test(t)) w.push('no "no change now" file'); rv.noCopy = false; bad('CHG', w); },
       'chg-empty': async () => { await setup('empty'); await panel(); const w = []; if (!/No changes/.test($('#ch-body').textContent)) w.push('no "No changes"'); if ($('#ch-commit').disabled !== true) w.push('Commit is on with nothing to commit'); bad('CHG', w); },
       'chg-norepo': async () => { await setup('ok'); await panel(); rv.mode = 'norepo'; $('#ch-refresh').click(); await wait(300); const w = []; if (!/not a git repository/.test($('#ch-body').textContent)) w.push('no explanation'); if (!shown('#changes')) w.push('the panel closed'); bad('CHG', w); },
       'chg-nogit': async () => { await setup('ok'); await panel(); rv.mode = 'nogit'; $('#ch-refresh').click(); await wait(300); const w = []; if (!/Git is not installed/.test($('#ch-body').textContent)) w.push('no "Git is not installed"'); bad('CHG', w); },
@@ -2177,6 +2185,118 @@
         if (document.querySelectorAll('.tm-check').length !== 1) w.push('shown twice'); const c = [...document.querySelectorAll('.tm-pair-card button')].find((b) => b.textContent === 'Cancel');
         if (!c) w.push('no Cancel'); else { if (c.getBoundingClientRect().height < 43.5) w.push('Cancel is small'); c.click(); } await wait(300);
         if (cancelled !== 1) w.push('Cancel was not told'); if (document.querySelector('.tm-check')) w.push('the check stayed after Cancel'); bad('PHONE-PAIR', w);
+      },
+    });
+  }
+  // ---------- checkpoints and rewind (Dec 18, 2026): "Rewind to here", its dialog, the redo strip, the setting ----------
+  // Made-up data in this page only (window.__cp keeps what the window asked for). Every state checks itself and logs "<NAME>-CHECK FAILED: ...".
+  {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const shown = (sel) => { const n = document.querySelector(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const q = (s) => document.querySelector(s); const KEY = 'claude:long';
+    const at = (ago) => now - ago - 900; // a copy is saved a moment before its message reaches the chat file
+    const cp = { mode: 'each', calls: [], redo: null, filesWhy: null, chatWhy: null, fail: null, redoFail: null, items: [
+      { n: 1, at: at(52 * MIN), text: 'Make the UI feel designed (inspiration attached), without removing any...', canChat: false },
+      { n: 2, at: at(29 * MIN), text: 'ok and the done dot, does it keep pulsing? it should stop after a couple...', canChat: true },
+      { n: 3, at: at(4 * MIN), text: '\u{1F389} emoji first, then a link that never ends: https://claude.ai/code/artifact/0123456789abcdef0123456789abcdef?with=a&very=long...', canChat: true },
+    ] };
+    window.__cp = cp;
+    const FIRST = 'There is nothing in the chat before this message (it was the first one), so there is no earlier point to fork from.';
+    const stateOf = (k) => (k === KEY ? { mode: cp.mode, count: cp.items.length + (cp.redo ? 1 : 0), items: cp.items.map((i) => ({ ...i })), redo: cp.redo, canFiles: true } : { mode: cp.mode, count: 0, items: [], redo: null, canFiles: true });
+    const push = () => emit('checkpoints', { key: KEY, ...stateOf(KEY) });
+    Object.assign(window.multi, {
+      onCheckpoints: on('checkpoints'),
+      checkpoints: async (k) => stateOf(k),
+      checkpointInfo: async (_k, n) => { const c = cp.items.find((x) => x.n === n); await wait(60); return { at: c.at, text: c.text, files: { why: cp.filesWhy }, chat: { why: c.canChat ? cp.chatWhy : FIRST }, outside: 'Only the files in this folder are put back.' }; },
+      rewind: async (_k, n, what) => {
+        cp.calls.push(['rewind', n, what]); await wait(150); if (cp.fail) return { error: cp.fail };
+        const c = cp.items.find((x) => x.n === n); const out = { ok: true, what };
+        if (what !== 'chat') { cp.redo = { at: Date.now(), toAt: c.at, text: c.text }; out.changed = { written: 4, removed: 1 }; out.verified = true; }
+        if (what !== 'files') out.forkKey = 'claude:fork-demo';
+        push(); return out;
+      },
+      rewindRedo: async () => { cp.calls.push(['redo']); await wait(120); if (cp.redoFail) return { error: cp.redoFail, stale: true }; cp.redo = null; push(); return { ok: true, changed: { written: 4, removed: 1 } }; },
+      checkpointNow: async () => { cp.calls.push(['now']); return { ok: true }; },
+      checkpointMode: async (m) => { cp.calls.push(['mode', m]); cp.mode = m; push(); return { ok: true, mode: m }; },
+    });
+    const open = async () => { q('#chats .chat[data-key="' + KEY + '"]')?.click(); await wait(550); };
+    const btns = () => [...document.querySelectorAll('#log .user-wrap .cp-btn')];
+    const showBtns = () => btns().forEach((b) => { b.style.opacity = '1'; }); // on the desktop they show on hover: a picture has no mouse
+    const isPhone = () => document.documentElement.classList.contains('phone');
+    const dlgOk = (w) => { const d = q('#cpdlg .dialog'); if (!d) { w.push('no dialog'); return; } const r = d.getBoundingClientRect(); if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5) w.push('the dialog leaves the window'); if (d.scrollWidth > d.clientWidth + 1) w.push('the dialog scrolls sideways'); };
+    const small = (w) => { if (!isPhone()) return; for (const b of document.querySelectorAll('#cpdlg button, #cpstrip button, #log .cp-btn')) { if (!b.getClientRects().length) continue; const r = b.getBoundingClientRect(); if (r.height < 43.5) w.push((b.className || b.tagName) + ' is ' + Math.round(r.height) + ' px tall'); } };
+    const choice = (what) => q('#cpdlg .cp-choice[data-what="' + what + '"]');
+    const reset = () => { Object.assign(cp, { mode: 'each', calls: [], redo: null, filesWhy: null, chatWhy: null, fail: null, redoFail: null }); };
+    const dialog = async (i) => { reset(); await open(); btns()[i].click(); await wait(300); };
+    Object.assign(STEPS, {
+      'cp-btn': async () => {
+        reset(); await open(); showBtns(); const w = []; const b = btns();
+        if (b.length < 3) w.push(b.length + ' Rewind buttons for 3 saved messages'); if (b.some((x) => x.textContent !== 'Rewind to here')) w.push('a button reads "' + (b.find((x) => x.textContent !== 'Rewind to here') || {}).textContent + '"');
+        const log = q('#log').getBoundingClientRect(); for (const x of b) { const r = x.getBoundingClientRect(); if (r.right > log.right + 0.5 || r.left < log.left - 0.5) w.push('a button leaves the chat column'); }
+        b[b.length - 1].scrollIntoView({ block: 'center' }); small(w); bad('CP', w);
+      },
+      'cp-dialog': async () => {
+        await dialog(1); showBtns(); const w = []; if (!shown('#cpdlg')) w.push('the dialog did not open');
+        if (!/^Your message at \d{1,2}:\d{2} (AM|PM): “ok and the done dot/.test(q('#cpdlg .cp-what').textContent)) w.push('what says "' + q('#cpdlg .cp-what').textContent + '"');
+        for (const x of ['files', 'chat', 'both']) { const c = choice(x); if (!c) w.push('no ' + x + ' choice'); else if (c.disabled) w.push(x + ' is off'); }
+        if (!/not undone/.test(q('#cpdlg .cp-note').textContent)) w.push('no note about what commands did outside the folder'); dlgOk(w); small(w); bad('CP', w);
+      },
+      'cp-dialog-refused': async () => {
+        reset(); cp.filesWhy = 'Another chat ("Review the 17 PRs for comments nobody answered") is working in this same folder right now, so putting files back could undo its work. Wait for it, or stop it. A chat in its own worktree has its own folder and is not in the way.';
+        await open(); btns()[1].click(); await wait(300); const w = [];
+        if (!choice('files').disabled || !choice('both').disabled) w.push('Files and Both are not off'); if (choice('chat').disabled) w.push('Chat is off though it can be done');
+        if (!/same folder/.test(choice('files').textContent)) w.push('no reason on Files'); dlgOk(w); small(w); bad('CP', w);
+      },
+      'cp-dialog-first': async () => {
+        await dialog(0); const w = []; if (choice('files').disabled) w.push('Files is off for the first message'); if (!choice('chat').disabled || !choice('both').disabled) w.push('Chat and Both are not off');
+        if (!/first one/.test(choice('chat').textContent)) w.push('no reason on Chat'); dlgOk(w); small(w); bad('CP', w);
+      },
+      'cp-dialog-notgit': async () => {
+        reset(); cp.filesWhy = 'This folder is not a git repository, so there is nothing to put back.'; await open(); btns()[2].click(); await wait(300); const w = [];
+        if (!choice('files').disabled || !/not a git repository/.test(choice('files').textContent)) w.push('no reason on Files'); if (choice('chat').disabled) w.push('Chat is off'); dlgOk(w); small(w); bad('CP', w);
+      },
+      'cp-dialog-error': async () => {
+        await dialog(1); cp.fail = 'The folder as it is now could not be saved first, so nothing was changed. Git said: index file corrupt.'; choice('files').click(); await wait(500); const w = [];
+        if (!shown('#cpdlg')) w.push('the dialog closed on an error'); const m = q('#cpdlg .cp-msg'); if (m.hidden || !/nothing was changed/.test(m.textContent) || !m.classList.contains('bad')) w.push('no error line: "' + m.textContent + '"');
+        if (choice('files').disabled) w.push('the choices stayed off'); dlgOk(w); small(w); bad('CP', w);
+      },
+      'cp-strip': async () => {
+        await dialog(1); choice('files').click(); await wait(600); const w = []; if (shown('#cpdlg')) w.push('the dialog stayed');
+        if (!shown('#cpstrip')) w.push('no strip'); else {
+          const t = q('#cps-text').textContent; if (!/^Rewound to \d{1,2}:\d{2} (AM|PM)\./.test(t)) w.push('strip says "' + t + '"'); if (q('#cps-act').textContent !== 'Redo') w.push('no Redo button');
+          const r = q('#cpstrip').getBoundingClientRect(); if (r.right > innerWidth + 0.5) w.push('the strip leaves the window'); if (q('#cpstrip').scrollWidth > q('#cpstrip').clientWidth + 1) w.push('the strip scrolls sideways');
+        }
+        if (cp.calls.length !== 1 || cp.calls[0].join() !== 'rewind,2,files') w.push('asked: ' + JSON.stringify(cp.calls)); small(w); bad('CP', w);
+      },
+      'cp-strip-error': async () => {
+        await STEPS['cp-strip'](); cp.redoFail = 'The folder changed after the rewind, so redoing it would overwrite newer work. Nothing was changed.'; q('#cps-act').click(); await wait(400); const w = [];
+        if (!shown('#cpstrip') || !/overwrite newer work/.test(q('#cps-text').textContent) || q('#cps-act').textContent !== 'OK') w.push('the strip says "' + q('#cps-text').textContent + '" / ' + q('#cps-act').textContent); small(w); bad('CP', w);
+      },
+      'cp-test': async () => { // the whole way: the dialog, Files, the strip, Redo, a refused Redo, Both
+        const w = []; await STEPS['cp-strip'](); q('#cps-act').click(); await wait(400);
+        if (shown('#cpstrip')) w.push('the strip stayed after Redo'); if (cp.calls.map((c) => c[0]).join() !== 'rewind,redo') w.push('calls: ' + JSON.stringify(cp.calls));
+        await STEPS['cp-strip-error'](); q('#cps-act').click(); await wait(300); if (shown('#cpstrip')) w.push('OK did not dismiss the error');
+        reset(); await open(); btns()[2].click(); await wait(300); choice('both').click(); await wait(600);
+        if (cp.calls.map((c) => c.join()).join('|') !== 'rewind,3,both') w.push('Both asked: ' + JSON.stringify(cp.calls)); if (shown('#cpdlg')) w.push('the dialog stayed after Both');
+        btns()[1].click(); await wait(300); if (!shown('#cpdlg')) w.push('Rewind did not open the dialog again'); q('#cpdlg .cp-cancel').click(); if (shown('#cpdlg')) w.push('Cancel did not close'); bad('CP', w);
+      },
+      'cp-settings': async () => {
+        reset(); await open(); q('#settings-btn').click(); await wait(200); const w = [];
+        const rows = [...document.querySelectorAll('.demo-menu [role="menuitemradio"]')]; if (rows.map((r) => r.textContent).join('|') !== 'Before each message|Also before risky commands|Only when I press "Checkpoint now"|Off') w.push('the menu has: ' + rows.map((r) => r.textContent).join('|'));
+        if (rows[0] && rows[0].getAttribute('aria-checked') !== 'true') w.push('the default is not "Before each message"'); if (rows[3]) { rows[3].click(); await wait(200); if (cp.mode !== 'off') w.push('Off was not set'); } bad('CP', w);
+      },
+      'phone-cp-btn': async () => { await STEPS['cp-btn'](); },
+      'phone-cp-dialog': async () => { await STEPS['cp-dialog'](); },
+      'phone-cp-refused': async () => { await STEPS['cp-dialog-refused'](); },
+      'phone-cp-first': async () => { await STEPS['cp-dialog-first'](); },
+      'phone-cp-error': async () => { await STEPS['cp-dialog-error'](); },
+      'phone-cp-strip': async () => { await STEPS['cp-strip'](); },
+      'phone-cp-test': async () => { await STEPS['cp-test'](); },
+      'phone-chg-last': async () => { await STEPS['chg-last'](); },
+      'phone-cp-settings': async () => {
+        reset(); await open(); q('#phone-more').click(); await wait(500); const w = []; const rows = [...document.querySelectorAll('.tm-radios .tm-radio')];
+        if (rows.length !== 4) w.push(rows.length + ' choices in the sheet'); for (const r of rows) { const b = r.getBoundingClientRect(); if (b.height < 43.5) w.push('"' + r.textContent + '" is ' + Math.round(b.height) + ' px tall'); if (b.right > innerWidth + 0.5) w.push('a choice leaves the screen'); }
+        if (rows[0] && !rows[0].classList.contains('on')) w.push('the default is not on'); if (rows[2]) { rows[2].click(); await wait(200); if (cp.mode !== 'manual') w.push('the choice was not sent: ' + cp.mode); if (!rows[2].classList.contains('on')) w.push('the choice did not light up'); } bad('PHONE-CP', w);
       },
     });
   }
