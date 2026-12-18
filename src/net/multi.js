@@ -25,7 +25,7 @@
     undo: 'undo', stashAdd: 'stash-add', stashPick: 'stash-pick', stashDrop: 'stash-drop', // undo toast and prompt stash (Dec 18, 2026)
     markAllRead: 'mark-all-read', deleteChat: 'delete-chat', exportChat: 'export-chat', init: 'init', more: 'more',
     setPrefs: 'set-prefs', setCollapsed: 'set-collapsed', pickFolder: 'pick-folder', send: 'send', stop: 'stop', unqueue: 'unqueue',
-    agentLiveness: 'agent-liveness', sendNow: 'send-now', queueSendNow: 'queue-send-now', answer: 'answer', restart: 'restart',
+    searchChats: 'search-chats', agentLiveness: 'agent-liveness', sendNow: 'send-now', queueSendNow: 'queue-send-now', answer: 'answer', restart: 'restart',
     addAccount: 'add-account', accountMenu: 'account-menu', renameAccount: 'rename-account', readNow: 'read-now', takeBack: 'take-back', autoSwitch: 'auto-switch', resets: 'resets', useReset: 'use-reset',
     folders: 'folders', folderCreate: 'folder-create', folderClone: 'folder-clone', ghStatus: 'gh-status', ghSignIn: 'gh-sign-in',
     signinCode: 'signin-code', signinCancel: 'signin-cancel', devices: 'devices', deviceRemove: 'device-remove', serverInfo: 'server-info',
@@ -36,7 +36,7 @@
     onAccounts: 'accounts', onSessions: 'sessions', onView: 'view', onAppend: 'append', onPrepend: 'prepend', onLive: 'live',
     onPrefs: 'chat-prefs', onAsk: 'ask', onSelect: 'select', onCollapsed: 'collapsed', onCommands: 'commands', onUsageDone: 'usage-done',
     onUndoToast: 'undo-toast', onStash: 'stash', onContext: 'context', // Dec 18, 2026
-    onOrg: 'org', onQueue: 'queue', onAgentLive: 'agent-live', onUpdate: 'update',
+    onOrg: 'org', onSearchStatus: 'search-status', onQueue: 'queue', onAgentLive: 'agent-live', onUpdate: 'update',
     onSides: 'sides', onSideView: 'side-view', onSideAppend: 'side-append', onSideGone: 'side-gone',
   };
   const KEEP = ['sessions', 'accounts', 'org', 'collapsed', 'commands']; // drawn at once on the next open

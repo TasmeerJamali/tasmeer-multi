@@ -173,6 +173,26 @@ kbd { font: 500 10.5px var(--mono); color: var(--fg-3); }
 .more-in { height: 28px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent; color: var(--fg-3); font-size: 12px; text-align: left; cursor: pointer; flex: none; display: flex; align-items: center; gap: 8px; }
 .more-in:hover { color: var(--fg); background: var(--hover); }
 .side-empty { padding: 14px 10px; color: var(--fg-3); font-size: 12.5px; line-height: 1.5; }
+/* search in the messages (Dec 18, 2026): "In messages" under the matching titles, the index's progress under the box */
+.search-note { position: relative; margin: 0; padding: 0 2px 7px; color: var(--fg-3); font-size: 11.5px; font-variant-numeric: tabular-nums; flex: none; }
+.search-note::before, .search-note::after { content: ""; position: absolute; left: 2px; bottom: 0; height: 2px; border-radius: 2px; }
+.search-note::before { right: 2px; background: var(--line); }
+.search-note::after { width: calc((100% - 4px) * var(--p, 0) / 100); background: var(--fg-3); transition: width 300ms var(--ease-out); }
+#side.searching #browsers-panel, #side.searching #acct-panel { display: none; } /* typing in the search box: the list gets the room */
+.msg-sect { display: flex; flex-direction: column; gap: 1px; flex: none; min-width: 0; max-width: 100%; }
+.msg-count { font-weight: 400; font-variant-numeric: tabular-nums; }
+.msg-note { margin: 0; padding: 6px 10px 8px 11px; color: var(--fg-3); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.msg-note.bad { color: var(--warn); }
+.msg-hit { width: 100%; max-width: 100%; display: flex; flex-direction: column; gap: 3px; padding: 7px 8px 8px 11px; border: 0; border-radius: 7px; background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; flex: none; min-width: 0; transition: background-color 120ms, opacity 120ms; }
+.msg-hit:hover, .msg-hit:focus-visible { background: var(--hover); }
+.msg-sect.busy .msg-hit { opacity: .55; }
+.mh-top { width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mh-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; }
+.mh-when { flex: none; font-size: 11px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.mh-body, .mh-title, .msg-note { unicode-bidi: isolate; }
+.mh-body { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; padding-left: 16px; font-size: 12px; line-height: 1.45; color: var(--fg-2); }
+.mh-body b { font-weight: 600; color: var(--fg-3); }
+.mh-snip mark { background: color-mix(in srgb, var(--drop) 28%, transparent); color: var(--fg); border-radius: 2px; padding: 0 1px; }
 
 /* accounts */
 #acct-panel { border-top: 1px solid var(--line); padding-top: 4px; display: flex; flex-direction: column; min-height: 0; max-height: 36vh; flex: none; }
@@ -893,6 +913,11 @@ html.phone .acct { padding: 10px 8px; border-radius: 12px; }
 html.phone .search { height: 46px; }
 html.phone .search input { align-self: stretch; }
 html.phone .more-in { height: 44px; border-radius: 12px; font-size: 13.5px; }
+html.phone .search-note { font-size: 12.5px; padding-bottom: 9px; }
+html.phone .msg-hit { min-height: 64px; padding: 10px 12px; border-radius: 12px; gap: 5px; }
+html.phone .mh-title { font-size: 14px; }
+html.phone .mh-body { font-size: 13px; }
+html.phone .msg-note { font-size: 13.5px; padding: 8px 12px 10px; }
 html.phone .sect-toggle { height: 44px; padding: 0 10px 0 6px; border-radius: 10px; font-size: 13.5px; }
 html.phone .load-more { height: 44px; padding: 0 16px; border-radius: 12px; font-size: 13.5px; }
 html.phone .copy { height: 44px; min-width: 44px; padding: 0 10px; border-radius: 10px; font-size: 12.5px; }

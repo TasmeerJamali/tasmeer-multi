@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts', 'phone-dot': 'dot', 'phone-dot-waiting': 'dot-waiting' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts', 'phone-dot': 'dot', 'phone-dot-waiting': 'dot-waiting', 'phone-search-results': 'chat-long', 'phone-search-none': 'chat-long', 'phone-search-indexing': 'chat-long', 'phone-search-off': 'chat-long', 'phone-search-many': 'chat-long', 'phone-search-long': 'chat-long' };
   // Dec 18, 2026 (quick wins): the undo toast, the prompt stash and the context chip on the phone
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
   const asked = q.get('demo');
@@ -582,6 +582,44 @@
     emit('sides', sideList()); openSide(key);
     return key;
   }
+  // ---------- search in the messages (Dec 18, 2026): what the hub's 'search-chats' answers, made up per state ----------
+  const SEARCH = { mode: 'results', st: { state: 'ready', done: 0, total: 0, first: false, message: '' } };
+  const hitOf = (key, role, ago, text, word) => {
+    const s = sessions.find((x) => x.key === key) || { title: key, engine: key.split(':')[0] };
+    const hl = []; const re = new RegExp(word, 'gi'); let m; while ((m = re.exec(text))) hl.push([m.index, m.index + m[0].length]);
+    return { key, title: s.title, engine: s.engine, role, ts: now - ago, snippet: text, hl };
+  };
+  const searchHits = (mode) => {
+    if (mode === 'none' || mode === 'indexing-none') return [];
+    if (mode === 'many') {
+      const keys = sessions.filter((s) => s.engine !== 'dot' && !s.archived && !s.archivedFile && !(org.meta[s.key] && org.meta[s.key].archived)).map((s) => s.key);
+      return Array.from({ length: 50 }, (_, i) => hitOf(keys[i % keys.length], i % 3 ? 'assistant' : 'user', (i + 1) * 5 * HOUR, `... number ${i + 1}: the chat came back to this and said the chat should keep its place in the list ...`, 'chat'));
+    }
+    if (mode === 'long') return [
+      hitOf('claude:longword', 'assistant', 2 * HOUR, '... The search for BrowserReconnectWindowAutoFillFixForTheBridgeVMCloudflareTapOnlyRunAndThenSomeMoreAndMoreAndMoreWithoutAnySpaceAtAll1234567890 stopped at the first match, so the rest of this very long message goes on and on about the search index, how it is built from the chat files, one line at a time, and why a long line is cut so that nothing in the list grows past its box ...', 'search'),
+      hitOf('claude:long', 'user', 3 * DAY, 'search', 'search'),
+      hitOf('claude:emoji', 'user', 20 * DAY, '\u{1F525} search \u{1F525} the "fetching message" notice, then search again with an emoji first and a very long run of words after it', 'search'),
+    ];
+    return [
+      hitOf('claude:long', 'user', 2 * HOUR, 'Can the sidebar search look inside the messages too, not only the titles? I cannot find the chat where we decided the colors.', 'search'),
+      hitOf('mixed:demo', 'assistant', 5 * HOUR, '... the flaky upload test was a search race: the list was read before the file was written, so it found nothing. Wait for the write, then search ...', 'search'),
+      hitOf('codex:mail', 'assistant', 26 * HOUR, 'On Windows the upload path is built with path.join, so a search for the folder by its slash form finds nothing. Use the same join on both sides.', 'search'),
+      hitOf('antigravity:voice', 'user', 4 * DAY, 'search my notes for the dentist and tell me which day it was', 'search'),
+      hitOf('claude:u1', 'assistant', 9 * DAY, '... Profile the search query first: the plan shows a full scan on the messages table. An index on (chat, time) turns that search from 900 ms into 12 ms ...', 'search'),
+      hitOf('claude:g7', 'user', 40 * DAY, 'we decided in March that the search box stays at the top of the list', 'search'),
+    ];
+  };
+  Object.assign(window.multi, {
+    onSearchStatus: on('search-status'),
+    searchChats: async (q) => {
+      await wait(120); const mode = SEARCH.mode;
+      (window.__searchCalls ||= []).push(q);
+      if (mode === 'off') return { ok: false, state: 'unavailable', message: 'Search needs Node.js 22.5 or newer on this PC' };
+      if (mode === 'error') return { ok: false, state: 'ready', message: 'Search took too long. Try again in a moment.' };
+      const building = mode === 'indexing' || mode === 'indexing-none';
+      return { ok: true, results: searchHits(mode), hits: searchHits(mode).length, building, progress: { done: building ? 1234 : 0, total: building ? 5678 : 0 }, full: mode === 'many' };
+    },
+  });
   Object.assign(window.multi, {
     onSides: on('sides'), onSideView: on('side-view'), onSideAppend: on('side-append'), onSideGone: on('side-gone'),
     sideNew: (k, min) => Promise.resolve({ key: makeSide(k, min) }),
@@ -739,6 +777,53 @@
     return new Promise((r) => c.toBlob((b) => r(new File([b], label + '.png', { type: 'image/png' })), 'image/png'));
   }
   const STEPS = {
+    // ---------- search in the messages (Dec 18, 2026) ----------
+    // each state types a word into the search box and checks what the list shows under the titles
+    ...Object.fromEntries(['results', 'none', 'indexing', 'indexing-none', 'off', 'many', 'long', 'error', 'progress', 'open'].map((mode) => ['search-' + mode, async () => {
+      const bad = (m) => console.error('SEARCH-CHECK FAILED: ' + mode + ': ' + m);
+      SEARCH.mode = mode === 'progress' || mode === 'open' ? 'results' : mode;
+      const building = mode === 'indexing' || mode === 'indexing-none' || mode === 'progress';
+      SEARCH.st = building ? { state: 'building', done: 1234, total: 5678, first: true, message: '' } : mode === 'off' ? { state: 'unavailable', done: 0, total: 0, first: false, message: 'Search needs Node.js 22.5 or newer on this PC' } : { state: 'ready', done: 0, total: 0, first: false, message: '' };
+      emit('search-status', SEARCH.st); await wait(100);
+      const note = $('#search-note'); const noteText = note && !note.hidden ? note.textContent : '';
+      if (mode === 'progress') { // no query: only the progress under the box
+        if (noteText !== 'Indexing chats: 1,234 of 5,678') bad('progress line is "' + noteText + '"');
+        if ($('.msg-sect')) bad('"In messages" shows with nothing typed');
+        return;
+      }
+      if (!building && noteText) bad('progress line shows when nothing is being indexed: ' + noteText);
+      if (mode === 'indexing' && noteText !== 'Indexing chats: 1,234 of 5,678') bad('progress line under the box is "' + noteText + '"');
+      const box = $('#search'); box.focus(); box.value = mode === 'none' || mode === 'indexing-none' ? 'quokkas' : mode === 'many' ? 'chat' : 'search';
+      box.dispatchEvent(new Event('input', { bubbles: true })); await wait(800);
+      const sect = $('.msg-sect'); if (!sect) { bad('no "In messages" part'); return; }
+      sect.scrollIntoView({ block: 'start' }); await wait(80);
+      const rows = [...sect.querySelectorAll('.msg-hit')]; const notes = [...sect.querySelectorAll('.msg-note')].map((n) => n.textContent);
+      const head = sect.querySelector('.list-label span')?.textContent;
+      if (head !== 'In messages') bad('heading is "' + head + '"');
+      const want = { results: 6, none: 0, indexing: 6, 'indexing-none': 0, off: 0, many: 50, long: 3, error: 0, open: 6 }[mode];
+      if (rows.length !== want) bad(rows.length + ' result rows, wanted ' + want);
+      for (const r of rows) { if (!r.querySelector('.mh-title')?.textContent || !r.querySelector('.mh-when')?.textContent || !/^(You|Assistant|Claude|Codex|Gemini)/.test(r.querySelector('.mh-body b')?.textContent || '')) bad('a row is missing its title, date or speaker: ' + r.textContent.slice(0, 60)); }
+      if (rows.length && !rows.some((r) => r.querySelector('mark'))) bad('no match is marked');
+      const has = (re) => notes.some((n) => re.test(n));
+      if (mode === 'none' && !has(/^No messages match "quokkas"\.$/)) bad('nothing-found line: ' + notes.join(' | '));
+      if (mode === 'indexing' && !has(/^Still indexing chats \(1,234 of 5,678\): older chats may be missing\.$/)) bad('indexing line: ' + notes.join(' | '));
+      if (mode === 'indexing-none' && !has(/^Nothing found yet for "quokkas"\. Still indexing chats/)) bad('indexing-nothing line: ' + notes.join(' | '));
+      if (mode === 'off' && !has(/^Search needs Node\.js 22\.5 or newer on this PC$/)) bad('unavailable line: ' + notes.join(' | '));
+      if (mode === 'error' && !has(/took too long/)) bad('error line: ' + notes.join(' | '));
+      if (mode === 'many' && !has(/^Showing the first 50\./)) bad('many line: ' + notes.join(' | '));
+      if (mode === 'results' && notes.length) bad('stray note: ' + notes.join(' | '));
+      for (const r0 of rows) { if (r0.scrollWidth > r0.clientWidth + 1) bad('a long result is wider than its row: ' + [...r0.querySelectorAll('*')].filter((n) => n.getBoundingClientRect().right > r0.getBoundingClientRect().right + 1).map((n) => n.className + ' ' + Math.round(n.getBoundingClientRect().right) + '>' + Math.round(r0.getBoundingClientRect().right)).join('; ')); }
+      if (mode === 'open') { // a click opens that chat; Enter opens the first thing shown
+        const opened = []; const realOpen = window.multi.open; window.multi.open = (k) => { opened.push(k); return realOpen(k); };
+        const r = rows[1]; r.click(); await wait(500);
+        if (opened[0] !== r.dataset.key) bad('a click opened ' + opened[0] + ', wanted ' + r.dataset.key);
+        box.value = 'chat'; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(700);
+        const first = $('#chats .chat, #chats .msg-hit'); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); await wait(500);
+        if (!first || opened[1] !== first.dataset.key) bad('Enter opened ' + opened[1] + ', wanted ' + (first && first.dataset.key));
+        window.multi.open = realOpen;
+      }
+    }])),
+    ...Object.fromEntries(['results', 'none', 'indexing', 'off', 'many', 'long'].map((m) => ['phone-search-' + m, async () => { await STEPS['search-' + m](); }])),
     // ---------- key accounts (Dec 5, 2026): your own API key, any model ----------
     // the dialog open on OpenRouter, a key typed (hidden), its models listed and one picked: for the pictures
     byok: async () => {
