@@ -298,6 +298,7 @@
     const { layer, box } = sheetLayer(() => {}, { label: 'Settings' });
     box.append(el('div', 'tm-grip'), head('Settings'));
     const body = el('div', 'tm-body');
+    if (d.onPalette) body.append(btn('tm-act wide', 'Search and actions...', d.onPalette)); // the command palette, from the phone's menu (Dec 18, 2026)
     const kv = (k, v) => { const r = el('div', 'tm-kv'); r.append(el('span', 'tm-k', k), el('span', 'tm-v', v)); return r; };
     body.append(kv('Server', d.server || location.host), kv('Link', d.rttMs != null ? Math.round(d.rttMs) + ' ms' : 'checking'), kv('Version', d.build || ''));
     const seg = el('div', 'tm-seg'); seg.setAttribute('role', 'radiogroup'); seg.setAttribute('aria-label', 'Theme');

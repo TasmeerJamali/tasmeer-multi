@@ -32,6 +32,7 @@
     schedules: 'schedules', scheduleSave: 'schedule-save', schedulePause: 'schedule-pause', scheduleDelete: 'schedule-delete', // scheduled messages (Dec 18, 2026)
     unattended: 'unattended', unattendedSet: 'unattended-set', continueAtReset: 'continue-at-reset',
     undo: 'undo', stashAdd: 'stash-add', stashPick: 'stash-pick', stashDrop: 'stash-drop', // undo toast and prompt stash (Dec 18, 2026)
+    act: 'act', keybindings: 'keybindings', keybindingsOpen: 'keybindings-open', // command palette and shortcuts (Dec 18, 2026)
     markAllRead: 'mark-all-read', deleteChat: 'delete-chat', exportChat: 'export-chat', init: 'init', more: 'more',
     setPrefs: 'set-prefs', setCollapsed: 'set-collapsed', pickFolder: 'pick-folder', send: 'send', stop: 'stop', unqueue: 'unqueue',
     searchChats: 'search-chats', agentLiveness: 'agent-liveness', sendNow: 'send-now', queueSendNow: 'queue-send-now', answer: 'answer', restart: 'restart',

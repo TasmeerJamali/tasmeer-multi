@@ -94,6 +94,8 @@ function fitCheck(root = document.body, { mark = false } = {}) {
   const fits = [...(root.matches?.("[data-fit]") ? [root] : []), ...root.querySelectorAll("[data-fit]")];
   for (const frame of fits) {
     if (hidden(frame)) continue;
+    // a long chat's far-off turns are skipped by the browser (content-visibility: auto, Dec 18, 2026): they have no layout, so there is nothing to measure
+    if (style(frame).contentVisibility === "auto" && frame.firstElementChild?.checkVisibility && !frame.firstElementChild.checkVisibility({ contentVisibilityAuto: true })) continue;
     const fb = box(frame);
     // a frame that scrolls up and down: lines pass through its visible top and bottom, which are not padding
     const inner = /(auto|scroll)/.test(style(frame).overflowY) ? { ...fb.content, t: fb.border.t, b: fb.border.b } : fb.content;

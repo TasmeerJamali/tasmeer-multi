@@ -901,12 +901,53 @@ async function doUndo(id) {
 handle('undo', (_e, id) => doUndo(String(id || '')));
 handle('organise', (_e, op) => organise(op || {}));
 // The app's settings (Dec 18, 2026): for now the one switch. A menu, so the desktop and a server's host both draw it.
+// The actions the menus and the command palette share (Dec 18, 2026): a menu item and its palette entry click the SAME function
+// here (the palette's window call is 'act'), so they cannot drift apart. Each takes (key, arg); `key` is the chat, if it is about one.
+const act = {
+  // the chat menu
+  open: (key) => { openChat(key); send('select', key); },
+  side: (key, min) => newSideFrom(key, Number(min) || sidechat.KEEP[1].min), // how long to keep it (the menu has one item for each choice)
+  fork: (key) => forkFromMenu(key),
+  pin: (key) => organise({ kind: 'pin', key, on: !(prefs.meta[key] || {}).pin }),
+  star: (key) => { const s = sessions.find((x) => x.key === key) || {}; const mt = prefs.meta[key] || {}; return organise({ kind: 'star', key, on: !(s.starred || mt.star) }); },
+  schedule: (key) => send('ask', { kind: 'schedule-chat', key }),
+  rename: (key) => { const s = sessions.find((x) => x.key === key); if (!s) return; const mt = prefs.meta[key] || {}; send('ask', { kind: 'rename-chat', key, name: (s.engine === 'mixed' && mt.title) || s.title }); },
+  archive: (key) => { const s = sessions.find((x) => x.key === key) || {}; const mt = prefs.meta[key] || {}; return organise({ kind: 'archive', key, on: !(s.archived || mt.archived) }); },
+  export: (key) => exportChat(key),
+  // the settings menu
+  'keep-awake': () => organise({ kind: 'keep-awake', on: prefs.keepAwake === false }),
+  schedules: () => send('ask', { kind: 'schedules' }),
+  unattended: () => send('ask', { kind: 'unattended' }),
+  reach: () => send('ask', { kind: 'reach' }),
+};
+const ACT_NEEDS_CHAT = new Set(['open', 'side', 'fork', 'pin', 'star', 'schedule', 'rename', 'archive', 'export']);
+handle('act', (_e, id, key, arg) => {
+  id = String(id || ''); key = key == null ? '' : String(key);
+  if (!Object.prototype.hasOwnProperty.call(act, id)) return { error: 'No such action.' };
+  if (ACT_NEEDS_CHAT.has(id) && !sessions.some((x) => x.key === key)) return { error: 'That chat is not in the list any more.' };
+  if (id === 'keep-awake' && !canKeepAwake()) return { error: 'This computer cannot be kept awake from here.' };
+  const args = key ? [key] : []; if (arg !== undefined && arg !== null) args.push(arg); // what the menu would pass: the chat, and how long for a side chat
+  act[id](...args); return { ok: true };
+});
+// Keyboard shortcuts (Dec 18, 2026): keybindings.json in the data folder changes them; src/ui/keys.js reads it and says what was wrong.
+const keybindingsFile = () => path.join(root(), 'keybindings.json');
+handle('keybindings', () => {
+  let text = null; try { text = fs.readFileSync(keybindingsFile(), 'utf8'); } catch { /* no file: the built-in shortcuts */ }
+  const r = require('../ui/keys.js').parse(text);
+  return { bindings: r.bindings, notes: r.notes, file: keybindingsFile(), exists: text != null, canOpen: !!(host.caps && host.caps.files) };
+});
+// "Open the file" in the shortcuts list: made empty first if it is not there, so there is something to edit
+handle('keybindings-open', () => {
+  if (!(host.caps && host.caps.files)) return { error: 'Open it on the computer that runs the app: ' + keybindingsFile() };
+  try { if (!fs.existsSync(keybindingsFile())) fs.writeFileSync(keybindingsFile(), '{}\n'); } catch (e) { return { error: 'Could not make the file: ' + e.message }; }
+  host.openPath(keybindingsFile()); return { ok: true };
+});
 handle('settings-menu', () => {
   host.menu([
-    ...(canKeepAwake() ? [{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => organise({ kind: 'keep-awake', on: prefs.keepAwake === false }) }, { type: 'separator' }] : []),
-    { label: 'Schedules...', click: () => send('ask', { kind: 'schedules' }) }, // Dec 18, 2026
-    { label: 'Unattended runs...', click: () => send('ask', { kind: 'unattended' }) },
-    { label: 'Messages when you are away...', click: () => send('ask', { kind: 'reach' }) }, // Telegram, and on a server the phone's push (Dec 18, 2026)
+    ...(canKeepAwake() ? [{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => act['keep-awake']() }, { type: 'separator' }] : []),
+    { label: 'Schedules...', click: () => act.schedules() }, // Dec 18, 2026
+    { label: 'Unattended runs...', click: () => act.unattended() },
+    { label: 'Messages when you are away...', click: () => act.reach() }, // Telegram, and on a server the phone's push (Dec 18, 2026)
   ]);
 });
 handle('chat-menu', (_e, key) => {
@@ -915,22 +956,22 @@ handle('chat-menu', (_e, key) => {
   const archived = !!(s.archived || mt.archived); const starred = !!(s.starred || mt.star); // the chat's own app says, or this list
   const folderItems = prefs.folders.map((f) => ({ label: f.name, type: 'radio', checked: mt.folder === f.id, click: () => organise({ kind: 'move', key, to: f.id }) }));
   host.menu([
-    { label: 'Open', click: () => { openChat(key); send('select', key); } },
-    ...(canSide(s) ? [{ label: 'Side chat', submenu: keepItems((min) => newSideFrom(key, min)) }] : []), // how long to keep it
-    ...(canSide(s) ? [{ label: 'Fork', click: () => forkFromMenu(key) }] : []), // a copy in the list, carried on separately (Dec 10, 2026)
+    { label: 'Open', click: () => act.open(key) },
+    ...(canSide(s) ? [{ label: 'Side chat', submenu: keepItems((min) => act.side(key, min)) }] : []), // how long to keep it
+    ...(canSide(s) ? [{ label: 'Fork', click: () => act.fork(key) }] : []), // a copy in the list, carried on separately (Dec 10, 2026)
     { type: 'separator' },
-    { label: mt.pin ? 'Unpin' : 'Pin to top', click: () => organise({ kind: 'pin', key, on: !mt.pin }) },
-    { label: starred ? 'Remove star' : 'Star', click: () => organise({ kind: 'star', key, on: !starred }) },
-    { label: 'Schedule a message...', click: () => send('ask', { kind: 'schedule-chat', key }) }, // Dec 18, 2026
-    { label: 'Rename...', click: () => send('ask', { kind: 'rename-chat', key, name: (s.engine === 'mixed' && mt.title) || s.title }) },
+    { label: mt.pin ? 'Unpin' : 'Pin to top', click: () => act.pin(key) },
+    { label: starred ? 'Remove star' : 'Star', click: () => act.star(key) },
+    { label: 'Schedule a message...', click: () => act.schedule(key) }, // Dec 18, 2026
+    { label: 'Rename...', click: () => act.rename(key) },
     { label: 'Move to folder', submenu: [
       ...folderItems, ...(folderItems.length ? [{ type: 'separator' }] : []),
       { label: 'New folder...', click: () => send('ask', { kind: 'new-folder', key }) },
       { label: 'Back to its project', enabled: !!(mt.folder || mt.pin), click: () => organise({ kind: 'move', key, to: 'project' }) },
     ] },
-    { label: archived ? 'Unarchive' : s.engine === 'claude' && !s.record ? 'Archive (only here: Claude Code keeps no archive)' : 'Archive', click: () => organise({ kind: 'archive', key, on: !archived }) },
+    { label: archived ? 'Unarchive' : s.engine === 'claude' && !s.record ? 'Archive (only here: Claude Code keeps no archive)' : 'Archive', click: () => act.archive(key) },
     { type: 'separator' },
-    { label: 'Export as Markdown...', click: () => exportChat(key) },
+    { label: 'Export as Markdown...', click: () => act.export(key) },
     { label: 'Copy chat id', copy: s.id },
     ...(s.engine === 'dot' ? [] : host.caps.files ? [ // Explorer actions: only where the files are on the screen's own machine
       { label: 'Show history file', click: () => host.reveal(s.file) },
@@ -2640,7 +2681,7 @@ function createAppHub({ root: dir, host: h, opts = {} }) {
   if (created) throw new Error('one hub per process');
   created = true; rootDir = dir; host = h; hubOpts = { ...hubOpts, ...opts };
   return {
-    handlers, start, focused, closing, shutdown, resync, readLastReply, notify: notifyAway, // notify(event): the hook for scheduled runs (package E, Dec 18, 2026)
+    handlers, actions: act, start, focused, closing, shutdown, resync, readLastReply, notify: notifyAway, // notify(event): the hook for scheduled runs (package E, Dec 18, 2026)
     recentFolders: () => [...new Set(sessions.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).map((s) => s.cwd).filter(Boolean))], // the folders the chats ran in, newest first
     windowBounds: { get: () => prefs.bounds, set: (b) => { prefs.bounds = b; savePrefs(); } }, // the desktop window's size and place
   };

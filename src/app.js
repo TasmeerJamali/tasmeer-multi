@@ -173,7 +173,7 @@ function groupHead(id, name, count, opts = {}) {
   head.append(iconEl('chevronDown', 14, 'chev'));
   if (opts.icon) head.append(iconEl(opts.icon, 14));
   head.append(el('span', 'gname', name), el('span', 'count', String(count)));
-  head.title = opts.title || name;
+  head.title = opts.title || name; head.dataset.group = id; // data-group: the palette finds a folder's heading by it
   head.onclick = () => { collapsed[id] = !collapsed[id]; M.setCollapsed(collapsed); renderSide(); };
   if (opts.menu) { head.oncontextmenu = (e) => { e.preventDefault(); if (!isPhone()) opts.menu(); }; longPress(head, opts.menu); }
   if (opts.dropTo) dropTarget(head, (k) => M.organise({ kind: 'move', key: k, to: opts.dropTo }));
@@ -1103,10 +1103,39 @@ function renderLog() { // full rebuild: opening a chat, loading earlier messages
   if (!cur) return;
   if (cur.more) { const b = el('button', 'load-more', 'Load earlier messages'); b.type = 'button'; b.onclick = () => { b.disabled = true; b.textContent = 'Loading...'; M.more(); }; log.append(b); }
   const blocks = groupItems(histItems()); const frag = document.createDocumentFragment();
-  for (const b of blocks) frag.append(blockNode(b));
+  blocks.forEach((b, i) => { const n = blockNode(b); if (i < blocks.length - CV_LIVE && blocks.length > CV_FROM) n.classList.add('cv'); frag.append(n); }); // far-off finished turns skip layout (below)
   log.append(frag); shownBlocks = blocks.length;
   finishLog(log, stick);
+  lastAnchor = stick ? null : anchorOf(log);
 }
+// Long chats stay fast (Dec 18, 2026). A chat with many turns marks every finished assistant turn except the last CV_LIVE with "cv": the
+// stylesheet lets the browser skip laying out and painting the ones off the screen (content-visibility: auto). They stay in the page, so
+// find and copy still work. Short chats are left as they were. Then the place you are reading is kept still (anchorOf / restoreAnchor)
+// while earlier messages load, while a reply streams, and when the window is resized.
+const CV_FROM = 40; const CV_LIVE = 6;
+let lastAnchor = null; // { node, off }: the first block on screen and how far below the top edge it starts
+function anchorOf(log) {
+  const nodes = [...log.querySelectorAll(':scope > .blk')]; if (!nodes.length) return null;
+  const top = log.getBoundingClientRect().top; let lo = 0; let hi = nodes.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (nodes[mid].getBoundingClientRect().bottom > top + 1) hi = mid; else lo = mid + 1; }
+  return { node: nodes[lo], off: nodes[lo].getBoundingClientRect().top - top, fromEnd: nodes.length - lo };
+}
+function restoreAnchor(log, a) { // put that block back at the same distance from the top edge
+  if (!a || !a.node || !a.node.isConnected) return 0;
+  const drift = a.node.getBoundingClientRect().top - log.getBoundingClientRect().top - a.off;
+  if (Math.abs(drift) >= 1) log.scrollTop += drift;
+  return drift;
+}
+// a rebuild made new nodes: find the block that sat `fromEnd` from the end, and settle for a few frames while estimated heights turn real
+function settleAnchor(log, a) {
+  if (!a) return; const nodes = log.querySelectorAll(':scope > .blk'); const n = nodes[nodes.length - a.fromEnd]; if (!n) return;
+  const want = { node: n, off: a.off };
+  restoreAnchor(log, want); let frames = 0; const from = performance.now();
+  const again = () => { if (++frames > 6 || userScrolledAt > from) return; restoreAnchor(log, want); requestAnimationFrame(again); }; // not if the person has scrolled since
+  requestAnimationFrame(again);
+}
+let userScrolledAt = 0; // the last wheel, touch, click or key in the chat: settling never fights a person who has taken over
+for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) document.addEventListener(ev, (e) => { if (e.target && e.target.closest && e.target.closest('#log')) userScrolledAt = performance.now(); }, { passive: true, capture: true });
 function renderTail() { // new messages arrived: redraw only the last block and anything after it
   const log = $('#log'); if (!cur) return; const stick = atBottom(log);
   const blocks = groupItems(histItems());
@@ -1145,8 +1174,15 @@ setInterval(() => {
 }, 1000);
 // Keep the newest message in view when the message box grows (attachments, a long draft, a notice).
 let logStuck = true;
-$('#log').addEventListener('scroll', () => { logStuck = atBottom($('#log')); }, { passive: true });
+let anchorFrame = 0;
+$('#log').addEventListener('scroll', () => {
+  logStuck = atBottom($('#log'));
+  if (anchorFrame) return; // remember the block you are reading, once a frame, for the resize below
+  anchorFrame = requestAnimationFrame(() => { anchorFrame = 0; lastAnchor = logStuck ? null : anchorOf($('#log')); });
+}, { passive: true });
 new ResizeObserver(() => { const log = $('#log'); if (logStuck) log.scrollTop = log.scrollHeight; }).observe($('#dock'));
+let logWidth = 0; // a new width re-flows every turn: keep the block you were reading where it was (or the bottom, if you were there)
+new ResizeObserver(() => { const log = $('#log'); const w = log.clientWidth; if (!logWidth) { logWidth = w; return; } if (w === logWidth) return; logWidth = w; if (logStuck) log.scrollTop = log.scrollHeight; else restoreAnchor(log, lastAnchor); }).observe($('#log'));
 // "Opus 5.5" from claude-opus-5-5; other ids shown as they are.
 function niceModel(id) {
   const m = String(id || '').match(/^claude-([a-z]+)-([0-9][0-9-]*)/);
@@ -1453,6 +1489,25 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && (e.key === 'k' || e.key === 'K' || e.key === 'f' || e.key === 'F')) { e.preventDefault(); $('#search').focus(); $('#search').select(); }
   if (e.key === 'Escape' && !$('#modal').hidden) closeAsk();
 });
+// The command palette and the shortcuts (Dec 18, 2026, src/ui/palette.js): what the window knows, handed over once.
+if (window.TMPalette) window.TMPalette.init({
+  isPhone, curKey: () => (cur ? cur.key : null), session: (k) => sessions.find((s) => s.key === k) || null, meta: metaOf, titleOf,
+  sessions: () => sessions, isSide: (k) => /^side:/.test(String(k)), canKeepAwake: () => !!M.settingsMenu && !isPhone(),
+  keeps: () => [{ min: 30, label: '30 minutes' }, { min: 120, label: '2 hours' }, { min: 1440, label: '1 day' }, { min: 10080, label: '1 week' }], // as the menu's (src/sidechat.js KEEP)
+  changesAvailable: () => { const b = $('#changes-btn'); return !!b && !b.hidden; },
+  where: (s) => { const p = String(s.cwd || '').split(/[\\/]/).filter(Boolean); return p.length ? p[p.length - 1] : ''; },
+  folders: () => org.folders.map((f) => ({ id: f.id, name: f.name, count: f.order.length })),
+  focusSearch: () => { if (isPhone()) showScreen('list'); $('#search').focus(); $('#search').select(); },
+  openChat: (k) => { select(k); },
+  openFolder: (id) => { // show the list, open the folder, and bring its heading into view
+    if (isPhone()) showScreen('list'); else if (org.sideHidden) toggleSide();
+    if (collapsed['__f_' + id]) { collapsed['__f_' + id] = false; M.setCollapsed(collapsed); }
+    if (query) { $('#search').value = ''; $('#search').dispatchEvent(new Event('input')); } // the list is not narrowed to a search any more
+    if (filter !== 'all') { const all = document.querySelector('#filter [data-f="all"]'); if (all) all.click(); }
+    renderSide();
+    const h = document.querySelector('#chats .group[data-group="__f_' + id + '"]'); if (h) { h.scrollIntoView({ block: 'center' }); h.focus(); }
+  },
+});
 $('#log').addEventListener('click', (e) => {
   const a = e.target.closest('a[data-ext]'); if (a) { e.preventDefault(); M.openExternal(a.getAttribute('href')); return; }
   const c = e.target.closest('.copy');
@@ -1672,9 +1727,10 @@ M.onView((v) => {
 M.onAppend((d) => { if (!cur || d.key !== cur.key) return; delete held[d.key]; cur.items.push(...d.items); cur.appended = (cur.appended || 0) + d.items.length; redraw('tail'); });
 M.onPrepend((d) => {
   if (!cur || d.key !== cur.key) return;
-  const log = $('#log'); const fromBottom = log.scrollHeight - log.scrollTop;
+  const log = $('#log'); const fromBottom = log.scrollHeight - log.scrollTop; const a = anchorOf(log); // what you were reading
   cur.items = [...d.items, ...cur.items]; cur.more = d.more; renderLog();
-  log.scrollTop = log.scrollHeight - fromBottom;
+  log.scrollTop = log.scrollHeight - fromBottom; // first guess, as before; then the block you were reading goes back to where it was (heights of far turns are estimates)
+  if (a) { settleAnchor(log, a); lastAnchor = anchorOf(log); }
 });
 // Streamed words that the run just let go of (a step started, or the reply finished) stay up until
 // the chat file has them, so they never blink out and back in.
@@ -2296,7 +2352,8 @@ $('#phone-more').addEventListener('click', async () => {
   window.tmUI.settings({ server: location.host || (info && info.hostname), rttMs: M.rttMs, build: info && info.build, devices: devices || [], gh, theme: org.theme,
     // scheduled messages and unattended runs open their own screens above the sheet; so do messages when you are away (Dec 18, 2026)
     schedules: window.schedUI ? () => window.schedUI.open() : null, unattended: window.schedUI ? () => window.schedUI.openUnattended() : null,
-    onReach: () => { if (window.openReach) window.openReach(); } });
+    onReach: () => { if (window.openReach) window.openReach(); },
+    onPalette: window.TMPalette ? () => window.TMPalette.open() : null }); // the command palette (Dec 18, 2026)
 });
 // The accounts button on the list screen shows the seat token of the account that answers next.
 const phoneSeat = new Map();

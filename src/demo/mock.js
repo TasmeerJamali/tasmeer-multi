@@ -18,6 +18,8 @@
   // Dec 18, 2026 (reach): Telegram and push set-up, the pairing check
   Object.assign(PHONE, Object.fromEntries(['phone-reach-off', 'phone-reach-error', 'phone-reach-waiting', 'phone-reach-linked', 'phone-reach-push-off', 'phone-reach-push-on', 'phone-reach-push-blocked', 'phone-reach-push-unsupported', 'phone-reach-long', 'phone-reach-settings', 'phone-reach-test'].map((k) => [k, 'chat-long'])), { 'phone-pair-check': 'empty', 'phone-pair-check-test': 'empty' });
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
+  // Dec 18, 2026 (command palette): the palette, its results, the shortcuts list and the phone's way in
+  Object.assign(PHONE, { 'phone-pal-open': 'chat-long', 'phone-pal-results': 'chat-long', 'phone-pal-none': 'chat-long', 'phone-pal-keys': 'chat-long', 'phone-pal-run': 'chat-long' });
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -2175,6 +2177,212 @@
         if (document.querySelectorAll('.tm-check').length !== 1) w.push('shown twice'); const c = [...document.querySelectorAll('.tm-pair-card button')].find((b) => b.textContent === 'Cancel');
         if (!c) w.push('no Cancel'); else { if (c.getBoundingClientRect().height < 43.5) w.push('Cancel is small'); c.click(); } await wait(300);
         if (cancelled !== 1) w.push('Cancel was not told'); if (document.querySelector('.tm-check')) w.push('the check stayed after Cancel'); bad('PHONE-PAIR', w);
+      },
+    });
+  }
+  // ---------- the command palette, the shortcuts list and long chats (Dec 18, 2026) ----------
+  // pal-*: the palette (empty box, results, many results, long titles, none, the shortcuts list, a keybindings.json with mistakes);
+  // big-*: a chat of 5,000 items (open and scroll times; earlier messages loading, a reply streaming and a resize keep your place).
+  // ?nocv=1 turns the long-chat speed-up off, to measure before and after.
+  if (/^(pal-|phone-pal-|big-)/.test(asked || '') || /^(pal-|big-)/.test(state)) {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const q1 = (s) => document.querySelector(s);
+    const shown = (sel) => { const n = q1(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+    const frames = async (n) => { for (let i = 0; i < n; i += 1) await frame(); };
+    const key = (k, o = {}) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...o }));
+    const palKey = (k, o = {}) => (q1('.pal-in') || document).dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...o }));
+    const typeBox = (text) => { const i = q1('.pal-in'); i.value = text; i.dispatchEvent(new Event('input', { bubbles: true })); };
+    const rows = () => [...document.querySelectorAll('.pal-item')];
+    const titles = () => rows().map((r) => r.querySelector('.pal-title').textContent);
+    if (q.get('nocv')) document.documentElement.classList.add('no-cv');
+
+    // ---- what the hub would answer ----
+    const acts = (window.__acts = []);
+    const KB_FILE = HOME + '\\AppData\\Roaming\\Tasmeer Multi\\keybindings.json';
+    const kbText = state === 'pal-keys-notes' ? '{ "palette": "Ctrl+Shift+O", "pin": "Ctrl+K", "theme": "x", "bogus": "F1", "fork": "Ctrl+C" }' : state === 'pal-rebound' ? '{ "palette": "Ctrl+Shift+O", "new-chat": null }' : null;
+    const kbNow = () => { const r = window.TMKeys.parse(kbText); return { bindings: r.bindings, notes: r.notes, file: KB_FILE, exists: kbText != null, canOpen: !phone }; };
+    const baseAct = {
+      act: async (id, k, arg) => {
+        acts.push([id, k == null || k === '' ? null : k, arg == null ? null : arg]);
+        if (['pin', 'star', 'archive'].includes(id) && k) { const m = org.meta[k] || {}; window.multi.organise({ kind: id, key: k, on: !(id === 'pin' ? m.pin : id === 'star' ? m.star : m.archived) }); }
+        return { ok: true };
+      },
+      keybindings: async () => kbNow(), keybindingsOpen: async () => (acts.push(['keybindings-open', null, null]), { ok: true }),
+    };
+    Object.assign(window.multi, baseAct);
+
+    // ---- data: many chats, long titles, the long chat ----
+    const LONGT = 'Migrate the whole customer billing pipeline from the old monthly invoice batch to event-driven charges, with backfill, idempotency keys, a dry run for every tenant and a rollback plan nobody has to read at night';
+    if (/^(pal-many|pal-test)/.test(state)) {
+      const words = ['invoice', 'upload', 'review', 'release', 'archive', 'search', 'webhook', 'report', 'migration', 'retry', 'parser', 'export'];
+      for (let i = 0; i < 140; i += 1) sessions.push(S('claude:p' + i, 'Chat about ' + words[i % words.length] + ' number ' + (i + 1) + ' (' + words[(i * 5 + 3) % words.length] + ')', (10 + i) * MIN, HOME + '\\code\\proj-' + (i % 7)));
+    }
+    if (state === 'pal-long') {
+      sessions.unshift(S('claude:pl1', LONGT, 4 * MIN, HOME + '\\code\\a-very-long-folder-name-that-goes-on-and-on-and-on\\and\\on\\too'), S('claude:pl2', 'Archived thing about the ' + 'incredibly-long-unbroken-token-'.repeat(8), 6 * MIN, HOME + '\\x'), S('claude:pl3', '\u{1F389} emoji first, then ' + LONGT, 8 * MIN, HOME));
+      org.folders.push({ id: 'fl1', name: 'A folder whose name is also much too long for one line of any sensible palette box on a small screen', order: ['claude:pl1'] }, { id: 'fl2', name: 'Research', order: [] });
+      org.meta['claude:pl2'] = { archived: true }; org.meta['claude:pl1'] = { pin: true }; org.pinOrder.push('claude:pl1');
+    }
+    if (/^pal-(open|results|keys|rebound|test)/.test(state) || /^phone-pal/.test(asked || '')) { // some history, so "Recent" has something in it
+      const u = { theme: { n: 6, at: now - 2 * HOUR }, 'new-chat': { n: 3, at: now - 5 * HOUR }, 'chat:claude:long': { n: 2, at: now - 20 * MIN }, schedules: { n: 2, at: now - 3 * DAY }, 'folder:f1': { n: 1, at: now - 2 * DAY } };
+      try { localStorage.setItem('tm.palette.usage', JSON.stringify(u)); } catch { /* none */ }
+    }
+    let BIG = null; let BIG_OLDER = null;
+    const bigItems = (turns, startAgo) => {
+      const out = []; const T = (i) => iso(startAgo - i * 90e3);
+      for (let i = 0; i < turns; i += 1) {
+        const n = i + 1;
+        out.push({ role: 'user', text: 'Turn ' + n + ': ' + ['check the upload retry path', 'why does the banner flicker', 'run the tests for the parser', 'rename the helper and update the callers', 'explain the lock file change'][i % 5] + ' (' + n + ')', ts: T(i * 4), via: 'Tasmeer Multi' });
+        out.push({ role: 'thinking', text: 'Looking at turn ' + n + '. The last change touched two files; read both before answering, then run the narrow test.', ts: T(i * 4 + 1) });
+        out.push({ role: 'tool', name: 'Read', detail: HOME + '\\code\\app\\src\\module-' + (i % 40) + '.js', ts: T(i * 4 + 2) });
+        out.push({ role: 'tool', name: 'Bash', detail: 'node --test test/module-' + (i % 40) + '.test.cjs', ts: T(i * 4 + 3) });
+        out.push({ role: 'assistant', text: 'Done with turn ' + n + '. The change is small: **module-' + (i % 40) + '** now retries twice with a short pause, and the test for it passes.\n\n### What changed\n\n- first: `retry(2)` wraps the call\n- then: the pause is 200 ms\n- last: the error message names the file\n\n| file | change | tests |\n| --- | --- | --- |\n| src/module-' + (i % 40) + '.js | the retry wrapper | 4 pass |\n| test/module-' + (i % 40) + '.test.cjs | one new case | 1 pass |\n\n```js\nconst r = await retry(2, () => upload(file));\nif (!r.ok) {\n  log("upload failed: " + file);\n  throw new Error("upload failed: " + file);\n}\nreturn r.value;\n```\n\nIf you want, the same pause can go into the download path: it uses the same helper, so it is one more line and one more test.', ts: T(i * 4 + 3.5), model: 'claude-opus-5-5' });
+      }
+      return out;
+    };
+    if (/^big-/.test(state)) {
+      BIG = bigItems(1000, 6000 * 90e3); // 1,000 turns of 5 items each: 5,000 items
+      BIG_OLDER = bigItems(100, 7000 * 90e3).slice(0, 500);
+      chats['claude:big'] = BIG; window.__bigOlder = BIG_OLDER;
+      sessions.unshift(S('claude:big', 'A very long chat: 5,000 items, a thousand turns of small fixes', 30e3, HOME + '\\code\\app'));
+      const baseOpen = window.multi.open; const baseMore = window.multi.more;
+      window.multi.open = (k) => { if (k === 'claude:big') { view = { key: k, engine: 'claude' }; emit('view', { key: k, engine: 'claude', cwd: HOME + '\\code\\app', title: 'A very long chat', items: BIG.slice(), more: true }); emit('chat-prefs', { key: k, ...prefsFor(k, 'claude') }); emit('live', { key: k, live: null }); emit('queue', { key: k, items: [] }); return Promise.resolve(); } return baseOpen(k); };
+      window.multi.more = () => { if (view && view.key === 'claude:big') { emit('prepend', { key: 'claude:big', items: BIG_OLDER.slice(), more: false }); return Promise.resolve(); } return baseMore(); };
+    }
+    const pct = (a, p) => { const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(s.length * p))]; };
+    const LOG = () => q1('#log');
+    const firstSeen = () => { const top = LOG().getBoundingClientRect().top; return [...LOG().querySelectorAll(':scope > .blk')].find((n) => n.getBoundingClientRect().bottom > top + 1); };
+    const here = () => { const n = firstSeen(); return n ? { text: n.textContent.slice(0, 90), off: n.getBoundingClientRect().top - LOG().getBoundingClientRect().top } : null; };
+    const openBig = async () => { const row = q1('#chats .chat[data-key="claude:big"]'); if (!row) return null; const t0 = performance.now(); row.click(); for (let i = 0; i < 600 && LOG().querySelectorAll(':scope > .blk').length < 2000; i += 1) await frame(); await frames(2); void LOG().scrollHeight; return performance.now() - t0; };
+    const sweep = async (steps = 40) => { // top to bottom in equal steps, a frame each
+      const l = LOG(); l.scrollTop = 0; await frames(2); const gaps = []; const total = l.scrollHeight - l.clientHeight; let last = performance.now(); const t0 = last;
+      for (let i = 1; i <= steps; i += 1) { l.scrollTop = Math.round((total * i) / steps); void l.scrollHeight; await frame(); const t = performance.now(); gaps.push(t - last); last = t; }
+      return { totalMs: performance.now() - t0, meanMs: gaps.reduce((a, b) => a + b, 0) / gaps.length, p95Ms: pct(gaps, 0.95), maxMs: Math.max(...gaps) };
+    };
+    const wheel = async (steps = 100) => { // a person scrolling: small steps from the middle, a frame each
+      const l = LOG(); l.scrollTop = Math.round((l.scrollHeight - l.clientHeight) / 2); await frames(3); const gaps = []; let last = performance.now(); const t0 = last;
+      for (let i = 0; i < steps; i += 1) { l.scrollTop += 90; void l.scrollHeight; await frame(); const t = performance.now(); gaps.push(t - last); last = t; }
+      return { totalMs: performance.now() - t0, meanMs: gaps.reduce((a, b) => a + b, 0) / gaps.length, p95Ms: pct(gaps, 0.95), maxMs: Math.max(...gaps) };
+    };
+    const relayout = async () => { // the window gets narrower and wider (the chat's side padding changes): every turn must be laid out again; the median of 6 times
+      const l = LOG(); const t = []; for (let i = 0; i < 6; i += 1) { l.style.paddingLeft = l.style.paddingRight = (i % 2 ? 24 : 160) + 'px'; const t0 = performance.now(); void l.scrollHeight; await frame(); t.push(performance.now() - t0); }
+      l.style.paddingLeft = l.style.paddingRight = ''; return pct(t, 0.5);
+    };
+    const BIG_LIMITS = { open: 20000, sweepTotal: 30000 }; // generous: the point is to catch a 10x slowdown, not to time a PC
+
+    Object.assign(STEPS, {
+      // ---- the palette ----
+      'pal-open': async () => {
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(300); const w = [];
+        if (!shown('#palette')) w.push('Ctrl+Shift+P did not open it'); if (document.activeElement !== q1('.pal-in')) w.push('the box is not focused');
+        const gs = [...document.querySelectorAll('.pal-group')].map((g) => g.textContent); if (gs[0] !== 'Recent') w.push('the groups are ' + gs.join(', '));
+        if (titles()[0] !== 'Switch theme') w.push('the first row is "' + titles()[0] + '" (the most used, most recent action should lead)');
+        const kb = rows().find((r) => r.querySelector('.pal-title').textContent === 'New chat'); if (!kb || kb.querySelectorAll('kbd').length < 2) w.push('New chat shows no shortcut');
+        bad('PAL', w);
+      },
+      'pal-results': async () => {
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(250); typeBox('arch'); await wait(200); const w = [];
+        const t = titles(); if (!t.length) w.push('no results'); else if (!/rchive/.test(t[0])) w.push('the first result is "' + t[0] + '"');
+        if (!document.querySelector('.pal-title b')) w.push('no matched letters are marked'); if (!rows()[0].classList.contains('on')) w.push('the first row is not highlighted');
+        bad('PAL', w);
+      },
+      'pal-many': async () => {
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(250); typeBox('e'); await wait(250); const w = [];
+        if (rows().length !== 60) w.push(rows().length + ' rows (the list is capped at 60)'); if (!/^Showing 60 of \d+/.test((q1('.pal-foot') || {}).textContent || '')) w.push('no "Showing 60 of" line: ' + (q1('.pal-foot') || {}).textContent);
+        const l = q1('.pal-list'); if (l.scrollHeight <= l.clientHeight) w.push('the list does not scroll'); const b = q1('.pal-box').getBoundingClientRect(); if (b.bottom > innerHeight + 0.5) w.push('the box leaves the window');
+        palKey('End', { ctrlKey: true }); await wait(100); const on = q1('.pal-item.on'); const lr = l.getBoundingClientRect(); if (!on || on.getBoundingClientRect().bottom > lr.bottom + 1) w.push('the last row is not scrolled into view'); bad('PAL', w);
+      },
+      'pal-long': async () => {
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(250); typeBox('migrate'); await wait(250); const w = [];
+        if (!rows().length) w.push('no result for the long title'); for (const r of rows()) { const b = r.getBoundingClientRect(); const p = q1('.pal-box').getBoundingClientRect(); if (b.right > p.right + 0.5 || b.left < p.left - 0.5) w.push('a row leaves the box'); const t = r.querySelector('.pal-title'); if (t.scrollWidth > t.clientWidth && getComputedStyle(t).textOverflow !== 'ellipsis') w.push('a title is cut with no ...'); }
+        typeBox('folder'); await wait(200); if (!titles().some((t) => /^A folder whose name/.test(t))) w.push('the long folder name is not found'); typeBox('migrate'); await wait(150); bad('PAL', w);
+      },
+      'pal-none': async () => { key('P', { ctrlKey: true, shiftKey: true }); await wait(250); typeBox('zzqxj'); await wait(200); const w = []; if (!/^Nothing matches "zzqxj"/.test((q1('.pal-none') || {}).textContent || '')) w.push('no "Nothing matches" line'); if (rows().length) w.push(rows().length + ' rows for nonsense'); palKey('Enter'); await wait(100); if (!shown('#palette')) w.push('Enter with no result closed it'); bad('PAL', w); },
+      'pal-keys': async () => {
+        key('/', { ctrlKey: true }); await wait(300); const w = [];
+        if (!shown('#keysdlg')) w.push('Ctrl+/ did not show the list'); const rs = document.querySelectorAll('#keysdlg .ks-row'); if (rs.length < 18) w.push(rs.length + ' rows'); if (!/keybindings\.json/.test((q1('.ks-file') || {}).textContent || '')) w.push('no word about keybindings.json');
+        const d = q1('#keysdlg .dialog').getBoundingClientRect(); if (d.bottom > innerHeight + 0.5 || d.right > innerWidth + 0.5) w.push('the list leaves the window'); bad('PAL', w);
+      },
+      'pal-keys-notes': async () => {
+        await wait(300); await window.TMPalette.loadKeys(); key('/', { ctrlKey: true }); await wait(300); const w = []; const n = [...document.querySelectorAll('.ks-notes p')].map((p) => p.textContent);
+        if (n.length !== 4) w.push(n.length + ' notes: ' + n.join(' | ')); if (!n.some((x) => /"bogus" is not an action/.test(x))) w.push('no note for the unknown name'); if (!n.some((x) => /"theme": "x" was skipped/.test(x))) w.push('no note for a bad key');
+        if (!n.some((x) => /Ctrl\+K" was given to both/.test(x))) w.push('no note for the clash'); bad('PAL', w);
+      },
+      'pal-rebound': async () => { // keybindings.json moved the palette to Ctrl+Shift+O and took New chat's key away
+        await wait(300); await window.TMPalette.loadKeys(); const w = []; key('P', { ctrlKey: true, shiftKey: true }); await wait(150); if (shown('#palette')) w.push('the old key still opens it');
+        key('O', { ctrlKey: true, shiftKey: true }); await wait(250); if (!shown('#palette')) w.push('the new key does not open it'); palKey('Escape'); await wait(100);
+        const before = document.documentElement.dataset.theme; const ev = new KeyboardEvent('keydown', { key: 'n', ctrlKey: true, bubbles: true, cancelable: true }); document.dispatchEvent(ev); await wait(100); if (!ev.defaultPrevented) w.push('Ctrl+N (turned off) still reached the old handler'); void before; bad('PAL', w);
+      },
+      'pal-test': async () => {
+        const w = []; const inp = q1('#input'); await wait(300); inp.focus();
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(200); if (!shown('#palette')) w.push('does not open'); palKey('Escape'); await wait(100); if (shown('#palette')) w.push('Esc did not close it'); if (document.activeElement !== inp) w.push('focus did not go back to the message box');
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); key('P', { ctrlKey: true, shiftKey: true }); await wait(100); if (shown('#palette')) w.push('the shortcut does not close it again');
+        // arrows and Enter: "rename" is the chat menu's Rename, for the open chat, through the same hub call
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('rename this'); await wait(120); palKey('ArrowDown'); palKey('ArrowUp'); await wait(50);
+        if (titles()[0] !== 'Rename this chat') w.push('"rename this" gives "' + titles()[0] + '"'); palKey('Enter'); await wait(150);
+        if (shown('#palette')) w.push('Enter did not close it'); const a1 = acts[acts.length - 1]; if (!a1 || a1[0] !== 'rename' || a1[1] !== 'claude:long') w.push('rename went to the hub as ' + JSON.stringify(a1));
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('fork'); await wait(100); palKey('Enter'); await wait(150); const a2 = acts[acts.length - 1]; if (!a2 || a2[0] !== 'fork') w.push('fork went as ' + JSON.stringify(a2));
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('side chat 2 hours'); await wait(100); palKey('Enter'); await wait(150); const a3 = acts[acts.length - 1]; if (!a3 || a3[0] !== 'side' || a3[2] !== 120) w.push('side chat went as ' + JSON.stringify(a3));
+        const before = document.documentElement.dataset.theme; key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('switch theme'); await wait(100); palKey('Enter'); await wait(200); if (document.documentElement.dataset.theme === before) w.push('Switch theme did not change the theme');
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('settings'); await wait(100); if (titles()[0] !== 'Open Settings') w.push('"settings" gives "' + titles()[0] + '"'); palKey('Escape'); await wait(100);
+        // the second time round, a used action comes first when nothing is typed
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); if (titles()[0] !== 'Switch theme' && titles()[0] !== 'Fork this chat') w.push('recent actions do not lead: ' + titles().slice(0, 3).join(' | ')); palKey('Escape'); await wait(100);
+        // a chat: type a few letters of its title, Enter opens it
+        key('P', { ctrlKey: true, shiftKey: true }); await wait(150); typeBox('release checklist'); await wait(100); palKey('Enter'); await wait(500); if (!/Release checklist/.test((q1('#title') || {}).textContent || '')) w.push('the chat did not open: ' + ((q1('#title') || {}).textContent || '').slice(0, 60));
+        // F6: message box -> (side panel none) -> list -> chat -> message box
+        inp.focus(); const seq = []; for (let i = 0; i < 3; i += 1) { key('F6'); await wait(60); const a = document.activeElement; seq.push(a === inp ? 'box' : a && a.id === 'log' ? 'chat' : a && a.closest && a.closest('#chats') ? 'list' : (a && (a.id || a.tagName))); }
+        if (seq.join() !== 'list,chat,box') w.push('F6 went ' + seq.join(' > '));
+        const s = q1('#search'); key('k', { ctrlKey: true }); await wait(60); if (document.activeElement !== s) w.push('Ctrl+K no longer focuses the search');
+        key('/', { ctrlKey: true }); await wait(150); if (!shown('#keysdlg')) w.push('Ctrl+/ shows nothing'); key('Escape'); await wait(100); if (shown('#keysdlg')) w.push('Esc did not close the list');
+        bad('PAL', w);
+      },
+      // ---- the phone ----
+      'phone-pal-open': async () => { // from the phone's menu
+        q1('#phone-more').click(); await wait(450); const b = [...document.querySelectorAll('.tm-body button')].find((x) => /Search and actions/.test(x.textContent)); const w = [];
+        if (!b) w.push('the menu has no "Search and actions" button'); else { if (b.getBoundingClientRect().height < 43.5) w.push('the button is small'); b.click(); await wait(350); }
+        if (!shown('#palette')) w.push('the palette did not open'); if (window.tmUI.layers() !== 0) w.push('the menu sheet stayed open under it');
+        const i = q1('.pal-in').getBoundingClientRect(); if (i.height < 43.5) w.push('the box is ' + i.height + ' px tall'); if (parseFloat(getComputedStyle(q1('.pal-in')).fontSize) < 16) w.push('the box text is under 16 px (the phone would zoom)');
+        const bx = q1('.pal-box').getBoundingClientRect(); if (bx.left < -0.5 || bx.right > innerWidth + 0.5 || bx.bottom > innerHeight + 0.5) w.push('the box leaves the screen'); for (const r of rows()) if (r.getBoundingClientRect().height < 47.5) { w.push('a row is ' + r.getBoundingClientRect().height + ' px tall'); break; }
+        bad('PHONE-PAL', w);
+      },
+      'phone-pal-results': async () => { await STEPS['phone-pal-open'](); typeBox('sched'); await wait(250); const w = []; if (!titles().some((t) => /Schedule/.test(t))) w.push('no schedule result: ' + titles().join(' | ')); bad('PHONE-PAL', w); },
+      'phone-pal-none': async () => { await STEPS['phone-pal-open'](); typeBox('zzqxj'); await wait(200); const w = []; if (!q1('.pal-none')) w.push('no "nothing" line'); bad('PHONE-PAL', w); },
+      'phone-pal-keys': async () => {
+        await STEPS['phone-pal-open'](); typeBox('shortcuts'); await wait(200); palKey('Enter'); await wait(400); const w = [];
+        if (!shown('#keysdlg')) w.push('the list did not open'); const d = q1('#keysdlg .dialog').getBoundingClientRect(); if (d.left < -0.5 || d.right > innerWidth + 0.5 || d.bottom > innerHeight + 0.5) w.push('the list leaves the screen');
+        for (const b of document.querySelectorAll('#keysdlg button')) if (b.getClientRects().length && b.getBoundingClientRect().height < 43.5) w.push('a button is small'); if (shown('.ks-open')) w.push('"Open keybindings.json" is shown on the phone'); bad('PHONE-PAL', w);
+      },
+      'phone-pal-run': async () => { // an action from the phone goes through the same hub call
+        await STEPS['phone-pal-open'](); typeBox('archive'); await wait(200); palKey('Enter'); await wait(300); const a = acts[acts.length - 1]; const w = []; if (!a || a[0] !== 'archive') w.push('archive went as ' + JSON.stringify(a)); if (shown('#palette')) w.push('the palette stayed'); bad('PHONE-PAL', w);
+      },
+      // ---- long chats ----
+      'big-open': async () => {
+        const w = []; await wait(400); const ms = await openBig(); const blocks = LOG().querySelectorAll(':scope > .blk').length; const cv = LOG().querySelectorAll(':scope > .cv').length;
+        const sw = await sweep(40); const wl = await wheel(100); const rl = await relayout(); const r = { items: BIG.length, blocks, cvBlocks: cv, domNodes: LOG().querySelectorAll('*').length, openMs: Math.round(ms), sweep: { totalMs: Math.round(sw.totalMs), meanMs: Math.round(sw.meanMs), p95Ms: Math.round(sw.p95Ms), maxMs: Math.round(sw.maxMs) }, relayoutMs: Math.round(rl), wheel: { meanMs: Math.round(wl.meanMs * 10) / 10, p95Ms: Math.round(wl.p95Ms), maxMs: Math.round(wl.maxMs) }, cv: !document.documentElement.classList.contains('no-cv') };
+        window.__bigTimes = r; console.log('BIG ' + JSON.stringify(r));
+        if (blocks < 2000) w.push('only ' + blocks + ' blocks'); if (ms == null || ms > BIG_LIMITS.open) w.push('opening took ' + Math.round(ms) + ' ms (limit ' + BIG_LIMITS.open + ')'); if (sw.totalMs > BIG_LIMITS.sweepTotal) w.push('the scroll sweep took ' + Math.round(sw.totalMs) + ' ms (limit ' + BIG_LIMITS.sweepTotal + ')');
+        if (r.cv && cv < blocks / 2 - 10) w.push('only ' + cv + ' of ' + blocks + ' blocks are marked for the speed-up'); LOG().scrollTop = LOG().scrollHeight; await frames(3); bad('BIG', w);
+      },
+      'big-prepend': async () => { // "Load earlier messages": what you were reading stays where it was
+        const w = []; await wait(400); await openBig(); const l = LOG(); l.scrollTop = 0; await frames(3); l.scrollTop = 120; await frames(3);
+        const a = here(); const btn = l.querySelector('.load-more'); if (!btn) { w.push('no Load earlier button'); bad('BIG', w); return; }
+        l.scrollTop = 0; await frames(2); const a0 = here(); btn.click(); await wait(250); await frames(6); const after = LOG().querySelectorAll(':scope > .blk').length;
+        // the turn you were reading (by its words), wherever it is now: it must sit at the same distance from the top. (Earlier turns now fill the space above it.)
+        const same = a0 && [...LOG().querySelectorAll(':scope > .blk')].find((n) => n.textContent.slice(0, 90) === a0.text); const b = same ? { text: a0.text, off: same.getBoundingClientRect().top - LOG().getBoundingClientRect().top } : null;
+        if (after < 2200) w.push('earlier messages did not load: ' + after + ' blocks'); if (!a0 || !b) w.push('the turn you were reading (' + (a0 && a0.text) + ') is gone'); else if (Math.abs(a0.off - b.off) > 2) w.push('it moved ' + Math.round(b.off - a0.off) + ' px'); void a;
+        window.__bigPrepend = { before: a0, after: b }; bad('BIG', w);
+      },
+      'big-stream': async () => { // a reply arriving while you read higher up must not move you; at the bottom you stay at the bottom
+        const w = []; await wait(400); await openBig(); const l = LOG(); l.scrollTop = Math.round((l.scrollHeight - l.clientHeight) * 0.4); await frames(4); const a = here();
+        const add = (n) => emit('append', { key: 'claude:big', items: [{ role: 'user', text: 'one more ' + n, ts: iso(1000), via: 'Tasmeer Multi' }, { role: 'assistant', text: 'Reply number ' + n + ' arriving in pieces.\n\n- one\n- two', ts: iso(900), model: 'claude-opus-5-5' }] });
+        for (let i = 0; i < 6; i += 1) { add(i); await wait(120); } await frames(4); const b = here();
+        if (!a || !b || a.text !== b.text || Math.abs(a.off - b.off) > 2) w.push('reading position moved: ' + JSON.stringify(a) + ' -> ' + JSON.stringify(b));
+        l.scrollTop = l.scrollHeight; await frames(3); for (let i = 6; i < 10; i += 1) { add(i); await wait(120); } await frames(4); if (l.scrollHeight - l.scrollTop - l.clientHeight > 4) w.push('lost the bottom: ' + Math.round(l.scrollHeight - l.scrollTop - l.clientHeight) + ' px above it'); bad('BIG', w);
+      },
+      'big-resize': async () => { // the window gets narrower or wider: the same block stays in view
+        const w = []; await wait(400); await openBig(); const l = LOG(); l.scrollTop = Math.round((l.scrollHeight - l.clientHeight) * 0.6); await frames(4); const a = here();
+        q1('#side-toggle').click(); await wait(600); await frames(4); const b = here(); q1('#side-toggle').click(); await wait(600); await frames(4); const c = here();
+        if (!a || !b || a.text !== b.text || Math.abs(a.off - b.off) > 3) w.push('after the list was hidden: ' + JSON.stringify(a) + ' -> ' + JSON.stringify(b)); if (!c || a.text !== c.text || Math.abs(a.off - c.off) > 3) w.push('after it came back: ' + JSON.stringify(c)); bad('BIG', w);
       },
     });
   }
