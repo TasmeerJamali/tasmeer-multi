@@ -310,6 +310,15 @@
       body.append(el('div', 'tm-group', 'Automation'));
       for (const [label, fn] of [['Schedules', d.schedules], ['Unattended runs', d.unattended]]) if (fn) { const r = el('div', 'tm-device'); r.append(el('span', 'tm-label', label), btn('tm-act', 'Open', () => fn())); body.append(r); }
     }
+    if (d.checkpoints) { // how often a copy of the chat's folder is saved (checkpoints, Dec 18, 2026)
+      body.append(el('div', 'tm-group', 'Checkpoints'));
+      const seg2 = el('div', 'tm-radios'); seg2.setAttribute('role', 'radiogroup'); seg2.setAttribute('aria-label', 'How often a copy of the folder is saved');
+      for (const [v, label] of d.checkpoints.modes) {
+        const b = btn('tm-radio' + (d.checkpoints.mode === v ? ' on' : ''), label, () => { d.checkpoints.set(v); for (const x of seg2.children) { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); } });
+        b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(d.checkpoints.mode === v)); seg2.append(b);
+      }
+      body.append(seg2);
+    }
     body.append(el('div', 'tm-group', 'Devices'));
     for (const dv of d.devices || []) {
       const r = el('div', 'tm-device'); const t = el('span', 'tm-label');
