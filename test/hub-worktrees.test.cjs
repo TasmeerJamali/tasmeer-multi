@@ -66,8 +66,11 @@ test('a new chat with "Own worktree": the switch shows in a repository, the work
     const r = await hub.handlers.send(null, 'new', 'Fix the login bug please');
     await until(() => argvs().length >= 1, 20000, 'Claude to start');
     await until(() => listed().some((s) => s.wt), 10000, 'the chat in the list');
+    // prefs.json is written 250 ms after a change: on a fast Linux runner the chat is listed before that (CI, Dec 19, 2026)
+    const savedNow = () => { try { return prefsNow().worktreeOn; } catch { return undefined; } };
+    await until(() => savedNow(), 5000, 'the switch to be saved');
     const a = argvs()[0]; const row = listed().find((s) => s.wt);
-    return { off, on, r, a, row, cwdReal: real(a.cwd), wtReal: real(row.wt.path), branches: git('branch', '--list', 'tm/*'), status: git('status', '--porcelain'), saved: prefsNow().worktreeOn,
+    return { off, on, r, a, row, cwdReal: real(a.cwd), wtReal: real(row.wt.path), branches: git('branch', '--list', 'tm/*'), status: git('status', '--porcelain'), saved: savedNow(),
       sawSetup: ev('live').some((l) => l.live && l.live.setup === 'Setting up the worktree...'), proj: PROJ };`);
   assert.deepEqual(got.off, { repo: true, on: false, project: path.basename(got.proj) }, 'off by default');
   assert.equal(got.on.on, true);
