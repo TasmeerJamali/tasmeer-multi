@@ -99,6 +99,25 @@ test('the hub passes the worktree port of the chat on: TM_PORT_BASE reaches the 
   } finally { try { fs.rmSync(proj, { recursive: true, force: true }); } catch { /* best effort */ } }
 });
 
+// GitHub's Linux runners (Dec 19, 2026): a quick command started and ended inside one 60 ms batch, so the window never saw it running.
+test('a command shows as running the moment it starts: its line and the running state go to the window at once, not with the next batch', async () => {
+  const { createTermHub } = require('../src/termhub');
+  const proj = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tm-th-')));
+  try {
+    fs.writeFileSync(path.join(proj, 'w.js'), 'setTimeout(() => {}, 1500)');
+    const handlers = {}; const sent = [];
+    createTermHub({ handle: (n, fn) => { handlers[n] = fn; }, send: (c, d) => sent.push([c, d]), sessions: () => [{ key: 'claude:x', cwd: proj }], where: () => 'desktop', dataDir: () => proj });
+    const o = await handlers['term-open'](null, 'claude:x'); const id = o.terms[0].id;
+    sent.length = 0;
+    await handlers['term-run'](null, 'claude:x', id, 'node w.js');
+    const first = sent.filter(([c, d]) => c === 'term' && d.id === id).map(([, d]) => d); // before the 60 ms batch timer could fire
+    assert.equal(first.length, 1, 'one event at once');
+    assert.equal(first[0].running, true);
+    assert.ok(first[0].lines.some((l) => l.map((s) => s.t).join('').includes('node w.js')), 'the command line itself');
+    await handlers['term-close'](null, 'claude:x', id, { force: true });
+  } finally { try { fs.rmSync(proj, { recursive: true, force: true }); } catch { /* best effort */ } }
+});
+
 test('up to 4 terminals per chat; a fifth is refused with a reason', () => {
   const got = inChild(`
     const key = await firstChat(); await H('term-open', key);

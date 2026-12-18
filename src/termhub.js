@@ -48,6 +48,9 @@ function createTermHub(d) {
     }
   }
   const touched = (key, term) => { dirty.set(key + '\0' + term.id, { key, term }); if (!timer) { timer = setTimeout(flushAll, FLUSH_MS); if (timer.unref) timer.unref(); } };
+  // A command just started: its line and "running" go out at once. A quick one (Linux runs `node x.js` in under 60 ms) would
+  // otherwise start and end inside one batch, and the window would never see it running (Dec 19, 2026).
+  const flushNow = () => { if (timer) clearTimeout(timer); flushAll(); };
 
   function make(key) {
     const s = sessionOf(key); const c = chatOf(key, true);
@@ -80,7 +83,7 @@ function createTermHub(d) {
     const no = allowed(); if (no) return no;
     const t = find(key, id); if (!t) return { error: 'That terminal is closed.' };
     const r = t.run(command);
-    if (r.ok) { const c = chats.get(key); c.history = core.pushHistory(c.history, command); pushStatus(key); touched(key, t); return { ok: true, history: c.history }; }
+    if (r.ok) { const c = chats.get(key); c.history = core.pushHistory(c.history, command); pushStatus(key); touched(key, t); flushNow(); return { ok: true, history: c.history }; }
     return r;
   });
   h('term-input', (_e, key, id, text) => { const no = allowed(); if (no) return no; const t = find(key, id); return t ? t.input(text) : { error: 'That terminal is closed.' }; });
