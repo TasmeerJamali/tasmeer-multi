@@ -3,7 +3,7 @@
 // Tasmeer Multi has none of them, so a file Claude meant to hand over never reached the window, and a
 // chat could not pass work to another chat (Nov 24, 2026). These tools are the stand-ins:
 // - send_user_file: the window reads its calls from the chat file and shows each file as a card.
-// - list_chats, read_chat, search_chats, send_message, start_chat: answered by the app itself, through its local
+// - list_chats, read_chat, search_chats, send_message, start_chat, schedule_message: answered by the app itself, through its local
 //   bridge (main.js). The run's own key (TM_BRIDGE_TOKEN) works only while that run is going.
 // - browser_*: the user's own browsers plugged into the app (Nov 30, 2026), listed only for runs that may use
 //   them (TM_BROWSERS=1). A Codex run gets this server with only these tools (TM_TOOLSET=browsers).
@@ -109,6 +109,28 @@ CHAT_TOOLS.push({
       model: { type: 'string', description: 'A model id, if the user asked for one. Default: one that works on that account.' },
       read_only: { type: 'boolean', description: 'true: it may read but not change anything. Default: the same permissions as this chat.' },
     },
+  },
+});
+CHAT_TOOLS.push({
+  name: 'schedule_message',
+  description: "Schedule a message in Tasmeer Multi to be sent later or again and again (a scheduled message is sent to a chat like one the user typed, and shows in it as \"Scheduled: <name>\"). action create: name, message, when (once, daily, weekdays, every_hours, after_reset or cron) with its detail (date_time, time, hours or cron), and where it goes: chat (a key or title; default this chat) or folder (+ account) for a new chat each time. action list shows the schedules; action delete removes one by id or name. A run that a schedule started cannot create schedules. Use it when the user asks to be reminded, to run something every morning, or to continue after the usage limit resets (after_reset).",
+  inputSchema: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['create', 'list', 'delete'] },
+      name: { type: 'string', description: 'create: a short name for the schedule.' },
+      message: { type: 'string', description: 'create: the message to send, written so it stands on its own.' },
+      when: { type: 'string', enum: ['once', 'daily', 'weekdays', 'every_hours', 'after_reset', 'cron'], description: "create: how often. after_reset: a minute after the chat's account next has its usage limit back." },
+      date_time: { type: 'string', description: 'once: the local date and time, like 2026-12-20T15:00.' },
+      time: { type: 'string', description: 'daily or weekdays: the local time, like 09:00.' },
+      hours: { type: 'number', description: 'every_hours: the number of hours (1 to 720).' },
+      cron: { type: 'string', description: 'cron: five parts, like 0 9 * * 1-5.' },
+      chat: { type: 'string', description: 'The chat key or title that gets the message. Default: this chat.' },
+      folder: { type: 'string', description: 'Instead of chat: an absolute folder; each run then starts a new chat there.' },
+      account: { type: 'string', description: 'With folder: which account answers (an email, or claude or codex).' },
+      id: { type: 'string', description: 'delete: the schedule id (or its name).' },
+    },
+    required: ['action'],
   },
 });
 const LISTED = ONLY_BROWSERS ? [] : [...TOOLS, ...(BRIDGE ? CHAT_TOOLS : [])];

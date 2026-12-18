@@ -1256,3 +1256,62 @@ html.phone .ch-pick-r input:checked { background: var(--fg) content-box; }
 html.phone .ch-field input { min-height: 44px; }
 html.phone .ch-edit .ghost-btn, html.phone .ch-edit .primary { min-height: 44px; }
 @media (prefers-reduced-motion: reduce) { .ch-card { animation: none; } html.phone #changes { transition: none !important; } }
+
+/* ---------- schedules, unattended runs, continue at reset (Dec 18, 2026) ---------- */
+#schedlg, #unatdlg { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 72; animation: fade 140ms ease-out both; } /* above the phone's settings sheet (.tm-layer, 70), under the toasts (75) */
+#unatdlg { z-index: 73; }
+.sc-dialog { width: min(560px, 94vw); max-height: calc(100vh - 48px); overflow: auto; align-content: start; grid-template-columns: minmax(0, 1fr); } /* a long path wraps instead of widening the dialog */
+.sc-dialog h3.sc-sub { margin: 6px 0 0; font: 600 13px var(--display); color: var(--fg); }
+.sc-lead { font-size: 12.5px; color: var(--fg-3); line-height: 1.45; }
+.sc-empty { font-size: 12.5px; color: var(--fg-3); line-height: 1.45; padding: 6px 0; }
+.sc-list, .un-rules { display: flex; flex-direction: column; gap: 8px; }
+.sc-item { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); min-width: 0; }
+.sc-item.off .sc-name, .sc-item.off .sc-when { color: var(--fg-3); }
+.sc-top { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.sc-name { font-size: 13px; font-weight: 600; color: var(--fg); min-width: 0; overflow-wrap: anywhere; }
+.sc-state { margin-left: auto; flex: none; font-size: 11.5px; color: var(--fg-3); }
+.sc-state.on { color: var(--done); }
+.sc-when { font-size: 12.5px; color: var(--fg-2); overflow-wrap: anywhere; }
+.sc-target, .sc-next, .sc-last { font-size: 12px; color: var(--fg-3); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.sc-note { font-size: 12px; color: var(--fg-2); line-height: 1.4; overflow-wrap: anywhere; }
+.sc-note.bad { color: var(--warn); }
+.sc-act { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; margin-top: 4px; min-height: 30px; }
+.sc-sure { font-size: 12.5px; font-weight: 600; color: var(--fg); margin-right: auto; }
+.sc-foot { flex-wrap: wrap; align-items: center; }
+.sc-foot .sc-unat { margin-right: auto; }
+.sc-field textarea { width: 100%; padding: 8px 11px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg); color: var(--fg); font: 13.5px var(--sans); outline: none; resize: vertical; min-height: 84px; }
+.sc-field textarea:focus { border-color: var(--fg-3); }
+.sc-detail { display: grid; gap: 12px; }
+.sc-detail:empty { display: none; }
+.sc-hint { font-size: 11.5px; color: var(--fg-3); line-height: 1.4; }
+.sc-msg { font-size: 12.5px; }
+.sc-msg.err { color: var(--err); } .sc-msg.ok { color: var(--done); }
+.sc-check { display: flex; align-items: flex-start; gap: 8px; font-size: 12.5px; color: var(--fg-2); line-height: 1.4; cursor: pointer; }
+.sc-check .switch { margin-top: 1px; }
+.sc-check span { cursor: pointer; }
+.un-rule { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg); min-width: 0; }
+.un-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.un-text code { font: 12px var(--mono, ui-monospace, Consolas, monospace); color: var(--fg); overflow-wrap: anywhere; }
+.un-why { font-size: 11.5px; color: var(--fg-3); }
+.un-add { display: flex; gap: 8px; }
+.un-add input { flex: 1; min-width: 0; height: 34px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--bg); color: var(--fg); font: 13px var(--mono, ui-monospace, Consolas, monospace); outline: none; }
+.un-add input:focus { border-color: var(--fg-3); }
+.sched-from { cursor: default; }
+/* continue at reset: a line under a limit row, and a bar above the message box */
+.cont-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 0 8px 6px 11px; font-size: 11.5px; color: var(--fg-3); }
+.cont-at { color: var(--fg-2); font-variant-numeric: tabular-nums; min-width: 0; }
+.cont-btn { height: 24px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 6px; background: transparent; color: var(--fg); font: 500 11.5px var(--sans); cursor: pointer; }
+.cont-btn:hover { background: var(--hover); }
+.limitbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--raise); font-size: 12.5px; color: var(--fg-2); }
+.limitbar[hidden] { display: none; }
+.limitbar .lb-text { flex: 1; min-width: 180px; line-height: 1.4; }
+.limitbar .cont-btn { height: 28px; }
+html.phone #schedlg .dialog, html.phone #unatdlg .dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); border-radius: 16px; }
+html.phone .sc-act button, html.phone .sc-foot button, html.phone .un-rule button, html.phone .un-add button, html.phone .cont-btn { min-height: 44px; min-width: 44px; }
+html.phone .sc-field input, html.phone .sc-field select, html.phone .sc-field textarea, html.phone .un-add input { font-size: 16px; }
+html.phone .sc-field input, html.phone .sc-field select, html.phone .un-add input { height: 44px; }
+html.phone .cont-row { padding-left: 14px; }
+html.phone .sc-check .switch, html.phone .sc-check .switch[aria-checked="true"] { width: 44px; height: 44px; border-radius: 10px; background: transparent; }
+html.phone .sc-check .switch::after { display: none; }
+html.phone .sc-check .switch::before { content: ""; position: absolute; left: 4px; top: 11px; width: 36px; height: 22px; border-radius: 11px; background: var(--line-2); transition: background-color 140ms; }
+html.phone .sc-check .switch[aria-checked="true"]::before { background: var(--fg); }

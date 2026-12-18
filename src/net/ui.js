@@ -291,7 +291,12 @@
       const b = btn('tm-segb' + ((d.theme || 'dark') === v ? ' on' : ''), label, () => { if (M().organise) M().organise({ kind: 'theme', theme: v }); for (const x of seg.children) x.classList.toggle('on', x === b); });
       b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String((d.theme || 'dark') === v)); seg.append(b);
     }
-    body.append(el('div', 'tm-group', 'Theme'), seg, el('div', 'tm-group', 'Devices'));
+    body.append(el('div', 'tm-group', 'Theme'), seg);
+    if (d.schedules || d.unattended) { // scheduled messages and unattended runs (Dec 18, 2026)
+      body.append(el('div', 'tm-group', 'Automation'));
+      for (const [label, fn] of [['Schedules', d.schedules], ['Unattended runs', d.unattended]]) if (fn) { const r = el('div', 'tm-device'); r.append(el('span', 'tm-label', label), btn('tm-act', 'Open', () => fn())); body.append(r); }
+    }
+    body.append(el('div', 'tm-group', 'Devices'));
     for (const dv of d.devices || []) {
       const r = el('div', 'tm-device'); const t = el('span', 'tm-label');
       const when = (ms) => new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });

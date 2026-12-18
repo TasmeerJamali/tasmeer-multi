@@ -35,6 +35,10 @@ for (const s of ['chg-open', 'chg-binary', 'chg-huge', 'chg-many', 'chg-branch',
 for (const s of ['chg-open', 'chg-comment', 'chg-commit', 'watch']) STEPS_REVIEW.push([s, 1100, 860]);
 STATES.push(...STEPS_REVIEW);
 for (const s of ['phone-chg-open', 'phone-chg-comment', 'phone-chg-chip', 'phone-chg-chip-list', 'phone-chg-commit', 'phone-chg-pr', 'phone-watch', 'phone-watch-strip', 'phone-chg-norepo', 'phone-chg-many', 'phone-chg-empty']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// schedules, unattended runs and continue at reset (Dec 18, 2026), on the desktop and the phone
+for (const s of ['sched-list', 'sched-empty', 'sched-many', 'sched-long', 'sched-edit', 'sched-edit-new', 'sched-edit-cron', 'sched-error', 'sched-from-chat', 'sched-test', 'sched-chat', 'sched-queue', 'unattended', 'unattended-empty', 'unattended-test', 'cont-offer', 'cont-on', 'cont-unknown', 'cont-test']) STATES.push([s, 1280, 860]);
+for (const s of ['sched-list', 'sched-edit', 'cont-offer']) STATES.push([s, 720, 860]);
+for (const s of ['phone-sched-list', 'phone-sched-empty', 'phone-sched-edit', 'phone-sched-edit-new', 'phone-sched-error', 'phone-sched-from-chat', 'phone-sched-chat', 'phone-sched-queue', 'phone-unattended', 'phone-unattended-empty', 'phone-cont-offer', 'phone-cont-on']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 const THEMES = ['dark', 'light'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
