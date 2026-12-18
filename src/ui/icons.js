@@ -5,6 +5,7 @@
     plus: '<path d="M8 3.25v9.5M3.25 8h9.5"/>',
     search: '<circle cx="7.1" cy="7.1" r="4.35"/><path d="M10.4 10.4l3.1 3.1"/>',
     sidebar: '<rect x="2.25" y="3" width="11.5" height="10" rx="2"/><path d="M6.25 3v10"/>',
+    changes: '<rect x="2.25" y="2.5" width="11.5" height="11" rx="2"/><path d="M5.25 6h3M6.75 4.5v3M9 10.5h2.75"/>', // a file with a plus and a minus: what changed
     sidechat: '<rect x="2.25" y="3" width="11.5" height="10" rx="2"/><path d="M9.75 3v10"/><path d="M11.75 6.25h-0.01M11.75 8h-0.01"/>', // the sidebar, on the right: a side chat
     pin: '<path d="M6 2.5h4M6.75 2.5l-.35 3.6L4.25 8.5h7.5L9.6 6.1 9.25 2.5M8 8.5v5"/>',
     folder: '<path d="M2.25 5A1.5 1.5 0 0 1 3.75 3.5h2.3l1.5 1.5h4.7A1.5 1.5 0 0 1 13.75 6.5v5a1.5 1.5 0 0 1-1.5 1.5h-8.5a1.5 1.5 0 0 1-1.5-1.5z"/>',
