@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('multi', {
   chatMenu: (key) => ipcRenderer.invoke('chat-menu', key),
   folderMenu: (id) => ipcRenderer.invoke('folder-menu', id),
   markAllRead: () => ipcRenderer.invoke('mark-all-read'),
+  act: (id, key, arg) => ipcRenderer.invoke('act', id, key, arg), // the menus' own actions, for the command palette (Dec 18, 2026)
+  keybindings: () => ipcRenderer.invoke('keybindings'), keybindingsOpen: () => ipcRenderer.invoke('keybindings-open'),
   // Undo (toast after a chat-list action), prompt stash, settings menu (Dec 18, 2026)
   onUndoToast: on('undo-toast'),
   undo: (id) => ipcRenderer.invoke('undo', id),
