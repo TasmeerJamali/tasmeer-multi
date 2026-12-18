@@ -336,7 +336,7 @@ test('awake: a host with no keepAwake (the phone server) works as before and sho
   const got = inChild(`
     await hub.handlers.send(null, ${JSON.stringify(CHAT)}, 'hello'); await wait(1500);
     await hub.handlers['settings-menu']();
-    return { org: ev('org').pop() || null, menus: rec.filter(([c]) => c === '(menu)').length, reply: listed(${JSON.stringify(CHAT)}).running };`, { noKeepAwake: true });
+    return { org: ev('org').pop() || null, menus: rec.filter(([c]) => c === '(menu)').filter(([, m]) => m.some((i) => /Keep this PC awake/.test(i.label || ''))).length, reply: listed(${JSON.stringify(CHAT)}).running };`, { noKeepAwake: true });
   assert.equal(got.menus, 0); assert.equal(got.reply, false);
   assert.ok(!got.org || got.org.canKeepAwake === false);
 });

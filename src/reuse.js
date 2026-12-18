@@ -4,7 +4,7 @@
 // mode, effort, browser tools, folder), the message waits for the process to end rather than killing the
 // helpers; "send now" is the one way to force a restart.
 const path = require('path');
-const KEYS = ['accountId', 'mode', 'model', 'effort', 'chrome', 'browserTools', 'cwd'];
+const KEYS = ['accountId', 'mode', 'model', 'effort', 'chrome', 'browserTools', 'cwd', 'unattended']; // unattended: a run that nobody started at the screen has its own never-allow list (Dec 18, 2026)
 // The same folder written two ways: a new chat's draft says "C:\Work\Repo\", Claude's own file says "c:/work/repo".
 function normCwd(c, win = process.platform === 'win32') {
   if (!c) return '';
@@ -17,7 +17,7 @@ function sameSettings(a, b) {
   if (!a || !b) return false;
   return !changedKeys(a, b).length;
 }
-const WORDS = { accountId: 'the account', mode: 'the mode', model: 'the model', effort: 'the effort', chrome: 'the browser tools', browserTools: 'the browser tools', cwd: 'the folder' };
+const WORDS = { accountId: 'the account', mode: 'the mode', model: 'the model', effort: 'the effort', chrome: 'the browser tools', browserTools: 'the browser tools', cwd: 'the folder', unattended: 'who started it' };
 const listOf = (changed) => {
   const what = [...new Set(changed.map((k) => WORDS[k] || k))];
   return what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'the settings';

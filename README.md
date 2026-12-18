@@ -294,6 +294,54 @@ A section at the top of the chat list, with counts, shows the chats waiting for 
 card open, and chats stopped by a usage limit. Each row says which. A chat leaves the section when you answer it, or
 (for a limit) when you write to it again, and it is listed there and nowhere else meanwhile. The phone has it too.
 
+### Schedules, unattended runs and continue at reset
+
+Open **Schedules** from the settings menu (the `...` button at the top of the list; on the phone, Settings, then
+Schedules), or from a chat's menu with **Schedule a message...** (it opens with that chat chosen). The phone has the same
+screen.
+
+- **A schedule** has a name, a time, a target, the message, an on/off switch, and shows its last and next run. The next
+  run is shown in your own local time. Choose when in plain words: once at a date and time, every day at a time, on
+  weekdays at a time, every N hours, or after the next limit reset of the chat's account (a minute after it). An
+  advanced cron line (five parts, like `0 9 * * 1-5`) is there if you want it. The target is an existing chat, or a new
+  chat each time in a folder you pick, on the account you pick. Daily and weekday times follow the clock of the PC that
+  runs the app, and a daylight-saving change keeps them at the same clock time (a time that does not exist that day runs
+  just after the jump; one that happens twice runs once). Edit, pause, resume or delete a schedule on its row. They are
+  kept in `schedules.json` in the app's data folder.
+- **It sends like a message you typed.** A timer in the app checks every 20 seconds and sends what is due through the
+  normal send path; a busy chat queues it ("Scheduled: <name>. Goes when this chat is free."). The chat shows the
+  message marked **Scheduled: <name>**, and the run's finish notifies as usual.
+- **While the PC was off or asleep:** when the app starts (or wakes), a run that was due within the last 12 hours goes
+  once, even if several were missed; an older one is skipped, and the row says so. The same run is never sent twice (it is
+  written down before it is sent). Pausing and resuming never makes up what was missed.
+- **Claude can schedule for you.** The chat tool `schedule_message` (create, list, delete) is answered by the app. A run
+  that a schedule started cannot create schedules (it says why, in plain words), so a schedule can never multiply itself;
+  the same goes for a run another chat or "Continue at reset" started. A chat in "Ask only" may not schedule.
+- **Unattended runs** are runs nobody started at the screen: a schedule's, another chat's (`send_message`, `start_chat`),
+  and a continue at reset. Settings: **Unattended runs...** in the same menu (and the Schedules screen).
+  - A permission or question nobody answers for **N minutes (default 10)** is answered No, and the chat gets a note (it
+    is shown again whenever you open the chat). A plan card is never answered for you. A run you started yourself is never
+    answered for you.
+  - A **never-allow list** is handed to Claude Code as `--disallowedTools` for these runs. Claude Code checks deny rules
+    before everything else, so it holds on Full access (Bypass) too. Defaults: `git push` to main or master, force pushes,
+    `rm -rf` on a drive root or the home folder, formatting or wiping a disk, and piping a download into a shell (`curl ... | sh`).
+    View, remove, add (for example `Bash(git reset --hard *)`) or go back to the defaults in Settings.
+  - **What is and is not enforced, plainly.** Claude: the rules match the *text* of the command (Claude Code's own
+    `Bash(git push *)` pattern syntax), so they stop the usual spellings, not every way to write one: `git -C . push` and a
+    script that pushes are covered only where a rule names them. The defaults include the common variants; it is a safety net,
+    not a wall. This relies on Claude Code's documented behavior (deny rules come first, also in Bypass mode); it was checked
+    against the 2.1.331 command line and docs, not with a live paid run. Codex: `codex exec` has no deny list, but
+    it has a sandbox choice: an unattended run on **Full access** is started in the `workspace-write` sandbox instead of
+    with approvals and sandbox switched off (it cannot write outside its folder or reach the network); Edit and Ask runs
+    already use their sandboxes. Gemini (Antigravity) runs are not changed by any of this.
+- **Continue at reset.** A chat that a usage limit stopped, where no other account of its kind had room, can carry on by
+  itself: **Continue at reset** on its row in "Needs you" and in a bar above the message box (it is opt-in for each chat;
+  Unattended runs has a default for chats stopped from now on, off at first). The row then says **Continues at 3:40 PM**
+  with a Cancel. A minute after the account's reset the app sends `continue`, or the message that was stopped if none of
+  it ran. It never sends if you wrote to the chat yourself since (here or in another app), and it gives up after three
+  tries in a row that hit the limit again. The reset time is the one the app already keeps for the account (under
+  Accounts); if it is not known yet the row says so.
+
 ### Dot (ChatGPT)
 
 A Dot is OpenAI's own agent in ChatGPT: it writes to you by itself (a check-in, a reminder) and answers when you
