@@ -136,7 +136,8 @@ test('a Dot chat keeps only what fits it: no files, side chat, fork, history fil
     fake.state.msg(ROOM, DOT_USER, 'Hello from TAS.'); fake.state.msg(ROOM, ME, 'hi');
     await until(() => listed(${JSON.stringify(KEY)}), 8000, 'the Dot in the list');
     hub.handlers['chat-menu'](null, ${JSON.stringify(KEY)});
-    const menu = rec.filter(([c]) => c === '(menu)').pop()[1].filter((i) => i.label).map((i) => i.label);
+    const flat = (items) => items.flatMap((i) => [i, ...(i.submenu ? flat(i.submenu) : [])]); // Export is a submenu since Dec 20, 2026
+    const menu = flat(rec.filter(([c]) => c === '(menu)').pop()[1]).filter((i) => i.label).map((i) => i.label);
     const withFile = await hub.handlers.send(null, ${JSON.stringify(KEY)}, 'look', [${JSON.stringify(__filename)}]);
     const msg = ev('(message)').pop();
     await hub.handlers['delete-chat'](null, ${JSON.stringify(KEY)});

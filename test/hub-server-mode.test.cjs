@@ -43,7 +43,7 @@ test('server mode hides the file items in the chat menu and copies the chat id o
   assert.ok(Array.isArray(items), JSON.stringify(items));
   const labels = labelsOf(items);
   assert.ok(!labels.includes('Show history file') && !labels.includes('Open folder it runs in'), labels.join(' | '));
-  assert.deepEqual(items.find((i) => i.label === 'Copy chat id'), { label: 'Copy chat id', copy: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' });
+  assert.deepEqual(items.find((i) => i.label === 'Copy chat id'), { label: 'Copy chat id', icon: 'copy', copy: '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d' });
 });
 
 test('desktop mode keeps every menu item', () => {

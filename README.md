@@ -25,6 +25,26 @@ them archived. Only what no app keeps stays in this list: the archive or star of
 a star on a Codex or Gemini chat, and a Dot's rename, archive and star (they are not written back to ChatGPT). While the Claude desktop app is open it may write its old copy of a chat
 back over a change; the app writes the change again until the Claude app has been closed with it in place.
 
+### The right-click menu, and several chats at once
+
+Right-click a chat (or press the ... button in its header, or long-press it on the phone) for its menu. The app draws
+its own menu, not Windows' plain one: each item has an icon, the ones with a key show it (Rename F2, Delete Del), the
+three exports sit together under Export, and the one item that destroys the chat is red and last. Start typing while a
+menu is open and it finds the item by name, submenus included ("markd" finds Export, Export as Markdown); the arrows,
+Enter and Esc work throughout. The settings, folder, account and side chat menus, and the spelling, cut, copy and paste
+menu of the message box, look and work the same way. On the phone the same menus open as a sheet from the bottom.
+
+![The chat menu: icons, the keys, Export as one submenu, Delete in red](docs/menu.png)
+
+Several chats at once: Ctrl+click picks a chat (or takes it out again), Shift+click picks every chat in between, and
+Select in a chat's menu starts picking (the phone's way). While chats are picked a click picks too, every row shows
+its box, and a bar under the list archives or deletes them together or opens their menu (also a right-click on a
+picked chat): archive, move to a folder, pin, delete. Delete asks once, naming them, and keeps any chat that is working
+right now; archive, move and pin come with one Undo for all of them. Esc lets go, and the Delete key deletes the
+picked chats (it asks first).
+
+![Three chats picked: their menu, and the bar under the list](docs/many.png)
+
 ### Any account answers any chat, Claude or GPT
 
 Add as many Claude Code and Codex logins as you have. Each gets its own login folder, linked to your one

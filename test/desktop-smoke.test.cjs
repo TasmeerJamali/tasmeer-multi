@@ -86,7 +86,7 @@ test('the desktop menus, export, delete and the finished notification work throu
     `window.multi.chatMenu(${first}).then(() => 'chat menu: delete')`,
     "new Promise((r) => setTimeout(() => r(document.querySelectorAll('#chats .chat').length), 1500))",
   ];
-  const answers = ['Move to folder>Work', 'Export as Markdown...', 'Move up', '-', 'Copy chat id', 'Delete permanently...'];
+  const answers = ['Move to folder>Work', 'Export>Export as Markdown...', '-', '-', 'Copy chat id', 'Delete permanently...']; // our own menu since Dec 20, 2026: Export is a submenu; the one folder cannot move up
   const run = await runApp(steps, { CLAUDE_MULTI_TEST_CONFIRM: '1', TM_TEST_MENU_ANSWERS: answers.join('||') });
   try {
     assert.ok(run.lines.includes('HOOK ready'), 'nothing reaches the screen');
@@ -100,7 +100,7 @@ test('the desktop menus, export, delete and the finished notification work throu
     const find = (list, label) => (list || []).find((x) => x.label === label);
     // the chat menu: a radio submenu, a disabled item, the Explorer items
     const [chat1, chat2, folderMenu, accountMenu] = menus;
-    for (const label of ['Open', 'Pin to top', 'Star', 'Rename...', 'Move to folder', 'Export as Markdown...', 'Copy chat id', 'Show history file', 'Open folder it runs in', 'Delete permanently...']) assert.ok(find(chat1, label), 'the chat menu has ' + label);
+    for (const label of ['Open', 'Pin to top', 'Star', 'Rename...', 'Move to folder', 'Export', 'Copy chat id', 'Show history file', 'Open folder it runs in', 'Delete permanently...']) assert.ok(find(chat1, label), 'the chat menu has ' + label);
     assert.equal(find(find(chat1, 'Move to folder').sub, 'Work').type, 'radio');
     assert.equal(find(find(chat1, 'Move to folder').sub, 'Work').checked, false);
     assert.equal(find(find(chat1, 'Move to folder').sub, 'Back to its project').enabled, false);
@@ -110,7 +110,9 @@ test('the desktop menus, export, delete and the finished notification work throu
     // the radio click moved it: the next menu shows it in Work
     assert.equal(find(find(chat2, 'Move to folder').sub, 'Work').checked, true, 'moved to Work');
     assert.equal(find(find(chat2, 'Move to folder').sub, 'Back to its project').enabled, true);
-    assert.deepEqual(folderMenu.map((x) => x.label || x.type), ['Rename folder...', 'Move up', 'Move down', 'separator', 'Delete folder (chats go back to their projects)']);
+    assert.deepEqual(folderMenu.map((x) => x.label || x.type), ['Rename folder...', 'Move up', 'Move down', 'separator', 'Delete folder']);
+    assert.equal(find(find(chat1, 'Export').sub, 'Export as Markdown...').type, 'normal', 'the exports are one submenu');
+    assert.equal(find(folderMenu, 'Move up').enabled, false, 'the only folder cannot move up');
     assert.equal(accountMenu[0].enabled, false, 'the account name heads its menu');
     assert.equal(find(accountMenu, 'Remove...').enabled, false, 'the main account cannot be removed');
     assert.deepEqual(run.lines.filter((l) => l.startsWith('MENU-MISS')), []);

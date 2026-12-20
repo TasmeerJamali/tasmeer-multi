@@ -66,13 +66,17 @@
         box.replaceChildren(el('div', 'tm-grip'));
         if (heading) box.append(head(heading, { back, onBack: () => show(items, title, false) }));
         const body = el('div', 'tm-body'); body.setAttribute('role', 'menu');
+        const gutter = (list || []).some((x) => x.icon); // the same look as the desktop's own menu (Dec 20, 2026): an icon, a quieter line, red for what destroys
         for (const it of list || []) {
           if (it.type === 'separator') { body.append(el('div', 'tm-sep')); continue; }
+          if (it.head) { body.append(el('div', 'tm-headrow', it.label || '')); continue; } // whose menu it is: an account, "3 chats"
           const ticks = it.type === 'radio' || it.type === 'checkbox'; // a checkbox (Dec 6, 2026): the auto-switch in an account's menu
-          const b = btn('tm-item' + (ticks && it.checked ? ' on' : ''), null);
+          const b = btn('tm-item' + (ticks && it.checked ? ' on' : '') + (it.danger ? ' danger' : ''), null);
           b.setAttribute('role', it.type === 'radio' ? 'menuitemradio' : it.type === 'checkbox' ? 'menuitemcheckbox' : 'menuitem');
           if (ticks) b.setAttribute('aria-checked', String(!!it.checked));
-          b.append(el('span', 'tm-label', it.label || ''));
+          if (gutter) { const g = el('span', 'tm-ic'); if (it.icon) g.append(ic(it.icon, 18)); b.append(g); }
+          if (it.note) { const t = el('span', 'tm-label'); t.append(el('span', null, it.label || ''), el('span', 'tm-note', it.note)); b.append(t); }
+          else b.append(el('span', 'tm-label', it.label || ''));
           if (ticks && it.checked) b.append(ic('check', 18));
           else if (it.sub) b.append(ic('chevronRight', 18));
           if (it.enabled === false) b.disabled = true;

@@ -5,19 +5,14 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-// a desktop menu template -> plain items with ids ("3", "5.1") for the sheet; the clicks stay here
-function serialize(items, clicks, prefix = '') {
-  return (items || []).map((it, i) => {
-    const id = prefix + i;
-    if (it.type === 'separator') return { type: 'separator' };
-    const out = { id, label: String(it.label || '') };
-    if (it.type === 'radio' || it.type === 'checkbox') { out.type = it.type; out.checked = !!it.checked; } // checkbox: the auto-switch (Dec 6, 2026)
-    if (it.enabled === false) out.enabled = false;
-    if (it.copy !== undefined) out.copy = String(it.copy);
-    if (it.submenu) out.sub = serialize(it.submenu, clicks, id + '.');
-    else if (typeof it.click === 'function') clicks.set(id, it.click);
-    return out;
-  });
+const menuModel = require('../src/menu-model');
+
+// a desktop menu template -> plain items with ids ("3", "5.1") for the sheet; the clicks stay here, in `clicks` (id ->
+// function). Since Dec 20, 2026 src/menu-model.js does the work for the desktop's own menu and this sheet alike.
+function serialize(items, clicks = new Map()) {
+  const { items: out, actions } = menuModel.serialize(items);
+  for (const [id, a] of actions) if (a.click) clicks.set(id, a.click);
+  return out;
 }
 
 // a folder the phone picked: a real folder inside the home folder (the folders screen lists only those)
@@ -34,9 +29,8 @@ function createServerHost(rpc, { restart, signIn, validFolder = okFolder, push }
     ...(push ? { push } : {}), // push(message): to the phones that allowed it (Dec 18, 2026); the desktop's host has none
     emit: (ch, d) => rpc.emit(ch, d),
     menu(items) {
-      const clicks = new Map();
-      const d = { items: serialize(items, clicks) };
-      rpc.ask('menu', d, null).then((id) => { const fn = id != null && clicks.get(String(id)); if (fn) fn(); });
+      const { items: plain, actions } = menuModel.serialize(items);
+      rpc.ask('menu', { items: plain }, null).then((id) => { menuModel.run(actions, id == null ? null : String(id)); }); // a copy item was copied on the phone
     },
     async message({ type = 'info', message = '', detail = '', buttons = ['OK'], defaultId, cancelId } = {}) {
       const cancel = cancelId != null ? cancelId : 0;

@@ -38,6 +38,25 @@
     forward: '<path d="M2.75 12.5v-1.25A3.75 3.75 0 0 1 6.5 7.5h6.25M9.75 4.5l3 3-3 3"/>',
     clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 4.75V8l2.25 1.5"/>', // a scheduled message (Dec 18, 2026)
     incoming: '<path d="M13.25 12.5v-1.25A3.75 3.75 0 0 0 9.5 7.5H3.25M6.25 4.5l-3 3 3 3"/>',
+    // our own menu (Dec 20, 2026): one icon per kind of action, so the eye finds the item before reading it
+    open: '<path d="M9.5 2.75h3.75V6.5M13.25 2.75L7.75 8.25"/><path d="M11.25 9.5v2.75a1 1 0 0 1-1 1h-6.5a1 1 0 0 1-1-1v-6.5a1 1 0 0 1 1-1H6.5"/>', // out of the list, into the chat
+    fork: '<circle cx="4.75" cy="3.75" r="1.5"/><circle cx="4.75" cy="12.25" r="1.5"/><circle cx="11.25" cy="5.25" r="1.5"/><path d="M4.75 5.25v5.5M11.25 6.75c0 2.75-6.5 1.25-6.5 4"/>', // a branch: a copy that goes its own way
+    edit: '<path d="M10.75 2.75l2.5 2.5-7.5 7.5H3.25v-2.5z"/><path d="M9.25 4.25l2.5 2.5"/>', // rename
+    trash: '<path d="M3 4.5h10M6.25 4.5V3.25h3.5V4.5M4.25 4.5l.6 8.1a1 1 0 0 0 1 .9h4.3a1 1 0 0 0 1-.9l.6-8.1M6.75 7v4M9.25 7v4"/>', // delete
+    export: '<path d="M8 10V2.75M5.25 5.5L8 2.75l2.75 2.75"/><path d="M3 9.5v2.75a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9.5"/>', // out of the app, to a file
+    import: '<path d="M8 2.75V10M5.25 7.25L8 10l2.75-2.75"/><path d="M3 9.5v2.75a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V9.5"/>', // into the app, from a file
+    select: '<rect x="2.75" y="2.75" width="10.5" height="10.5" rx="2.5"/><path d="M5.5 8.25l1.75 1.75 3.25-3.5"/>', // pick several chats
+    bookmark: '<path d="M4.25 2.75h7.5v10.5L8 10.5l-3.75 2.75z"/>', // a recipe: kept to start again
+    spark: '<path d="M7.25 2.5c.4 2.6 1.4 3.6 4 4-2.6.4-3.6 1.4-4 4-.4-2.6-1.4-3.6-4-4 2.6-.4 3.6-1.4 4-4z"/><path d="M12.25 10.25v3M10.75 11.75h3"/>', // learn: a lesson drawn out of a chat
+    flag: '<path d="M3.75 13.5V2.75M3.75 3.25h7.75l-1.75 2.5 1.75 2.5H3.75"/>', // a checkpoint: a mark to come back to
+    cut: '<circle cx="4.5" cy="11.25" r="1.75"/><circle cx="11.5" cy="11.25" r="1.75"/><path d="M5.6 9.9L11.5 2.75M10.4 9.9L4.5 2.75"/>',
+    paste: '<rect x="3.25" y="3.5" width="9.5" height="10" rx="1.5"/><path d="M6 3.5V2.5h4v1M6 3.5v1.25h4V3.5"/>',
+    shield: '<path d="M8 2.5l4.75 1.75v3.5c0 3-2.1 4.9-4.75 5.75-2.65-.85-4.75-2.75-4.75-5.75v-3.5z"/>', // unattended runs: what they may do
+    bell: '<path d="M4.25 11V7.25a3.75 3.75 0 0 1 7.5 0V11l1 1.25H3.25zM6.75 13.75h2.5"/>', // messages when you are away
+    note: '<path d="M3.75 2.75h6l2.5 2.5v8h-8.5z"/><path d="M6 7.5h4M6 10h4"/>', // notes given to every chat
+    arrowUp: '<path d="M8 13V3.25M4.25 7L8 3.25 11.75 7"/>',
+    arrowDown: '<path d="M8 3v9.75M4.25 9L8 12.75 11.75 9"/>',
+    key: '<circle cx="5.5" cy="10.5" r="2.75"/><path d="M7.5 8.5l5.25-5.25M10.75 5.25l1.5 1.5"/>', // sign in, a key or a model
   };
   const svg = (name, size = 16, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 16 16" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
   window.icon = svg;

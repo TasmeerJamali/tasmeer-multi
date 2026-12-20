@@ -71,6 +71,9 @@ jobs:
           test/term-core.test.cjs
           test/term.test.cjs
           test/hub-term.test.cjs
+          test/menu-core.test.cjs
+          test/menu-model.test.cjs
+          test/hub-bulk.test.cjs
           test/schedules.test.cjs
           test/unattended.test.cjs
           test/hub-schedules.test.cjs

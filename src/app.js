@@ -1,6 +1,7 @@
 // Tasmeer Multi, the window. Look and motion: DESIGN.md. Data and runs: main.js, through window.multi.
 const $ = (s) => document.querySelector(s);
 const M = window.multi;
+const picked = new Set(); let pickAnchor = null; // several chats at once (Dec 20, 2026): see "several chats at once" below
 const T = window.SeatToken;
 const { icon, iconEl } = window;
 window.paintIcons();
@@ -144,9 +145,16 @@ function chatRow(s, where, facts = chatFacts(s, where)) {
   else { if (done) right.append(doneDot(s.key)); right.append(draft ? el('span', 'draft-mark', 'Draft') : el('span', 'when', ago(s.updated))); }
   b.append(right);
   b.title = facts.tip;
-  b.onclick = () => select(s.key);
-  b.oncontextmenu = (e) => { e.preventDefault(); if (!isPhone()) M.chatMenu(s.key); };
-  longPress(b, () => M.chatMenu(s.key)); // the phone: a long press opens the same menu
+  const pk = el('span', 'pick'); pk.append(iconEl('check', 11)); b.prepend(pk); // its box while chats are picked (Dec 20, 2026)
+  b.onmousedown = (e) => { if (!isPhone() && (e.shiftKey || e.ctrlKey || e.metaKey)) e.preventDefault(); }; // picking: no text selection, no drag
+  b.onclick = (e) => {
+    if (!isPhone() && e.shiftKey) { rangePick(s.key); return; }
+    if (!isPhone() && (e.ctrlKey || e.metaKey)) { togglePick(s.key); return; }
+    if (picked.size) { togglePick(s.key); return; } // while chats are picked a click picks too
+    select(s.key);
+  };
+  b.oncontextmenu = (e) => { e.preventDefault(); if (!isPhone()) rowMenu(s.key); };
+  longPress(b, () => rowMenu(s.key)); // the phone: a long press opens the same menu
   b.ondragstart = (e) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.key); startDrag(s.key, b); };
   b.ondragend = endDrag;
   // Every row takes a drop, in the main list, Pinned and folders: a blue line above or below the row
@@ -285,6 +293,7 @@ function renderSide() {
   nodes.forEach((n, i) => { if (box.children[i] !== n) box.insertBefore(n, box.children[i] || null); });
   while (box.children.length > nodes.length) box.lastElementChild.remove();
   box.scrollTop = keep;
+  renderPicks(); // picked rows stay marked when the list is drawn again (Dec 20, 2026)
   renderAccounts();
   renderBrowsers();
 }
@@ -332,6 +341,57 @@ function renderAccounts() {
   }
 }
 function select(key) { M.open(key); showScreen('chat'); }
+
+// ---------- several chats at once (Dec 20, 2026) ----------
+// Ctrl+click picks a chat or takes it out, Shift+click picks every chat from the last one picked (or the open one) to this
+// one, and Select in a chat's menu starts it (the phone's way in). While chats are picked a click picks too, every row
+// shows its box, and the bar under the list archives or deletes them together; right-click on a picked chat opens the
+// menu for all of them. Esc lets go; Delete deletes them (it asks first, once, naming them).
+const rowKeys =() => [...new Set([...document.querySelectorAll('#chats .chat')].map((b) => b.dataset.key))]; // list order, each once
+function pickedKeys() { const order = rowKeys(); return [...picked].sort((a, b) => order.indexOf(a) - order.indexOf(b)); }
+function togglePick(key) { if (picked.has(key)) picked.delete(key); else picked.add(key); pickAnchor = key; renderPicks(); }
+function rangePick(key) {
+  const order = rowKeys(); const from = order.indexOf(pickAnchor || (cur && cur.key)); const to = order.indexOf(key);
+  if (from < 0 || to < 0) { togglePick(key); return; }
+  for (const k of order.slice(Math.min(from, to), Math.max(from, to) + 1)) picked.add(k);
+  pickAnchor = key; renderPicks();
+}
+function clearPicks() { if (!picked.size && !pickAnchor) return; picked.clear(); pickAnchor = null; renderPicks(); }
+function renderPicks() {
+  for (const k of [...picked]) if (!sessions.some((s) => s.key === k)) picked.delete(k); // deleted since
+  const on = picked.size > 0; const box = $('#chats');
+  box.classList.toggle('selecting', on);
+  for (const b of box.querySelectorAll('.chat')) {
+    const p = picked.has(b.dataset.key); b.classList.toggle('picked', p);
+    if (on) b.setAttribute('aria-pressed', String(p)); else b.removeAttribute('aria-pressed');
+    b.draggable = !isPhone() && !on;
+  }
+  const bar = $('#selbar'); if (bar) { bar.hidden = !on; $('#sb-n').textContent = String(picked.size); }
+}
+// the menu for a row: all the picked chats when it is one of them, else its own (and the picks are let go)
+function rowMenu(key) {
+  if (picked.size > 1 && picked.has(key) && M.chatsMenu) { M.chatsMenu(pickedKeys()); return; }
+  if (picked.size && !picked.has(key)) clearPicks();
+  M.chatMenu(key);
+}
+function deletePicked() { const keys = pickedKeys(); if (keys.length && M.deleteChats) M.deleteChats(keys).then((r) => { if (r && r.deleted) clearPicks(); }); }
+if ($('#selbar')) {
+  $('#sb-archive').onclick = () => { const keys = pickedKeys(); if (keys.length && M.archiveChats) M.archiveChats(keys).then((r) => { if (r && r.ok) clearPicks(); }); };
+  $('#sb-delete').onclick = deletePicked;
+  $('#sb-more').onclick = () => { if (picked.size && M.chatsMenu) M.chatsMenu(pickedKeys()); };
+  $('#sb-x').onclick = clearPicks;
+}
+if (M.onSelectMode) M.onSelectMode((d) => { if (!d || d.clear) { clearPicks(); return; } if (d.key) { picked.add(d.key); pickAnchor = d.key; renderPicks(); } });
+document.addEventListener('keydown', (e) => {
+  if (e.defaultPrevented || (window.TMMenu && window.TMMenu.isOpen())) return;
+  const t = e.target; const typing = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  if (e.key === 'Escape' && picked.size) { e.preventDefault(); clearPicks(); return; }
+  if (e.key !== 'Delete' || typing || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (picked.size) { e.preventDefault(); deletePicked(); return; }
+  const f = document.activeElement; // a chat row with the focus: that chat (it asks first)
+  if (f && f.classList && f.classList.contains('chat') && f.dataset.key && M.deleteChat) { e.preventDefault(); M.deleteChat(f.dataset.key); }
+});
+if (window.TMMenu && M.onMenu) window.TMMenu.attach(M); // our own menu, in place of Windows' plain one (Dec 20, 2026)
 $('#search').addEventListener('input', (e) => { query = e.target.value; renderSide(); msgSearchSoon(); });
 // Enter opens the first chat shown: a title match, else the first message match
 $('#search').addEventListener('keydown', (e) => { if (e.key !== 'Enter' || !query.trim()) return; const first = $('#chats .chat, #chats .msg-hit'); if (first) { e.preventDefault(); first.click(); } });
@@ -1597,7 +1657,7 @@ $('#k-form').addEventListener('submit', async (e) => {
   } catch (err) { keyMsg('Could not save: ' + String(err && err.message || err), true); } finally { ok.disabled = false; }
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#keydlg').hidden) { e.preventDefault(); e.stopPropagation(); closeKeyDialog(); } }, true);
-function askFolder(k) { ask({ title: 'New folder', placeholder: 'Folder name', ok: 'Create' }, (v) => M.organise({ kind: 'new-folder', name: v, key: k })); }
+function askFolder(k) { ask({ title: 'New folder', placeholder: 'Folder name', ok: 'Create' }, (v) => M.organise({ kind: 'new-folder', name: v, ...(Array.isArray(k) ? { keys: k } : { key: k }) })); } // k: a chat, or several (Dec 20, 2026)
 // ---------- limit resets (Dec 8, 2026) ----------
 // Tasmeer: "I want to see and when I want to activate it, I want to activate it from over here, whether that's the
 // five-hour one or weekly one, whether that's for Codex or for Claude". Each reset with what it clears, how many are
@@ -1656,7 +1716,7 @@ function closeResets() { $('#resetdlg').hidden = true; rsAcct = null; }
 $('#rs-close').addEventListener('click', closeResets);
 $('#resetdlg').addEventListener('mousedown', (e) => { if (e.target.id === 'resetdlg') closeResets(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#resetdlg').hidden) { e.preventDefault(); e.stopPropagation(); closeResets(); } }, true);
-M.onAsk(({ kind, id, name, key: k, byok: kb }) => {
+M.onAsk(({ kind, id, name, key: k, keys, byok: kb }) => {
   if (kind === 'schedules' && window.schedUI) window.schedUI.open(); // the settings menu (Dec 18, 2026)
   if (kind === 'schedule-chat' && window.schedUI) window.schedUI.open({ chat: k }); // the chat menu: "Schedule a message..."
   if (kind === 'unattended' && window.schedUI) window.schedUI.openUnattended();
@@ -1672,7 +1732,7 @@ M.onAsk(({ kind, id, name, key: k, byok: kb }) => {
   if (kind === 'edit-key' && kb) openKeyDialog({ id, name, byok: kb }); // a key account's menu: change its key or model
   if (kind === 'rename') ask({ title: 'Rename account', value: name, ok: 'Save' }, (v) => M.renameAccount(id, v));
   if (kind === 'rename-chat') ask({ title: 'Rename chat', help: 'Only changes the name shown here. The chat itself is untouched.', value: name, ok: 'Save' }, (v) => M.organise({ kind: 'rename', key: k, title: v }));
-  if (kind === 'new-folder') askFolder(k);
+  if (kind === 'new-folder') askFolder(Array.isArray(keys) && keys.length ? keys : k);
   if (kind === 'rename-folder') ask({ title: 'Rename folder', value: name, ok: 'Save' }, (v) => M.organise({ kind: 'rename-folder', id, name: v }));
 });
 M.onOrg((o) => {
