@@ -29,6 +29,27 @@ test('every filter of the chat list is still there', () => {
   assert.deepEqual(gone, [], 'filters gone: ' + gone.join(', '));
 });
 
-test('the baseline itself is whole (213 ids from main e6be958, six filters)', () => {
-  assert.equal(base.ids.length, 213); assert.deepEqual(base.filters, ['all', 'claude', 'codex', 'antigravity', 'star', 'archived']);
+// The controls the code makes (a chat row's parts, account rows, reset chips, panel rows ...), by their class names, from
+// the control map (.worktrees/REDESIGN/controls.json, Dec 21, 2026): each class must still be written by some code.
+// "Made" means written where an element gets its class (el(tag, 'cls ...'), className = ..., classList.add/toggle,
+// class="..." in the page, or a quoted class handed to a helper), not merely looked for in a selector.
+test('every class of a control the code makes is still made by some code', () => {
+  const all = code(); const Q = '[\'"`]';
+  const made = (k) => {
+    const w = `(?<=[\\s'"\`]|^)${esc(k)}(?=[\\s'"\`]|$)`;
+    return [
+      new RegExp(`\\bel\\(\\s*${Q}[\\w-]+${Q}\\s*,\\s*${Q}[^'"\`]*?${w}`, 'm'),
+      new RegExp(`className\\s*\\+?=\\s*[^;\\n]*?${Q}[^'"\`]*?${w}`, 'm'),
+      new RegExp(`classList\\.(?:add|toggle|replace)\\([^)]*?${Q}${esc(k)}${Q}`, 'm'),
+      new RegExp(`class="[^"]*?(?:\\s|")?${esc(k)}(?=[\\s"])`, 'm'),
+      new RegExp(`${Q}(?:[\\w-]+ )*${esc(k)}(?: [\\w-]+)*${Q}\\s*[,)+]`, 'm'),
+    ].some((r) => r.test(all));
+  };
+  const gone = base.classes.filter((k) => !made(k));
+  assert.deepEqual(gone, [], 'kinds of controls no code makes any more: ' + gone.join(', '));
+});
+
+test('the baseline itself is whole (213 ids and 216 control classes from main e6be958, six filters)', () => {
+  assert.equal(base.ids.length, 213); assert.equal(base.classes.length, 216);
+  assert.deepEqual(base.filters, ['all', 'claude', 'codex', 'antigravity', 'star', 'archived']);
 });

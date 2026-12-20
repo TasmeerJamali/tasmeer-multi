@@ -2,10 +2,11 @@
 
 /* ---------- tokens: light ---------- */
 :root {
-  --side-w: 300px;
-  --bg: #fcfcfb; --side: #f5f5f3; --raise: #ffffff; --bubble: #f1f1ef; --sel: #e8e8e5; --hover: #efefec;
-  --btn: #ecece9; --line: #e7e7e3; --line-2: #d6d6d1; --line-c: #dcdcd7;
-  --fg: #1a1a1e; --fg-2: #55555f; --fg-3: #6b6b75;
+  --side-w: 272px; --head-h: 48px; --col-max: 736px; /* the clean layout (Dec 21, 2026; DESIGN.md "The clean layout") */
+  --r-row: 6px; --r-ctl: 8px; --r-pop: 12px; --r-card: 16px; --t-meta: 12px; --t-row: 14px; --t-micro: 11px;
+  --bg: #fcfcfb; --side: #fcfcfb; --raise: #ffffff; --bubble: #f1f1ef; --sel: #ebebe8; --hover: #f2f2ef;
+  --btn: #efefec; --line: #ecece8; --line-2: #dededa; --line-c: #e3e3df;
+  --fg: #18181b; --fg-2: #52525b; --fg-3: #6b6b73;
   --done: #1a7f37; --warn: #8f5f00; --err: #cf222e;
   --eng-claude: #b8502f; --eng-codex: #5b54d6; --eng-gemini: #1f6fb2;
   --drop: #1f66e5; /* drag and drop only: where a dragged chat will land */
@@ -14,7 +15,7 @@
   --acct-antigravity-0: #1f6fb2; --acct-antigravity-1: #18766f;
   --token-ink: #ffffff; --invert: #1a1a1e; --invert-fg: #ffffff;
   --code-bg: #f4f4f2; --scrim: rgba(20, 20, 26, .28); --viewer-bg: rgba(245, 245, 243, .97);
-  --float: 0 10px 28px rgba(20, 20, 30, .12), 0 1px 3px rgba(20, 20, 30, .08);
+  --float: 0 16px 40px -18px rgba(20, 20, 30, .28), 0 1px 3px rgba(20, 20, 30, .08);
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
@@ -23,33 +24,33 @@
 }
 /* ---------- tokens: dark (sampled from the Antigravity reference) ---------- */
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
-  --bg: #070709; --side: #111114; --raise: #15151a; --bubble: #131317; --sel: #1f1f24; --hover: #18181c;
-  --btn: #1c1c1f; --line: #1f1f22; --line-2: #2b2b31; --line-c: #232329;
-  --fg: #ececf1; --fg-2: #a1a1ab; --fg-3: #84848f;
+  --bg: #0b0b0c; --side: #0b0b0c; --raise: #151517; --bubble: #1c1c1f; --sel: #232325; --hover: #1a1a1c;
+  --btn: #1a1a1c; --line: #1f1f21; --line-2: #2b2b2e; --line-c: #242427;
+  --fg: #f2f2f3; --fg-2: #a3a3a9; --fg-3: #8b8b92;
   --done: #3fb950; --warn: #d29922; --err: #f0605a;
   --eng-claude: #d97757; --eng-codex: #a8a4f8; --eng-gemini: #5aa9e6;
   --drop: #4b8dff;
   --acct-claude-0: #d97757; --acct-claude-1: #e6a15c; --acct-claude-2: #d48fb8; --acct-claude-3: #c9b37a;
   --acct-codex-0: #a8a4f8; --acct-codex-1: #7fc4e8; --acct-codex-2: #9fd3b1; --acct-codex-3: #c3a6f0;
   --acct-antigravity-0: #5aa9e6; --acct-antigravity-1: #67c6c0;
-  --token-ink: #0b0b0d; --invert: #ffffff; --invert-fg: #070709;
-  --code-bg: #0e0e11; --scrim: rgba(0, 0, 0, .5); --viewer-bg: rgba(7, 7, 9, .96);
-  --float: 0 14px 36px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .4);
+  --token-ink: #0b0b0d; --invert: #ededee; --invert-fg: #0b0b0c;
+  --code-bg: #111113; --scrim: rgba(0, 0, 0, .5); --viewer-bg: rgba(11, 11, 12, .96);
+  --float: 0 18px 44px -18px rgba(0, 0, 0, .8), 0 1px 2px rgba(0, 0, 0, .4);
   color-scheme: dark;
 } }
 :root[data-theme="dark"] {
-  --bg: #070709; --side: #111114; --raise: #15151a; --bubble: #131317; --sel: #1f1f24; --hover: #18181c;
-  --btn: #1c1c1f; --line: #1f1f22; --line-2: #2b2b31; --line-c: #232329;
-  --fg: #ececf1; --fg-2: #a1a1ab; --fg-3: #84848f;
+  --bg: #0b0b0c; --side: #0b0b0c; --raise: #151517; --bubble: #1c1c1f; --sel: #232325; --hover: #1a1a1c;
+  --btn: #1a1a1c; --line: #1f1f21; --line-2: #2b2b2e; --line-c: #242427;
+  --fg: #f2f2f3; --fg-2: #a3a3a9; --fg-3: #8b8b92;
   --done: #3fb950; --warn: #d29922; --err: #f0605a;
   --eng-claude: #d97757; --eng-codex: #a8a4f8; --eng-gemini: #5aa9e6;
   --drop: #4b8dff;
   --acct-claude-0: #d97757; --acct-claude-1: #e6a15c; --acct-claude-2: #d48fb8; --acct-claude-3: #c9b37a;
   --acct-codex-0: #a8a4f8; --acct-codex-1: #7fc4e8; --acct-codex-2: #9fd3b1; --acct-codex-3: #c3a6f0;
   --acct-antigravity-0: #5aa9e6; --acct-antigravity-1: #67c6c0;
-  --token-ink: #0b0b0d; --invert: #ffffff; --invert-fg: #070709;
-  --code-bg: #0e0e11; --scrim: rgba(0, 0, 0, .5); --viewer-bg: rgba(7, 7, 9, .96);
-  --float: 0 14px 36px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .4);
+  --token-ink: #0b0b0d; --invert: #ededee; --invert-fg: #0b0b0c;
+  --code-bg: #111113; --scrim: rgba(0, 0, 0, .5); --viewer-bg: rgba(11, 11, 12, .96);
+  --float: 0 18px 44px -18px rgba(0, 0, 0, .8), 0 1px 2px rgba(0, 0, 0, .4);
   color-scheme: dark;
 }
 

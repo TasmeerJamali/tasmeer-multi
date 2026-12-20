@@ -710,6 +710,94 @@ several with one Undo), the real app (test/desktop-smoke.test.cjs clicks the men
 delete, fork), and the gallery states cm-chat, cm-sub, cm-filter, cm-danger, cm-select, cm-many, cm-edge, cm-more, cm-text,
 cm-long, cm-settings, phone-select and phone-menu-sheet, each checking itself, with the fit check.
 
+## The clean layout (Dec 21, 2026)
+
+Tasmeer, Dec 21, 2026: "make my interface clean like this please, and swarm agents please end to end to make the best UI
+out there (without missing any button that we already have or feature)". The reference is a screenshot of T3 Code
+(github.com/pingdotgg/t3code, MIT, Copyright (c) 2026 T3 Tools Inc.); its design was measured from its source
+(.worktrees/REDESIGN/t3-ui-spec.md). We take its rules and numbers, not its code or logo, and keep our own identity:
+the seat token, the engine marks, our menu.
+
+### The rules (each one checked in the gallery)
+
+1. **The chat list owns the sidebar.** Everything else in the sidebar is one row (top, search, footer) or a popover.
+2. **One neutral grey scale.** Colour only says something: green done, amber low or stale, red error and the one item
+   that destroys, engine hues on engine marks, account hues on seat tokens, blue only for drag and drop.
+3. **Canvas and sidebar are one colour** (dark #0b0b0c, light #fcfcfb); floating things (composer, cards, popovers,
+   menus) are barely lighter (dark #151517) with a 1 px hairline (--line). The sidebar and header have no fills and no
+   borders except the one hairline between sidebar and main.
+4. **Selection is a faint fill, not a colour:** hover --hover (6% white), current --sel (10% white), solid values so
+   existing rings and insets keep working.
+5. **Type scale 11 / 12 / 13 / 14 px** (the chat text stays 14.5 / 1.65, the message box 15): titles 14 px 500,
+   metadata 12 px --fg-3, small counters 11 px; weights 400, 500, 600 only.
+6. **Radius ladder:** 4 px menu items, 6 px rows and cards in the list (--r-row), 8 px controls and panel rows (--r-ctl),
+   12 px popovers and menus (--r-pop), 16 px composer, user bubble, details card (--r-card), full for the send button
+   and seat tokens.
+7. **4 px grid:** controls 24 / 28 / 32 px, rows 32 / 36 px, header 48 px (--head-h); gaps 4 / 6 / 8 / 10 px.
+8. **Icons thin and small:** our 1.5 px stroke set, 14 to 16 px, --fg-3 at rest, --fg on hover.
+9. **Quiet until needed:** a row's extra actions and a message's time and copy show on hover or focus (and always on
+   the phone, which has no hover).
+10. **Nothing is lost.** Every control stays (test/controls-kept.test.cjs: 213 ids, 216 kinds of code-made controls,
+    6 filters, from main e6be958). A control may move into a popover, a menu or the details card; then the place it
+    left points to it (an icon, a menu item) and the README says where it went. The selects #acct, #model, #effort and
+    #mode stay real selects (the code reads them; a picker may drive them). The command palette clicks #new,
+    #side-toggle, #settings-btn, #phone-more, #theme, #usage-refresh, #changes-btn, #term-btn and #stash-btn: they must
+    stay in the page and clickable.
+
+### Tokens (src/app.css; contrast by tools/contrast.cjs, all AA)
+
+| Token | Dark | Light | Contrast |
+|---|---|---|---|
+| --bg, --side | #0b0b0c | #fcfcfb | fg 17.6 / 17.3 |
+| --raise | #151517 | #ffffff | fg 16.3; fg-3 5.4 / 5.3 |
+| --bubble | #1c1c1f | #f1f1ef | fg 15.2 / 15.7 |
+| --hover / --sel | #1a1a1c / #232325 | #f2f2ef / #ebebe8 | fg on sel 14.0 / 14.8 |
+| --line / --line-2 | #1f1f21 / #2b2b2e | #ecece8 / #dededa | hairlines |
+| --fg / --fg-2 / --fg-3 | #f2f2f3 / #a3a3a9 / #8b8b92 | #18181b / #52525b / #6b6b73 | fg-3 on side 5.8 / 5.2 |
+| --invert (send) | #ededee on #0b0b0c | #18181b on #fff | 16.8 |
+| --float | 0 18px 44px -18px rgba(0,0,0,.8), 0 1px 2px rgba(0,0,0,.4) | softer | floating only |
+| --side-w, --head-h, --col-max | 272, 48, 736 px | same | T3: 256, 52, 736 |
+
+### Regions
+
+**Sidebar (src/ui/clean-side.css).** Top row 48 px, level with the header: brand (mark + "Tasmeer Multi", 14 px 600),
+#side-close at the right. Search row 32 px: search box (16 px icon, 14 px text, Ctrl K shown faint) and three 28 px icon
+buttons: filter (the six filters in a popover, with a dot while one other than All is on), new folder, new chat (#new
+as a compose icon, a dot while the new chat has a draft; "New chat" and Ctrl N in its tooltip). The list as cards:
+line 1 = project badge (16 px monogram, its colour from the project name) + project name (12 px --fg-3) + at the right
+the status or the time (12 px, tabular); line 2 = title (14 px 500, one line) + the engine mark at the right; line 3
+only when there is something to say (a worktree branch, a draft, helpers working) in 12 px --fg-3. Card 6 px radius,
+10 px sides, 8 px top and bottom, 2 px between cards; hover --hover, current --sel. A **Compact list** switch in the
+settings menu keeps today's one-line rows. Group headers (Needs you, Pinned, folders, Chats) 32 px, 13 px 500 --fg-2,
+count 12 px at the right, 12 px chevron. A footer bar 40 px: settings (#settings-btn), theme (#theme), browsers (opens
+#browsers-panel as a popover above it), and the accounts strip (each account's seat token, 20 px, with its usage ring;
+a click opens #acct-panel as a popover: every row, usage, resets, refresh, add account). The selection bar stays above
+the footer. Phone: same order; popovers become sheets.
+
+**Header and conversation (src/ui/clean-main.css).** Header 48 px, no fill, no border: back (phone), #side-toggle
+(only when the sidebar is hidden), crumbs = project badge + project (13 px --fg-3) + "/" + title (14 px 500). At the
+right, 28 px icon buttons: the context chip when shown, Changes (#changes-btn, its +n -n in 12 px), Terminal, Side chat,
+Details (new: opens the details card), and #chat-more. The **details card** (280 px, 16 px radius, --raise, hairline,
+floating at the top right under the header, remembered open or closed): folder (#folder), history file (#reveal), the
+last reply's model (#ran), worktree and branch when the chat has its own, Changes with +n -n, Terminal, Side chat, and
+the helpers at work (engine mark, name, elapsed). Rows 32 px, 8 px radius, 13 px 500. The conversation column is
+736 px wide, centred; the user bubble 16 px radius, --bubble, 12 px by 14 px inside, up to 80% wide; "Worked for" and
+tool lines 13 px --fg-3; the strips under the header (#prw, #cpstrip) 32 px, hairline, 13 px.
+
+**Composer (src/ui/clean-composer.css).** The box 736 px wide, centred, 16 px radius, --raise, hairline, no shadow in
+dark. The textarea as today (15 px). One bar under it, 32 px: at the left attach (#attach-btn) and the Dot name; at the
+right the **who-answers pill** (seat token 16 px + model + effort word in --fg-3 + chevron; a click opens one popover with
+the account, model, effort and mode choices and the browser and read-aloud switches, all driving the real selects and
+buttons), the mode as a small icon chip when it is not the usual one, the mic, and the send button (32 px circle,
+--invert; Stop while working; Send now beside it when shown). What sat under the box (#usage-line) moves into the pill's
+popover; the pill's seat ring and a small amber chip when an account is low keep the warning in sight. Phone: same bar,
+the popover becomes a sheet.
+
+### Motion
+
+Popovers and the details card: 160 ms in from opacity 0, 4 px, scale 0.98, out at once (as before). Hover fills 120 ms.
+The sidebar width change keeps its spring. Nothing new loops.
+
 ## Open
 
 - Account hues inside each engine family are tuned by eye.
