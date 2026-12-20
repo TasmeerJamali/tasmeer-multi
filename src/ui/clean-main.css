@@ -1,0 +1,2 @@
+/* The clean layout (Dec 21, 2026; DESIGN.md "The clean layout"): the header, the details card, the conversation (messages, folds, tool lines, helpers), the strips under the header.
+   Loaded after app.css; uses the tokens at the top of app.css. Phone rules for this region live here too (html.phone ...). */
