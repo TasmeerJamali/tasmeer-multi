@@ -1,7 +1,7 @@
 // Tasmeer Multi on the desktop: the window, native menus and dialogs, notifications and Windows voice.
 // The app's brain (chats, runs, accounts, usage, organising) lives in src/hub/ and reaches the person through
 // the host below; the server (server/) gives the same brain a host of its own for the phone.
-const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeTheme, Menu, clipboard, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeTheme, clipboard, powerSaveBlocker } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const engine = require('./engine');
@@ -19,15 +19,30 @@ const APP_ICON = path.join(__dirname, '..', 'build', 'icon.ico'); // the window 
 let win = null;
 let powerBlock = null; // the id of the held powerSaveBlocker, while chats work
 
-// A menu item that copies (copy: text) is a native click that writes the clipboard.
-const nativeItems = (items) => items.map(({ copy, submenu, ...it }) => ({
-  ...it, ...(copy !== undefined ? { click: () => clipboard.writeText(copy) } : {}), ...(submenu ? { submenu: nativeItems(submenu) } : {}),
-}));
+// Our own menu (Dec 20, 2026): the window draws it (src/ui/menu.js) in place of Windows' plain one. A menu goes to the
+// window as plain items with ids (src/menu-model.js); the person's pick comes back on 'menu-pick' and runs here. One menu
+// at a time: a new one replaces the one before, whose late pick is then ignored.
+const menuModel = require('./menu-model');
+let menuSeq = 0;
+let menuOpen = null; // { seq, actions } of the menu on the screen
+function showMenu(items) {
+  if (!win || win.isDestroyed()) return;
+  const { items: plain, actions } = menuModel.serialize(items);
+  menuSeq += 1; menuOpen = { seq: menuSeq, actions };
+  win.webContents.send('menu', { seq: menuSeq, items: plain });
+}
+ipcMain.handle('menu-pick', (_e, seq, id) => {
+  if (!menuOpen || menuOpen.seq !== seq) return false;
+  const { actions } = menuOpen; menuOpen = null;
+  const r = menuModel.run(actions, id == null ? null : String(id));
+  if (r && r.copy !== undefined) clipboard.writeText(r.copy); // "Copy chat id"
+  return true;
+});
 
 // The desktop's answers to the hub's host actions (src/hub/index.js).
 const desktopHost = {
   emit: (ch, d) => { if (win && !win.isDestroyed()) win.webContents.send(ch, d); },
-  menu: (items) => Menu.buildFromTemplate(nativeItems(items)).popup({ window: win }),
+  menu: showMenu,
   message: (opts) => dialog.showMessageBox(win, opts),
   async saveText(name, text) { // export: pick where, write it, show it in its folder
     const r = process.env.CLAUDE_MULTI_TEST_CONFIRM ? { filePath: path.join(root(), 'export-test.md') } : await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), name), filters: [{ name: 'Markdown', extensions: ['md'] }] });
@@ -84,13 +99,18 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault()); // a file dropped where nothing takes it must never replace the app
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file:')) { e.preventDefault(); if (/^https?:/.test(url)) shell.openExternal(url); } });
   win.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'F12') { win.webContents.toggleDevTools(); e.preventDefault(); } });
-  win.webContents.on('context-menu', (_e, p) => {
+  win.webContents.on('context-menu', (_e, p) => { // text: spelling, cut, copy, paste, in our own menu too (Dec 20, 2026)
+    const wc = win.webContents; const f = p.editFlags || {};
     const items = [];
-    if (p.misspelledWord) p.dictionarySuggestions.slice(0, 5).forEach((s) => items.push({ label: s, click: () => win.webContents.replaceMisspelling(s) }));
+    if (p.misspelledWord) p.dictionarySuggestions.slice(0, 5).forEach((s) => items.push({ label: s, click: () => wc.replaceMisspelling(s) }));
     if (items.length) items.push({ type: 'separator' });
-    if (p.isEditable) items.push({ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' });
-    else if (p.selectionText) items.push({ role: 'copy' });
-    if (items.length) Menu.buildFromTemplate(items).popup();
+    if (p.isEditable) {
+      items.push({ label: 'Cut', icon: 'cut', accel: 'Ctrl+X', enabled: !!f.canCut, click: () => wc.cut() },
+        { label: 'Copy', icon: 'copy', accel: 'Ctrl+C', enabled: !!f.canCopy, click: () => wc.copy() },
+        { label: 'Paste', icon: 'paste', accel: 'Ctrl+V', enabled: !!f.canPaste, click: () => wc.paste() },
+        { type: 'separator' }, { label: 'Select all', accel: 'Ctrl+A', click: () => wc.selectAll() });
+    } else if (p.selectionText) items.push({ label: 'Copy', icon: 'copy', accel: 'Ctrl+C', click: () => wc.copy() });
+    if (items.length) showMenu(items);
   });
   const remember = () => { if (!win.isMaximized() && !win.isMinimized()) hub.windowBounds.set(win.getBounds()); };
   win.on('resize', remember); win.on('move', remember);

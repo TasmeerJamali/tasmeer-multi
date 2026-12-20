@@ -154,13 +154,13 @@ function createCheckpointHub(d) {
 
   // ---------- menus ----------
   function settingsItems() {
-    return [{ label: 'Checkpoints', submenu: CP.MODES.map((m) => ({ label: MODE_LABEL[m], type: 'radio', checked: mode() === m, click: () => setMode(m) })) }];
+    return [{ label: 'Checkpoints', icon: 'flag', submenu: CP.MODES.map((m) => ({ label: MODE_LABEL[m], type: 'radio', checked: mode() === m, click: () => setMode(m) })) }];
   }
   function setMode(m) { if (!CP.MODES.includes(m)) return { error: 'Pick one of: ' + CP.MODES.join(', ') }; d.prefs().checkpoints = m; d.save(); const k = d.viewKey && d.viewKey(); if (k) push(k); return { ok: true, mode: m }; }
   function menuItems(key) {
     const n = cp().count(key);
-    return [{ type: 'separator' }, { label: 'Checkpoint now', click: () => { now(key).then((r) => { if (r.error) d.host().message({ type: 'info', message: 'Not saved', detail: r.error }); }, () => {}); } },
-      { label: `Delete checkpoints (${n})...`, enabled: n > 0, click: () => { deleteAll(key).catch(() => {}); } }];
+    return [{ type: 'separator' }, { label: 'Checkpoint now', icon: 'flag', click: () => { now(key).then((r) => { if (r.error) d.host().message({ type: 'info', message: 'Not saved', detail: r.error }); }, () => {}); } },
+      { label: `Delete checkpoints (${n})...`, icon: 'trash', enabled: n > 0, click: () => { deleteAll(key).catch(() => {}); } }];
   }
   async function deleteAll(key) {
     const n = cp().count(key); if (!n) return { removed: 0 };

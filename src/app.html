@@ -30,6 +30,13 @@
       </div>
     </div>
     <nav id="chats" aria-label="Chats"></nav>
+    <div id="selbar" role="toolbar" aria-label="Selected chats" hidden><!-- several chats at once (Dec 20, 2026): Ctrl+click, Shift+click, or Select in a chat's menu -->
+      <span class="sb-count"><b id="sb-n">0</b> selected</span>
+      <button id="sb-archive" type="button" class="sb-ic" title="Archive the selected chats" aria-label="Archive the selected chats"><span data-icon="archive" data-size="15"></span></button>
+      <button id="sb-delete" type="button" class="danger" title="Delete the selected chats permanently (Del)"><span data-icon="trash" data-size="14"></span>Delete</button>
+      <button id="sb-more" type="button" class="sb-ic" title="More for the selected chats: move, pin" aria-label="More for the selected chats"><span data-icon="more" data-size="15"></span></button>
+      <button id="sb-x" type="button" class="sb-ic sb-x" title="Clear the selection (Esc)" aria-label="Clear the selection"><span data-icon="close" data-size="15"></span></button>
+    </div>
     <section id="browsers-panel" aria-label="Browsers" hidden>
       <div class="acct-head">
         <button id="brow-toggle" class="sect-toggle" title="Show or hide your browsers: the Chrome, Edge and Brave profiles your chats may use"><span class="chev" data-icon="chevronDown" data-size="14"></span>Browsers <span id="brow-count" class="count"></span></button>
@@ -70,7 +77,7 @@
       <button id="changes-btn" class="chg-btn" type="button" hidden aria-expanded="false"><span data-icon="changes" data-size="15"></span><span id="changes-long" class="chg-long"></span><span id="changes-short" class="chg-short"></span></button><!-- the Changes panel, with how many files changed (Dec 18, 2026) -->
       <button id="term-btn" class="icon-btn term-btn" type="button" hidden aria-expanded="false" title="Terminal: run commands in this chat's folder" aria-label="Terminal"><span data-icon="terminal" data-size="16"></span><span id="term-dot" class="term-dot" hidden></span></button><!-- the terminal panel; the dot shows a command running (Dec 19, 2026) -->
       <button id="side-chat" class="icon-btn" type="button" hidden title="Side chat: a copy of this chat beside it, deleted after the time you pick" aria-label="Side chat"><span data-icon="sidechat" data-size="16"></span><span id="side-count" class="side-count" hidden></span></button>
-      <button id="chat-more" class="icon-btn phone-only" type="button" aria-label="Chat menu"><span data-icon="more" data-size="20"></span></button>
+      <button id="chat-more" class="icon-btn" type="button" aria-label="Chat menu" title="This chat's menu (the same as a right-click on it)"><span data-icon="more" data-size="20"></span></button>
     </header>
     <div id="prw" class="prw" hidden data-fit><span id="prw-text" class="prw-text"></span><button id="prw-act" class="prw-act" type="button">Stop</button></div><!-- Watch this PR: "Watching PR #12" with Stop (Dec 18, 2026) -->
 
@@ -328,6 +335,7 @@
 <script src="ui/keys.js"></script>
 <script src="ui/palette-core.js"></script>
 <script src="ui/palette.js"></script><!-- the command palette and the keys (Dec 18, 2026) -->
+<script src="ui/menu-core.js"></script><script src="ui/menu.js"></script><!-- our own right-click menu (Dec 20, 2026) -->
 <script src="markdown.js"></script>
 <script src="agents.js"></script>
 <script src="dropdown.js"></script>

@@ -61,6 +61,11 @@ contextBridge.exposeInMainWorld('multi', {
   prWatch: (key, on) => ipcRenderer.invoke('pr-watch', key, on),
   prWatchDismiss: (key) => ipcRenderer.invoke('pr-watch-dismiss', key),
   settingsMenu: () => ipcRenderer.invoke('settings-menu'),
+  // Our own right-click menu (Dec 20, 2026): every menu arrives here to be drawn (src/ui/menu.js); the pick goes back.
+  // Several chats at once: their menu, and deleting, archiving or moving them together.
+  onMenu: on('menu'), menuPick: (seq, id) => ipcRenderer.invoke('menu-pick', seq, id),
+  chatsMenu: (keys) => ipcRenderer.invoke('chats-menu', keys), deleteChats: (keys) => ipcRenderer.invoke('delete-chats', keys),
+  archiveChats: (keys) => ipcRenderer.invoke('archive-chats', keys), onSelectMode: on('select-mode'),
   // Scheduled messages, unattended runs, continue at reset (Dec 18, 2026)
   schedules: () => ipcRenderer.invoke('schedules'),
   scheduleSave: (id, input) => ipcRenderer.invoke('schedule-save', id, input),

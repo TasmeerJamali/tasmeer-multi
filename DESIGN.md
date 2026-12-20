@@ -672,6 +672,44 @@ A pipe-based terminal for each chat (no PTY, so no full-screen programs; the pan
 Self-tests in the gallery: `term-test` and the `term-*` states (each checks itself and logs `TERM-CHECK FAILED: ...`), and `phone-term-*`
 at 360, 390 and 412 px.
 
+## Our own menu, and several chats at once (Dec 20, 2026)
+
+Tasmeer, Dec 20, 2026: "we dont have an awesome right click right now, i want my own, and also ... add an option for
+multi delete too, and good right click awesome like for our own".
+
+Every right-click, the ... buttons and the message box's spelling, cut, copy and paste menu open one menu drawn by the
+app (src/ui/menu.js; the pure parts in src/ui/menu-core.js) in place of Windows' plain one. The hub still builds menus
+as before (host.menu items); src/menu-model.js turns them into plain items with ids for the window, and items may now
+carry an icon, danger (it destroys something), accel (its key) and note (a quieter second line). The phone keeps its
+sheet, which shows the same icons, notes and red item.
+
+| Part | Number | Why |
+|---|---|---|
+| Panel | 212 to 360 px wide, 5 px inside, 12 px corners, --raise, 1 px --line-2, --float | a popover (Parts table); a shadow only because it floats |
+| Item | 30 px high (about 44 with a note), 7 px corners, 16 px icon, 10 px gap | an easy mouse target; the list's rows are 32 |
+| Key or path | 11.5 px, --fg-3, at the right | read last, never competing with the label |
+| Note | 11.5 / 1.35, --fg-3, at most 2 lines | "Archive (only here: Claude Code keeps no archive)" becomes Archive and a quiet line |
+| Separator | 1 px --line-2, 4 px above and below | the groups: go, organise, make, files, delete |
+| Where it opens | at the pointer, flipped left or up to stay 8 px inside; under a button, 4 px below and lined up with it, or above it | never off the window; taller than the window: it scrolls |
+| Grow-in | 160 ms from opacity 0, 4 px and scale 0.98, from the corner at the pointer; out at once | the Motion table's popover rule |
+| The highlight (the signature) | one lozenge per panel that glides to the next item, spring 0.22 s, bounce 0 | it follows the hand or the keys; a menu must feel exact, so no overshoot |
+| Danger | the one item that destroys (Delete permanently, Delete N chats, Remove an account) in --err; the highlight on it is --err at 16% | red already means error; destroying is the same warning |
+| Submenu | opens when the pointer rests 120 ms, or on Right, Enter or a click; overlaps its parent by 4 px; stays 320 ms while the pointer heads for it | no flicker crossing other items, no gap to fall through |
+| Pick | the item blinks once, 70 ms, then the menu closes | the pick is seen |
+| Typing | a letter filters the whole menu, submenus included, with the command palette's matching; the matched letters underlined, where each item lives at the right | a 20-item menu found by name: "markd" gives Export, Export as Markdown |
+| Keys | Up, Down, Home, End (over greyed-out items and separators, round the ends), Right and Left in and out of submenus, Enter picks, Esc clears the filter, then the submenu, then the menu | all of it without a mouse |
+| Several chats | a "3 chats" heading with their engine marks fanned out (up to 3, 4 px apart, ringed in --raise) | the brand mark's fan: whose menu it is at a glance |
+| Picking | Ctrl+click, Shift+click, or Select in a chat's menu; while picking a click picks, each row shows a 14 px box (18 on the phone) 11 px from its left and the title moves 22 px right in 160 ms | the boxes show only while they matter; the engine mark stays |
+| The bar | under the list: "3 selected", Archive, Delete (red, with its word), more, close; 28 px buttons, 44 px on the phone | the actions for picked chats without a right-click, in 300 px |
+
+Reduced motion: no grow-in, and the highlight jumps.
+
+Checked: test/menu-core.test.cjs (where it opens, the keys, typing), test/menu-model.test.cjs, test/hub-bulk.test.cjs
+(the new chat menu; the menu for several chats; delete several with one question, a working chat kept; archive and move
+several with one Undo), the real app (test/desktop-smoke.test.cjs clicks the menu in the window: a submenu, export, copy,
+delete, fork), and the gallery states cm-chat, cm-sub, cm-filter, cm-danger, cm-select, cm-many, cm-edge, cm-more, cm-text,
+cm-long, cm-settings, phone-select and phone-menu-sheet, each checking itself, with the fit check.
+
 ## Open
 
 - Account hues inside each engine family are tuned by eye.

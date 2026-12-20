@@ -55,7 +55,7 @@ test('each palette action calls the same hub function as its menu item, with the
     const menuRun = {}; const run = (name, item) => { const n = log.length; item.click(); menuRun[name] = log.slice(n); };
     run('open', byLabel(chat, 'Open')); run('fork', byLabel(chat, 'Fork')); run('pin', byLabel(chat, 'Pin to top')); run('star', byLabel(chat, 'Star'));
     run('schedule', byLabel(chat, 'Schedule a message...')); run('rename', byLabel(chat, 'Rename...')); run('archive', chat.find((i) => /^Archive/.test(i.label || '')));
-    run('export', byLabel(chat, 'Export as Markdown...')); run('side', byLabel(chat, 'Side chat').submenu.find((i) => i.label === '2 hours'));
+    run('export', byLabel(byLabel(chat, 'Export').submenu, 'Export as Markdown...')); run('side', byLabel(chat, 'Side chat').submenu.find((i) => i.label === '2 hours')); // Export is a submenu since Dec 20, 2026
     await hub.handlers['settings-menu'](); const set = lastMenu();
     run('schedules', byLabel(set, 'Schedules...')); run('unattended', byLabel(set, 'Unattended runs...')); run('reach', byLabel(set, 'Messages when you are away...'));
     run('keep-awake', set.find((i) => /^Keep this PC awake/.test(i.label || '')));

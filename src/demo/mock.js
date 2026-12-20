@@ -23,6 +23,7 @@
   Object.assign(PHONE, Object.fromEntries(['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last'].map((k) => [k, 'chat-long'])));
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
+  Object.assign(PHONE, { 'phone-select': 'chat-long', 'phone-menu-sheet': 'chat-long' }); // our own menu on the phone, several chats at once (Dec 20, 2026)
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
   // Dec 18, 2026 (command palette): the palette, its results, the shortcuts list and the phone's way in
   Object.assign(PHONE, { 'phone-pal-open': 'chat-long', 'phone-pal-results': 'chat-long', 'phone-pal-none': 'chat-long', 'phone-pal-keys': 'chat-long', 'phone-pal-run': 'chat-long' });
@@ -482,7 +483,7 @@
     else if (op.kind === 'chrome') org.chrome = op.on;
     else if (op.kind === 'read-aloud') org.readAloud = op.on;
     else if (op.kind === 'star') (org.meta[op.key] ||= {}).star = op.on;
-    else if (op.kind === 'new-folder') org.folders.push({ id: 'f' + Date.now(), name: op.name || 'New folder', order: op.key ? [op.key] : [] });
+    else if (op.kind === 'new-folder') org.folders.push({ id: 'f' + Date.now(), name: op.name || 'New folder', order: op.key ? [op.key] : Array.isArray(op.keys) ? op.keys.slice() : [] });
     else if (op.kind === 'place') { org.pinOrder = org.pinOrder.filter((k) => k !== op.key); for (const f of org.folders) f.order = f.order.filter((k) => k !== op.key); org.listOrder = op.order.slice(); }
     else if (op.kind === 'sort') { if (op.mode === 'recent') delete org.listOrder; }
     else if (op.kind === 'move') {
@@ -553,6 +554,7 @@
     return 'sent';
   }
   window.multi = {
+    onSelectMode: on('select-mode'), // several chats at once (Dec 20, 2026)
     onAccounts: on('accounts'), onSessions: on('sessions'), onView: on('view'), onAppend: on('append'), onPrepend: on('prepend'),
     onLive: on('live'), onPrefs: on('chat-prefs'), onAsk: on('ask'), onSelect: on('select'), onCollapsed: on('collapsed'),
     onCommands: on('commands'), onUsageDone: on('usage-done'), onOrg: on('org'), onQueue: on('queue'), onAgentLive: on('agent-live'),
@@ -701,17 +703,17 @@
       { name: 'notes', path: '/home/demo/code/notes', repo: null },
     ] };
     const chatItems = (key) => [
-      { id: '0', label: 'Open' },
-      { id: '1', label: 'Side chat', sub: [{ id: 'side.30', label: '30 minutes' }, { id: 'side.120', label: '2 hours' }, { id: 'side.1440', label: '1 day' }, { id: 'side.10080', label: '1 week' }] },
-      { id: '1f', label: 'Fork' }, // a copy in the list, carried on separately (Dec 10, 2026)
+      { id: '0', label: 'Open', icon: 'open' },
+      { id: '1', label: 'Side chat', icon: 'sidechat', sub: [{ id: 'side.30', label: '30 minutes' }, { id: 'side.120', label: '2 hours' }, { id: 'side.1440', label: '1 day' }, { id: 'side.10080', label: '1 week' }] },
+      { id: '1f', label: 'Fork', icon: 'fork' }, // a copy in the list, carried on separately (Dec 10, 2026)
       { type: 'separator' },
-      { id: '2', label: 'Pin to top' }, { id: '3', label: 'Star' }, { id: '4', label: 'Rename...' },
-      { id: '5', label: 'Move to folder', sub: [
+      { id: '2', label: 'Pin to top', icon: 'pin' }, { id: '3', label: 'Star', icon: 'star' }, { id: '4', label: 'Rename...', icon: 'edit' },
+      { id: '5', label: 'Move to folder', icon: 'folder', sub: [
         { id: '5.0', label: 'Client work', type: 'radio', checked: true }, { id: '5.1', label: 'Side projects, 2026, the long list', type: 'radio' },
         { type: 'separator' }, { id: '5.3', label: 'New folder...' }, { id: '5.4', label: 'Back to its project' }] },
-      { id: '6', label: 'Archive (only here: Claude Code keeps no archive)' }, { type: 'separator' },
-      { id: '8', label: 'Export as Markdown...' }, { id: '9', label: 'Copy chat id', copy: key }, { type: 'separator' },
-      { id: '11', label: 'Delete permanently...' },
+      { id: '6', label: 'Archive', icon: 'archive', note: 'Only in this list: Claude Code keeps no archive' }, { id: 'sel', label: 'Select', icon: 'select' }, { type: 'separator' },
+      { id: '8', label: 'Export', icon: 'export', sub: [{ id: '8.0', label: 'Export as Markdown...' }, { id: '8.1', label: 'Export as Markdown (secrets hidden)...' }] }, { id: '9', label: 'Copy chat id', icon: 'copy', copy: key }, { type: 'separator' },
+      { id: '11', label: 'Delete permanently...', icon: 'trash', danger: true },
     ];
     Object.assign(window.multi, {
       where: 'server', rttMs: 142,
@@ -720,7 +722,7 @@
       folders: async () => FOLDERS, folderCreate: async (n) => '/home/demo/code/' + n,
       folderClone: async () => { for (const l of ['Cloning into shed-planner...', 'Receiving objects: 100% (412/412), 1.2 MiB', 'Resolving deltas: 100% (198/198), done.']) { window.tmUI.folderProgress(l); await wait(300); } return '/home/demo/code/shed-planner'; },
       signinCode: () => {}, signinCancel: () => {},
-      chatMenu: (key) => { (window.__menuCalls ||= []).push(key); return window.tmUI.sheet(chatItems(key)).then((id) => { const m = /^side\.(\d+)$/.exec(String(id || '')); if (m) makeSide(key, Number(m[1])); return id; }); },
+      chatMenu: (key) => { (window.__menuCalls ||= []).push(key); return window.tmUI.sheet(chatItems(key)).then((id) => { if (id === 'sel') emit('select-mode', { key }); const m = /^side\.(\d+)$/.exec(String(id || '')); if (m) makeSide(key, Number(m[1])); return id; }); },
       folderMenu: (id) => window.tmUI.sheet([{ id: '0', label: 'Rename folder...' }, { id: '1', label: 'Move up' }, { id: '2', label: 'Move down' }, { type: 'separator' }, { id: '4', label: 'Delete folder (chats go back to their projects)' }]),
       accountMenu: () => window.tmUI.sheet([{ id: '0', label: 'claude.second.account.with.a.long.address@example-company.com', enabled: false }, { type: 'separator' }, { id: '2', label: 'Sign in...' },
         { type: 'separator' }, { id: '4', label: 'Switch accounts at 2% left', type: 'checkbox', checked: true }, { type: 'separator' }, { id: '6', label: 'Remove...' }]),
@@ -797,24 +799,92 @@
   window.multi.open = (k) => { const r = baseOpen(k); qwPush(k); const c = qw.ctx[k]; emit('context', c ? qwCtxOut(k, ...c) : qwCtxOut(k, 0)); return r; };
   const baseSend = window.multi.send;
   window.multi.send = (k, t, f) => { if (t === '/compact') { qw.sent.push([k, t]); delete qw.ctx[k]; emit('context', qwCtxOut(k, 0)); return Promise.resolve('sent'); } return baseSend(k, t, f); };
-  if (!phone) { // the desktop's settings menu is a native one: here a stand-in with the same single item
+  // ---------- our own menu (Dec 20, 2026): the desktop's menus reach the window the way the app sends them ----------
+  // (multi.onMenu, then multi.menuPick), each as the hub builds it (src/hub/index.js), with what picking an item does here.
+  // The window draws them with src/ui/menu.js, so the gallery photographs the real menu, not a stand-in.
+  if (!phone) {
+    const menuSubs = []; let menuSeq = 0; const menuActs = new Map();
+    window.multi.onMenu = (fn) => { menuSubs.push(fn); };
+    window.multi.menuPick = async (seq, id) => { const a = menuActs.get(seq); menuActs.delete(seq); (window.__menuPicks ||= []).push(id); if (a && id != null && typeof a[id] === 'function') a[id](); return true; };
+    const showMenu = (items, acts = {}) => { menuSeq += 1; menuActs.set(menuSeq, acts); for (const fn of menuSubs) fn({ seq: menuSeq, items }); return Promise.resolve(); };
+    window.__demoMenu = showMenu;
+    const sel = (d) => emit('select-mode', d);
+    const inFolder = (k) => org.folders.some((f) => f.order.includes(k));
+    window.multi.chatMenu = (key) => {
+      (window.__menuCalls ||= []).push(key);
+      const s = sessions.find((x) => x.key === key) || { engine: 'claude', title: key };
+      const pinned = org.pinOrder.includes(key); const starred = !!(s.starred || (org.meta[key] || {}).star);
+      return showMenu([
+        { id: '0', label: 'Open', icon: 'open' },
+        { id: '1', label: 'Side chat', icon: 'sidechat', sub: ['30 minutes', '2 hours', '1 day', '1 week'].map((l, i) => ({ id: '1.' + i, label: l })) },
+        { id: '2', label: 'Fork', icon: 'fork' }, { id: '3', label: 'Terminal', icon: 'terminal' },
+        { type: 'separator' },
+        { id: '5', label: pinned ? 'Unpin' : 'Pin to top', icon: 'pin' }, { id: '6', label: starred ? 'Remove star' : 'Star', icon: 'star' },
+        { id: '7', label: 'Rename...', icon: 'edit', accel: 'F2' },
+        { id: '8', label: 'Move to folder', icon: 'folder', sub: [
+          ...org.folders.map((f, i) => ({ id: '8.' + i, label: f.name, type: 'radio', checked: f.order.includes(key) })), ...(org.folders.length ? [{ type: 'separator' }] : []),
+          { id: '8.n', label: 'New folder...' }, { id: '8.b', label: 'Back to its project', ...(inFolder(key) || pinned ? {} : { enabled: false }) }] },
+        { id: '9', label: 'Archive', icon: 'archive', ...(s.engine === 'claude' ? { note: 'Only in this list: Claude Code keeps no archive' } : {}) },
+        { id: '10', label: 'Select', icon: 'select', accel: 'Ctrl+Click' },
+        { type: 'separator' },
+        { id: '12', label: 'Schedule a message...', icon: 'clock' }, { id: '13', label: 'Save as recipe...', icon: 'bookmark' }, { id: '14', label: 'Learn from this chat...', icon: 'spark' },
+        { type: 'separator' },
+        { id: '16', label: 'Export', icon: 'export', sub: [{ id: '16.0', label: 'Export as Markdown...' }, { id: '16.1', label: 'Export as Markdown (secrets hidden)...' }, { id: '16.2', label: 'Export chat bundle...' }] },
+        { id: '17', label: 'Copy chat id', icon: 'copy', copy: String(key).split(':').pop() },
+        { id: '18', label: 'Show history file', icon: 'file' }, { id: '19', label: 'Open folder it runs in', icon: 'folder' },
+        { type: 'separator' }, { id: '21', label: 'Checkpoint now', icon: 'flag' }, { id: '22', label: 'Delete checkpoints (0)...', icon: 'trash', enabled: false },
+        { type: 'separator' }, { id: '24', label: 'Delete permanently...', icon: 'trash', danger: true, accel: 'Del' },
+      ], {
+        '0': () => window.multi.open(key), '5': () => organise({ kind: 'move', key, to: pinned ? 'project' : 'pinned' }), '6': () => organise({ kind: 'star', key, on: !starred }),
+        '7': () => emit('ask', { kind: 'rename-chat', key, name: s.title }), '10': () => sel({ key }), '8.n': () => emit('ask', { kind: 'new-folder', key }),
+        '8.b': () => organise({ kind: 'move', key, to: 'project' }), ...Object.fromEntries(org.folders.map((f, i) => ['8.' + i, () => organise({ kind: 'move', key, to: f.id })])),
+        '24': () => { (window.__deleted ||= []).push(key); },
+      });
+    };
+    window.multi.chatsMenu = (keys) => {
+      const ks = (keys || []).filter((k) => sessions.some((s) => s.key === k)); if (ks.length === 1) return window.multi.chatMenu(ks[0]); if (!ks.length) return Promise.resolve();
+      const word = ks.length + ' chats'; const marks = ks.map((k) => (sessions.find((s) => s.key === k) || {}).engine || 'claude');
+      return showMenu([
+        { id: '0', label: word, head: true, marks, enabled: false },
+        { id: '1', label: 'Archive ' + word, icon: 'archive' },
+        { id: '2', label: 'Move to folder', icon: 'folder', sub: [...org.folders.map((f, i) => ({ id: '2.' + i, label: f.name })), ...(org.folders.length ? [{ type: 'separator' }] : []),
+          { id: '2.n', label: 'New folder...' }, { id: '2.b', label: 'Back to their projects', ...(ks.some((k) => inFolder(k) || org.pinOrder.includes(k)) ? {} : { enabled: false }) }] },
+        { id: '3', label: 'Pin ' + word + ' to top', icon: 'pin' },
+        { type: 'separator' }, { id: '5', label: 'Clear selection', icon: 'close', accel: 'Esc' },
+        { type: 'separator' }, { id: '7', label: 'Delete ' + word + ' permanently...', icon: 'trash', danger: true, accel: 'Del' },
+      ], { '1': () => window.multi.archiveChats(ks), '5': () => sel({ clear: true }), '7': () => window.multi.deleteChats(ks), '2.n': () => emit('ask', { kind: 'new-folder', keys: ks }),
+        ...Object.fromEntries(org.folders.map((f, i) => ['2.' + i, () => { for (const k of ks) organise({ kind: 'move', key: k, to: f.id }); }])) });
+    };
+    window.multi.deleteChats = async (keys) => { (window.__deleted ||= []).push(...keys); sessions = sessions.filter((s) => !keys.includes(s.key)); emit('sessions', sessions); sel({ clear: true }); return { deleted: keys.length, kept: 0 }; };
+    window.multi.archiveChats = async (keys) => { (window.__archived ||= []).push(...keys); emit('undo-toast', { id: 'u-many', text: `Archived ${keys.length} chats`, ms: 6000 }); return { ok: true, changed: keys.length }; };
+    window.multi.folderMenu = (id) => {
+      const i = org.folders.findIndex((f) => f.id === id);
+      return showMenu([{ id: '0', label: 'Rename folder...', icon: 'edit' }, { id: '1', label: 'Move up', icon: 'arrowUp', ...(i > 0 ? {} : { enabled: false }) },
+        { id: '2', label: 'Move down', icon: 'arrowDown', ...(i < org.folders.length - 1 ? {} : { enabled: false }) }, { type: 'separator' },
+        { id: '4', label: 'Delete folder', icon: 'trash', note: 'Its chats go back to their projects' }]);
+    };
+    window.multi.accountMenu = (id) => {
+      const a = accounts.find((x) => x.id === id) || accounts[0] || { label: 'Account' };
+      return showMenu([{ id: '0', label: a.label, head: true, enabled: false }, { type: 'separator' },
+        { id: '2', label: a.main ? 'Sign in again' : 'Sign in...', icon: 'key', ...(a.main ? { note: 'Your normal login' } : {}) }, { id: '3', label: 'Open its folder', icon: 'folder', ...(a.main ? { enabled: false } : {}) },
+        { type: 'separator' }, { id: '5', label: 'Auto-switch near a limit (set when in the account picker)', type: 'checkbox', checked: true }, { id: '6', label: 'Resets...', icon: 'refresh' },
+        { type: 'separator' }, { id: '8', label: 'Remove...', icon: 'trash', danger: true, ...(a.main ? { enabled: false } : {}) }]);
+    };
     window.multi.settingsMenu = () => {
-      qw.menus += 1; document.querySelector('.demo-menu')?.remove();
-      const b = document.querySelector('#settings-btn').getBoundingClientRect(); const m = document.createElement('div'); m.className = 'pop demo-menu'; m.setAttribute('role', 'menu');
-      m.style.cssText = `left:${Math.round(b.left)}px; top:${Math.round(b.bottom + 4)}px; width:auto; padding:5px;`;
-      // a real native menu always fits the screen: this stand-in opens upward when it would run off the bottom (Dec 19, 2026: the menu grew with schedules, messages, checkpoints and notes)
-      requestAnimationFrame(() => { const r = m.getBoundingClientRect(); if (r.bottom > innerHeight - 8) m.style.top = Math.max(8, Math.round(b.top - r.height - 4)) + 'px'; });
-      const row = document.createElement('button'); row.className = 'stashed-item'; row.setAttribute('role', 'menuitemcheckbox'); row.setAttribute('aria-checked', String(!!org.keepAwake));
-      row.append(window.iconEl('check', 14), Object.assign(document.createElement('span'), { textContent: 'Keep this PC awake while chats work' }));
-      row.style.gap = '8px'; row.onclick = () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); m.remove(); };
-      m.append(row);
-      for (const [label, kind] of [['Schedules...', 'schedules'], ['Unattended runs...', 'unattended']]) { const r2 = document.createElement('button'); r2.className = 'stashed-item'; r2.setAttribute('role', 'menuitem'); r2.textContent = label; r2.onclick = () => { m.remove(); emit('ask', { kind }); }; m.append(r2); }
-      const msgs = document.createElement('button'); msgs.className = 'stashed-item'; msgs.setAttribute('role', 'menuitem'); msgs.textContent = 'Messages when you are away...'; msgs.style.gap = '8px'; // Dec 18, 2026
-      msgs.onclick = () => { m.remove(); emit('ask', { kind: 'reach' }); };
-      m.append(msgs);
-      const cph = document.createElement('div'); cph.className = 'tm-group'; cph.textContent = 'Checkpoints'; cph.style.padding = '8px 10px 2px'; m.append(cph); // Dec 18, 2026 (checkpoints): the real menu has these as a Checkpoints submenu
-      for (const [v, label] of [['each', 'Before each message'], ['risky', 'Also before risky commands'], ['manual', 'Only when I press "Checkpoint now"'], ['off', 'Off']]) { const r3 = document.createElement('button'); r3.className = 'stashed-item'; r3.setAttribute('role', 'menuitemradio'); r3.setAttribute('aria-checked', String((window.__cp ? window.__cp.mode : 'each') === v)); r3.textContent = label; r3.onclick = () => { m.remove(); window.multi.checkpointMode(v); }; m.append(r3); }
-      document.body.append(m);
+      qw.menus += 1;
+      const modes = [['each', 'Before each message'], ['risky', 'Also before risky commands'], ['manual', 'Only when I press "Checkpoint now"'], ['off', 'Off']];
+      const cpMode = window.__cp ? window.__cp.mode : 'each';
+      return showMenu([
+        { id: '0', label: 'Keep this PC awake while chats work', type: 'checkbox', checked: !!org.keepAwake }, { type: 'separator' },
+        { id: '2', label: 'Checkpoints', icon: 'flag', sub: modes.map(([v, l], i) => ({ id: '2.' + i, label: l, type: 'radio', checked: cpMode === v })) },
+        { id: '3', label: 'Schedules...', icon: 'clock' }, { id: '4', label: 'Unattended runs...', icon: 'shield' }, { id: '5', label: 'Messages when you are away...', icon: 'bell' },
+        { type: 'separator' }, { id: '7', label: 'Notes...', icon: 'note' }, { id: '8', label: 'Recipes...', icon: 'bookmark' }, { id: '9', label: 'Import chat bundle...', icon: 'import' },
+      ], {
+        '0': () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); },
+        ...Object.fromEntries(modes.map(([v], i) => ['2.' + i, () => window.multi.checkpointMode(v)])),
+        '3': () => emit('ask', { kind: 'schedules' }), '4': () => emit('ask', { kind: 'unattended' }), '5': () => emit('ask', { kind: 'reach' }),
+        '7': () => emit('ask', { kind: 'notes' }), '8': () => emit('ask', { kind: 'recipes' }), '9': () => emit('ask', { kind: 'import-bundle' }),
+      });
     };
   }
 
@@ -1793,7 +1863,7 @@
         const r = $('#ctx-compact').getBoundingClientRect(); if (r.width < 44 || r.height < 22) w.push('Compact is small: ' + r.width + 'x' + r.height); const c = $('#ctx').getBoundingClientRect(); if (c.right > innerWidth + 0.5) w.push('the chip leaves the screen'); bad('PHONE-CONTEXT', w); },
       // ---- settings (desktop) ----
       settings: async () => { const w = []; if (!shown('#settings-btn')) w.push('no settings button'); $('#settings-btn').click(); await wait(150);
-        const row = document.querySelector('.demo-menu [role="menuitemcheckbox"]'); if (!row || !/Keep this PC awake while chats work/.test(row.textContent) || row.getAttribute('aria-checked') !== 'true') w.push('the switch is missing or not on by default'); bad('SETTINGS', w); },
+        const row = document.querySelector('.cm [role="menuitemcheckbox"]'); if (!row || !/Keep this PC awake while chats work/.test(row.textContent) || row.getAttribute('aria-checked') !== 'true') w.push('the switch is missing or not on by default'); bad('SETTINGS', w); },
     });
   }
   // ---------- the review loop (Dec 18, 2026): the Changes panel, review comments, commit / push / PR, Watch this PR ----------
@@ -1951,6 +2021,120 @@
       'phone-chg-empty': async () => { await setup('empty'); $('#changes-btn').click(); await wait(500); const w = []; if (!/No changes/.test($('#ch-body').textContent)) w.push('no "No changes"'); bad('PHONE-CHG', w); },
     });
   }
+  // ---------- our own menu and several chats at once (Dec 20, 2026): the states ----------
+  // Each one does what a person would (a right-click, a key, a Ctrl+click) and checks itself: CM-...-CHECK FAILED lines fail
+  // the gallery. Every menu must stay 8 px inside the window.
+  if (!phone) {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const shownEl = (s) => { const n = $(s); return !!(n && n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden'); };
+    const rows = () => [...document.querySelectorAll('#chats .chat')];
+    const ctx = (n, dx = 60, dy = 16) => { const r = n.getBoundingClientRect(); n.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + dx, clientY: r.top + dy, button: 2 })); };
+    const press = (k) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+    const tap = (n, o = {}) => { const r = n.getBoundingClientRect(); n.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: r.left + 40, clientY: r.top + 12, ...o })); };
+    const hover = (n) => { const r = n.getBoundingClientRect(); n.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r.left + 30, clientY: r.top + r.height / 2 })); };
+    const panels = () => [...document.querySelectorAll('.cm')];
+    const labelsOf = (p) => [...p.querySelectorAll('.cm-it .cm-lb')].map((x) => x.textContent);
+    const itemNamed = (p, label) => [...p.querySelectorAll('.cm-it')].find((x) => x.querySelector('.cm-lb') && x.querySelector('.cm-lb').textContent === label);
+    const inside = (w) => { for (const p of panels()) { const r = p.getBoundingClientRect(); if (r.left < 7.5 || r.top < 7.5 || r.right > innerWidth - 7.5 || r.bottom > innerHeight - 7.5) w.push('a menu runs off the window: ' + [r.left, r.top, r.right, r.bottom].map(Math.round).join(',')); } };
+    const settle = () => wait(340); // the 160 ms grow-in, and the highlight's glide, finished
+    Object.assign(STEPS, {
+      'cm-chat': async () => { // right-click a chat: our menu at the pointer, its row marked, the highlight on the second item
+        await wait(150); const w = []; const r = rows()[2]; if (!r) { bad('CM', ['no rows']); return; }
+        ctx(r); await wait(60); press('ArrowDown'); press('ArrowDown'); await settle();
+        const p = panels(); if (p.length !== 1) w.push('menus open: ' + p.length);
+        else {
+          const ls = labelsOf(p[0]); for (const l of ['Open', 'Side chat', 'Rename...', 'Move to folder', 'Archive', 'Select', 'Export', 'Copy chat id', 'Delete permanently...']) if (!ls.includes(l)) w.push('no ' + l);
+          if (!r.classList.contains('menu-for')) w.push('the row is not marked');
+          const on = p[0].querySelector('.cm-it.on .cm-lb'); if (!on || on.textContent !== 'Side chat') w.push('the highlight is on ' + (on ? on.textContent : 'nothing'));
+          const d = itemNamed(p[0], 'Delete permanently...'); if (!d || !d.classList.contains('danger')) w.push('Delete is not the red one');
+          if (Math.abs(p[0].getBoundingClientRect().left - (r.getBoundingClientRect().left + 60)) > 1.5) w.push('not at the pointer');
+        }
+        inside(w); bad('CM', w);
+      },
+      'cm-sub': async () => { // Move to folder: its submenu beside it, the folder the chat is in ticked
+        await wait(150); const w = []; ctx(rows()[1]); await wait(60);
+        const p = panels()[0]; const mv = p && itemNamed(p, 'Move to folder'); if (!mv) { bad('CM-SUB', ['no Move to folder']); return; }
+        hover(mv); await wait(420);
+        const ps = panels(); if (ps.length !== 2) w.push('submenus open: ' + (ps.length - 1));
+        else { const pr = p.getBoundingClientRect(); const sr = ps[1].getBoundingClientRect(); if (sr.left < pr.right - 6) w.push('the submenu is not beside its menu'); if (!ps[1].querySelector('[role="menuitemradio"]')) w.push('no folders in it'); }
+        inside(w); bad('CM-SUB', w);
+      },
+      'cm-filter': async () => { // typing in an open menu: "markd" finds the two Markdown exports inside Export
+        await wait(150); const w = []; ctx(rows()[1]); await wait(60); press('m');
+        const inp = $('.cm-input'); if (!inp) { bad('CM-FILTER', ['typing did not start a filter']); return; }
+        inp.value = 'markd'; inp.dispatchEvent(new Event('input', { bubbles: true })); await settle();
+        const p = panels()[0]; const ls = labelsOf(p); if (ls.join('|') !== 'Export as Markdown...|Export as Markdown (secrets hidden)...') w.push('found: ' + ls.join('|'));
+        const path = p.querySelector('.cm-path'); if (!path || path.textContent !== 'Export') w.push('no path "Export"');
+        inside(w); bad('CM-FILTER', w);
+      },
+      'cm-danger': async () => { // End: the highlight on the one red item, and red itself
+        await wait(150); const w = []; ctx(rows()[1]); await wait(60); press('End'); await settle();
+        const p = panels()[0]; const on = p && p.querySelector('.cm-it.on'); if (!on || !on.classList.contains('danger')) w.push('the highlight is not on Delete');
+        if (!p || !p.querySelector('.cm-hl.danger')) w.push('the highlight did not turn red'); inside(w); bad('CM-DANGER', w);
+      },
+      'cm-select': async () => { // Ctrl+click three chats: every row shows its box, the bar says 3
+        await wait(150); const w = []; const rs = rows(); tap(rs[0], { ctrlKey: true }); tap(rs[2], { ctrlKey: true }); tap(rs[3], { ctrlKey: true }); await settle();
+        if (!$('#chats.selecting')) w.push('not picking'); const n = document.querySelectorAll('#chats .chat.picked').length; if (n !== 3) w.push('picked: ' + n);
+        if (!shownEl('#selbar') || $('#sb-n').textContent !== '3') w.push('the bar does not say 3');
+        bad('CM-SELECT', w);
+      },
+      'cm-many': async () => { // right-click a picked chat: one menu for all three, their marks fanned at the top
+        await STEPS['cm-select'](); const w = []; ctx(rows()[2]); await settle();
+        const p = panels()[0]; if (!p) { bad('CM-MANY', ['no menu']); return; }
+        const h = p.querySelector('.cm-head'); if (!h || h.textContent !== '3 chats') w.push('heading: ' + (h ? h.textContent : 'none'));
+        if (p.querySelectorAll('.cm-fan .emark').length !== 3) w.push('marks: ' + p.querySelectorAll('.cm-fan .emark').length);
+        const last = [...p.querySelectorAll('.cm-it')].pop(); if (!last || !/Delete 3 chats permanently/.test(last.textContent) || !last.classList.contains('danger')) w.push('the last item is not Delete 3 chats');
+        inside(w); bad('CM-MANY', w);
+      },
+      'cm-edge': async () => { // a chat near the bottom of the window: the menu opens upward and stays inside
+        await wait(150); const w = []; const rs = rows().filter((x) => { const b = x.getBoundingClientRect(); return b.height && b.bottom < innerHeight - 10; });
+        const r = rs[rs.length - 1]; if (!r) { bad('CM-EDGE', ['no row']); return; } ctx(r); await settle();
+        const p = panels()[0]; if (!p) { bad('CM-EDGE', ['no menu']); return; } if (!p.classList.contains('from-below')) w.push('it did not open upward'); inside(w); bad('CM-EDGE', w);
+      },
+      'cm-more': async () => { // the ... button in a chat's header: the same menu, under the button, its right edge lined up
+        open('claude:long'); await wait(450); const w = []; const b = $('#chat-more'); if (!b || !shownEl('#chat-more')) { bad('CM-MORE', ['no ... button']); return; }
+        tap(b); await settle(); const p = panels()[0]; if (!p) { bad('CM-MORE', ['no menu']); return; }
+        const br = b.getBoundingClientRect(); const pr = p.getBoundingClientRect(); if (pr.top < br.bottom - 1) w.push('not under the button'); inside(w); bad('CM-MORE', w);
+      },
+      'cm-text': async () => { // right-click in the message box: the spelling, cut, copy and paste menu, the same menu
+        const box = $('#input'); box.focus(); box.value = 'Plese check the garden shed plans before Friday'; box.dispatchEvent(new Event('input', { bubbles: true })); box.setSelectionRange(0, 5);
+        const r = box.getBoundingClientRect(); box.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 36, clientY: r.top + 20, button: 2 }));
+        await window.__demoMenu([{ id: '0', label: 'Please' }, { id: '1', label: 'Pleas' }, { type: 'separator' },
+          { id: '3', label: 'Cut', icon: 'cut', accel: 'Ctrl+X' }, { id: '4', label: 'Copy', icon: 'copy', accel: 'Ctrl+C' }, { id: '5', label: 'Paste', icon: 'paste', accel: 'Ctrl+V' },
+          { type: 'separator' }, { id: '7', label: 'Select all', accel: 'Ctrl+A' }]);
+        await settle(); const w = []; if (!panels().length) w.push('no menu'); inside(w); bad('CM-TEXT', w);
+      },
+      'cm-long': async () => { // hard content: a folder name that runs on, in Move to folder; no menu wider than 360 px
+        await wait(150); const w = []; org.folders.push({ id: 'flong', name: 'Client work for the regional planning office, phases two and three of 2026', order: [] }); emit('org', JSON.parse(JSON.stringify(org)));
+        await wait(120); ctx(rows()[1]); await wait(60); const p = panels()[0]; const mv = p && itemNamed(p, 'Move to folder'); if (mv) { hover(mv); await wait(420); } else w.push('no Move to folder');
+        for (const q of panels()) { const r = q.getBoundingClientRect(); if (r.width > 361) w.push('a menu wider than 360 px: ' + Math.round(r.width)); }
+        if (panels().length !== 2) w.push('the submenu did not open'); inside(w); bad('CM-LONG', w);
+      },
+      'cm-settings': async () => { // the settings menu: under its button, Checkpoints as a submenu
+        await wait(150); const w = []; $('#settings-btn').click(); await wait(60); const p = panels()[0]; if (!p) { bad('CM-SETTINGS', ['no menu']); return; }
+        const cpi = itemNamed(p, 'Checkpoints'); if (cpi) { hover(cpi); await wait(420); } else w.push('no Checkpoints');
+        if (panels().length !== 2) w.push('the Checkpoints submenu did not open'); inside(w); bad('CM-SETTINGS', w);
+      },
+    });
+  }
+
+  if (phone) { // the phone: the same menu as a sheet, and picking chats by Select, then taps
+    const sheetItem = (re) => [...document.querySelectorAll('.tm-layer:not(.leaving) .tm-item')].find((b) => re.test(b.textContent.trim()));
+    Object.assign(STEPS, {
+      'phone-menu-sheet': async () => { window.multi.chatMenu('claude:long'); await wait(450); const w = [];
+        const del = sheetItem(/^Delete permanently/); if (!del || !del.classList.contains('danger')) w.push('Delete is not red');
+        if (!document.querySelector('.tm-layer:not(.leaving) .tm-item .tm-ic svg')) w.push('no icons'); if (!document.querySelector('.tm-layer:not(.leaving) .tm-note')) w.push('no help line under Archive');
+        if (w.length) console.error('PHONE-MENU-SHEET-CHECK FAILED: ' + w.join('; ')); },
+      'phone-select': async () => { window.multi.chatMenu('claude:long'); await wait(450); const w = [];
+        const it = sheetItem(/^Select/); if (!it) { console.error('PHONE-SELECT-CHECK FAILED: no Select in the menu'); return; }
+        it.click(); await wait(450);
+        const rs = [...document.querySelectorAll('#chats .chat')].filter((r) => r.dataset.key !== 'claude:long'); if (rs[0]) rs[0].click(); if (rs[1]) rs[1].click(); await wait(350);
+        const n = document.querySelectorAll('#chats .chat.picked').length; if (n !== 3) w.push('picked: ' + n);
+        const bar = document.querySelector('#selbar'); if (!bar || bar.hidden) w.push('no bar'); else if (document.querySelector('#sb-n').textContent !== '3') w.push('the bar does not say 3');
+        if (w.length) console.error('PHONE-SELECT-CHECK FAILED: ' + w.join('; ')); },
+    });
+  }
+
   // ---------- the terminal (Dec 19, 2026): stand-ins for the hub's calls, and the states ----------
   // Made-up shells in this page only: no process starts. Commands the demo knows: npm test, npm run build (fails), npm run dev (keeps running),
   // download (a \r progress line), many (6,000 lines), long (one line with no spaces), colors, anything else is "not found". Every state checks
@@ -2244,7 +2428,7 @@
       'reach-linked': base('REACH', S.linked, E.linked),
       'reach-blocked': async () => { await base('REACH', S.blocked, E.linked)(); const w = []; if (!/cannot message you/.test(word('#reachdlg .rc-err'))) w.push('the blocked-bot line is missing'); bad('REACH', w); },
       'reach-long': base('REACH', S.long, /^Linked to Tasmeer Jamali-Khan/),
-      'reach-menu': async () => { const w = []; if (!shown('#settings-btn')) w.push('no settings button'); q('#settings-btn').click(); await wait(200); const rows = [...document.querySelectorAll('.demo-menu [role^="menuitem"]')].map((x) => x.textContent); if (!rows.includes('Messages when you are away...')) w.push('the menu has: ' + rows.join(' | ')); bad('REACH', w); },
+      'reach-menu': async () => { const w = []; if (!shown('#settings-btn')) w.push('no settings button'); q('#settings-btn').click(); await wait(200); const rows = [...document.querySelectorAll('.cm [role^="menuitem"] .cm-lb')].map((x) => x.textContent); if (!rows.includes('Messages when you are away...')) w.push('the menu has: ' + rows.join(' | ')); bad('REACH', w); },
       'reach-test': async () => { // the whole way on the desktop: paste a token, link by /start, test, unlink, remove
         const w = []; await open(S.off);
         const input = q('#rc-token'); if (!input || input.type !== 'password') w.push('the token box is not a password field');
@@ -2387,7 +2571,8 @@
       },
       'cp-settings': async () => {
         reset(); await open(); q('#settings-btn').click(); await wait(200); const w = [];
-        const rows = [...document.querySelectorAll('.demo-menu [role="menuitemradio"]')]; if (rows.map((r) => r.textContent).join('|') !== 'Before each message|Also before risky commands|Only when I press "Checkpoint now"|Off') w.push('the menu has: ' + rows.map((r) => r.textContent).join('|'));
+        const cpItem = [...document.querySelectorAll('.cm .cm-it')].find((x) => x.textContent === 'Checkpoints'); if (cpItem) { cpItem.click(); await wait(250); } // a submenu in our own menu (Dec 20, 2026)
+        const rows = [...document.querySelectorAll('.cm.sub [role="menuitemradio"]')]; if (rows.map((r) => r.textContent).join('|') !== 'Before each message|Also before risky commands|Only when I press "Checkpoint now"|Off') w.push('the menu has: ' + rows.map((r) => r.textContent).join('|'));
         if (rows[0] && rows[0].getAttribute('aria-checked') !== 'true') w.push('the default is not "Before each message"'); if (rows[3]) { rows[3].click(); await wait(200); if (cp.mode !== 'off') w.push('Off was not set'); } bad('CP', w);
       },
       'phone-cp-btn': async () => { await STEPS['cp-btn'](); },

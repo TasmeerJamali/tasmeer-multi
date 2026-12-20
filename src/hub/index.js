@@ -837,6 +837,7 @@ function organiseNow(op) {
   } else if (op.kind === 'new-folder') {
     const f = { id: newId(), name: String(op.name || 'New folder').trim().slice(0, 60) || 'New folder', order: [] };
     prefs.folders.push(f); if (key) setFolder(key, f.id);
+    if (Array.isArray(op.keys)) for (const k of op.keys.map(String)) if (sessions.some((x) => x.key === k)) setFolder(k, f.id); // several chats (Dec 20, 2026)
   } else if (op.kind === 'rename-folder') { const f = prefs.folders.find((x) => x.id === op.id); if (f && String(op.name).trim()) f.name = String(op.name).trim().slice(0, 60); }
   else if (op.kind === 'delete-folder') {
     const f = prefs.folders.find((x) => x.id === op.id);
@@ -889,6 +890,14 @@ async function organise(op) {
 async function doUndo(id) {
   const rec = undoSlot.take(id); if (!rec) return false;
   if (rec.op === 'mark-all-read') { prefs.unread = { ...(rec.unread || {}) }; savePrefs(); lastPushed = ''; pushSessions(); return true; }
+  if (rec.op === 'many') { // several chats at once (Dec 20, 2026): each one back, the last change first
+    let ok = true;
+    for (const one of [...(rec.items || [])].reverse()) ok = (await undoOne(one)) && ok;
+    return ok;
+  }
+  return undoOne(rec);
+}
+async function undoOne(rec) {
   const s = sessions.find((x) => x.key === rec.key); if (!s) return false; // the chat is gone (deleted since)
   const b = rec.before; const key = rec.key; let ok = true;
   if (rec.op === 'archive') ok = (await changeChat({ kind: 'archive', key, on: b.archived })) !== false;
@@ -950,52 +959,141 @@ handle('settings-menu', () => {
   host.menu([
     ...(canKeepAwake() ? [{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => act['keep-awake']() }, { type: 'separator' }] : []),
     ...(cph ? cph.settingsItems() : []), // how often a copy of the folder is saved (Dec 18, 2026)
-    { label: 'Schedules...', click: () => act.schedules() }, // Dec 18, 2026
-    { label: 'Unattended runs...', click: () => act.unattended() },
-    { label: 'Messages when you are away...', click: () => act.reach() }, // Telegram, and on a server the phone's push (Dec 18, 2026)
+    { label: 'Schedules...', icon: 'clock', click: () => act.schedules() }, // Dec 18, 2026
+    { label: 'Unattended runs...', icon: 'shield', click: () => act.unattended() },
+    { label: 'Messages when you are away...', icon: 'bell', click: () => act.reach() }, // Telegram, and on a server the phone's push (Dec 18, 2026)
     { type: 'separator' },
-    { label: 'Notes...', click: () => send('ask', { kind: 'notes' }) }, // package I, Dec 18, 2026
-    { label: 'Recipes...', click: () => send('ask', { kind: 'recipes' }) },
-    { label: 'Import chat bundle...', click: () => send('ask', { kind: 'import-bundle' }) },
+    { label: 'Notes...', icon: 'note', click: () => send('ask', { kind: 'notes' }) }, // package I, Dec 18, 2026
+    { label: 'Recipes...', icon: 'bookmark', click: () => send('ask', { kind: 'recipes' }) },
+    { label: 'Import chat bundle...', icon: 'import', click: () => send('ask', { kind: 'import-bundle' }) },
   ]);
 });
-handle('chat-menu', (_e, key) => {
+// A chat's menu. Since Dec 20, 2026 the desktop draws it itself (src/ui/menu.js): each item has an icon, Rename shows its
+// key, Archive says when it is only this list's, Select starts picking several chats, the three exports are one submenu,
+// and the one item that destroys the chat is red (danger) and last.
+handle('chat-menu', (_e, key) => chatMenu(key));
+function chatMenu(key) {
   const s = sessions.find((x) => x.key === key); if (!s) return;
   const mt = prefs.meta[key] || {};
   const archived = !!(s.archived || mt.archived); const starred = !!(s.starred || mt.star); // the chat's own app says, or this list
   const folderItems = prefs.folders.map((f) => ({ label: f.name, type: 'radio', checked: mt.folder === f.id, click: () => organise({ kind: 'move', key, to: f.id }) }));
+  const exportErr = (r) => { if (r && r.error) host.message({ type: 'error', message: 'Could not export it.', detail: r.error }); };
   host.menu([
-    { label: 'Open', click: () => act.open(key) },
-    ...(canSide(s) ? [{ label: 'Side chat', submenu: keepItems((min) => act.side(key, min)) }] : []), // how long to keep it
-    ...(canSide(s) ? [{ label: 'Fork', click: () => act.fork(key) }] : []), // a copy in the list, carried on separately (Dec 10, 2026)
-    ...(s.cwd && termHub && termHub.available() ? [{ label: 'Terminal', click: () => act.terminal(key) }] : []), // opens the panel; the phone has no header room for a button (Dec 19, 2026)
+    { label: 'Open', icon: 'open', click: () => act.open(key) },
+    ...(canSide(s) ? [{ label: 'Side chat', icon: 'sidechat', submenu: keepItems((min) => act.side(key, min)) }] : []), // how long to keep it
+    ...(canSide(s) ? [{ label: 'Fork', icon: 'fork', click: () => act.fork(key) }] : []), // a copy in the list, carried on separately (Dec 10, 2026)
+    ...(s.cwd && termHub && termHub.available() ? [{ label: 'Terminal', icon: 'terminal', click: () => act.terminal(key) }] : []), // opens the panel; the phone has no header room for a button (Dec 19, 2026)
     { type: 'separator' },
-    { label: mt.pin ? 'Unpin' : 'Pin to top', click: () => act.pin(key) },
-    { label: starred ? 'Remove star' : 'Star', click: () => act.star(key) },
-    { label: 'Schedule a message...', click: () => act.schedule(key) }, // Dec 18, 2026
-    { label: 'Save as recipe...', click: () => send('ask', { kind: 'recipe-chat', key }) }, // package I, Dec 18, 2026
-    ...(s.engine === 'dot' ? [] : [{ label: 'Learn from this chat...', click: () => send('ask', { kind: 'learn', key }) }]),
-    { label: 'Rename...', click: () => act.rename(key) },
-    { label: 'Move to folder', submenu: [
+    { label: mt.pin ? 'Unpin' : 'Pin to top', icon: 'pin', click: () => act.pin(key) },
+    { label: starred ? 'Remove star' : 'Star', icon: 'star', click: () => act.star(key) },
+    { label: 'Rename...', icon: 'edit', accel: 'F2', click: () => act.rename(key) },
+    { label: 'Move to folder', icon: 'folder', submenu: [
       ...folderItems, ...(folderItems.length ? [{ type: 'separator' }] : []),
       { label: 'New folder...', click: () => send('ask', { kind: 'new-folder', key }) },
       { label: 'Back to its project', enabled: !!(mt.folder || mt.pin), click: () => organise({ kind: 'move', key, to: 'project' }) },
     ] },
-    { label: archived ? 'Unarchive' : s.engine === 'claude' && !s.record ? 'Archive (only here: Claude Code keeps no archive)' : 'Archive', click: () => act.archive(key) },
+    { label: archived ? 'Unarchive' : 'Archive', icon: 'archive', ...(!archived && s.engine === 'claude' && !s.record ? { note: 'Only in this list: Claude Code keeps no archive' } : {}), click: () => act.archive(key) },
+    { label: 'Select', icon: 'select', accel: 'Ctrl+Click', click: () => send('select-mode', { key }) }, // several chats at once (Dec 20, 2026)
     { type: 'separator' },
-    { label: 'Export as Markdown...', click: () => act.export(key) },
-    { label: 'Export as Markdown (secrets hidden)...', click: () => mem.exportSafeMarkdown(key).then((r) => { if (r && r.error) host.message({ type: 'error', message: 'Could not export it.', detail: r.error }); }) }, // package I, Dec 18, 2026
-    ...(s.engine === 'claude' || s.engine === 'codex' ? [{ label: 'Export chat bundle...', click: () => mem.exportBundle(key).then((r) => { if (r && r.error) host.message({ type: 'error', message: 'Could not export it.', detail: r.error }); }) }] : []),
-    { label: 'Copy chat id', copy: s.id },
+    { label: 'Schedule a message...', icon: 'clock', click: () => act.schedule(key) }, // Dec 18, 2026
+    { label: 'Save as recipe...', icon: 'bookmark', click: () => send('ask', { kind: 'recipe-chat', key }) }, // package I, Dec 18, 2026
+    ...(s.engine === 'dot' ? [] : [{ label: 'Learn from this chat...', icon: 'spark', click: () => send('ask', { kind: 'learn', key }) }]),
+    { type: 'separator' },
+    { label: 'Export', icon: 'export', submenu: [
+      { label: 'Export as Markdown...', click: () => act.export(key) },
+      { label: 'Export as Markdown (secrets hidden)...', click: () => mem.exportSafeMarkdown(key).then(exportErr) }, // package I, Dec 18, 2026
+      ...(s.engine === 'claude' || s.engine === 'codex' ? [{ label: 'Export chat bundle...', click: () => mem.exportBundle(key).then(exportErr) }] : []),
+    ] },
+    { label: 'Copy chat id', icon: 'copy', copy: s.id },
     ...(s.engine === 'dot' ? [] : host.caps.files ? [ // Explorer actions: only where the files are on the screen's own machine
-      { label: 'Show history file', click: () => host.reveal(s.file) },
-      { label: 'Open folder it runs in', enabled: !!s.cwd && fs.existsSync(s.cwd), click: () => host.openPath(s.cwd) },
+      { label: 'Show history file', icon: 'file', click: () => host.reveal(s.file) },
+      { label: 'Open folder it runs in', icon: 'folder', enabled: !!s.cwd && fs.existsSync(s.cwd), click: () => host.openPath(s.cwd) },
     ] : []),
     ...wt.menuItems(s, { files: !!host.caps.files, onShow: () => host.openPath(s.cwd), onRemove: () => removeWorktree(key) }), // a chat in its own worktree (Dec 18, 2026)
     ...(cph && s.cwd && !['dot', 'antigravity'].includes(s.engine) ? cph.menuItems(key) : []), // Checkpoint now, Delete checkpoints (N) (Dec 18, 2026)
-    ...(s.engine === 'dot' ? [] : [{ type: 'separator' }, { label: 'Delete permanently...', click: () => deleteChat(key) }]), // a Dot's messages live in ChatGPT
+    ...(s.engine === 'dot' ? [] : [{ type: 'separator' }, { label: 'Delete permanently...', icon: 'trash', danger: true, accel: 'Del', click: () => deleteChat(key) }]), // a Dot's messages live in ChatGPT
+  ]);
+}
+
+// ---------- several chats at once (Dec 20, 2026) ----------
+// The window picks chats (Ctrl+click, Shift+click, Select) and asks for their menu, or archives or deletes them from the
+// bar under the list. Each acts on the chats still listed, in one go: one question before deleting, one Undo toast after
+// archiving, pinning or moving. A chat that is working right now is never deleted; a Dot has nothing on this PC to delete.
+const listedOf = (keys) => [...new Set((Array.isArray(keys) ? keys : []).map(String))].map((k) => sessions.find((x) => x.key === k)).filter(Boolean);
+const isArchivedChat = (s) => !!(s.archived || (prefs.meta[s.key] || {}).archived);
+handle('chats-menu', (_e, keys) => {
+  const list = listedOf(keys);
+  if (list.length === 1) return chatMenu(list[0].key);
+  if (!list.length) return;
+  const ks = list.map((s) => s.key); const word = `${list.length} chats`;
+  const allPinned = list.every((s) => (prefs.meta[s.key] || {}).pin); const allArchived = list.every(isArchivedChat);
+  host.menu([
+    { label: word, head: true, marks: list.map((s) => s.engine), enabled: false },
+    { label: `${allArchived ? 'Unarchive' : 'Archive'} ${word}`, icon: 'archive', click: () => archiveMany(ks, !allArchived) },
+    { label: 'Move to folder', icon: 'folder', submenu: [
+      ...prefs.folders.map((f) => ({ label: f.name, click: () => moveMany(ks, f.id) })), ...(prefs.folders.length ? [{ type: 'separator' }] : []),
+      { label: 'New folder...', click: () => send('ask', { kind: 'new-folder', keys: ks }) },
+      { label: 'Back to their projects', enabled: list.some((s) => { const mt = prefs.meta[s.key] || {}; return !!(mt.folder || mt.pin); }), click: () => moveMany(ks, 'project') },
+    ] },
+    { label: allPinned ? `Unpin ${word}` : `Pin ${word} to top`, icon: 'pin', click: () => pinMany(ks, !allPinned) },
+    { type: 'separator' },
+    { label: 'Clear selection', icon: 'close', accel: 'Esc', click: () => send('select-mode', { clear: true }) },
+    { type: 'separator' },
+    { label: `Delete ${word} permanently...`, icon: 'trash', danger: true, accel: 'Del', click: () => deleteMany(ks) },
   ]);
 });
+handle('delete-chats', (_e, keys) => deleteMany(keys));
+handle('archive-chats', async (_e, keys) => { const list = listedOf(keys); if (!list.length) return { ok: false, changed: 0 }; const changed = await archiveMany(list.map((s) => s.key), !list.every(isArchivedChat)); return { ok: true, changed }; });
+// one organise step per chat, then one Undo toast for all of them
+async function manyAtOnce(keys, opFor, textFor) {
+  const items = [];
+  for (const s of listedOf(keys)) {
+    const op = opFor(s.key); const before = undo.snapshot(prefs, s, s.key);
+    const r = await organiseNow(op);
+    if (r !== false && didChange(op, before)) items.push({ op: op.kind, key: s.key, before });
+  }
+  if (items.length) { const id = undoSlot.set({ op: 'many', items }); send('undo-toast', { id, text: textFor(items.length), ms: UNDO_MS }); }
+  return items.length;
+}
+const chatsWord = (n) => `${n} chat${n === 1 ? '' : 's'}`;
+const archiveMany = (keys, on) => manyAtOnce(keys, (key) => ({ kind: 'archive', key, on }), (n) => `${on ? 'Archived' : 'Unarchived'} ${chatsWord(n)}`);
+const pinMany = (keys, on) => manyAtOnce(keys, (key) => ({ kind: 'pin', key, on }), (n) => `${on ? 'Pinned' : 'Unpinned'} ${chatsWord(n)}`);
+const moveMany = (keys, to) => manyAtOnce(keys, (key) => ({ kind: 'move', key, to }), (n) => (to === 'project' ? `Moved ${chatsWord(n)} back to their projects` : `Moved ${chatsWord(n)} to "${(prefs.folders.find((f) => f.id === to) || {}).name || 'a folder'}"`));
+async function deleteMany(keys) {
+  const list = listedOf(keys);
+  const dots = list.filter((s) => s.engine === 'dot'); // nothing of a Dot is on this PC: its messages live in ChatGPT
+  const busy = list.filter((s) => s.engine !== 'dot' && runs.has(s.key));
+  const go = list.filter((s) => s.engine !== 'dot' && !runs.has(s.key));
+  if (!go.length) {
+    if (list.length) host.message({ type: 'info', message: busy.length ? 'These chats are working right now.' : 'Nothing here can be deleted.', detail: busy.length ? 'Stop them first, then delete them.' : "A Dot's messages live in ChatGPT, not on this PC." });
+    return { deleted: 0, kept: list.length };
+  }
+  const word = chatsWord(go.length);
+  const names = go.slice(0, 8).map((s) => '- ' + (prefs.meta[s.key]?.title || s.title)).join('\n') + (go.length > 8 ? `\n...and ${go.length - 8} more` : '');
+  const recent = go.filter((s) => Date.now() - (s.mtime || s.updated) < 2 * 60 * 1000).length;
+  const notes = [
+    busy.length ? `${busy.length} ${busy.length === 1 ? 'is' : 'are'} working right now and will be kept.` : '',
+    dots.length ? `${dots.length === 1 ? '1 is a Dot' : dots.length + ' are Dots'}: their messages live in ChatGPT, so nothing of ${dots.length === 1 ? 'it' : 'them'} is deleted.` : '',
+    recent ? `Careful: ${recent === 1 ? '1 was' : recent + ' were'} written to in the last 2 minutes, so ${recent === 1 ? 'it' : 'they'} may be open in another window (Orca, a terminal, the Claude app).` : '',
+  ].filter(Boolean);
+  const r = process.env.CLAUDE_MULTI_TEST_CONFIRM ? { response: 1 } : await host.message({ // test runs only
+    type: 'warning', buttons: ['Cancel', `Delete ${word}`], defaultId: 0, cancelId: 0, noLink: true,
+    message: `Delete ${word} permanently?`,
+    detail: names + '\n\n' + (notes.length ? notes.join('\n') + '\n\n' : '') + 'This erases their history from your PC. It cannot be undone, and they disappear from the apps they came from too.',
+  });
+  if (r.response !== 1) return { deleted: 0, kept: list.length };
+  const gone = new Set(); const failed = [];
+  for (const s of go) {
+    const err = await eraseChat(s);
+    if (err) failed.push(`${prefs.meta[s.key]?.title || s.title}: ${err}`); else { forgetChat(s.key); gone.add(s.key); }
+  }
+  const deleted = gone.size;
+  savePrefs(); pushOrg(); refreshSessions();
+  if (view && gone.has(view.key)) { openChat('new'); send('select', 'new'); }
+  if (deleted) send('select-mode', { clear: true });
+  if (failed.length) host.message({ type: 'error', message: `Could not delete ${chatsWord(failed.length)}.`, detail: failed.join('\n') });
+  return { deleted, kept: list.length - deleted };
+}
 // "Remove worktree..." (Dec 18, 2026): asks once, saves the changes to a hidden ref, unlinks the links inside, removes the folder.
 // The branch stays and so does the chat; it says its folder is gone and how to bring it back.
 async function removeWorktree(key) {
@@ -1025,7 +1123,6 @@ async function deleteChat(key) {
   const name = prefs.meta[key]?.title || s.title;
   if (runs.has(key)) { host.message({ type: 'info', message: 'This chat is running right now.', detail: 'Stop it first, then delete it.' }); return; }
   const recent = Date.now() - (s.mtime || s.updated) < 2 * 60 * 1000; // any write, even bookkeeping, means it may be open elsewhere
-  const side = s.engine === 'claude' ? path.join(path.dirname(s.file), s.id) : null;
   const appOpen = s.engine === 'claude' && s.record && await originals.claudeAppRunning(); // it would write its copy of the chat back
   const r = process.env.CLAUDE_MULTI_TEST_CONFIRM ? { response: 1 } : await host.message({ // test runs only
     type: 'warning', buttons: ['Cancel', 'Delete permanently'], defaultId: 0, cancelId: 0, noLink: true,
@@ -1035,20 +1132,41 @@ async function deleteChat(key) {
       + `This erases its history from your PC. It cannot be undone, and it disappears from ${s.engine === 'codex' ? 'the Codex app and the terminal' : s.engine === 'antigravity' ? 'Antigravity' : 'Orca, the terminal and the Claude app'} too.\n\nFile: ${s.file}`,
   });
   if (r.response !== 1) return;
+  const err = await eraseChat(s);
+  if (err) { host.message({ type: 'error', message: 'Could not delete it.', detail: err }); return; }
+  forgetChat(key);
+  savePrefs(); pushOrg(); refreshSessions();
+  if (view?.key === key) { openChat('new'); send('select', 'new'); }
+}
+// A chat's files, gone: its history (Codex deletes its own chat, files and records; the file is removed here only if Codex
+// cannot), the Claude app's record of it, Antigravity's journal, the side folder (helpers, tool output), and for a mixed
+// chat each engine's file and its record. '' when done, else what went wrong. Shared by one delete and many (Dec 20, 2026).
+async function eraseChat(s) {
   try {
-    // Codex deletes its own chat (its file and its records); the file is removed here only if Codex cannot
+    if (s.engine === 'mixed') {
+      for (const x of s.parts || []) {
+        await fs.promises.rm(x.file, { force: true });
+        const side = x.engine === 'claude' ? path.join(path.dirname(x.file), x.id) : null;
+        if (side && fs.existsSync(side) && !fs.lstatSync(side).isSymbolicLink()) await fs.promises.rm(side, { recursive: true, force: true });
+      }
+      mixed.remove(s.id);
+      return '';
+    }
     const cx = s.engine === 'codex' ? await originals.deleteCodex(s.id) : null;
     // deleted in the background: a multi-GB chat file must not freeze the window
     if (!cx || cx.error) await fs.promises.rm(s.file, { force: true });
     if (s.engine === 'claude') originals.deleteClaudeRecords(s.id); // and the Claude app's record of it
     if (s.engine === 'antigravity') for (const x of ['-wal', '-shm']) await fs.promises.rm(s.file + x, { force: true });
+    const side = s.engine === 'claude' ? path.join(path.dirname(s.file), s.id) : null;
     if (side && fs.existsSync(side) && !fs.lstatSync(side).isSymbolicLink()) await fs.promises.rm(side, { recursive: true, force: true });
-  } catch (e) { host.message({ type: 'error', message: 'Could not delete it.', detail: e.message }); return; }
+    return '';
+  } catch (e) { return (e && e.message) || String(e); }
+}
+// what this list kept about a deleted chat: its title, its settings, its pin and its place in a folder
+function forgetChat(key) {
   delete prefs.meta[key]; delete prefs.chat[key];
   prefs.pinOrder = prefs.pinOrder.filter((k) => k !== key);
   for (const f of prefs.folders) f.order = f.order.filter((k) => k !== key);
-  savePrefs(); pushOrg(); refreshSessions();
-  if (view?.key === key) { openChat('new'); send('select', 'new'); }
 }
 handle('delete-chat', (_e, key) => deleteChat(key));
 async function deleteMixed(s) { // its record and each engine's file for it
@@ -1060,17 +1178,9 @@ async function deleteMixed(s) { // its record and each engine's file for it
     detail: 'This erases its history from your PC, from every engine that answered it. It cannot be undone.\n\nFiles:\n' + (s.parts || []).map((x) => x.file).join('\n'),
   });
   if (r.response !== 1) return;
-  try {
-    for (const x of s.parts || []) {
-      await fs.promises.rm(x.file, { force: true });
-      const side = x.engine === 'claude' ? path.join(path.dirname(x.file), x.id) : null;
-      if (side && fs.existsSync(side) && !fs.lstatSync(side).isSymbolicLink()) await fs.promises.rm(side, { recursive: true, force: true });
-    }
-  } catch (e) { host.message({ type: 'error', message: 'Could not delete it.', detail: e.message }); return; }
-  mixed.remove(s.id);
-  delete prefs.meta[s.key]; delete prefs.chat[s.key];
-  prefs.pinOrder = prefs.pinOrder.filter((k) => k !== s.key);
-  for (const fo of prefs.folders) fo.order = fo.order.filter((k) => k !== s.key);
+  const err = await eraseChat(s);
+  if (err) { host.message({ type: 'error', message: 'Could not delete it.', detail: err }); return; }
+  forgetChat(s.key);
   savePrefs(); pushOrg(); refreshSessions();
   if (view?.key === s.key) { openChat('new'); send('select', 'new'); }
 }
@@ -1093,11 +1203,11 @@ async function exportChat(key) {
 handle('folder-menu', (_e, id) => {
   const f = prefs.folders.find((x) => x.id === id); if (!f) return;
   host.menu([
-    { label: 'Rename folder...', click: () => send('ask', { kind: 'rename-folder', id, name: f.name }) },
-    { label: 'Move up', click: () => organise({ kind: 'move-folder', id, dir: -1 }) },
-    { label: 'Move down', click: () => organise({ kind: 'move-folder', id, dir: 1 }) },
+    { label: 'Rename folder...', icon: 'edit', click: () => send('ask', { kind: 'rename-folder', id, name: f.name }) },
+    { label: 'Move up', icon: 'arrowUp', enabled: prefs.folders[0] !== f, click: () => organise({ kind: 'move-folder', id, dir: -1 }) },
+    { label: 'Move down', icon: 'arrowDown', enabled: prefs.folders[prefs.folders.length - 1] !== f, click: () => organise({ kind: 'move-folder', id, dir: 1 }) },
     { type: 'separator' },
-    { label: 'Delete folder (chats go back to their projects)', click: () => organise({ kind: 'delete-folder', id }) },
+    { label: 'Delete folder', icon: 'trash', note: 'Its chats go back to their projects', click: () => organise({ kind: 'delete-folder', id }) },
   ]);
 });
 handle('pick-folder', async () => {
@@ -1338,15 +1448,15 @@ handle('side-menu', (_e, key) => {
   key = String(key || '');
   if (isSideKey(key)) {
     host.menu([
-      { label: 'Keep as a normal chat', click: () => setSide(key, { keep: true }) },
-      { label: 'Change time', submenu: keepItems((min) => setSide(key, { minutes: min })) },
+      { label: 'Keep as a normal chat', icon: 'check', click: () => setSide(key, { keep: true }) },
+      { label: 'Change time', icon: 'clock', submenu: keepItems((min) => setSide(key, { minutes: min })) },
       { type: 'separator' },
-      { label: 'Delete now', click: () => { deleteSide(key, 'deleted').then((r) => { if (r.error) host.message({ type: 'info', message: 'Not deleted', detail: r.error }); }); } },
+      { label: 'Delete now', icon: 'trash', danger: true, click: () => { deleteSide(key, 'deleted').then((r) => { if (r.error) host.message({ type: 'info', message: 'Not deleted', detail: r.error }); }); } },
     ]);
     return;
   }
   if (!canSide(sessions.find((x) => x.key === key))) return;
-  host.menu([{ label: 'Keep this side chat for', enabled: false }, ...keepItems((min) => newSideFrom(key, min))]);
+  host.menu([{ label: 'Keep this side chat for', head: true, enabled: false }, ...keepItems((min) => newSideFrom(key, min))]);
 });
 
 // ---------- sending ----------
@@ -2439,26 +2549,26 @@ handle('account-menu', (_e, id) => {
   const a = getAcct(id); if (!a) return;
   if (a.byok) { // a key account: no sign-in; its key or model can change
     host.menu([
-      { label: label(a), enabled: false },
+      { label: label(a), head: true, enabled: false }, // the account heads its menu
       { type: 'separator' },
-      { label: 'Change key or model...', click: () => send('ask', { kind: 'edit-key', id: a.id, name: a.name || '', byok: { ...a.byok } }) },
-      ...(host.caps.files ? [{ label: 'Open its folder', click: () => host.openPath(engine.accountDir(root(), a)) }] : []),
+      { label: 'Change key or model...', icon: 'key', click: () => send('ask', { kind: 'edit-key', id: a.id, name: a.name || '', byok: { ...a.byok } }) },
+      ...(host.caps.files ? [{ label: 'Open its folder', icon: 'folder', click: () => host.openPath(engine.accountDir(root(), a)) }] : []),
       { type: 'separator' },
-      { label: 'Remove...', click: () => removeAccount(a) },
+      { label: 'Remove...', icon: 'trash', danger: true, click: () => removeAccount(a) },
     ]);
     return;
   }
   host.menu([
-    { label: label(a), enabled: false },
+    { label: label(a), head: true, enabled: false }, // the account heads its menu
     { type: 'separator' },
-    { label: a.main ? 'Sign in again (your normal login)' : 'Sign in...', click: () => { host.signIn(a); watchSignIn(a); } },
-    ...(host.caps.files ? [{ label: 'Open its folder', enabled: !a.main, click: () => host.openPath(engine.accountDir(root(), a)) }] : []),
+    { label: a.main ? 'Sign in again' : 'Sign in...', icon: 'key', ...(a.main ? { note: 'Your normal login' } : {}), click: () => { host.signIn(a); watchSignIn(a); } },
+    ...(host.caps.files ? [{ label: 'Open its folder', icon: 'folder', enabled: !a.main, click: () => host.openPath(engine.accountDir(root(), a)) }] : []),
     // one setting for every Claude and Codex plan (Dec 6, 2026): a chat moves to another account of its kind near a limit
     ...(mixed.ENGINES.includes(a.engine) ? [{ type: 'separator' }, { label: 'Auto-switch near a limit (set when in the account picker)', type: 'checkbox', checked: autoSwitchOn(),
       click: () => { prefs.autoSwitch = !autoSwitchOn(); savePrefs(); pushOrg(); usageLog('auto-switch ' + (prefs.autoSwitch ? 'on' : 'off')); } },
-      { label: 'Resets...', click: () => send('ask', { kind: 'resets', id: a.id }) }] : []), // the limit resets it holds (Dec 8, 2026)
+      { label: 'Resets...', icon: 'refresh', click: () => send('ask', { kind: 'resets', id: a.id }) }] : []), // the limit resets it holds (Dec 8, 2026)
     { type: 'separator' },
-    { label: 'Remove...', enabled: !a.main, click: () => removeAccount(a) },
+    { label: 'Remove...', icon: 'trash', danger: true, enabled: !a.main, click: () => removeAccount(a) },
   ]);
 });
 // The account switcher's auto-switch panel (Dec 7, 2026; Tasmeer: "a slider asking us when to swithc and whcih whcih account

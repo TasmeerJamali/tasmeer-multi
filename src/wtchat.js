@@ -96,8 +96,8 @@ function createWtChats({ get, save }) {
   function menuItems(s, { files, onShow, onRemove }) {
     const i = info(s.cwd); if (!i) return [];
     return [{ type: 'separator' },
-      ...(files ? [{ label: 'Show worktree folder', enabled: !i.gone, click: onShow }] : []),
-      { label: 'Remove worktree...', enabled: !i.gone, click: onRemove }];
+      ...(files ? [{ label: 'Show worktree folder', icon: 'folder', enabled: !i.gone, click: onShow }] : []),
+      { label: 'Remove worktree...', icon: 'trash', enabled: !i.gone, click: onRemove }];
   }
   return { recordFor, draftState, setDraft, wantsOwn, prepare, envFor, info, goneNote, removeFor, menuItems };
 }
