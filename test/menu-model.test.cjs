@@ -36,6 +36,12 @@ test('items get ids by place ("4", "4.1"); what they look like goes along; the c
   assert.deepEqual(run(actions, '5'), { copy: 'abc-123' }, 'a copy item asks its host to write the clipboard');
 });
 
+test('a heading goes along as a heading, with its engine marks (only plain engine names), and cannot be picked', () => {
+  const { items, actions } = serialize([{ label: '3 chats', head: true, marks: ['claude', 'codex', 'bad name"', 'antigravity'], enabled: false }, { label: 'Archive 3 chats', click() {} }]);
+  assert.deepEqual(items[0], { id: '0', label: '3 chats', enabled: false, head: true, marks: ['claude', 'codex', 'antigravity'] });
+  assert.equal(run(actions, '0'), null);
+});
+
 test('a pick that is not an item does nothing: a greyed-out item, a submenu, a separator, nothing, or something made up', () => {
   const calls = [];
   const { actions } = serialize([
