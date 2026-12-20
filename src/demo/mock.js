@@ -1765,6 +1765,8 @@
       window.__cycleDone = true;
     },
   };
+  // ---------- the clean layout, the SIDEBAR (Dec 21, 2026): its states go here (builder: clean-side) ----------
+
   // ---------- quick wins (Dec 18, 2026): the states of the undo toast, prompt stash, context chip and settings ----------
   // Each one checks itself and logs "<NAME>-CHECK FAILED: ..." (the gallery counts that as a problem).
   {
@@ -2135,6 +2137,8 @@
     });
   }
 
+  // ---------- the clean layout, the HEADER, the details card and the conversation (Dec 21, 2026): states here (builder: clean-main) ----------
+
   // ---------- the terminal (Dec 19, 2026): stand-ins for the hub's calls, and the states ----------
   // Made-up shells in this page only: no process starts. Commands the demo knows: npm test, npm run build (fails), npm run dev (keeps running),
   // download (a \r progress line), many (6,000 lines), long (one line with no spaces), colors, anything else is "not found". Every state checks
@@ -2377,6 +2381,8 @@
     });
     if (state === 'unattended-empty') { /* the step above empties the list when it runs */ }
   }
+  // ---------- the clean layout, the COMPOSER (Dec 21, 2026): its states go here (builder: clean-composer) ----------
+
   // ---------- messages when you are away (Dec 18, 2026): Telegram and the phone's push, and the pairing check ----------
   {
     const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
