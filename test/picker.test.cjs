@@ -29,13 +29,28 @@ test('how much is left: the tightest window, a window that has reset counts as f
   assert.equal(P.minLeft({ windows: [{ used: 120 }] }, now), 0);
 });
 
-test('the amber chip: 30% or less left, red at 10% or less, nothing above', () => {
+test('which limit is the tight one: it is named, and a window that has reset counts as full', () => {
+  const now = 1000000; const u = (...w) => ({ windows: w });
+  assert.deepEqual(P.tightest(u({ label: '5-hour', used: 8 }, { label: 'Weekly', used: 75 }), now), { name: 'Weekly', left: 25 });
+  assert.deepEqual(P.tightest(u({ label: '5-hour', used: 93 }, { label: 'Weekly', used: 10 }), now), { name: '5-hour', left: 7 });
+  assert.deepEqual(P.tightest(u({ label: '5-hour', used: 93, resetsAt: now - 1 }, { label: 'Weekly', used: 10 }), now), { name: 'Weekly', left: 90 });
+  assert.deepEqual(P.tightest(u({ group: 'Gemini models', label: 'Weekly', used: 95 }), now), { name: 'Gemini models Weekly', left: 5 });
+  assert.equal(P.tightest(null, now), null); assert.equal(P.tightest(u({ label: '5-hour', used: null }), now), null);
+});
+
+test('the chip is only for a limit that is nearly out, and says which one', () => { // Dec 22, 2026: "25% left" did not say of what; both limits are under the box again
   assert.equal(P.lowChip(null), null);
-  assert.equal(P.lowChip(31), null);
-  assert.deepEqual(P.lowChip(30), { text: '30% left', level: 'mid' });
-  assert.deepEqual(P.lowChip(22), { text: '22% left', level: 'mid' });
-  assert.deepEqual(P.lowChip(10), { text: '10% left', level: 'low' });
-  assert.deepEqual(P.lowChip(0), { text: '0% left', level: 'low' });
+  assert.equal(P.lowChip({ name: 'Weekly', left: 25 }), null, 'the line under the box says it');
+  assert.deepEqual(P.lowChip({ name: 'Weekly', left: 10 }), { text: 'Weekly 10% left', level: 'low' });
+  assert.deepEqual(P.lowChip({ name: '5-hour', left: 0 }), { text: '5-hour 0% left', level: 'low' });
+});
+
+test('an account row says both limits by name, each with its own colour', () => {
+  const now = 1000000; const u = (...w) => ({ windows: w });
+  assert.deepEqual(P.limitWords(u({ label: '5-hour', used: 15 }, { label: 'Weekly', used: 78 }), now), [{ text: '5h 85%', level: '' }, { text: 'week 22%', level: 'low' }]);
+  assert.deepEqual(P.limitWords(u({ label: '5-hour', used: 93 }, { label: 'Weekly', used: 10 }), now), [{ text: '5h 7%', level: 'crit' }, { text: 'week 90%', level: '' }]);
+  assert.deepEqual(P.limitWords(u({ group: 'Gemini models', label: '5-hour', used: 62 }, { group: 'Claude and GPT models', label: '5-hour', used: 0 }), now), [{ text: '5h 38%', level: '' }], 'an account with several groups: its tightest window');
+  assert.deepEqual(P.limitWords(null, now), []);
 });
 
 test('the options of a select become rows, with their group, meta and the picked one marked', () => {

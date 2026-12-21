@@ -792,9 +792,11 @@ dark. The textarea as today (15 px). One bar under it, 32 px: at the left attach
 right the **who-answers pill** (seat token 16 px + model + effort word in --fg-3 + chevron; a click opens one popover with
 the account, model, effort and mode choices and the browser and read-aloud switches, all driving the real selects and
 buttons), the mode as a small icon chip when it is not the usual one, the mic, and the send button (32 px circle,
---invert; Stop while working; Send now beside it when shown). What sat under the box (#usage-line) moves into the pill's
-popover; the pill's seat ring and a small amber chip when an account is low keep the warning in sight. Phone: same bar,
-the popover becomes a sheet.
+--invert; Stop while working; Send now beside it when shown). Under the box, centred, the answering
+account's limits (#usage-line, 12 px --fg-3): name (--fg-2), a 40 x 4 px bar of what is left, "85% left", when it resets; amber
+from 30%, red from 10%. (Dec 21 put it in the popover with a "22% left" chip; it did not say WHICH limit, so Dec 22 it came back:
+a number about a limit always names the limit.) A red chip beside the pill only for a limit with 10% or less left, by name.
+Phone: same bar, the popover becomes a sheet, the limits one short row.
 
 ### Motion
 

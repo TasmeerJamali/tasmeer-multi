@@ -18,6 +18,7 @@ const rewindLib = require('../rewind');
 const codexRewind = require('../codexrewind'); // Dec 21, 2026, round 2: take a Codex chat back with the app-server (thread/revert) // Dec 21, 2026, round 2: rewind a Claude chat in place
 const voice = require('../voice');
 const agy = require('../agy');
+const modelLists = require('../models'); // the models each login can use, and the default effort (Dec 22, 2026)
 const enginecmds = require('../enginecmds'); // Codex's and Gemini's skills and prompts for the "/" menu (Dec 21, 2026, round 2)
 const mixed = require('../mixed');
 const { decideStart, changedKeys, queueNote, inPlaceNote, inPlaceChange } = require('../reuse');
@@ -134,7 +135,17 @@ const label = (a) => (a && a.engine === 'dot' ? a.name || 'Dot' : (a && (engine.
 let seenModels = [];
 function refreshModels() { try { seenModels = history.claudeModelsSeen(); } catch { /* ignore */ } }
 every(() => { refreshModels(); pushAccounts(); }, 10 * 60 * 1000);
-const accountsOut = () => prefs.accounts.map((a) => ({ ...a, email: engine.accountEmail(root(), a), label: label(a), signedIn: engine.isSignedIn(root(), a), usage: (prefs.usage || {})[a.id] || null, models: engine.accountModels(root(), a, seenModels),
+// What the pickers offer for an account (Dec 22, 2026): its models, the effort a chat with no pick runs on (Max for Claude
+// plans, src/models.js), and one quiet line when a newer Claude Code or Codex is out.
+let cliLatest = {}; // { claude, codex }: the newest published versions, read once a day
+function modelsOf(a) {
+  const m = engine.accountModels(root(), a, seenModels); const eff = modelLists.defaultEffort(prefs, a);
+  if (eff && m.efforts) m.efforts = { ...m.efforts, default: eff };
+  const note = cliLatest[a.engine] ? modelLists.cliNote(a.engine, engine.installedVersion(root(), a), cliLatest[a.engine]) : ''; if (note) m.note = note;
+  return m;
+}
+const effortFor = (p, acct) => p.effort || modelLists.defaultEffort(prefs, acct);
+const accountsOut = () => prefs.accounts.map((a) => ({ ...a, email: engine.accountEmail(root(), a), label: label(a), signedIn: engine.isSignedIn(root(), a), usage: (prefs.usage || {})[a.id] || null, models: modelsOf(a),
   resets: (prefs.resets || {})[a.id] || null })); // { count (held), usable (this minute), soonest, at }: the account row's "3 resets" (Dec 8, 2026)
 function chatPrefs(key, eng) {
   if (key === 'new') return { ...prefs.draft, worktree: wt.draftState(prefs.draft.cwd) }; // worktree: the "Own worktree" switch of the new-chat box (Dec 18, 2026)
@@ -587,6 +598,36 @@ every(() => {
 every(refreshSessions, 3000);
 atStart.push(() => { if (agy.installed()) { agy.init({ dataDir: root() }); agy.refreshModels().then(() => pushAccounts()).catch(() => {}); } }); // init: the saved model list, and a hidden service left idle
 
+// Every login's models, from the provider itself (Dec 22, 2026; src/models.js): Claude Code is asked at start, every 6 hours and
+// once a run reports a new version of it; Antigravity when its list is older than 6 hours; Codex keeps its own list fresh. Once a
+// day the newest published CLI versions are read (npm's public registry, nothing about you is sent), for the picker's quiet line.
+let listsBusy = false; let latestAt = 0;
+const latestOf = (name) => new Promise((resolve) => {
+  const req = require('https').get(`https://registry.npmjs.org/${name.replace('/', '%2F')}/latest`, { timeout: 10000 }, (res) => {
+    let b = ''; res.on('data', (d) => { b += d; if (b.length > 200000) req.destroy(); }); res.on('end', () => { try { resolve(String(JSON.parse(b).version || '')); } catch { resolve(''); } });
+  });
+  req.on('error', () => resolve('')); req.on('timeout', () => { req.destroy(); resolve(''); });
+});
+async function refreshLists(force = false) {
+  const fake = !!process.env.TM_CLAUDE_EXE; if (listsBusy || (fake && !process.env.TM_MODELS_EXE)) return; // tests: only with a stand-in for the list too
+  listsBusy = true; let changed = false;
+  try {
+    for (const a of prefs.accounts.filter((x) => x.engine === 'claude' && !x.byok)) {
+      if (!engine.isSignedIn(root(), a) || (!force && !modelLists.due(root(), a.id, { version: engine.installedVersion(root(), a) }))) continue;
+      if (os.freemem() < 0.8 * 1024 ** 3) break; // as the limit checks do: next time
+      const r = await engine.probeClaudeModels(root(), a).catch(() => null); if (r && modelLists.keep(root(), a.id, r)) changed = true;
+    }
+    if (!fake && Date.now() - latestAt > 24 * 3600 * 1000) {
+      const [claude, codex] = await Promise.all([latestOf('@anthropic-ai/claude-code'), latestOf('@openai/codex')]);
+      if (claude || codex) { latestAt = Date.now(); cliLatest = { claude, codex }; changed = true; }
+    }
+  } finally { listsBusy = false; }
+  if (changed) pushAccounts();
+}
+atStart.push(() => setTimeout(() => refreshLists(true), Number(process.env.TM_MODELS_FIRST_MS) || 15000));
+every(() => refreshLists(), 10 * 60 * 1000); // asks only what is due
+every(() => { if (agy.installed()) agy.refreshModels().then(() => pushAccounts()).catch(() => {}); }, 6 * 3600 * 1000);
+
 // Slash commands and skills, as Claude Code reports them. Cached, refreshed in the background.
 let commands = [];
 const commandsFile = () => path.join(root(), 'commands.json');
@@ -868,6 +909,7 @@ function organiseNow(op) {
   } else if (op.kind === 'read-aloud') { prefs.readAloud = !!op.on; if (!op.on) voice.stopSpeaking();
   } else if (op.kind === 'chrome') { prefs.chrome = !!op.on;
   } else if (op.kind === 'compact-list') { prefs.compactList = !!op.on; // the clean layout (Dec 21, 2026): one-line chat rows, as before the cards
+  } else if (op.kind === 'default-effort') { if (['claude', 'codex'].includes(op.engine)) { prefs.defaultEffort = { ...(prefs.defaultEffort || {}), [op.engine]: cleanEffort(op.effort) }; pushAccounts(); } // "Make High the default" in the picker (Dec 22, 2026)
   } else if (op.kind === 'folder-names') { prefs.folderNames = !!op.on; // round 2 (Dec 21, 2026): the project name on each card, on unless turned off
   } else if (op.kind === 'keep-awake') { prefs.keepAwake = !!op.on; syncAwake(); // the settings switch (Dec 18, 2026)
   } else if (op.kind === 'sidechat') { if (op.width) prefs.sideChatWidth = Math.max(320, Math.min(1600, Math.round(op.width))); // the side chat panel (Dec 3, 2026)
@@ -1581,7 +1623,7 @@ function chatSettingsNow(key) {
   else { const s = sessions.find((x) => x.key === key); if (!s) return null; p = chatPrefs(key, s.engine); cwd = s.cwd; }
   const acct = getAcct(p.accountId); if (!acct) return null;
   const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: chromeOn() });
-  return { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: p.effort || '', chrome: bset.chrome, browserTools: bset.tools, cwd: runCwd(cwd) };
+  return { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: effortFor(p, acct), chrome: bset.chrome, browserTools: bset.tools, cwd: runCwd(cwd) };
 }
 // The folder a Claude run really works in: the chat's, or the home folder when that one is gone (engine runOnce). A chat
 // whose folder was moved is then recorded under the home folder, and must not read as "you changed the folder".
@@ -1782,7 +1824,7 @@ function startRun(key, prompt, opts = {}) {
   // Browsers (Nov 30, 2026): once one of the user's own browsers is plugged in, Claude runs drop Claude in Chrome
   // and every Claude or GPT chat follows its own globe switch (src/browsers/policy.js).
   const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: chromeOn() });
-  chat.chrome = bset.chrome; chat.browserTools = bset.tools; chat.effort = p.effort || '';
+  chat.chrome = bset.chrome; chat.browserTools = bset.tools; chat.effort = effortFor(p, acct); // no pick: the app's default (Dec 22, 2026)
   // A chat in its own worktree (Dec 18, 2026): its ports go to every run (TM_PORT_BASE); a removed folder is said, not guessed around
   const wtr = wt.recordFor(chat.cwd);
   if (wtr && !fs.existsSync(wtr.path)) return fail(wt.goneNote(wt.info(chat.cwd)));
@@ -1797,7 +1839,7 @@ function startRun(key, prompt, opts = {}) {
   const unattended = !!(opts.unattended || opts.from || opts.schedule);
   chat.unattended = unattended; if (unattended) chat.never = unattendedRules.neverList(prefs);
   chat.notes = mem.textForRun(); // the shared notes (Settings > Notes) go to every run (Dec 18, 2026)
-  const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: p.effort || '', chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd), ...(unattended ? { unattended: true } : {}) }; // only when true: a run you watch has the same settings as the chat
+  const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: chat.effort, chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd), ...(unattended ? { unattended: true } : {}) }; // only when true: a run you watch has the same settings as the chat
   let decision = decideStart({ canTake: !!(pinfo && prev.canTake && prev.canTake()), held: pinfo && pinfo.settings, want: settings, force: !!opts.force || forceNew });
   if (decision === 'queue') {
     P.block(key);

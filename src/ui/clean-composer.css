@@ -2,7 +2,7 @@
    Loaded after app.css; uses the tokens at the top of app.css. Phone rules for this region live here too (html.phone ...). */
 
 /* ---------- the box: 736 px (--col-max), centred, 16 px radius, --raise, a hairline, no shadow in dark ---------- */
-#dock { flex: none; padding: 0 16px 14px; }
+#dock { flex: none; padding: 0 16px 12px; }
 #composer { position: relative; display: flex; flex-direction: column; gap: 4px; width: 100%; max-width: var(--col-max); margin: 0 auto; padding: 12px 10px 8px 14px; background: var(--raise); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: 0 1px 2px rgba(20, 20, 30, .05), 0 10px 28px -18px rgba(20, 20, 30, .22); transition: border-color 160ms; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #composer { box-shadow: none; } }
 :root[data-theme="dark"] #composer { box-shadow: none; }
@@ -93,10 +93,26 @@
 .who-sw .who-swbtn.on, .who-sw .who-swbtn.on:hover { background: var(--fg); }
 .who-sw .who-swbtn.on::after { transform: translateX(12px); background: var(--bg); }
 .who-sw .who-swbtn:focus-visible { outline-offset: 2px; }
-/* the usage line, now the last section of the popover */
-.who-usage:has(> #usage-line[hidden]) { display: none; }
-#who-pop .usage-line { display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; padding: 0 10px 6px; font-size: 12px; text-align: left; }
-#who-pop .usage-line .uage { color: var(--fg-3); }
+/* an account's two limits in its row, each in its own colour; the older models behind one row; "Make High the default" (Dec 22, 2026) */
+.who-limits { display: inline-flex; gap: 8px; } .who-limits .low { color: var(--warn); } .who-limits .crit { color: var(--err); }
+.who-older { display: flex; flex-direction: column; gap: 1px; } .who-older[hidden] { display: none; }
+.who-more { color: var(--fg-3); }
+.who-more::after { content: ""; position: absolute; right: 13px; top: 50%; width: 6px; height: 6px; margin-top: -5px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.who-more[aria-expanded="true"]::after { margin-top: -2px; transform: rotate(225deg); }
+.who-seg .who-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.who-default { height: 20px; padding: 0 6px; border: 0; border-radius: 4px; background: none; color: var(--fg-2); font: 500 12px var(--sans); cursor: pointer; }
+.who-default:hover, .who-default:focus-visible { background: var(--hover); color: var(--fg); }
+
+/* ---------- both limits, right under the box (Dec 22, 2026): name, a small bar, what is left, when it resets ---------- */
+.usage-line { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 20px; max-width: var(--col-max); margin: 0 auto; padding: 8px 4px 0; font-size: 12px; line-height: 16px; color: var(--fg-3); }
+.usage-line .uitem { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.usage-line .uitem b { font-weight: 500; color: var(--fg-2); }
+.usage-line .upct { color: var(--fg-2); }
+.usage-line .ulimit { flex: none; width: 40px; height: 4px; border-radius: 2px; background: var(--line-2); overflow: hidden; }
+.usage-line .ulimit i { display: block; height: 100%; border-radius: 2px; background: var(--fg-3); }
+.usage-line .mid b, .usage-line .mid .upct { color: var(--warn); } .usage-line .mid .ulimit i { background: var(--warn); }
+.usage-line .low b, .usage-line .low .upct { color: var(--err); } .usage-line .low .ulimit i { background: var(--err); }
+.usage-line .mid .upct, .usage-line .low .upct { font-weight: 600; }
 .who-store { display: none; }
 .who-scrim { display: none; }
 
@@ -146,6 +162,7 @@ html.phone .who-sw .who-swbtn.on::before { background: var(--fg); }
 html.phone .who-sw .who-swbtn::after { z-index: 1; top: 14px; left: 7px; width: 16px; height: 16px; }
 html.phone .who-sw .who-swbtn.on::after { transform: translateX(14px); }
 html.phone .who-sw .who-swbtn, html.phone .who-sw .who-swbtn:hover, html.phone .who-sw .who-swbtn.on, html.phone .who-sw .who-swbtn.on:hover { background: transparent; }
-html.phone #who-pop .usage-line { font-size: 12.5px; }
+html.phone .usage-line { gap: 2px 16px; padding-top: 6px; } html.phone .usage-line .uclock, html.phone .usage-line .uage, html.phone .usage-line .uitem:not(.mid):not(.low) .ureset { display: none; } /* one short row: the tight limit also says when it resets */
+html.phone .who-default { height: 44px; padding: 0 10px; font-size: 13px; }
 @keyframes who-sheet { from { transform: translateY(28px); opacity: 0; } }
 @keyframes who-fade { from { opacity: 0; } }

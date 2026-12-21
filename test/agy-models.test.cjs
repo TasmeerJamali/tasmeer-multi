@@ -83,3 +83,13 @@ test('reading the list in the background never opens the Antigravity window', as
   assert.ok(!calls.includes('openApp'));
   assert.ok(calls.includes('kill'), 'the hidden service without a login is stopped');
 });
+
+test('a list older than 6 hours is read again even while Antigravity is closed; a fresh one is left alone', async () => { // Dec 22, 2026: his was 20 days old
+  const list = [{ value: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', desc: '', code: '' }]; const H = 3600e3;
+  const ask = async (at, open) => { agy.loadCatalog({ at, list, def: null, codes: {} }); const did = []; await agy.refreshModels({ find: async () => (open ? { port: 1 } : null), ensure: async () => { did.push('started'); return { port: 2 }; }, read: async (s) => { did.push('read ' + s.port); return true; } }); return did; };
+  assert.deepEqual(await ask(Date.now() - 20 * 24 * H, false), ['started', 'read 2']);
+  assert.deepEqual(await ask(Date.now() - 1 * H, false), [], 'fresh: nothing is started');
+  assert.deepEqual(await ask(Date.now() - 1 * H, true), ['read 1'], 'Antigravity runs: its list is read, nothing is started');
+  agy.loadCatalog({ at: Date.now() - 20 * 24 * H, list, def: null, codes: {} });
+  await agy.refreshModels({ find: async () => null, ensure: async () => { throw new Error('no login'); }, read: async () => { throw new Error('not reached'); } }); assert.equal(agy.models().length, 1, 'no service: the old list stays');
+});

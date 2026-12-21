@@ -23,6 +23,7 @@
   Object.assign(PHONE, Object.fromEntries(['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last'].map((k) => [k, 'chat-long'])));
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
+  Object.assign(PHONE, { 'phone-limits': 'chat-long', 'phone-limits-models': 'chat-long' }); // both limits under the box, the live model list (Dec 22, 2026)
   Object.assign(PHONE, { 'phone-slash2': 'chat-long', 'phone-slash2-codex': 'chat-long' }); // the "/" menu on the phone (Dec 21, 2026, round 2)
   Object.assign(PHONE, { 'phone-comp': 'chat-long', 'phone-comp-picker': 'chat-long' }); // the composer of the clean layout (Dec 21, 2026)
   Object.assign(PHONE, { 'phone-sync-rewind-dialog': 'chat-long', 'phone-sync-rewind-refused': 'chat-long', 'phone-sync-cli-rewound': 'chat-long' }); // Dec 21, 2026, round 2 (SYNC): the phone's names must be known here, before the states below are set up
@@ -46,13 +47,23 @@
   const mark = (name) => console.log('MARK ' + name); // tools/record.cjs cuts its contact sheets around these
 
   // ---------- accounts ----------
-  const efforts = { default: 'xhigh', options: [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' }] };
-  const claudeModels = { default: 'claude-opus-5-5', defaultLabel: 'Opus 5.5', efforts, options: [
-    { value: 'claude-opus-5-5', label: 'Opus 5.5', desc: 'Most capable, for complex work' },
-    { value: 'claude-opus-5-5[1m]', label: 'Opus 5.5 (1M context)', desc: 'Opus 5.5 for long sessions' },
-    { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', desc: 'Best for everyday tasks' },
-    { value: 'claude-haiku-5-5', label: 'Haiku 5.5', desc: 'Fastest for quick answers' },
+  const efforts = { default: 'max', options: [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' }] };
+  // as Claude Code 2.1.354 lists them for a login (Dec 22, 2026; src/models.js), with a made-up one that needs a newer version
+  const claudeModels = { default: 'opus', defaultLabel: 'Opus 5.6', efforts, options: [
+    { value: 'opus', label: 'Opus 5.6', desc: 'For complex work and everyday tasks' },
+    { value: 'claude-opus-5-5', label: 'Opus 5.5', desc: 'For complex work and everyday tasks' },
+    { value: 'fable', label: 'Fable 5.2', desc: 'For your toughest challenges' },
+    { value: 'sonnet', label: 'Sonnet 5.6', desc: 'Most efficient for simpler tasks' },
+    { value: 'haiku', label: 'Haiku 5.5', desc: 'Fastest for quick answers' },
+    { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', desc: 'Most efficient for simpler tasks', old: true },
+    { value: 'claude-opus-5', label: 'Opus 5', desc: 'For complex work and everyday tasks', old: true },
+    { value: 'claude-sonnet-4-6', label: 'Sonnet 4.6', desc: 'Most efficient for simpler tasks', old: true },
+    { value: 'claude-opus-5-5[1m]', label: 'Opus 5.5 (1M context)', desc: 'claude-opus-5-5[1m]', old: true },
   ] };
+  if (/^(phone-)?limits-models$/.test(state)) { // a model that needs a newer Claude Code, and the quiet line about it
+    claudeModels.options.splice(5, 0, { value: 'cc-update-required-1', label: 'Opus 5.7', desc: 'Update to 2.1.400+ to use Opus 5.7', meta: 'needs Claude Code 2.1.400', disabled: true });
+    claudeModels.note = 'Claude Code 2.1.400 is out, this computer has 2.1.354. New models can need it.';
+  }
   const codexEfforts = [{ value: 'minimal', label: 'Minimal' }, { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }];
   const codexModels = { default: 'gpt-5.5-codex', defaultLabel: 'GPT-5.5 Codex', efforts: { default: 'medium', options: codexEfforts }, options: [
     { value: 'gpt-5.5-codex', label: 'GPT-5.5 Codex', efforts: codexEfforts },
@@ -497,6 +508,7 @@
     else if (op.kind === 'side') { if ('width' in op) org.sideWidth = op.width; if ('hidden' in op) org.sideHidden = op.hidden; }
     else if (op.kind === 'chrome') org.chrome = op.on;
     else if (op.kind === 'folder-names') org.folderNames = !!op.on; // round 2, the LIST (Dec 21, 2026)
+    else if (op.kind === 'default-effort') { efforts.default = op.effort; emit('accounts', { accounts }); } // "Make High the default" (Dec 22, 2026)
     else if (op.kind === 'read-aloud') org.readAloud = op.on;
     else if (op.kind === 'star') (org.meta[op.key] ||= {}).star = op.on;
     else if (op.kind === 'new-folder') org.folders.push({ id: 'f' + Date.now(), name: op.name || 'New folder', order: op.key ? [op.key] : Array.isArray(op.keys) ? op.keys.slice() : [] });
@@ -2794,7 +2806,7 @@
       for (let i = 1; i < xs.length; i++) if (xs[i][1] < xs[i - 1][1] - 0.5) w.push(xs[i][0] + ' sits left of ' + xs[i - 1][0]);
       // the old row of controls is gone from the bar
       for (const s of ['.bar .dd-btn', '.bar .acct-pick', '.bar .joined', '.bar #mode', '.bar #chrome', '.bar #speaker', '.bar #usage-line']) { const n = document.querySelector(s); if (n && n.getClientRects().length) w.push(s + ' still shows in the bar'); }
-      if ($('#dock > #usage-line')) w.push('the usage line still sits under the box');
+      limitsCheck(w);
       // the real controls the code reads are all still in the page
       for (const s of ['#acct', '#model', '#effort', '#mode', '#chrome', '#speaker', '#usage-line', '#mic', '#attach-btn', '#go', '#go-now', '#input']) if (!$(s)) w.push(s + ' is gone from the page');
       for (const s of ['#acct', '#model', '#effort', '#mode']) if ($(s) && $(s).tagName !== 'SELECT') w.push(s + ' is not a select');
@@ -2802,6 +2814,23 @@
       const b = rect('.bar'); for (const s of ['#who-pill', '#go']) { const r = rect(s); if (shown(s) && (r.right > c.right + 0.5 || r.left < c.left - 0.5)) w.push(s + ' leaves the box'); }
       if (phoneNow() && c.right > innerWidth + 0.5) w.push('the box leaves the screen');
     };
+    // Dec 22, 2026: both limits of the account that answers, by name, right under the box, the tight one in its colour
+    // ("its really hard to tell which limit we are approaching, weekly or 5h")
+    function limitsCheck(w) {
+      const line = $('#dock > #usage-line'); if (!line) { w.push('the limits are not right under the box'); return; }
+      const dot = $('#composer').classList.contains('dot-chat'); const a = accounts.find((x) => x.id === $('#acct').value); const ws = (!dot && a && a.usage && a.usage.windows) || [];
+      if (!ws.length) { if (shown('#usage-line')) w.push('the line shows with nothing to say'); return; }
+      if (!shown('#usage-line')) { w.push('the limits are hidden for ' + (a && a.label)); return; }
+      const its = [...line.querySelectorAll('.uitem')]; if (its.length !== ws.length) w.push(its.length + ' limits shown, ' + ws.length + ' known');
+      its.forEach((it, i) => {
+        const left = 100 - ws[i].used; const words = it.textContent; const want = left <= 10 ? 'low' : left <= 30 ? 'mid' : '';
+        if (!words.startsWith((ws[i].group ? ws[i].group + ' ' : '') + ws[i].label)) w.push('a limit is not named: "' + words + '"'); if (!words.includes(left + '% left')) w.push('"' + words + '" does not say ' + left + '% left');
+        if ((it.classList.contains('low') ? 'low' : it.classList.contains('mid') ? 'mid' : '') !== want) w.push('"' + words + '" is not marked ' + (want || 'plain'));
+        const bar = it.querySelector('.ulimit'); const bw = bar ? bar.getBoundingClientRect().width : 0; const fw = bar && bar.firstElementChild ? bar.firstElementChild.getBoundingClientRect().width : 0; if (!(bw >= 30) || !(Math.abs(fw / bw - left / 100) <= 0.05)) w.push('the bar of "' + words + '" is ' + px(bw) + ' px wide with ' + px(fw) + ' filled, not ' + left + '%');
+        const r = it.getBoundingClientRect(); if (r.right > rect('#dock').right + 0.5 || r.left < rect('#dock').left - 0.5) w.push('"' + words + '" leaves the window');
+      });
+      const u = rect('#usage-line'); if (u.top < rect('#composer').bottom - 0.5) w.push('the limits run into the box'); if (u.bottom > innerHeight + 0.5) w.push('the limits leave the window at the bottom');
+    }
     const popCheck = (w) => {
       const p = $('#who-pop'); if (p.hidden) { w.push('the popover is not open'); return; }
       const r = p.getBoundingClientRect(); const c = rect('#composer');
@@ -2815,9 +2844,9 @@
       const acc = rows('Account');
       if (acc.length < 4) w.push(acc.length + ' accounts in the popover, 4 expected');
       for (const a of acc) { if (!a.querySelector('.seat')) w.push('an account row has no seat token: ' + a.textContent); if (!a.querySelector('.who-name')?.textContent.trim()) w.push('an account row has no name'); }
-      if (!acc.some((a) => a.querySelector('.who-meta.crit'))) w.push('no account shows as nearly out');
+      if (!acc.some((a) => a.querySelector('.who-limits .crit'))) w.push('no account shows as nearly out');
       if (!acc.some((a) => /not signed in/.test(a.textContent))) w.push('no account shows as failed (not signed in)');
-      if (!acc.some((a) => /\d+% left/.test(a.textContent))) w.push('no account shows its usage left');
+      if (!acc.some((a) => /5h \d+%.*week \d+%/.test(a.textContent))) w.push('no account names both of its limits'); // Dec 22, 2026
       if (!p.querySelector('.as-open')) w.push('Auto-switch is not reachable in the popover');
       for (const n of ['Account', 'Model', 'Effort', 'Mode']) { const on = rows(n).filter((x) => x.classList.contains('on')).length; if (!sec(n)) w.push('no ' + n + ' section'); else if (on !== 1) w.push(on + ' rows marked on in ' + n); }
       if (rows('Model').length < 3) w.push('only ' + rows('Model').length + ' models'); if (rows('Effort').length < 4) w.push('only ' + rows('Effort').length + ' efforts'); if (rows('Mode').length !== 3) w.push(rows('Mode').length + ' modes');
@@ -2826,7 +2855,6 @@
         else for (const s of ['#chrome', '#speaker']) { const sr = rect(s); if (sr.right > r.right || sr.left < r.left) w.push(s + ' leaves the popover'); }
         if (!/Browser in this chat|Claude in Chrome/.test(p.textContent) || !/Read replies aloud/.test(p.textContent)) w.push('the switch words are missing');
       } else if (shown('#chrome') || shown('#speaker') || p.querySelector('.who-switches') && getComputedStyle(p.querySelector('.who-switches')).display !== 'none') w.push('an empty switches section shows on the phone');
-      if (!shown('#usage-line') || p.querySelectorAll('#usage-line .uitem').length < 2) w.push('the usage numbers are not in the popover');
       if (p.scrollWidth > p.clientWidth + 1) w.push('the popover scrolls sideways');
       if (phoneNow()) for (const b of p.querySelectorAll('button')) { if (!b.getClientRects().length) continue; const br = b.getBoundingClientRect(); if (br.height < 43.5 || br.width < 43.5) w.push('a tap target is ' + px(br.width) + 'x' + px(br.height) + ': ' + (b.textContent || b.id).trim().slice(0, 20)); }
     };
@@ -2852,11 +2880,11 @@
       },
       'comp-low': async () => {
         await pickAccount('c-main'); const w = []; barCheck(w); // 22% of its week is left: amber
-        if (!shown('#low-chip') || !/^22% left$/.test($('#low-chip').textContent) || !$('#low-chip').classList.contains('mid')) w.push('the amber chip says "' + $('#low-chip').textContent + '" (' + $('#low-chip').className + ')');
-        else if (!/#?[0-9a-f]/.test(getComputedStyle($('#low-chip')).color) && !getComputedStyle($('#low-chip')).color) w.push('no colour');
+        if (shown('#low-chip')) w.push('the chip repeats what the line under the box says: "' + $('#low-chip').textContent + '"'); // Dec 22, 2026: the line names the limit, the chip is only for one that is nearly out
+        if (!/^Weekly.*22% left/.test($('#usage-line .uitem.mid')?.textContent || '')) w.push('the weekly limit is not the amber one');
+        await pickAccount('c-team'); barCheck(w); if (!$('#low-chip').classList.contains('low') || $('#low-chip').textContent !== '5-hour 7% left') w.push('nearly out says "' + $('#low-chip').textContent + '" (' + $('#low-chip').className + ')');
         if (shown('#low-chip') && rect('#low-chip').right > rect('#who-pill').left + 0.5) w.push('the chip is not left of the pill');
-        await pickAccount('c-team'); if (!$('#low-chip').classList.contains('low') || !/^7% left$/.test($('#low-chip').textContent)) w.push('nearly out says "' + $('#low-chip').textContent + '" (' + $('#low-chip').className + ')');
-        await pickAccount('c-main'); bad('COMP', w);
+        bad('COMP', w);
       },
       'comp-busy': async () => { // a reply is running: Stop, a queued message, Send now once words are typed
         await open('claude:desk'); await wait(250); const w = []; barCheck(w);
@@ -2900,10 +2928,29 @@
         const dc = ['.acct-pick', '.joined'].filter((s) => $(s) && $(s).getClientRects().length); if (dc.length) w.push(dc.join(', ') + ' shows'); bad('COMP', w);
       },
       'comp-narrow': async () => { // 720 px window: the box shrinks, the bar keeps its order, nothing escapes
-        await pickAccount('c-main'); const s = $('#mode'); s.value = 'ask'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(300); const w = []; barCheck(w, true);
+        await pickAccount('c-team'); const s = $('#mode'); s.value = 'ask'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(300); const w = []; barCheck(w, true);
         if (!shown('#mode-chip') || !shown('#low-chip')) w.push('the chips are missing'); const c = rect('#composer'); for (const x of ['#mode-chip', '#low-chip', '#who-pill', '#mic', '#go']) if (shown(x) && rect(x).right > c.right + 0.5) w.push(x + ' leaves the box');
         $('#who-pill').click(); await wait(350); popCheck(w); bad('COMP', w);
       },
+      // ---------- both limits under the box, Max by default, the live model list (Dec 22, 2026) ----------
+      'limits-week': async () => { await pickAccount('c-main'); const w = []; barCheck(w); if ($('#who-eff').textContent !== 'Max') w.push('the default effort is "' + $('#who-eff').textContent + '"'); if ($('#who-model').textContent !== 'Opus 5.6') w.push('the model is "' + $('#who-model').textContent + '"'); bad('LIMITS', w); },
+      'limits-5h': async () => { await pickAccount('c-team'); const w = []; barCheck(w); if ($('#low-chip').textContent !== '5-hour 7% left') w.push('the chip says "' + $('#low-chip').textContent + '"'); bad('LIMITS', w); },
+      'limits-models': async () => { // the picker with Claude Code's own list: the older ones behind one row, one that needs an update, and "Make High the default"
+        await pickAccount('c-tc'); const w = []; const pop = $('#who-pop'); const sec = (n) => [...pop.querySelectorAll('.who-sec')].find((x) => x.dataset.sec === n); const item = (n, f) => [...sec(n).querySelectorAll('.who-item')].find((x) => f(x.textContent.trim()));
+        $('#who-pill').click(); await wait(300);
+        const names = [...sec('Model').querySelectorAll('.who-item')].filter((x) => x.getClientRects().length).map((x) => x.querySelector('.who-name').textContent);
+        if (names.join('|') !== 'Opus 5.6|Opus 5.5|Fable 5.2|Sonnet 5.6|Haiku 5.5|Opus 5.7|Older versions') w.push('the models are ' + names.join(', '));
+        const up = item('Model', (t) => /^Opus 5\.7/.test(t)); if (!up || !up.disabled || !/needs Claude Code 2\.1\.400/.test(up.textContent)) w.push('the one that needs an update is not shown as such');
+        if (!/2\.1\.400 is out, this computer has 2\.1\.354/.test(sec('Model').textContent)) w.push('no quiet line about the newer Claude Code');
+        const more = pop.querySelector('.who-more'); more.click(); await wait(60); if (more.getAttribute('aria-expanded') !== 'true' || !item('Model', (t) => /^Sonnet 4\.6/.test(t)).getClientRects().length) w.push('the older versions did not open');
+        if (pop.querySelector('.who-default')) w.push('"Make ... the default" shows for the default itself');
+        item('Effort', (t) => t === 'High').click(); await wait(250); $('#who-pill').click(); await wait(250);
+        const mk = pop.querySelector('.who-default'); if (!mk || mk.textContent !== 'Make High the default') w.push('no way to make High the default: "' + (mk && mk.textContent) + '"');
+        else { mk.click(); await wait(250); if (efforts.default !== 'high') w.push('the default stayed ' + efforts.default); $('#who-pill').click(); await wait(250); if (pop.querySelector('.who-default')) w.push('it still offers to make the default the default'); if ($('#who-eff').textContent !== 'High') w.push('the pill says ' + $('#who-eff').textContent); }
+        if (sec('Model')) sec('Model').scrollIntoView({ block: 'start' }); if (pop.scrollWidth > pop.clientWidth + 1) w.push('the popover scrolls sideways'); bad('LIMITS', w);
+      },
+      'phone-limits': async () => { await open('claude:long'); await pickAccount('c-main'); const w = []; barCheck(w); if (rect('#usage-line').height > 44) w.push('the limits take ' + px(rect('#usage-line').height) + ' px on the phone'); bad('PHONE-LIMITS', w); },
+      'phone-limits-models': async () => { await open('claude:long'); await STEPS['limits-models'](); const w = []; for (const b of document.querySelectorAll('#who-pop button')) { if (!b.getClientRects().length) continue; const r = b.getBoundingClientRect(); if (r.height < 43.5) w.push('a tap target is ' + px(r.height) + ' px tall: ' + b.textContent.trim().slice(0, 24)); } bad('PHONE-LIMITS', w); },
       // the keys and the clicks of the picker: every choice drives the real control
       'comp-test': async () => {
         const w = []; const calls = () => (window.__calls || []).filter((c) => c.fn === 'setPrefs'); await pickAccount('c-tc');
@@ -2918,8 +2965,8 @@
         // a pick closes it and drives the real select (and the code reads it)
         const rowOf = (sec, f) => [...document.querySelectorAll('#who-pop .who-sec')].find((x) => x.dataset.sec === sec)?.querySelectorAll('.who-item') && [...[...document.querySelectorAll('#who-pop .who-sec')].find((x) => x.dataset.sec === sec).querySelectorAll('.who-item')].find(f);
         pill.click(); await wait(250); rowOf('Model', (r) => /Sonnet/.test(r.textContent))?.click(); await wait(300);
-        if (shown('#who-pop')) w.push('a pick did not close it'); if ($('#model').value !== 'claude-sonnet-5-5') w.push('the model select is "' + $('#model').value + '"'); if (!/Sonnet/.test($('#who-model').textContent)) w.push('the pill says "' + $('#who-model').textContent + '"');
-        if (!calls().some((c) => c.args[1].model === 'claude-sonnet-5-5')) w.push('the model was not saved');
+        if (shown('#who-pop')) w.push('a pick did not close it'); if ($('#model').value !== 'sonnet') w.push('the model select is "' + $('#model').value + '"'); if (!/Sonnet/.test($('#who-model').textContent)) w.push('the pill says "' + $('#who-model').textContent + '"');
+        if (!calls().some((c) => c.args[1].model === 'sonnet')) w.push('the model was not saved');
         pill.click(); await wait(250); rowOf('Effort', (r) => /^Low$/.test(r.textContent.trim()))?.click(); await wait(300); if ($('#effort').value !== 'low') w.push('the effort select is "' + $('#effort').value + '"'); if ($('#who-eff').textContent !== 'Low') w.push('the pill says effort "' + $('#who-eff').textContent + '"');
         pill.click(); await wait(250); rowOf('Mode', (r) => /Edit files/.test(r.textContent))?.click(); await wait(300); if ($('#mode').value !== 'edit') w.push('the mode select is "' + $('#mode').value + '"'); if (!/Edit files/.test($('#mode-chip').textContent)) w.push('no mode chip after picking Edit files');
         pill.click(); await wait(250); rowOf('Mode', (r) => /Bypass/.test(r.textContent))?.click(); await wait(300); if (shown('#mode-chip')) w.push('the mode chip stays for the usual mode');

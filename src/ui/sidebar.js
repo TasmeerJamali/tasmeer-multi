@@ -93,7 +93,8 @@
     if (!same) btn.replaceChildren(...children);
     const low = lastAccounts.filter((a) => { const l = T.left(a); return l && l.frac <= 0.1; }).length;
     const names = lastAccounts.map((a) => a.label).join(', ');
-    btn.title = lastAccounts.length ? `Accounts and usage (${lastAccounts.length}): ${names}${low ? '. ' + low + ' nearly out of its 5-hour limit.' : ''}` : 'Accounts: add one';
+    const limits = (a) => (window.TMPicker && a.signedIn !== false ? window.TMPicker.limitWords(a.usage).map((x) => x.text).join(', ') : ''); // every account with both limits, by name (Dec 22, 2026)
+    btn.title = lastAccounts.length ? `Accounts and usage (${lastAccounts.length})` + lastAccounts.map((a) => '\n' + a.label + (limits(a) ? ': ' + limits(a) + ' left' : a.signedIn === false ? ': not signed in' : '')).join('') : 'Accounts: add one';
     btn.setAttribute('aria-label', `Accounts and usage, ${lastAccounts.length} account${lastAccounts.length === 1 ? '' : 's'}`);
     btn.classList.toggle('empty', !lastAccounts.length);
   }
