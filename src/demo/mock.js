@@ -1820,7 +1820,9 @@
         if (![...document.querySelectorAll('#chats .need-why')].some((x) => x.textContent === 'Limit')) w.push('no card says "Limit"');
         if (document.querySelectorAll('#chats .chat .mono').length !== rows.length) w.push('not every card has its project badge');
         const m = rows[0].querySelector('.mono'); if (m) { const b = m.getBoundingClientRect(); if (Math.round(b.width) !== 16 || Math.round(b.height) !== 16) w.push('the badge is ' + b.width + 'x' + b.height); if (px(m, 'borderTopLeftRadius') !== 4) w.push('badge radius ' + cs(m, 'borderTopLeftRadius')); }
-        const tt = one.querySelector('.tt'); if (px(tt, 'fontSize') !== 14 || ![500, 600].includes(Number(cs(tt, 'fontWeight')))) w.push('title is ' + cs(tt, 'fontSize') + ' / ' + cs(tt, 'fontWeight'));
+        const tt = one.querySelector('.tt'); if (px(tt, 'fontSize') !== 14) w.push('title is ' + cs(tt, 'fontSize'));
+        // T3 Code's rule (Dec 21, 2026): a chat with news (done, working) or the open one is medium, a read one normal; never bold
+        for (const r of rows) { const t = r.querySelector('.tt'); const want = r.matches('.on, .working, .done') ? 500 : 400; const got = Number(cs(t, 'fontWeight')); if (got !== want) w.push('"' + t.textContent.slice(0, 24) + '" is ' + got + ', wanted ' + want); }
         const pj = one.querySelector('.proj'); if (px(pj, 'fontSize') !== 12) w.push('project name is ' + cs(pj, 'fontSize'));
         if (px(one, 'borderTopLeftRadius') !== 6 || px(one, 'paddingTop') !== 8 || px(one, 'paddingLeft') !== 10) w.push('card radius/padding ' + cs(one, 'borderTopLeftRadius') + ' ' + cs(one, 'paddingTop') + ' ' + cs(one, 'paddingLeft'));
         const longP = [...document.querySelectorAll('#chats .proj')].find((p) => /a-very-long-project/.test(p.textContent)); if (!longP) w.push('the long project name is not shown'); else if (longP.scrollWidth <= longP.clientWidth) w.push('the long project name was not cut with an ellipsis');
@@ -2821,7 +2823,10 @@
       },
       'comp-picker': async () => {
         await pickAccount('c-tc'); $('#who-pill').click(); await wait(350); const w = []; barCheck(w); popCheck(w);
-        if ($('#who-pill').getAttribute('aria-expanded') !== 'true') w.push('aria-expanded is not true'); bad('COMP', w);
+        if ($('#who-pill').getAttribute('aria-expanded') !== 'true') w.push('aria-expanded is not true');
+        // Effort and Mode are one row each on the desktop (Dec 21, 2026): a lone "Max" or "Ask only" on a second line looked broken
+        for (const seg of document.querySelectorAll('#who-pop .who-seg')) { const tops = new Set([...seg.querySelectorAll('.who-item')].filter((i) => i.getClientRects().length).map((i) => Math.round(i.getBoundingClientRect().top))); if (tops.size > 1) w.push((seg.querySelector('.who-h') || seg).textContent.trim().slice(0, 12) + ' wraps onto ' + tops.size + ' lines'); }
+        bad('COMP', w);
       },
       'comp-mode': async () => {
         await pickAccount('c-tc'); const s = $('#mode'); s.value = 'ask'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(350); const w = []; barCheck(w);

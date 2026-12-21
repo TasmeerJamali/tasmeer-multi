@@ -729,7 +729,8 @@ the seat token, the engine marks, our menu.
 4. **Selection is a faint fill, not a colour:** hover --hover (6% white), current --sel (10% white), solid values so
    existing rings and insets keep working.
 5. **Type scale 11 / 12 / 13 / 14 px** (the chat text stays 14.5 / 1.65, the message box 15): titles 14 px 500,
-   metadata 12 px --fg-3, small counters 11 px; weights 400, 500, 600 only.
+   metadata 12 px --fg-3, small counters 11 px; weights 400, 500, 600 only, and never bold in a list: a chat title is
+   500 when the chat has news (done, working) or is open, else 400 at 78% (T3 Code's read rows).
 6. **Radius ladder:** 4 px menu items, 6 px rows and cards in the list (--r-row), 8 px controls and panel rows (--r-ctl),
    12 px popovers and menus (--r-pop), 16 px composer, user bubble, details card (--r-card), full for the send button
    and seat tokens.
@@ -765,7 +766,7 @@ the seat token, the engine marks, our menu.
 buttons: filter (the six filters in a popover, with a dot while one other than All is on), new folder, new chat (#new
 as a compose icon, a dot while the new chat has a draft; "New chat" and Ctrl N in its tooltip). The list as cards:
 line 1 = project badge (16 px monogram, its colour from the project name) + project name (12 px --fg-3) + at the right
-the status or the time (12 px, tabular); line 2 = title (14 px 500, one line) + the engine mark at the right; line 3
+the status or the time (12 px, tabular); line 2 = title (14 px, one line; 500 with news or open, else 400 at 78%) + the engine mark at the right; line 3
 only when there is something to say (a worktree branch, a draft, helpers working) in 12 px --fg-3. Card 6 px radius,
 10 px sides, 8 px top and bottom, 2 px between cards; hover --hover, current --sel. A **Compact list** switch in the
 settings menu keeps today's one-line rows. Group headers (Needs you, Pinned, folders, Chats) 32 px, 13 px 500 --fg-2,
@@ -780,7 +781,9 @@ right, 28 px icon buttons: the context chip when shown, Changes (#changes-btn, i
 Details (new: opens the details card), and #chat-more. The **details card** (280 px, 16 px radius, --raise, hairline,
 floating at the top right under the header, remembered open or closed): folder (#folder), history file (#reveal), the
 last reply's model (#ran), worktree and branch when the chat has its own, Changes with +n -n, Terminal, Side chat, and
-the helpers at work (engine mark, name, elapsed). Rows 32 px, 8 px radius, 13 px 500. The conversation column is
+the helpers at work (engine mark, name, elapsed). Rows 32 px, 8 px radius, 13 px 500. While it is open and #main is
+920 px or wider, the column, the message box and the new-chat screen move left just enough to clear it (320 px from the
+right edge) and narrow only if they must (#main.dock, a container query); narrower, it floats over them. The column is
 736 px wide, centred; the user bubble 16 px radius, --bubble, 12 px by 14 px inside, up to 80% wide; "Worked for" and
 tool lines 13 px --fg-3; the strips under the header (#prw, #cpstrip) 32 px, hairline, 13 px.
 

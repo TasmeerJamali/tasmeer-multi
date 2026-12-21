@@ -72,7 +72,7 @@
 /* effort and mode are short words: a row of choices, not a list */
 .who-seg { flex-direction: row; flex-wrap: wrap; gap: 4px; padding: 0 4px 6px; }
 .who-seg .who-h { flex: 1 0 100%; padding-left: 6px; }
-.who-seg .who-item { flex: 1 1 auto; width: auto; justify-content: center; height: 28px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); font-size: 13px; }
+.who-seg .who-item { flex: 1 1 auto; width: auto; justify-content: center; gap: 6px; height: 28px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); font-size: 13px; } /* 6 px sides: Effort's five and Mode's three fit one line in the 340 px popover */
 .who-seg .who-item .who-name { flex: none; }
 .who-seg .who-item.on { background: var(--sel); border-color: var(--fg-3); }
 .who-seg .who-item.on::after { display: none; }

@@ -57,8 +57,10 @@ body > .side-pop:not(.pop-open) { display: none; }
 .chat .when { font-size: 12px; font-variant-numeric: tabular-nums; }
 .c2 { gap: 8px; min-height: 20px; }
 .c2 .emark { order: 2; }
-.chat .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px/20px var(--sans); color: var(--fg); }
-.chat.done .tt { font-weight: 600; }
+.chat .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 14px/20px var(--sans); color: color-mix(in srgb, var(--fg) 78%, transparent); }
+/* T3 Code's rule: a chat with news (done, working) or the open one is medium and full colour, a read one normal at 78%; never bold */
+.chat:is(.on, .working, .done) .tt, .chat:hover .tt { color: var(--fg); }
+.chat:is(.on, .working, .done) .tt { font-weight: 500; }
 .c3 { gap: 8px; min-height: 16px; font-size: 12px; line-height: 16px; color: var(--fg-3); }
 .chat .wt-tag { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; font: 400 12px/16px var(--sans); color: var(--fg-3); }
 .chat .wt-tag .ic { flex: none; }
@@ -84,7 +86,7 @@ html.compact-list .chat .emark { order: 0; }
 html.compact-list .chat .tt { order: 1; font: 400 13px var(--sans); color: var(--fg-2); }
 html.compact-list .chat:hover .tt, html.compact-list .chat.on .tt { color: var(--fg); }
 html.compact-list .chat.on .tt { font-weight: 500; }
-html.compact-list .chat.done .tt { color: var(--fg); font-weight: 600; }
+html.compact-list .chat.done .tt { color: var(--fg); font-weight: 500; }
 html.compact-list .chat .wt-tag { order: 2; max-width: 84px; padding: 1px 5px; border: 1px solid var(--line-2); border-radius: 5px; font: 400 10.5px var(--mono); }
 html.compact-list .chat .wt-tag .ic { display: none; }
 html.compact-list .chat .ag-mark { order: 3; }
