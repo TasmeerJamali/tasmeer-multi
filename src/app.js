@@ -1309,6 +1309,16 @@ function shortPath(p) { if (!p) return 'folder'; const parts = p.split(/[\\/]/).
 // ---------- composer ----------
 let pickTok = null; // the seat token in the message box: springs when the account changes
 let pickerUI = null; // the who-answers pill and its popover (src/ui/picker.js, Dec 21, 2026: the clean layout)
+// Dec 21, 2026, round 2: the box's empty text, with ", / for ..." only for what the answering engine really has.
+function idleText(acct, isNew) {
+  const slashOk = window.TMSlashCore.hint(acct?.engine, typeof commands === 'undefined' ? [] : commands);
+  return isNew ? `Ask ${ENGINE_NAME[acct?.engine] || 'Claude'} anything${slashOk}` : `Reply as ${seatName(acct?.label || '', acct?.engine)}${slashOk}`;
+}
+// The lists arrive after the first draw: say it again (not while a working text is showing, and not for a Dot, which has its own).
+function applyIdleHint() {
+  const box = $('#input'); if (!cur || cur.engine === 'dot') return;
+  const old = box.dataset.idle; const nu = idleText(acctById($('#acct').value), isNewChat()); box.dataset.idle = nu; if (box.placeholder === old) box.placeholder = nu;
+}
 function renderPicker() {
   const dotChat = !!(cur && cur.key !== 'new' && cur.engine === 'dot');
   $('#composer').classList.toggle('dot-chat', dotChat);
@@ -1335,8 +1345,7 @@ function renderPicker() {
   if (prefs) $('#mode').value = prefs.mode || 'full';
   renderModels(acct); renderEfforts(acct); applyChrome(); renderUsageLine(acct); renderCrumbMark();
   if (window.syncDropdowns) window.syncDropdowns();
-  const slashOk = acct?.engine === 'claude' ? ', / for skills' : '';
-  $('#input').dataset.idle = isNew ? `Ask ${ENGINE_NAME[acct?.engine] || 'Claude'} anything${slashOk}` : `Reply as ${seatName(acct?.label || '', acct?.engine)}${slashOk}`;
+  $('#input').dataset.idle = idleText(acct, isNew); // Dec 21, 2026, round 2: the box says what works for the engine that answers (Codex and Gemini too)
   $('#input').placeholder = $('#input').dataset.idle;
   renderSend();
   // A chat that something else is writing to right now (Orca, a terminal, the desktop app).
@@ -1538,6 +1547,8 @@ $('#composer').addEventListener('submit', (e) => {
 });
 function submit(opts = {}) { // opts.now: while a reply runs, send into it instead of queueing
   const text = input.value.trim(); if (!text && !attachments.length && !reviewCount()) return; // review comments alone are a message too (Dec 18, 2026)
+  // Dec 21, 2026, round 2: a Codex /prompts:name line goes out as its full text (codex exec does not expand it); the box showed that text above it. One that needs a value it did not get is not sent.
+  const out = slash.outgoing(text); if (out.error) { if (window.tmUI) window.tmUI.toast(out.error); return; }
   const running = isRunning();
   if (running && key() === 'new') return; // a brand-new chat takes its next message once it has its name
   if (!running) delete lives[key()];
@@ -1549,7 +1560,7 @@ function submit(opts = {}) { // opts.now: while a reply runs, send into it inste
   attachments = []; renderAttach(); saveFiles(k, []);
   const go = running && opts.now && M.sendNow ? M.sendNow : M.send;
   const giveBack = () => { if (cur && cur.key === k && !input.value.trim()) { input.value = text; grow(); saveDraft(); } filesBack(k, sent); };
-  go(k, text, files).then((r) => { if (r === 'refused') giveBack(); }, (e) => {
+  go(k, out.text, files).then((r) => { if (r === 'refused') giveBack(); }, (e) => {
     // the phone's link (the desktop never fails here): never sent -> the words come back (wordsBack); sent but the
     // link dropped before the answer -> it may have arrived, so it is not sent again and the box stays empty
     if (e && e.code === 'lost') { if (window.tmUI) window.tmUI.toast('The connection dropped while sending. Check the chat before you send it again.'); return; }
@@ -2293,41 +2304,13 @@ function renderEfforts(acct) {
 $('#effort').addEventListener('change', (e) => M.setPrefs(key(), { effort: e.target.value }));
 
 // ---------- slash commands ----------
-let commands = []; let slashItems = []; let slashIdx = 0;
-M.onCommands((c) => { commands = c || []; });
-M.commands().then((c) => { commands = c || []; });
-function slashQuery() {
-  const eng = acctById($('#acct').value)?.engine;
-  const m = input.value.match(/^\/([\w:.-]*)$/);
-  return eng === 'claude' && m ? m[1].toLowerCase() : null;
-}
-function renderSlash() {
-  const box = $('#slash'); const q = slashQuery();
-  if (q === null) { box.hidden = true; slashItems = []; return; }
-  const score = (c) => { const n = c.name.toLowerCase(); const tail = n.split(':').pop(); return tail.startsWith(q) ? 0 : n.startsWith(q) ? 1 : n.includes(q) ? 2 : (c.desc || '').toLowerCase().includes(q) && q.length > 2 ? 3 : 9; };
-  slashItems = commands.map((c) => [score(c), c]).filter(([s]) => s < 9).sort((x, y) => x[0] - y[0] || (x[1].kind === y[1].kind ? x[1].name.localeCompare(y[1].name) : x[1].kind === 'skill' ? -1 : 1)).map(([, c]) => c).slice(0, 60);
-  box.textContent = ''; box.hidden = false;
-  if (!commands.length) { box.append(el('div', 'slash-empty', 'Loading your skills and commands from Claude Code...')); return; }
-  if (!slashItems.length) { box.append(el('div', 'slash-empty', 'No skill or command matches.')); return; }
-  slashIdx = Math.min(slashIdx, slashItems.length - 1);
-  slashItems.forEach((c, i) => {
-    const row = el('button', 'slash-item' + (i === slashIdx ? ' on' : '')); row.type = 'button';
-    const top = el('span', 'slash-top'); top.append(el('span', 'slash-name', '/' + c.name), el('span', 'slash-kind ' + c.kind, c.kind));
-    row.append(top); if (c.desc) row.append(el('span', 'slash-desc', c.desc));
-    row.onmousedown = (e) => { e.preventDefault(); pickSlash(i); };
-    box.append(row);
-  });
-  box.querySelector('.slash-item.on')?.scrollIntoView({ block: 'nearest' });
-}
-function pickSlash(i) { const c = slashItems[i]; if (!c) return; input.value = '/' + c.name + ' '; slashItems = []; $('#slash').hidden = true; grow(); input.focus(); }
-input.addEventListener('input', () => { slashIdx = 0; renderSlash(); });
-input.addEventListener('blur', () => setTimeout(() => { $('#slash').hidden = true; }, 150));
-input.addEventListener('keydown', (e) => {
-  if ($('#slash').hidden || !slashItems.length) return;
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); slashIdx = (slashIdx + (e.key === 'ArrowDown' ? 1 : slashItems.length - 1)) % slashItems.length; renderSlash(); }
-  else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); pickSlash(slashIdx); }
-  else if (e.key === 'Escape') { e.stopImmediatePropagation(); $('#slash').hidden = true; slashItems = []; }
-}, true);
+// Dec 21, 2026, round 2: "/" opens the menu at the start of any word, for the engine that answers (src/ui/slash.js, slash-core.js).
+// `commands` holds Claude's list and, with an `engine` field, Codex's and Gemini's (src/enginecmds.js through the same channel).
+var commands = []; // (var: the box's empty text may ask for it before this line has run)
+const slashEngine = () => acctById($('#acct').value)?.engine;
+const slash = window.TMSlash.mount({ input, box: $('#slash'), el, engine: slashEngine, commands: () => commands, loading: () => !commands.length, grow });
+M.onCommands((c) => { commands = c || []; if (document.activeElement === input) slash.render(); applyIdleHint(); });
+M.commands().then((c) => { commands = c || []; applyIdleHint(); });
 
 // ---------- usage ----------
 function resetText(ms, txt) {
