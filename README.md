@@ -421,6 +421,29 @@ For those, use your own terminal window. The panel says this in one line at the 
   On the phone's server it is **off by default**: run `tasmeer-multi-server terminal on` on the server to allow it (and
   `terminal off` to stop it; the app reads the setting on every call). Until then the phone's panel says how to turn it on.
 
+### Staying in step with the CLIs (Dec 21, 2026, round 2)
+
+You chat here and also resume the same chats in the terminal (`claude --resume`, `codex resume`). What each tool shows must be the same.
+Measured on this PC with throwaway chats (Claude Code 2.1.331, Codex 0.155.0):
+
+- **Claude.** A history file is a tree (every line has `uuid` and `parentUuid`). Going back in the terminal (Esc Esc, /rewind) writes the next message
+  as a child of an older line, so the file keeps the old branch AND the new one, and `claude --resume` follows only the newest. The window used
+  to show both. `src/branch.js` now reads the chain (an index of uuid -> parent per file, built once, extended as the file grows) and the readers in
+  `src/history.js` drop the abandoned branch; a window that is open reloads the chat when it was rewound elsewhere. Compaction boundaries
+  (`logicalParentUuid`), tool steps and side-chain lines behave as before. Files over 600 MB are shown as before (not filtered).
+- **Rewind here = the same chat, in the terminal too.** `src/rewind.js` runs `claude -p --resume <id> --resume-session-at <message> /context tm-rewind`
+  (`engine.rewindClaude`): /context is a local command, so no model is called and nothing is billed, and Claude Code writes its lines as children of
+  that message, in the same file. Nothing is deleted (the later messages stay in the file as an abandoned branch, like after Esc Esc); a line of our own
+  appended to the file does NOT move where Claude Code continues, which is why the command is used. Refused while the chat works or has helpers running.
+- **Codex.** `thread/resume` then `thread/revert { threadId, beforeTurnId }` on `codex app-server` (`src/codexrewind.js`). It leaves the old rollout file alone and
+  starts a second one for the thread whose first line says `history_base: { end_ordinal_exclusive, ... }`; `src/codexsegs.js` composes the chat from them
+  (the old file up to that ordinal, then the new one), which is what `codex exec resume` knows. `thread/rollback` is not used (deprecated, and refused for these chats).
+- **Gemini / Antigravity.** Chats are Antigravity's own SQLite files; the app re-reads them when they change. There is no rewind here: Files only.
+- **Deleting a chat** removes the history file, its side folder, the Claude app's record and now Claude Code's `session-env` / `file-history` folders; a Codex chat
+  is deleted by Codex itself (all its files); a chat Claude and GPT share does that for each part. **Archive** is app-only for a chat Claude and GPT share
+  (the menu says so); for a Claude chat known to the Claude app, a Codex chat and an Antigravity chat it is the tool's own archive. **Rename** is written to
+  each tool's own record.
+
 ### Checkpoints and rewind
 
 For a chat whose folder is in a git repository, the app saves a copy of the folder just before each message goes out (from
@@ -431,11 +454,13 @@ saved beside the send, never in front of it: if saving fails for any reason the 
 to `errors.log`.
 
 - **Rewind to here.** On each of your messages that has a copy, a small **Rewind to here** button (always shown on the phone;
-  on the desktop it shows when you point at the message). Three choices: **Files** puts the folder back as it was just
-  before that message (the folder as it is now is saved first, so the rewind can be undone); **Chat** forks the chat from
-  just before that message with the fork machinery (the fork opens, the original stays); **Both** does both. Chat works
-  in Claude chats and in chats Claude and GPT share when GPT did not answer from that message on (a GPT conversation cannot
-  be cut in the middle). The dialog always says what commands did outside the folder (databases, installs, pushes) is not
+  on the desktop it shows when you point at the message). Five choices (Dec 21, 2026, round 2): **Files** puts the folder back as it was just
+  before that message (the folder as it is now is saved first, so the rewind can be undone); **Chat** takes THIS chat back to just
+  before that message, the way the terminal's rewind does: the later messages are gone here and in `claude --resume` / `codex resume`
+  (see Staying in step with the CLIs); **Both** does both; **Fork from here** is what Chat did before: a new chat without the later
+  messages, the original stays as it is; **Fork and files** does that and puts the files back. Chat works in Claude and Codex chats,
+  and in chats Claude and GPT share when GPT did not answer from that message on (a GPT conversation cannot be cut in the middle;
+  Fork from here has the same limit). The dialog always says what commands did outside the folder (databases, installs, pushes) is not
   undone, and git history (commits, branches) is not changed.
 - **When it says no.** Files is refused, in words, while this chat is working, while another chat is working in the same
   folder (a chat in its own worktree has its own folder and is not in the way), and when the folder is not a git

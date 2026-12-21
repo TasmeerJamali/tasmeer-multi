@@ -16,7 +16,7 @@
   // messages are gone here and in `claude --resume`). The old behaviour, a new chat with the original left as it is, is Fork.
   const CHOICES = [
     ['files', 'Files', 'Put the folder back as it was just before this message. The folder as it is now is saved first, so you can undo this.'],
-    ['chat', 'Chat', 'Take this chat back to just before this message. The later messages are gone here and in the terminal (claude --resume). The files are not touched.'],
+    ['chat', 'Chat', 'Take this chat back to just before this message. The later messages are gone here and in the terminal (claude --resume, codex resume). The files are not touched.'],
     ['both', 'Both', 'Take this chat back to just before this message and put the files back.'],
     ['fork', 'Fork from here', 'A new chat without the later messages. The original stays as it is, here and in the terminal. The files are not touched.'],
     ['forkboth', 'Fork and files', 'A new chat without the later messages, and the files put back. The original chat stays as it is.'],

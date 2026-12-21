@@ -16,6 +16,7 @@ function setup({ session, records, runs = new Map(), mixedChat = null, live = fa
     sessions: () => [session], runs: () => runs, host: () => ({ message: async () => ({ response: 1 }) }), viewKey: () => null, log() {},
     mixedChat: () => mixedChat, isLive: () => live,
     forkChat: async (key, o) => { calls.push(['fork', key, o]); return { key: 'claude:forked' }; },
+    rewindCodex: async (key, s, rec) => { calls.push(['codex', rec.text]); return { ok: true, turn: 't' }; },
     rewindChat: async (key, s, at) => { calls.push(['rewind', key, at]); return { ok: true, leaf: 'leaf-1' }; },
     mixedCut: (key, turnAt) => calls.push(['cut', key, turnAt]), reopen: (k) => calls.push(['reopen', k]),
   };
@@ -63,9 +64,13 @@ test('a chat Claude and GPT share: Chat goes back and the record forgets the tur
   const info = await s.handlers['checkpoint-info'](null, 'mixed:m1', 1);
   assert.match(info.chat.why, /GPT answered/); assert.match(info.fork.why, /GPT answered/, 'the fork has the same limit as before');
 });
-test('a chat that is not a Claude chat says what works', async () => {
+test('a Codex chat can be taken back (the app-server does it); a Gemini chat says what works', async () => {
   const codex = { key: 'codex:c1', engine: 'codex', id: 'c1', file: 'C:/x/c1.jsonl', cwd: '' };
-  const { handlers } = setup({ session: codex, records: [rec()] });
-  const info = await handlers['checkpoint-info'](null, 'codex:c1', 1);
-  assert.match(info.chat.why, /Claude chats/);
+  let s = setup({ session: codex, records: [rec({ pos: null })] });
+  assert.equal((await s.handlers['checkpoint-info'](null, 'codex:c1', 1)).chat.why, null);
+  const r = await s.handlers.rewind(null, 'codex:c1', 1, 'chat');
+  assert.equal(r.ok, true, JSON.stringify(r)); assert.deepEqual(s.calls.filter((c) => c[0] === 'codex').map((c) => c[1]), ['Two'], 'Codex gets the checkpoint (its words and time)');
+  const agy = { key: 'antigravity:g1', engine: 'antigravity', id: 'g1', file: 'C:/x/g1.db', cwd: '' };
+  s = setup({ session: agy, records: [rec()] });
+  assert.match((await s.handlers['checkpoint-info'](null, 'antigravity:g1', 1)).chat.why, /Claude and Codex chats/);
 });

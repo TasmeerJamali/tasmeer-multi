@@ -1006,7 +1006,8 @@ function chatMenu(key) {
       { label: 'New folder...', click: () => send('ask', { kind: 'new-folder', key }) },
       { label: 'Back to its project', enabled: !!(mt.folder || mt.pin), click: () => organise({ kind: 'move', key, to: 'project' }) },
     ] },
-    { label: archived ? 'Unarchive' : 'Archive', icon: 'archive', ...(!archived && s.engine === 'claude' && !s.record ? { note: 'Only in this list: Claude Code keeps no archive' } : {}), click: () => act.archive(key) },
+    { label: archived ? 'Unarchive' : 'Archive', icon: 'archive', ...(!archived && s.engine === 'claude' && !s.record ? { note: 'Only in this list: Claude Code keeps no archive' } : {}), ...(!archived && s.engine === 'mixed' ? { note: 'Only in this list: neither Claude Code nor Codex sees it' } : {}), // Dec 21, 2026, round 2: a chat shared by Claude and GPT is archived here only
+    click: () => act.archive(key) },
     { label: 'Select', icon: 'select', accel: 'Ctrl+Click', click: () => send('select-mode', { key }) }, // several chats at once (Dec 20, 2026)
     { type: 'separator' },
     { label: 'Schedule a message...', icon: 'clock', click: () => act.schedule(key) }, // Dec 18, 2026

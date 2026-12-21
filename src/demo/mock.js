@@ -24,6 +24,7 @@
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
   Object.assign(PHONE, { 'phone-comp': 'chat-long', 'phone-comp-picker': 'chat-long' }); // the composer of the clean layout (Dec 21, 2026)
+  Object.assign(PHONE, { 'phone-sync-rewind-dialog': 'chat-long', 'phone-sync-rewind-refused': 'chat-long', 'phone-sync-cli-rewound': 'chat-long' }); // Dec 21, 2026, round 2 (SYNC): the phone's names must be known here, before the states below are set up
   Object.assign(PHONE, { 'phone-select': 'chat-long', 'phone-menu-sheet': 'chat-long' }); // our own menu on the phone, several chats at once (Dec 20, 2026)
   Object.assign(PHONE, { 'phone-main': 'main-chat', 'phone-main-details': 'main-details' }); // the clean layout, the HEADER (Dec 21, 2026): the conversation and the details sheet on the phone
   Object.assign(PHONE, { 'phone-side': 'chat-long', 'phone-side-accounts': 'accounts' }); // the clean layout, the SIDEBAR (Dec 21, 2026)
@@ -2927,6 +2928,63 @@
   // ---------- round 2, the MESSAGE BOX: "/" anywhere, each engine's own commands (Dec 21, 2026): its states go here (builder: r2-composer) ----------
 
   // ---------- round 2, SYNC with the CLIs: rewind and deleted messages (Dec 21, 2026): its states go here (builder: r2-sync) ----------
+  // The dialog of "Rewind to here" with both kinds of "chat" (this chat goes back / a fork), and a window told by the hub that the chat
+  // was rewound somewhere else (the follow loop sends the view again). Each state checks itself and logs "SYNC2-CHECK FAILED: ...".
+  {
+    const bad = (list) => { if (list.length) console.error('SYNC2-CHECK FAILED: ' + list.join('; ')); };
+    const q = (s) => document.querySelector(s); const KEY = 'claude:long';
+    const shown = (sel) => { const n = q(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const choice = (what) => q('#cpdlg .cp-choice[data-what="' + what + '"]');
+    const isPhone = () => document.documentElement.classList.contains('phone');
+    const btns = () => [...document.querySelectorAll('#log .user-wrap .cp-btn')];
+    const openChat = async () => { q('#chats .chat[data-key="' + KEY + '"]')?.click(); await wait(550); };
+    const fits = (w) => { const d = q('#cpdlg .dialog'); if (!d) { w.push('no dialog'); return; } const r = d.getBoundingClientRect(); if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5) w.push('the dialog leaves the window (' + Math.round(r.top) + '..' + Math.round(r.bottom) + ' of ' + innerHeight + ')'); if (d.scrollWidth > d.clientWidth + 1) w.push('the dialog scrolls sideways'); for (const c of document.querySelectorAll('#cpdlg .cp-choice')) { if (c.scrollWidth > c.clientWidth + 1) w.push(c.dataset.what + ' overflows its box'); } };
+    const tall = (w) => { if (!isPhone()) return; for (const b of document.querySelectorAll('#cpdlg .cp-choice, #cpdlg .cp-cancel')) { if (b.getClientRects().length && b.getBoundingClientRect().height < 43.5) w.push((b.dataset.what || b.className) + ' is ' + Math.round(b.getBoundingClientRect().height) + ' px tall'); } };
+    const dlg = async (refused) => { const cp = window.__cp; cp.calls.length = 0; cp.redo = null; cp.filesWhy = null; cp.fail = null; cp.chatWhy = refused ? 'This chat is working right now. Stop it, or wait for it to finish, then rewind it.' : null; cp.forkWhy = null; await openChat(); btns()[1].click(); await wait(350); };
+    Object.assign(STEPS, {
+      'sync-rewind-dialog': async () => {
+        await dlg(false); const w = [];
+        const want = ['files', 'chat', 'both', 'fork', 'forkboth']; const got = [...document.querySelectorAll('#cpdlg .cp-choice')].map((b) => b.dataset.what);
+        if (got.join() !== want.join()) w.push('choices are ' + got.join() + ', want ' + want.join());
+        const t = (x) => (choice(x) ? choice(x).textContent : '');
+        if (!/gone here and in the terminal/.test(t('chat'))) w.push('Chat does not say the later messages are gone here and in the terminal: "' + t('chat') + '"');
+        if (!/Fork from here/.test(t('fork')) || !/new chat without the later messages/.test(t('fork')) || !/original stays as it is/.test(t('fork'))) w.push('Fork does not say a new chat and the original stays: "' + t('fork') + '"');
+        for (const x of want) if (choice(x) && choice(x).disabled) w.push(x + ' is off');
+        fits(w); tall(w); bad(w);
+      },
+      'sync-rewind-refused': async () => {
+        await dlg(true); const w = [];
+        if (!choice('chat').disabled || !choice('both').disabled) w.push('Chat and Both are not off while the chat works');
+        if (!/working right now/.test(choice('chat').textContent)) w.push('no reason on Chat');
+        if (choice('fork').disabled || choice('forkboth').disabled) w.push('Fork is off though only Chat is refused');
+        if (choice('files').disabled) w.push('Files is off'); fits(w); tall(w); bad(w);
+      },
+      'sync-rewind-click': async () => {
+        await dlg(false); const w = []; const cp = window.__cp;
+        choice('chat').click(); await wait(600);
+        if (cp.calls.map((c) => c.join()).join('|') !== 'rewind,2,chat') w.push('Chat asked: ' + JSON.stringify(cp.calls)); if (shown('#cpdlg')) w.push('the dialog stayed after Chat');
+        const toast = document.body.textContent; if (!/Took the chat back to before that message/.test(toast)) w.push('no toast saying the chat went back'); if (/Forked/.test(document.querySelector('.toast, #toast')?.textContent || '')) w.push('Chat said it forked');
+        cp.calls.length = 0; cp.redo = null; btns()[1].click(); await wait(350); choice('fork').click(); await wait(600);
+        if (cp.calls.map((c) => c.join()).join('|') !== 'rewind,2,fork') w.push('Fork asked: ' + JSON.stringify(cp.calls)); bad(w);
+      },
+      'sync-cli-rewound': async () => {
+        await openChat(); const w = []; const log = () => q('#log').textContent;
+        const send = (items) => emit('view', { key: KEY, engine: 'claude', cwd: HOME + '/code/app', title: 'Rewound in the terminal', items: items.slice(), more: false });
+        send([...kept, ...gone]); await wait(400);
+        if (!/rewound-away message/.test(log()) || !/kept message/.test(log())) w.push('the chat with all four messages did not show them');
+        // the hub tells the window the chat was rewound in the terminal: the same chat again, with the later messages gone
+        send(kept); await wait(400);
+        if (/rewound-away/.test(log())) w.push('what was rewound away is still shown'); if (!/kept message/.test(log()) || !/A kept answer/.test(log())) w.push('the kept messages are gone');
+        if (/Remember the word|Make the UI feel designed/.test(log())) w.push('the old chat is still under the new one');
+        bad(w);
+      },
+    });
+    Object.assign(STEPS, { 'phone-sync-rewind-dialog': async () => { await STEPS['sync-rewind-dialog'](); }, 'phone-sync-rewind-refused': async () => { await STEPS['sync-rewind-refused'](); }, 'phone-sync-cli-rewound': async () => { await STEPS['sync-cli-rewound'](); } });
+    // a made-up chat: three exchanges, then the hub sends the chat again with the last two gone (what a rewind in the terminal does)
+    const t0 = now - 90 * MIN;
+    const kept = [{ role: 'user', text: 'First: a kept message', ts: new Date(t0).toISOString() }, { role: 'assistant', text: 'A kept answer.', ts: new Date(t0 + 1000).toISOString(), model: 'claude-opus-5-5' }];
+    const gone = [{ role: 'user', text: 'Second: a rewound-away message', ts: new Date(t0 + 60000).toISOString() }, { role: 'assistant', text: 'A rewound-away answer.', ts: new Date(t0 + 61000).toISOString(), model: 'claude-opus-5-5' }];
+  }
 
   // ---------- messages when you are away (Dec 18, 2026): Telegram and the phone's push, and the pairing check ----------
   {
@@ -3047,12 +3105,12 @@
     Object.assign(window.multi, {
       onCheckpoints: on('checkpoints'),
       checkpoints: async (k) => stateOf(k),
-      checkpointInfo: async (_k, n) => { const c = cp.items.find((x) => x.n === n); await wait(60); return { at: c.at, text: c.text, files: { why: cp.filesWhy }, chat: { why: c.canChat ? cp.chatWhy : FIRST }, outside: 'Only the files in this folder are put back.' }; },
+      checkpointInfo: async (_k, n) => { const c = cp.items.find((x) => x.n === n); await wait(60); return { at: c.at, text: c.text, files: { why: cp.filesWhy }, chat: { why: c.canChat ? cp.chatWhy : FIRST }, fork: { why: cp.forkWhy !== undefined ? cp.forkWhy : c.canChat ? cp.chatWhy : FIRST }, outside: 'Only the files in this folder are put back.' }; },
       rewind: async (_k, n, what) => {
         cp.calls.push(['rewind', n, what]); await wait(150); if (cp.fail) return { error: cp.fail };
         const c = cp.items.find((x) => x.n === n); const out = { ok: true, what };
-        if (what !== 'chat') { cp.redo = { at: Date.now(), toAt: c.at, text: c.text }; out.changed = { written: 4, removed: 1 }; out.verified = true; }
-        if (what !== 'files') out.forkKey = 'claude:fork-demo';
+        if (what !== 'chat' && what !== 'fork') { cp.redo = { at: Date.now(), toAt: c.at, text: c.text }; out.changed = { written: 4, removed: 1 }; out.verified = true; }
+        if (what === 'fork' || what === 'forkboth') out.forkKey = 'claude:fork-demo'; else if (what === 'chat' || what === 'both') out.rewound = true;
         push(); return out;
       },
       rewindRedo: async () => { cp.calls.push(['redo']); await wait(120); if (cp.redoFail) return { error: cp.redoFail, stale: true }; cp.redo = null; push(); return { ok: true, changed: { written: 4, removed: 1 } }; },
@@ -3066,7 +3124,7 @@
     const dlgOk = (w) => { const d = q('#cpdlg .dialog'); if (!d) { w.push('no dialog'); return; } const r = d.getBoundingClientRect(); if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5) w.push('the dialog leaves the window'); if (d.scrollWidth > d.clientWidth + 1) w.push('the dialog scrolls sideways'); };
     const small = (w) => { if (!isPhone()) return; for (const b of document.querySelectorAll('#cpdlg button, #cpstrip button, #log .cp-btn')) { if (!b.getClientRects().length) continue; const r = b.getBoundingClientRect(); if (r.height < 43.5) w.push((b.className || b.tagName) + ' is ' + Math.round(r.height) + ' px tall'); } };
     const choice = (what) => q('#cpdlg .cp-choice[data-what="' + what + '"]');
-    const reset = () => { Object.assign(cp, { mode: 'each', calls: [], redo: null, filesWhy: null, chatWhy: null, fail: null, redoFail: null }); };
+    const reset = () => { Object.assign(cp, { mode: 'each', calls: [], redo: null, filesWhy: null, chatWhy: null, forkWhy: undefined, fail: null, redoFail: null }); };
     const dialog = async (i) => { reset(); await open(); btns()[i].click(); await wait(300); };
     Object.assign(STEPS, {
       'cp-btn': async () => {
