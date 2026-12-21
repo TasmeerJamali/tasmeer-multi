@@ -298,9 +298,33 @@ async function countChanges(cwd) {
   if (info.state !== 'ok') return { repo: false, state: info.state };
   const r = await git(['status', '--porcelain', '-z', '-uall'], { cwd: info.top, ms: 20000, maxBytes: 4 * 1024 * 1024 });
   if (r.code !== 0 && !r.capped) return { repo: true, files: 0, error: plain(r.err), ...summary(info) };
-  const parts = r.out.split('\0').filter(Boolean); let n = 0;
-  for (let i = 0; i < parts.length; i++) { n += 1; if (/^[RC]/.test(parts[i])) i += 1; } // a rename carries its old name as the next field
-  return { repo: true, files: n, ...summary(info) };
+  const parts = r.out.split('\0').filter(Boolean); let n = 0; const untracked = [];
+  for (let i = 0; i < parts.length; i++) { n += 1; if (parts[i].startsWith('?? ')) untracked.push(parts[i].slice(3)); if (/^[RC]/.test(parts[i])) i += 1; } // a rename carries its old name as the next field
+  // The lines too (Dec 21, 2026: the clean layout's header shows +n -n), added up exactly as the Uncommitted view does:
+  // git's own count against HEAD (renames found the same way, a binary file adds none), and new files read as the view reads them.
+  let add = 0; let del = 0;
+  const ns = await git(['diff', '--numstat', '-M', '-z', info.hasCommits ? 'HEAD' : EMPTY_TREE], { cwd: info.top, ms: 20000, maxBytes: 4 * 1024 * 1024 });
+  if (ns.code === 0 || ns.capped) {
+    const f = ns.out.split('\0');
+    for (let i = 0; i < f.length; i++) {
+      const m = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(f[i]); if (!m) continue;
+      if (m[1] !== '-') add += Number(m[1]); if (m[2] !== '-') del += Number(m[2]);
+      if (m[3] === '') i += 2; // a rename: its old and new names follow as two fields
+    }
+  }
+  for (const rel of untracked.slice(0, LIMITS.untracked)) add += untrackedAdd(info.top, rel);
+  return { repo: true, files: n, add, del, ...summary(info) };
+}
+// The badge asks every 6 s, so a new file is read again only when its size or times changed (up to 300 files of 1 MB each otherwise).
+const untrackedSeen = new Map();
+function untrackedAdd(top, rel) {
+  const abs = path.join(top, rel); let st;
+  try { st = fs.lstatSync(abs); } catch { untrackedSeen.delete(abs); return 0; }
+  const k = `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.ino}`; const hit = untrackedSeen.get(abs);
+  if (hit && hit.k === k) return hit.add;
+  const add = readUntracked(top, rel).add;
+  if (untrackedSeen.size >= 5000) untrackedSeen.clear();
+  untrackedSeen.set(abs, { k, add }); return add;
 }
 
 // ---------- commit and push ----------

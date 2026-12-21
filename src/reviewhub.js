@@ -66,7 +66,7 @@ function createReviewHub(d) {
   // the header badge: files changed now, for the open chat; sent only when it changed
   const counts = new Map(); let counting = false;
   function countKnown(key, r) { // a full reading is also a fresh count (the uncommitted view lists exactly what the badge counts)
-    if (r.view === 'uncommitted') push(key, { repo: true, files: r.files.length, ...r.repo });
+    if (r.view === 'uncommitted') push(key, { repo: true, files: r.files.length, add: r.stats.add, del: r.stats.del, ...r.repo }); // the lines too, as countChanges sends them
   }
   function push(key, c) { const sig = JSON.stringify(c); if (counts.get(key) !== sig) { counts.set(key, sig); d.send('changes-count', { key, ...c }); } }
   async function refreshCount(key) {
