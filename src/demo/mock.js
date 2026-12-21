@@ -23,7 +23,10 @@
   Object.assign(PHONE, Object.fromEntries(['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last'].map((k) => [k, 'chat-long'])));
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
+  Object.assign(PHONE, { 'phone-comp': 'chat-long', 'phone-comp-picker': 'chat-long' }); // the composer of the clean layout (Dec 21, 2026)
   Object.assign(PHONE, { 'phone-select': 'chat-long', 'phone-menu-sheet': 'chat-long' }); // our own menu on the phone, several chats at once (Dec 20, 2026)
+  Object.assign(PHONE, { 'phone-main': 'main-chat', 'phone-main-details': 'main-details' }); // the clean layout, the HEADER (Dec 21, 2026): the conversation and the details sheet on the phone
+  Object.assign(PHONE, { 'phone-side': 'chat-long', 'phone-side-accounts': 'accounts' }); // the clean layout, the SIDEBAR (Dec 21, 2026)
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
   // Dec 18, 2026 (command palette): the palette, its results, the shortcuts list and the phone's way in
   Object.assign(PHONE, { 'phone-pal-open': 'chat-long', 'phone-pal-results': 'chat-long', 'phone-pal-none': 'chat-long', 'phone-pal-keys': 'chat-long', 'phone-pal-run': 'chat-long' });
@@ -353,7 +356,7 @@
   }
   if (agentsOn) Object.assign(sessions.find((x) => x.key === agentsOn.key), { agents: agentsOn.n });
   // messages waiting for a chat to be free (yours, and another chat's)
-  const queues = state === 'chat-working' || state === 'now' || state === 'run-think' || state === 'run-agent' ? { 'claude:desk': [
+  const queues = state === 'chat-working' || state === 'comp-busy' || state === 'now' || state === 'run-think' || state === 'run-agent' ? { 'claude:desk': [
     { id: 'q-you', text: 'also add the release date to the page', by: 'you', from: null, at: now - 2 * MIN },
     { id: 'q-chat', text: '[Tasmeer Multi: message from the chat "Onboarding flow, three real users" (claude:g1). To answer it, use send_message to "claude:g1".]\n\nWhen the run is done, say who gets the #3184 nudge.', by: 'chat', from: { key: 'claude:g1', title: 'Onboarding flow, three real users' }, at: now - MIN },
   ] } : {};
@@ -445,12 +448,12 @@
     'antigravity:voice': { accountId: 'g-main', mode: 'full', model: '', effort: '' },
     'dot:dot_tas': { accountId: '', mode: 'full', model: '', effort: '', browsers: false, dot: true }, // the Dot answers itself: nothing to pick
   };
-  if (/^wt-/.test(state)) Object.assign(prefsBy.new, { cwd: HOME + '\\code\\shop-api', worktree: { repo: true, on: false, project: 'shop-api' } }); // a git folder: the "Own worktree" switch shows (Dec 18, 2026)
+  if (/^(wt-|comp-wt)/.test(state)) Object.assign(prefsBy.new, { cwd: HOME + '\\code\\shop-api', worktree: { repo: true, on: false, project: 'shop-api' } }); // a git folder: the "Own worktree" switch shows (Dec 18, 2026)
   const prefsFor = (k, eng) => prefsBy[k] || (prefsBy[k] = { accountId: accounts.find((a) => a.engine === eng && a.main)?.id, mode: 'full', model: '', effort: '' });
 
   // ---------- what the app asks for ----------
   if (state === 'empty') { accounts = []; sessions = []; }
-  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', 'recipes-new': 'new', 'recipes-new-empty': 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice', moved: 'claude:desk', 'moved-limit': 'claude:err', dot: 'dot:dot_tas', 'dot-waiting': 'dot:dot_tas', 'wt-new': 'new', 'wt-setup': 'new', 'wt-gone': 'claude:wt2', 'sched-queue': 'claude:desk', 'cont-offer': 'claude:err', 'cont-on': 'claude:err', 'cont-unknown': 'claude:err', 'cont-test': 'claude:err', 'cont-test-on': 'claude:err' }[state] || 'claude:long';
+  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', 'recipes-new': 'new', 'recipes-new-empty': 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'comp-busy': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice', moved: 'claude:desk', 'moved-limit': 'claude:err', dot: 'dot:dot_tas', 'dot-waiting': 'dot:dot_tas', 'wt-new': 'new', 'wt-setup': 'new', 'wt-gone': 'claude:wt2', 'sched-queue': 'claude:desk', 'cont-offer': 'claude:err', 'cont-on': 'claude:err', 'cont-unknown': 'claude:err', 'cont-test': 'claude:err', 'cont-test-on': 'claude:err' }[state] || 'claude:long';
   let firstOpen = true; let view = null;
   function open(key) {
     if (firstOpen && key === 'new') key = START;
@@ -876,11 +879,13 @@
       const cpMode = window.__cp ? window.__cp.mode : 'each';
       return showMenu([
         { id: '0', label: 'Keep this PC awake while chats work', type: 'checkbox', checked: !!org.keepAwake }, { type: 'separator' },
+        { id: '1', label: 'Compact list', type: 'checkbox', checked: !!org.compactList }, { type: 'separator' }, // the clean layout, the SIDEBAR (Dec 21, 2026)
         { id: '2', label: 'Checkpoints', icon: 'flag', sub: modes.map(([v, l], i) => ({ id: '2.' + i, label: l, type: 'radio', checked: cpMode === v })) },
         { id: '3', label: 'Schedules...', icon: 'clock' }, { id: '4', label: 'Unattended runs...', icon: 'shield' }, { id: '5', label: 'Messages when you are away...', icon: 'bell' },
         { type: 'separator' }, { id: '7', label: 'Notes...', icon: 'note' }, { id: '8', label: 'Recipes...', icon: 'bookmark' }, { id: '9', label: 'Import chat bundle...', icon: 'import' },
       ], {
         '0': () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); },
+        '1': () => { org.compactList = !org.compactList; emit('org', JSON.parse(JSON.stringify(org))); },
         ...Object.fromEntries(modes.map(([v], i) => ['2.' + i, () => window.multi.checkpointMode(v)])),
         '3': () => emit('ask', { kind: 'schedules' }), '4': () => emit('ask', { kind: 'unattended' }), '5': () => emit('ask', { kind: 'reach' }),
         '7': () => emit('ask', { kind: 'notes' }), '8': () => emit('ask', { kind: 'recipes' }), '9': () => emit('ask', { kind: 'import-bundle' }),
@@ -1158,8 +1163,8 @@
     'phone-accounts': async () => { $('#phone-accts').click(); },
     'phone-moved': async () => { $('#chats .chat[data-key="claude:desk"]')?.click(); }, // auto-switch (Dec 6, 2026): the note above the reply
     // auto-switch inside the account switcher (Dec 7, 2026): the list open with its panel open
-    autoswitch: async () => { $('.acct-pick .dd-btn').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
-    'phone-autoswitch': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); $('.acct-pick .dd-btn').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
+    autoswitch: async () => { $('#who-pill').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
+    'phone-autoswitch': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); $('#who-pill').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
     // limit resets (Dec 8, 2026): an account's resets open from its row's chip
     resets: async () => { $('#accounts .reset-chip')?.click(); await wait(500); },
     'phone-resets': async () => {
@@ -1196,7 +1201,7 @@
     // its self-test: a slider, a target and the switch each save what they show; a failure is a console error (the gallery counts them)
     'autoswitch-test': async () => {
       const fails = []; const check = (ok, what) => { if (!ok) fails.push(what); };
-      $('.acct-pick .dd-btn').click(); await wait(300);
+      $('#who-pill').click(); await wait(300);
       check($('.as-sum') && /10% of 5-hour or 2% of week, to work@example\.com/.test($('.as-sum').textContent), 'summary shows the saved rule: ' + ($('.as-sum') || {}).textContent);
       if (!$('.as-open[aria-expanded="true"]')) $('.as-open').click(); await wait(200);
       const range = document.querySelectorAll('.as-row input[type=range]')[0];
@@ -1209,7 +1214,7 @@
       check($('.as-head .switch').getAttribute('aria-checked') === 'false' && /Off/.test($('.as-sum').textContent), 'the switch turns it off');
       const calls = JSON.stringify(window.__autoSwitchCalls || []);
       check(calls === JSON.stringify([{ account: 'c-main', rule: { fiveHour: 25 } }, { account: 'c-main', rule: { to: 'any' } }, { on: false }]), 'saved calls: ' + calls);
-      check(!!$('.dd-pop'), 'the list stayed open while the panel was used');
+      check(!!$('#who-pop:not([hidden])'), 'the list stayed open while the panel was used');
       if (fails.length) console.error('AUTOSWITCH-TEST FAILED: ' + fails.join(' | ')); else console.log('AUTOSWITCH-TEST OK');
     },
     'phone-acctmenu': async () => { $('#phone-accts').click(); await wait(400); window.multi.accountMenu('c-tc'); }, // its switch in an account's menu
@@ -1264,8 +1269,8 @@
     },
     slash: () => typeInto('/un', 10),
     now: () => typeInto('also add the release date to the page', 5), // a reply runs and you type: Send now shows
-    menu: () => $('.acct-pick .dd-btn')?.click(),
-    'mixed-menu': () => $('.acct-pick .dd-btn')?.click(), // a chat Claude and GPT share: both kinds of account to pick from
+    menu: () => $('#who-pill')?.click(),
+    'mixed-menu': () => $('#who-pill')?.click(), // a chat Claude and GPT share: both kinds of account to pick from
     modal: () => $('#add-acct')?.click(),
     voice: () => $('#input')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })),
     attach: async () => {
@@ -1285,11 +1290,11 @@
       $('#input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
       await wait(300); await typeInto('why does this row still say 3m', 5);
     },
-    accounts: () => { const a = $('#accounts'); a.scrollTop = a.scrollHeight; }, // the Codex accounts: three usage windows, a same-login warning
+    accounts: async () => { window.SideUI.open('accts'); await wait(250); const a = $('#accounts'); a.scrollTop = a.scrollHeight; }, // the Codex accounts: three usage windows, a same-login warning (the accounts popover, Dec 21, 2026)
     // a chat that used your browser: its steps unfolded (the README's picture)
     'browser-chat': async () => { await wait(200); document.querySelectorAll('#log details.steps').forEach((x) => { x.open = true; }); await wait(250); },
     // the Browsers panel: one profile in every state, a long name, an older extension
-    browsers: async () => { await wait(200); },
+    browsers: async () => { await wait(200); window.SideUI.open('browsers'); await wait(250); }, // the browsers popover (Dec 21, 2026)
     // plugging a profile in: the three steps, the copied folder, waiting for the extension
     'browser-setup': async () => { await wait(200); document.querySelector('#browsers .brow[data-id="chrome:Profile 1"] .bconnect').click(); await wait(300); },
     // the panel, the setup dialog and the globe per chat, checked step by step: results in window.__browsersResult
@@ -1765,6 +1770,197 @@
       window.__cycleDone = true;
     },
   };
+  // ---------- the clean layout, the SIDEBAR (Dec 21, 2026): its states go here (builder: clean-side) ----------
+  // Each state checks itself and logs "SIDE-CHECK FAILED: ..." (the gallery counts that as a problem).
+  {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const vis = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const sx = (k) => sessions.find((x) => x.key === k);
+    const cs = (n, p) => getComputedStyle(n)[p];
+    const px = (n, p) => parseFloat(cs(n, p));
+    const isPhoneNow = () => document.documentElement.classList.contains('phone');
+    const reorg = () => emit('org', JSON.parse(JSON.stringify(org)));
+    // nothing inside the card, popover or sidebar sticks out past its box (the one thing the person would see as broken)
+    const within = (root, w, what, skip = '.pick') => {
+      const r = root.getBoundingClientRect();
+      for (const n of root.querySelectorAll('*')) { if (skip && n.matches(skip)) continue; const b = n.getBoundingClientRect(); if (!b.width) continue; if (b.right > r.right + 1 || b.left < r.left - 1) { w.push(what + ': ' + (n.className.baseVal ?? n.className) + ' leaves its box (' + Math.round(b.left) + '..' + Math.round(b.right) + ' in ' + Math.round(r.left) + '..' + Math.round(r.right) + ')'); break; } }
+    };
+    const inWindow = (n, w, what) => { const r = n.getBoundingClientRect(); if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) w.push(what + ' leaves the window: ' + [r.left, r.top, r.right, r.bottom].map(Math.round)); };
+    // the list with an example of everything a row can say: working, done, asking, limit, draft, helpers, star, archived, worktrees, long names
+    const setCards = () => {
+      org.pinOrder = []; org.folders = []; org.meta = { 'claude:long': { star: true }, 'claude:emoji': { star: true } }; reorg();
+      Object.assign(sx('claude:team'), { asking: true, askKind: 'question' }); Object.assign(sx('claude:err'), { limited: true });
+      sx('claude:longword').wt = wtOf('browser-reconnect-window-auto-fill-1a2b3c'); sx('claude:pin1').wt = wtOf('status-page-v5-9f8e7d', true);
+      sx('claude:long').agents = 2; sx('codex:arch').archivedFile = true;
+      sx('claude:u2').cwd = HOME + '\\code\\a-very-long-project-folder-name-to-test-the-badge-and-the-ellipsis';
+      sx('claude:u1').title = 'A very long title that has to stay on one line however wide the sidebar is made, with a PR #1270 at the end';
+      try { localStorage.setItem('tm-draft:claude:u1', 'ask Dana whether the profile numbers are final'); } catch { /* storage off */ }
+      emit('sessions', sessions);
+    };
+    // archived chats are only listed under the Archived filter: look there, then come back to All
+    const archivedShown = async () => { $('#filter [data-f="archived"]').click(); await wait(250); const ok = !!document.querySelector('#chats .chat .arch'); $('#filter [data-f="all"]').click(); await wait(250); return ok; };
+    const cardsCheck = (w) => {
+      const rows = [...document.querySelectorAll('#chats .chat')]; const list = $('#chats');
+      if (!rows.length) { w.push('no cards'); return rows; }
+      if (list.scrollWidth > list.clientWidth + 1) w.push('the list scrolls sideways');
+      for (const r of rows) {
+        within(r, w, 'card "' + (r.querySelector('.tt')?.textContent || '').slice(0, 24) + '"');
+        const tt = r.querySelector('.tt'); if (tt && tt.getBoundingClientRect().height > 23) w.push('a title takes more than one line: ' + tt.textContent.slice(0, 30));
+      }
+      return rows;
+    };
+    Object.assign(STEPS, {
+      // the list as cards
+      'side-cards': async () => {
+        setCards(); await wait(300); const w = [];
+        const rows = cardsCheck(w); const one = rows.find((r) => r.querySelector('.c3')) || rows[0];
+        const need = (sel, what) => { if (!document.querySelector('#chats .chat ' + sel)) w.push('no card shows ' + what); };
+        need('.eq', 'the working bars'); need('.done-dot', 'the done dot'); need('.done-word', '"Done"'); need('.ask-dot, .need-why', 'a question or a limit'); need('.draft-mark', 'Draft');
+        need('.ag-mark', 'helper agents'); need('.star', 'a star'); need('.wt-tag .ic', 'a worktree branch with its icon'); need('.wt-tag.gone', 'a removed worktree');
+        if (![...document.querySelectorAll('#chats .need-why')].some((x) => x.textContent === 'Limit')) w.push('no card says "Limit"');
+        if (document.querySelectorAll('#chats .chat .mono').length !== rows.length) w.push('not every card has its project badge');
+        const m = rows[0].querySelector('.mono'); if (m) { const b = m.getBoundingClientRect(); if (Math.round(b.width) !== 16 || Math.round(b.height) !== 16) w.push('the badge is ' + b.width + 'x' + b.height); if (px(m, 'borderTopLeftRadius') !== 4) w.push('badge radius ' + cs(m, 'borderTopLeftRadius')); }
+        const tt = one.querySelector('.tt'); if (px(tt, 'fontSize') !== 14) w.push('title is ' + cs(tt, 'fontSize'));
+        // T3 Code's rule (Dec 21, 2026): a chat with news (done, working) or the open one is medium, a read one normal; never bold
+        for (const r of rows) { const t = r.querySelector('.tt'); const want = r.matches('.on, .working, .done') ? 500 : 400; const got = Number(cs(t, 'fontWeight')); if (got !== want) w.push('"' + t.textContent.slice(0, 24) + '" is ' + got + ', wanted ' + want); }
+        const pj = one.querySelector('.proj'); if (px(pj, 'fontSize') !== 12) w.push('project name is ' + cs(pj, 'fontSize'));
+        if (px(one, 'borderTopLeftRadius') !== 6 || px(one, 'paddingTop') !== 8 || px(one, 'paddingLeft') !== 10) w.push('card radius/padding ' + cs(one, 'borderTopLeftRadius') + ' ' + cs(one, 'paddingTop') + ' ' + cs(one, 'paddingLeft'));
+        const longP = [...document.querySelectorAll('#chats .proj')].find((p) => /a-very-long-project/.test(p.textContent)); if (!longP) w.push('the long project name is not shown'); else if (longP.scrollWidth <= longP.clientWidth) w.push('the long project name was not cut with an ellipsis');
+        const plain = rows.find((r) => !r.querySelector('.c3')); if (plain && plain.getBoundingClientRect().height > 62) w.push('a card with two lines is ' + plain.getBoundingClientRect().height + ' px tall');
+        if (!await archivedShown()) w.push('the Archived filter shows no archived mark');
+        bad('SIDE-CARDS', w);
+      },
+      // Settings > Compact list: one-line rows with the same indicators
+      'side-compact': async () => {
+        setCards(); await wait(200); const w = [];
+        $('#settings-btn').click(); await wait(250);
+        const item = [...document.querySelectorAll('.cm [role="menuitemcheckbox"]')].find((i) => /Compact list/.test(i.textContent));
+        if (!item) { bad('SIDE-COMPACT', ['no "Compact list" in the settings menu']); return; }
+        if (item.getAttribute('aria-checked') !== 'false') w.push('the switch is not off at first');
+        item.click(); await wait(500);
+        if (!document.documentElement.classList.contains('compact-list')) w.push('the list is not compact after the click');
+        const rows = cardsCheck(w);
+        for (const r of rows) { const h = Math.round(r.getBoundingClientRect().height); if (h !== 32) { w.push('a compact row is ' + h + ' px tall: ' + (r.querySelector('.tt')?.textContent || '').slice(0, 24)); break; } }
+        if ([...document.querySelectorAll('#chats .chat .mono')].some((m) => m.getClientRects().length)) w.push('a badge still shows');
+        if (!await archivedShown()) w.push('the Archived filter shows no archived mark in the compact list');
+        for (const sel of ['.eq', '.done-dot', '.draft-mark', '.ag-mark', '.star', '.wt-tag', '.need-why']) if (!document.querySelector('#chats .chat ' + sel)) w.push('no row shows ' + sel);
+        if ([...document.querySelectorAll('#chats .chat .done-word')].some((m) => m.getClientRects().length)) w.push('"Done" shows in the compact list (the dot and the time do)');
+        bad('SIDE-COMPACT', w);
+      },
+      // the filter popover: Claude chosen, the dot on the button, the list narrowed; then opened again
+      'side-filter': async () => {
+        const w = []; const btn = $('#filter-btn');
+        if ($('#filter-btn .s-dot').getClientRects().length) w.push('a dot shows with no filter');
+        btn.click(); await wait(250);
+        const pop = $('#filter-pop'); if (!vis('#filter-pop')) { bad('SIDE-FILTER', ['the popover did not open']); return; }
+        const b6 = pop.querySelectorAll('[data-f]'); if (b6.length !== 6) w.push(b6.length + ' filters in the popover');
+        for (const b of b6) if (b.getBoundingClientRect().height < 31) w.push('a filter row is ' + b.getBoundingClientRect().height + ' px');
+        inWindow(pop, w, 'the popover'); if (pop.getBoundingClientRect().top < btn.getBoundingClientRect().bottom) w.push('the popover covers its button');
+        if (px(pop, 'borderTopLeftRadius') !== 12) w.push('popover radius ' + cs(pop, 'borderTopLeftRadius'));
+        $('#filter [data-f="claude"]').click(); await wait(300);
+        if (vis('#filter-pop')) w.push('the popover stays open after a choice');
+        if (!$('#filter-btn .s-dot').getClientRects().length) w.push('no dot on the filter button while Claude is on');
+        const keys = [...document.querySelectorAll('#chats .chat')].map((r) => r.dataset.key); const other = keys.filter((k) => { const s = sx(k); return s && s.engine !== 'claude' && !(s.engine === 'mixed' && (s.engines || []).includes('claude')); });
+        if (!keys.length || other.length) w.push('the list shows other chats: ' + other.join(','));
+        btn.click(); await wait(300);
+        if (!$('#filter [data-f="claude"]').classList.contains('on')) w.push('Claude is not marked in the popover');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(120);
+        if (vis('#filter-pop')) w.push('Esc did not close the popover');
+        btn.click(); await wait(300);
+        document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await wait(120);
+        if (vis('#filter-pop')) w.push('a click outside did not close the popover');
+        btn.click(); await wait(300); // left open for the picture
+        bad('SIDE-FILTER', w);
+      },
+      // the accounts popover: seven accounts, one low, one whose check failed, the reset chips
+      'side-accounts': async () => {
+        const w = []; const strip = $('#acct-strip');
+        if (!strip.querySelectorAll('.seat').length) w.push('no tokens in the strip');
+        strip.click(); await wait(300);
+        const pop = $('#acct-panel'); if (!vis('#acct-panel') || !pop.classList.contains('pop-open')) { bad('SIDE-ACCOUNTS', ['the popover did not open']); return; }
+        const rows = pop.querySelectorAll('#accounts .acct'); if (rows.length !== 7) w.push(rows.length + ' account rows, wanted 7');
+        if (!pop.querySelector('.ubar.low')) w.push('no low bar'); if (!pop.querySelector('.ucheck.stale')) w.push('no failed check'); if (pop.querySelectorAll('.reset-chip').length < 2) w.push('no reset chips');
+        for (const id of ['#usage-refresh', '#add-acct', '#acct-toggle']) if (!vis(id)) w.push(id + ' is not visible in the popover');
+        const r = pop.getBoundingClientRect(); inWindow(pop, w, 'the popover');
+        if (r.height > innerHeight * 0.7 + 1) w.push('the popover is ' + Math.round(r.height) + ' px tall (limit ' + Math.round(innerHeight * 0.7) + ')');
+        if (r.bottom > $('#side-foot').getBoundingClientRect().top + 1) w.push('the popover covers the footer');
+        within(pop, w, 'the popover', '.pick, .seat-ring, .seat-ring *');
+        // right-click on a row opens its menu and the popover stays
+        rows[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 200 })); await wait(300);
+        if (!document.querySelector('.cm')) w.push('right-click opened no account menu'); else if (!vis('#acct-panel')) w.push('the popover closed under the account menu');
+        if (window.TMMenu && window.TMMenu.close) window.TMMenu.close(); await wait(150);
+        if (!vis('#acct-panel')) w.push('the popover did not stay after the menu closed');
+        bad('SIDE-ACCOUNTS', w);
+      },
+      // the browsers popover
+      'side-browsers': async () => {
+        browserState.rows = [B('chrome:Default', 'Personal', 'connected', { sites: ['app.example.com', 'portal.example.org'] }), B('chrome:Profile 1', 'work.example.com', 'new'), B('edge:Default', 'Profile 1', 'closed', { allowed: false }),
+          B('edge:Profile 2', 'Profile 2', 'new'), B('brave:Default', 'A profile with a very long name for testing the row width', 'connected', { update: true }), B('chrome:Profile 3', 'Side project', 'paused')];
+        emit('browsers', browsersNow());
+        const w = []; await wait(300); if (!vis('#brow-btn')) { bad('SIDE-BROWSERS', ['no browsers button in the footer']); return; }
+        $('#brow-btn').click(); await wait(300); const pop = $('#browsers-panel');
+        if (!pop.classList.contains('pop-open') || !vis('#browsers-panel')) { bad('SIDE-BROWSERS', ['the popover did not open']); return; }
+        if (pop.querySelectorAll('#browsers .brow').length !== 6) w.push('not six browser rows');
+        for (const sel of ['.bconnect', '.switch', '.bchip-x']) if (!pop.querySelector(sel)) w.push('no ' + sel);
+        inWindow(pop, w, 'the popover'); within(pop, w, 'the popover'); if (pop.getBoundingClientRect().height > innerHeight * 0.7 + 1) w.push('taller than 70% of the window');
+        bad('SIDE-BROWSERS', w);
+      },
+      // nine accounts: six tokens and "+3"
+      'side-footer': async () => {
+        for (const [i, label] of ['ops@example.com', 'qa@example.com'].entries()) accounts.push({ id: 'x-extra' + i, engine: 'codex', label, signedIn: true, models: codexModels, usage: usage(10 + i * 40, 20) });
+        emit('accounts', { accounts }); await wait(400); const w = [];
+        const strip = $('#acct-strip'); const seats = strip.querySelectorAll('.seat'); const more = strip.querySelector('.strip-more');
+        if (seats.length !== 6) w.push(seats.length + ' tokens, wanted 6'); if (!more || more.textContent !== '+3') w.push('the rest says "' + (more && more.textContent) + '", wanted +3');
+        const f = $('#side-foot').getBoundingClientRect(); if (Math.round(f.height) !== 40) w.push('footer is ' + f.height + ' px');
+        for (const s of seats) if (px(s.querySelector('.seat-face'), 'width') !== 20) { w.push('a token is not 20 px'); break; }
+        const sr = strip.getBoundingClientRect(); for (const n of strip.children) { const b = n.getBoundingClientRect(); if (b.right > sr.right + 1 || b.left < sr.left - 1) { w.push('the strip is wider than its button'); break; } }
+        for (const id of ['#settings-btn', '#theme']) { const n = $(id); const b = n.getBoundingClientRect(); if (n.hidden) { if (id !== '#settings-btn') w.push(id + ' is hidden'); } else if (Math.round(b.width) !== 28) w.push(id + ' is ' + b.width + ' px'); }
+        bad('SIDE-FOOTER', w);
+      },
+      // typing in the search box: titles, then "In messages" hits, as cards
+      'side-search': async () => {
+        await STEPS['search-results'](); const w = []; await wait(200);
+        const row = $('.srow'); if (Math.round(row.getBoundingClientRect().height) !== 32) w.push('the search row is ' + row.getBoundingClientRect().height + ' px');
+        const sr = $('.search').getBoundingClientRect(); const bs = [...document.querySelectorAll('.srow .s-ic')]; if (bs.length !== 3) w.push(bs.length + ' buttons beside the search box');
+        for (const b of bs) { const r = b.getBoundingClientRect(); if (Math.round(r.width) !== 28 || Math.round(r.height) !== 28) w.push(b.id + ' is ' + r.width + 'x' + r.height); if (r.left < sr.right - 0.5) w.push(b.id + ' overlaps the search box'); }
+        if (!$('.msg-sect .msg-hit')) w.push('no message hits'); for (const h of document.querySelectorAll('.msg-hit')) within(h, w, 'a hit');
+        const list = $('#chats'); if (list.scrollWidth > list.clientWidth + 1) w.push('the list scrolls sideways');
+        bad('SIDE-SEARCH', w);
+      },
+      // a 720 px window: the sidebar keeps its width, the strip and the search row fit
+      'side-narrow': async () => {
+        setCards(); await wait(300); const w = []; const sd = $('#side').getBoundingClientRect(); cardsCheck(w);
+        if (sd.width > 330) w.push('the sidebar is ' + sd.width + ' px'); within($('#side'), w, 'the sidebar', '.pick, .seat-ring, .seat-ring *');
+        const f = $('#side-foot'); if (f.scrollWidth > f.clientWidth + 1) w.push('the footer scrolls sideways');
+        $('#acct-strip').click(); await wait(300); inWindow($('#acct-panel'), w, 'the accounts popover'); bad('SIDE-NARROW', w);
+      },
+      // the phone: the list in the same order, tap targets 44 px, a card per chat
+      'phone-side': async () => {
+        setCards(); await wait(300); const w = []; if (!isPhoneNow()) w.push('not in phone mode');
+        const rows = cardsCheck(w);
+        for (const sel of ['#phone-more', '#search', '#filter-btn', '#newf-btn', '#new', '#theme', '#acct-strip']) { const n = $(sel); if (!n) { w.push(sel + ' is missing'); continue; } const r = n.closest('label') ? n.closest('label').getBoundingClientRect() : n.getBoundingClientRect(); if (!n.hidden && r.height < 43.5) w.push(sel + ' is ' + Math.round(r.height) + ' px tall'); if (!n.hidden && sel !== '#search' && r.width < 43.5) w.push(sel + ' is ' + Math.round(r.width) + ' px wide'); }
+        if (!$('#phone-accts').querySelector('.seat')) w.push('the top accounts button has no token');
+        for (const r of rows) { const h = r.getBoundingClientRect().height; if (h < 63.5) { w.push('a card is ' + Math.round(h) + ' px tall'); break; } }
+        const top = $('.side-top').getBoundingClientRect(); const first = $('.find').getBoundingClientRect(); if (first.top < top.bottom - 0.5) w.push('the search row sits over the top row');
+        $('#filter-btn').click(); await wait(300); const pop = $('#filter-pop'); if (!vis('#filter-pop')) w.push('the filter panel did not open'); else { const r = pop.getBoundingClientRect(); if (Math.abs(r.bottom - innerHeight) > 1 || r.left > 1 || r.right < innerWidth - 1) w.push('the filter panel is not at the bottom, full width: ' + [r.left, r.right, r.bottom].map(Math.round)); for (const b of pop.querySelectorAll('[data-f]')) if (b.getBoundingClientRect().height < 43.5) { w.push('a filter row is under 44 px'); break; } }
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(150);
+        bad('PHONE-SIDE', w);
+      },
+      // the phone's accounts: the footer strip and the top button open the same sheet
+      'phone-side-accounts': async () => {
+        await wait(200); const w = []; if (!$('#acct-strip').querySelectorAll('.seat').length) w.push('no tokens in the strip');
+        $('#acct-strip').click(); await wait(500);
+        const sheet = document.querySelector('.tm-sheet'); if (!sheet) { bad('PHONE-SIDE-ACCOUNTS', ['no sheet']); return; }
+        if (!sheet.contains($('#acct-panel')) || !vis('#acct-panel')) w.push('the accounts are not in the sheet');
+        if (sheet.querySelectorAll('#accounts .acct').length !== 7) w.push('not seven accounts in the sheet');
+        const sr = sheet.getBoundingClientRect(); if (sr.right > innerWidth + 0.5 || sr.left < -0.5) w.push('the sheet leaves the screen');
+        for (const id of ['#usage-refresh', '#add-acct']) { const r = $(id).getBoundingClientRect(); if (r.height < 43.5 || r.width < 43.5) w.push(id + ' is ' + Math.round(r.width) + 'x' + Math.round(r.height)); }
+        within(sheet, w, 'the sheet', '.seat-ring, .seat-ring *');
+        bad('PHONE-SIDE-ACCOUNTS', w);
+      },
+    });
+  }
+
   // ---------- quick wins (Dec 18, 2026): the states of the undo toast, prompt stash, context chip and settings ----------
   // Each one checks itself and logs "<NAME>-CHECK FAILED: ..." (the gallery counts that as a problem).
   {
@@ -2135,6 +2331,173 @@
     });
   }
 
+  // ---------- the clean layout, the HEADER, the details card and the conversation (Dec 21, 2026): states here (builder: clean-main) ----------
+  // main-head (every header button, a long title and project), main-details (the details card with a worktree, changes and three helpers),
+  // main-details-plain (no worktree, no helpers), main-chat (a long conversation), main-welcome (the new-chat screen), main-narrow (720 px),
+  // phone-main and phone-main-details. Each checks itself and logs "MAIN-CHECK FAILED: ...".
+  {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const shown = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const rect = (sel) => { const n = $(sel); return n ? n.getBoundingClientRect() : null; };
+    const sx = (k) => sessions.find((x) => x.key === k);
+    const TITLE = 'Unslop the Tasmeer Multi window, then move every control of the old header into one details card without losing a single button';
+    const KEY = 'claude:long'; const TEAM = 'claude:team';
+    const REPO = decodeURIComponent(location.pathname.replace(/^\//, '')).replace(/\/src\/app\.html$/, '').replace(/\//g, '\\');
+    // ----- the data (read when the page starts) -----
+    if (state === 'main-head') Object.assign(sx(KEY), { cwd: HOME + '\\code\\a-very-long-project-folder-name-for-the-crumb-test', title: TITLE });
+    if (state === 'main-details') { // the team chat: its own worktree, three helpers at work (a GPT, a Gemini, a Claude one)
+      const slug = 'fix-the-three-failing-tests-3f2a91';
+      Object.assign(sx(TEAM), { running: true, updated: now - 5e3, cwd: WTD + slug, wt: wtOf(slug) });
+      const task = (n) => 'Fix the failing ' + n + ' test (test/' + n + '.test.js) and say what caused it';
+      lives[TEAM] = { user: 'Give each failing test to its own helper at the same time, then check their fixes and run the whole suite again.', text: '', thinking: '', phase: 'tool', account: 'main@example.com', engine: 'claude', error: null, suggest: null,
+        startedAt: now - 2.3 * MIN, steps: 3, subSteps: 0, sub: null,
+        helpers: [{ who: 'GPT 1/3', task: task('upload'), step: 'Shell', detail: 'npm test -- test/upload.test.js --repeat 20', steps: 4, done: false, error: false }, { who: 'Gemini 2/3', task: task('avatar'), step: 'Edit', detail: 'src/avatar.js', steps: 3, done: false, error: false }, { who: 'Helper 3/3', task: task('promo banner'), step: 'Read', detail: 'src/banner.js', steps: 2, done: false, error: false }],
+        step: { name: 'mcp__tasmeer_multi__run_agent', detail: '3 tasks', id: 'tm-3', at: now - 2.2 * MIN }, running: [{ name: 'mcp__tasmeer_multi__run_agent', detail: '3 tasks', id: 'tm-3', at: now - 2.2 * MIN }] };
+    }
+    if (/^main-(chat|narrow)$/.test(state)) { // a long conversation, with a question waiting and a message queued behind it
+      const a = REPO + '\\docs\\usage.png'; const b = REPO + '\\docs\\agents.png';
+      chats[KEY].push(
+        { role: 'user', text: 'Look at the attached pictures and tell me which account the team should use.\n\nAttached files (open from these paths):\n- ' + a + '\n- ' + HOME + '\\Downloads\\Vendor agreement - Acme Hosting - signed renewal (August).pdf', ts: iso(3 * MIN), via: 'Tasmeer Multi' },
+        { role: 'tool', name: 'Read', detail: a, ts: iso(2.9 * MIN) }, { role: 'tool', name: 'Bash', detail: 'node tools/contrast.cjs', ts: iso(2.8 * MIN) },
+        { role: 'assistant', text: 'The second Codex account shows the same numbers as the first one, so it is probably the same login. Use `main@example.com` for the team and keep the other for overflow.', ts: iso(2.6 * MIN), model: 'claude-opus-5-5' },
+        { role: 'relay', kind: 'send', to: 'claude:g1', text: 'When you finish the onboarding review, list the PRs that have no reviewer yet, with the PR number and the author.', reportBack: true, ts: iso(2.4 * MIN), id: 'rl-main' },
+        { role: 'user', text: '/release-desk run this end to end', ts: iso(2.2 * MIN), via: 'Tasmeer Multi' },
+        { role: 'ask', questions: [{ question: 'When the page is ready, should I post it in the team channel, or hold it so you can check it first?', header: 'Posting', options: ['Hold it for me', 'Post it in the channel'] }], ts: iso(2.1 * MIN) },
+        { role: 'answered', pairs: [['When the page is ready, should I post it in the team channel, or hold it so you can check it first?', 'Hold it for me']], ts: iso(2 * MIN) },
+        { role: 'plan', text: ASKS.plan.input.plan, ts: iso(1.8 * MIN) },
+        { role: 'files', files: [a, b], caption: 'The two pictures, side by side', ts: iso(1.4 * MIN) },
+        { role: 'assistant', text: 'Saved and shown above. I will ask once more before anything is posted.', ts: iso(1.2 * MIN), model: 'claude-opus-5-5' },
+        { role: 'user', text: 'Great. Now run the whole thing again for the other 14 PRs and tell me which ones still wait on a reviewer.', ts: iso(50e3), via: 'Tasmeer Multi' },
+      );
+      lives[KEY] = { user: null, text: '', tools: [], account: 'main@example.com', error: null, suggest: null, startedAt: now - 40e3, steps: 4, step: null, ask: ASKS.ask };
+      sx(KEY).asking = true;
+      queues[KEY] = [{ id: 'q-main', text: 'also add the release date to the page', by: 'you', from: null, at: now - 20e3 }];
+    }
+    // ----- the steps -----
+    const clickRow = async (key) => { $('#chats .chat[data-key="' + key + '"]')?.click(); await wait(450); };
+    const diffFit = (w, what) => { const l = $('#log'); if (l && l.scrollWidth > l.clientWidth + 1) w.push(what + ': the conversation scrolls sideways (' + l.scrollWidth + ' > ' + l.clientWidth + ')'); };
+    const inside = (w, sel, box, what) => { const r = rect(sel); if (!r) { w.push(what + ': no ' + sel); return; } if (r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1) w.push(what + ': ' + sel + ' leaves its box (' + [r.left, r.top, r.right, r.bottom].map(Math.round) + ' vs ' + [box.left, box.top, box.right, box.bottom].map(Math.round) + ')'); };
+    // the open card sits beside the column, never over it, when #main is 920 px or wider; the column narrows only as much as it must
+    const dockCheck = (w) => {
+      const m = rect('#main'); const c = rect('#details'); if (!c || m.width < 920) return;
+      if (!shown('#log')) { const s = rect('#seats'); if (s && s.right > c.left - 8 + 0.5) w.push('the card covers the new-chat screen: the seats end at ' + Math.round(s.right) + ', the card starts at ' + Math.round(c.left)); return; }
+      const l = $('#log'); const cs = getComputedStyle(l); const lr = l.getBoundingClientRect();
+      const left = lr.left + parseFloat(cs.paddingLeft); const right = lr.left + l.clientWidth - parseFloat(cs.paddingRight); const col = right - left;
+      if (right > c.left - 8 + 0.5) w.push('the card covers the conversation: the column ends at ' + Math.round(right) + ', the card starts at ' + Math.round(c.left));
+      if (col < 560) w.push('the column shrank to ' + Math.round(col) + ' px beside the card');
+      const box = $('#composer'); if (box && box.getClientRects().length) { // the message box moves with the column
+        const b = box.getBoundingClientRect(); if (b.right > c.left - 8 + 0.5 && b.top < c.bottom) w.push('the card covers the message box');
+        if (Math.abs(b.left - left) > 2 || Math.abs(b.right - right) > 2) w.push('the message box (' + Math.round(b.left) + '-' + Math.round(b.right) + ') is not under the column (' + Math.round(left) + '-' + Math.round(right) + ')');
+      }
+    };
+    const headCheck = (w, phoneMode) => {
+      const h = rect('#top'); if (!h) { w.push('no header'); return; }
+      const cs = getComputedStyle($('#top'));
+      if (Math.abs(h.height - (phoneMode ? 52 : 48)) > 0.6) w.push('the header is ' + h.height + ' px tall');
+      if (parseFloat(cs.borderBottomWidth) !== 0 || !/^rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor)) w.push('the header has a fill or a border: ' + cs.backgroundColor + ' ' + cs.borderBottomWidth);
+      const kids = [...$('#top').children].filter((n) => n.getClientRects().length);
+      for (const n of kids) { const r = n.getBoundingClientRect(); if (r.right > h.right + 0.5) w.push((n.id || n.className) + ' runs out of the header on the right'); }
+      const crumbs = rect('.crumbs'); const btns = kids.filter((n) => n.matches('button, #ctx')); const first = btns.find((n) => n.getBoundingClientRect().left > crumbs.left + 10);
+      if (first && crumbs.right > first.getBoundingClientRect().left + 1) w.push('the crumbs run under ' + first.id);
+      const min = phoneMode ? 44 : 28;
+      for (const id of ['#details-btn', '#chat-more', '#changes-btn', '#term-btn', '#side-chat', '#back', '#side-toggle']) { if (!shown(id)) continue; const r = rect(id); if (r.height < min - 0.6 || r.width < min - 0.6) w.push(id + ' is ' + Math.round(r.width) + ' x ' + Math.round(r.height)); }
+    };
+    Object.assign(STEPS, {
+      'main-head': async () => {
+        $('#side-close').click(); await wait(500); window.__ctx(KEY, 190000, 200000); await wait(150);
+        emit('changes-count', { key: KEY, repo: true, files: 7, add: 12, del: 3, branch: 'tm/fix-the-login-bug-3f2a91', detached: false, hasCommits: true, upstream: '', ahead: 2, behind: 0, onDefault: false }); await wait(250);
+        const w = []; headCheck(w, false);
+        for (const id of ['#side-toggle', '#ctx', '#ctx-compact', '#changes-btn', '#term-btn', '#side-chat', '#details-btn', '#chat-more']) if (!shown(id)) w.push(id + ' is not shown');
+        const mono = $('#crumb-mono .mono'); if (!mono || mono.getBoundingClientRect().width !== 16 || !/^[A-Z0-9?]{1,2}$/.test(mono.textContent)) w.push('no 16 px project badge in the crumbs: ' + (mono && mono.textContent));
+        const t = $('#title'); if (t.scrollWidth <= t.clientWidth) w.push('the long title does not truncate'); const p = $('#crumb-proj'); if (p.scrollWidth <= p.clientWidth) w.push('the long project does not truncate');
+        if (getComputedStyle(t).fontSize !== '14px' || getComputedStyle(p).fontSize !== '13px') w.push('crumb sizes: ' + getComputedStyle(p).fontSize + ' / ' + getComputedStyle(t).fontSize);
+        if (!/\+12/.test($('#changes-diff').textContent) || !/-3/.test($('#changes-diff').textContent)) w.push('the Changes button says "' + $('#changes-btn').textContent + '", not +12 -3');
+        if (shown('#details')) w.push('the details card is open by itself'); if (shown('#folder')) w.push('the folder is still in the header');
+        bad('MAIN', w); },
+      'main-details': async () => {
+        await clickRow(TEAM); emit('changes-count', { key: TEAM, repo: true, files: 7, add: 12, del: 3, branch: 'tm/fix-the-three-failing-tests-3f2a91', detached: false, hasCommits: true, upstream: '', ahead: 2, behind: 0, onDefault: false }); await wait(300);
+        const w = []; if (shown('#details')) w.push('the card is open before the button was pressed'); $('#details-btn').click(); await wait(400);
+        if (!shown('#details')) { w.push('no details card'); bad('MAIN', w); return; }
+        const c = rect('#details'); const m = rect('#main'); const hd = rect('#top');
+        if ($('#details-btn').getAttribute('aria-expanded') !== 'true') w.push('aria-expanded is not true');
+        if (Math.abs(c.width - 280) > 0.6) w.push('the card is ' + c.width + ' px wide'); if (getComputedStyle($('#details')).borderRadius !== '16px') w.push('card radius ' + getComputedStyle($('#details')).borderRadius);
+        if (c.top < hd.bottom - 0.5 || Math.abs(m.right - c.right - 16) > 1) w.push('the card is not 16 px from the right under the header: ' + Math.round(c.top) + ' / ' + Math.round(m.right - c.right));
+        const rows = [...document.querySelectorAll('#details .dc-row')].filter((r) => r.getClientRects().length && !r.classList.contains('dc-quiet'));
+        for (const r of rows) { const h = r.getBoundingClientRect().height; if (Math.abs(h - 32) > 0.6) w.push('a row is ' + h + ' px: ' + r.textContent.trim().slice(0, 30)); }
+        for (const id of ['#folder', '#reveal', '#dc-model', '#dc-tree', '#dc-changes', '#dc-term', '#dc-side', '#dc-helpers']) if (!shown(id)) w.push(id + ' is not shown');
+        if (!/Opus 5\.5|Sonnet|Haiku|claude/i.test($('#ran').textContent)) w.push('the model line says "' + $('#ran').textContent + '"');
+        if (!/^tm\//.test($('#dc-branch').textContent)) w.push('the branch says "' + $('#dc-branch').textContent + '"');
+        if (!/\+12/.test($('#dc-changes-n').textContent) || !/-3/.test($('#dc-changes-n').textContent)) w.push('Changes says "' + $('#dc-changes-n').textContent + '"');
+        const hs = [...document.querySelectorAll('#dc-helpers-list .dc-helper')]; if (hs.length !== 3) w.push(hs.length + ' helpers, wanted 3');
+        else { const eng = hs.map((h) => h.querySelector('.emark').className.replace('emark ', '')).join(','); if (eng !== 'codex,antigravity,claude') w.push('helper engine marks: ' + eng); if (!hs.every((h) => /^\d+m \d\ds$|^\d+s$/.test(h.querySelector('.dc-clock').textContent))) w.push('helper clocks: ' + hs.map((h) => h.querySelector('.dc-clock').textContent)); }
+        inside(w, '#details', m, 'the card'); dockCheck(w);
+        // the rows do what the header buttons do
+        $('#dc-changes').click(); await wait(400); if (!shown('#changes')) w.push('the Changes row did not open the Changes panel'); if (shown('#changes')) { $('#ch-close').click(); await wait(300); }
+        $('#dc-term').click(); await wait(500); if (!shown('#term')) w.push('the Terminal row did not open the terminal'); if (shown('#term')) { $('#tm-close').click(); await wait(300); }
+        $('#dc-side').click(); await wait(200); if (!(window.__calls || []).some((x) => x.fn === 'sideMenu' || x.fn === 'sideOpen')) w.push('the Side chat row did not ask for a side chat');
+        // Esc closes, the button opens again, and it is remembered
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(150); if (shown('#details')) w.push('Esc did not close the card'); if (localStorage.getItem('tm.details') !== '0') w.push('the closed state is not remembered');
+        $('#details-btn').click(); await wait(300); if (!shown('#details')) w.push('the button did not open the card again'); if (localStorage.getItem('tm.details') !== '1') w.push('the open state is not remembered');
+        bad('MAIN', w); },
+      'main-details-plain': async () => {
+        emit('changes-count', { key: KEY, repo: true, files: 3, add: 40, del: 9, branch: 'main', detached: false, hasCommits: true, upstream: 'origin/main', ahead: 0, behind: 0, onDefault: true }); await wait(250);
+        $('#details-btn').click(); await wait(400); const w = [];
+        if (!shown('#details')) { w.push('no card'); bad('MAIN', w); return; }
+        for (const id of ['#folder', '#reveal', '#dc-model', '#dc-changes', '#dc-term']) if (!shown(id)) w.push(id + ' is not shown');
+        for (const id of ['#dc-tree', '#dc-helpers']) if (shown(id)) w.push(id + ' is shown in a chat with no worktree and no helpers');
+        const first = [...document.querySelectorAll('#details .dc-group')].find((g) => !g.hidden); if (first && getComputedStyle(first).borderTopWidth !== '0px') w.push('the first group has a top rule');
+        if (!/\+40/.test($('#dc-changes-n').textContent)) w.push('Changes says "' + $('#dc-changes-n').textContent + '"');
+        dockCheck(w); bad('MAIN', w); },
+      'main-chat': async () => {
+        await wait(400); const w = []; diffFit(w, 'chat');
+        const log = $('#log'); const cs = getComputedStyle(log); const col = log.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        if (Math.abs(col - 736) > 2 && log.clientWidth > 800) w.push('the column is ' + Math.round(col) + ' px, wanted 736');
+        const u = $('#log .msg.user'); const us = getComputedStyle(u); if (us.borderRadius !== '16px' || us.paddingTop !== '12px' || us.paddingLeft !== '14px') w.push('bubble: ' + us.borderRadius + ' ' + us.paddingTop + ' ' + us.paddingLeft);
+        for (const b of document.querySelectorAll('#log .user-wrap')) { const r = b.getBoundingClientRect(); if (r.width > col * 0.8 + 2 && log.clientWidth > 800) w.push('a bubble is wider than 80%'); }
+        for (const need of ['.steps', '.ask-card', '.relay-out', '.queued .q-now', '.sent-img', '.stamp .reply-copy', '.asked', '.fcard', '.who']) if (!$('#log ' + need)) w.push('no ' + need + ' in the chat');
+        if (![...document.querySelectorAll('#log details.steps summary')].some((s) => /plan/i.test(s.textContent))) w.push('no plan fold');
+        const st = getComputedStyle($('#log details.steps')); if (st.fontSize !== '13px') w.push('fold text is ' + st.fontSize);
+        const body = $('#log .body'); if (body && getComputedStyle(body).fontSize !== '14.5px') w.push('body text ' + getComputedStyle(body).fontSize);
+        $('#log').scrollTop = 0; await wait(150); bad('MAIN', w); },
+      'main-welcome': async () => {
+        $('#new').click(); await wait(500); const w = [];
+        if (!shown('#welcome') || shown('#log')) w.push('the new-chat screen is not showing'); const cards = document.querySelectorAll('#seats .seat-card'); if (cards.length < 3) w.push(cards.length + ' seat cards');
+        $('#details-btn').click(); await wait(350); if (!shown('#folder') || $('#folder').disabled) w.push('the folder row is not usable on a new chat'); if (shown('#reveal') || shown('#dc-model')) w.push('a new chat shows a history file or a model');
+        if (shown('#chat-more')) w.push('the chat menu shows on a new chat'); if ($('#title').textContent !== 'New chat') w.push('title "' + $('#title').textContent + '"');
+        headCheck(w, false); inside(w, '#seats', rect('#main'), 'the seats'); dockCheck(w); bad('MAIN', w); },
+      'main-narrow': async () => {
+        await wait(300); $('#details-btn').click(); await wait(400); const w = []; headCheck(w, false); diffFit(w, 'narrow');
+        if (!shown('#details')) w.push('no card'); else inside(w, '#details', rect('#main'), 'the card');
+        const m = rect('#main'); for (const b of document.querySelectorAll('#log .user-wrap')) { const r = b.getBoundingClientRect(); if (r.right > m.right + 1) w.push('a bubble leaves the window'); }
+        bad('MAIN', w); },
+    });
+    // the phone: the same screens as sheets, targets of 44 px
+    STEPS['phone-main'] = async () => {
+      await clickRow(KEY); await wait(300); const w = []; headCheck(w, true); diffFit(w, 'phone');
+      for (const id of ['#changes-btn', '#term-btn', '#side-chat']) if (!$(id)) w.push(id + ' is gone from the page');
+      if (!$('#crumb-mono .mono')) w.push('no project badge');
+      for (const id of ['#back', '#details-btn', '#chat-more']) if (!shown(id)) w.push(id + ' is not shown');
+      for (const b of document.querySelectorAll('#log .stamp .reply-copy, #log .reply-meta .reply-copy')) { const r = b.getBoundingClientRect(); if (getComputedStyle(b.parentNode).opacity === '0') w.push('Copy is hidden on the phone'); if (r.height < 43.5 || r.width < 43.5) { w.push('a Copy button is ' + Math.round(r.width) + ' x ' + Math.round(r.height)); break; } }
+      const vw = document.documentElement.clientWidth; for (const b of document.querySelectorAll('#log .user-wrap')) if (b.getBoundingClientRect().right > vw + 1) w.push('a bubble leaves the screen');
+      bad('PHONE-MAIN', w); };
+    STEPS['phone-main-details'] = async () => {
+      await clickRow(TEAM); emit('changes-count', { key: TEAM, repo: true, files: 7, add: 12, del: 3, branch: 'main', detached: false, hasCommits: true, upstream: '', ahead: 0, behind: 0, onDefault: true }); await wait(300);
+      const w = []; $('#details-btn').click(); await wait(450); if (!shown('#details')) { w.push('no sheet'); bad('PHONE-MAIN', w); return; }
+      const c = rect('#details'); const vw = document.documentElement.clientWidth; const vh = window.innerHeight;
+      if (Math.abs(c.width - vw) > 1 || Math.abs(c.bottom - vh) > 1) w.push('the sheet is not full width at the bottom: ' + [c.left, c.width, c.bottom].map(Math.round));
+      if (!shown('#details-scrim')) w.push('no scrim');
+      for (const r of document.querySelectorAll('#details button.dc-row')) if (r.getClientRects().length && r.getBoundingClientRect().height < 43.5) w.push('a row is ' + Math.round(r.getBoundingClientRect().height) + ' px: ' + r.textContent.trim().slice(0, 24));
+      for (const id of ['#folder', '#dc-model', '#dc-tree', '#dc-changes', '#dc-term', '#dc-side', '#dc-helpers']) if (!shown(id)) w.push(id + ' is not shown');
+      if (shown('#reveal')) w.push('the history file row shows on the phone (it cannot open a folder here)');
+      if (c.top < 0) w.push('the sheet is taller than the screen');
+      for (const n of document.querySelectorAll('#details .dc-text')) if (n.getBoundingClientRect().right > c.right + 1) w.push('a row runs out of the sheet');
+      // a tap outside closes it; the Changes row closes it and opens the panel
+      $('#details-scrim').click(); await wait(250); if (shown('#details')) w.push('the scrim did not close the sheet');
+      $('#details-btn').click(); await wait(300); $('#dc-changes').click(); await wait(500); if (shown('#details')) w.push('the sheet stayed over the Changes screen'); if (!shown('#changes')) w.push('the Changes row did not open the Changes screen');
+      if (shown('#changes')) { $('#ch-close').click(); await wait(350); } $('#details-btn').click(); await wait(450);
+      bad('PHONE-MAIN', w); };
+  }
+
   // ---------- the terminal (Dec 19, 2026): stand-ins for the hub's calls, and the states ----------
   // Made-up shells in this page only: no process starts. Commands the demo knows: npm test, npm run build (fails), npm run dev (keeps running),
   // download (a \r progress line), many (6,000 lines), long (one line with no spaces), colors, anything else is "not found". Every state checks
@@ -2377,6 +2740,188 @@
     });
     if (state === 'unattended-empty') { /* the step above empties the list when it runs */ }
   }
+  // ---------- the clean layout, the COMPOSER (Dec 21, 2026): its states go here (builder: clean-composer) ----------
+  {
+    // The composer of the clean layout: one bar, the who-answers pill and its popover. Every state checks itself and logs
+    // "COMP-CHECK FAILED: ..." (the gallery counts that as a problem).
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const shown = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const open = async (key) => { $('#chats .chat[data-key="' + key + '"]')?.click(); await wait(450); };
+    const rect = (sel) => $(sel).getBoundingClientRect();
+    const px = (n) => Math.round(n * 10) / 10;
+    const phoneNow = () => document.documentElement.classList.contains('phone');
+    const pickAccount = async (id) => { const s = $('#acct'); s.value = id; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(350); };
+    const popOpen = async () => { if (!shown('#who-pop')) $('#who-pill').click(); await wait(300); };
+    // the box and its bar, the same in every state: width, radius, the order of the controls, the size of the pill and of send
+    const barCheck = (w, narrow0) => { const narrow = narrow0 || innerWidth < 1100;
+      const c = rect('#composer'); const mainW = rect('#main').width;
+      if (!phoneNow()) {
+        if (!narrow && Math.abs(c.width - 736) > 1.5) w.push('the box is ' + px(c.width) + ' px wide, 736 expected (main is ' + px(mainW) + ')');
+        if (narrow && (c.width > 736.5 || c.width < mainW - 40)) w.push('the narrow box is ' + px(c.width) + ' px in a ' + px(mainW) + ' px column');
+        if (Math.abs((c.left + c.right) / 2 - (rect('#main').left + rect('#main').right) / 2) > 2) w.push('the box is not centred');
+        if (getComputedStyle($('#composer')).borderTopLeftRadius !== '16px') w.push('radius ' + getComputedStyle($('#composer')).borderTopLeftRadius);
+      }
+      const bar = rect('.bar'); if (!phoneNow() && (bar.height < 31.5 || bar.height > (narrow ? 66 : 36))) w.push('the bar is ' + px(bar.height) + ' px tall, 32 expected');
+      const pill = $('#who-pill'); const pr = pill.getBoundingClientRect();
+      if (!shown('#who-pill')) w.push('no who-answers pill'); else {
+        if (!phoneNow() && Math.abs(pr.height - 28) > 0.6) w.push('the pill is ' + px(pr.height) + ' px tall, 28 expected');
+        if (phoneNow() && pr.height < 43.5) w.push('the pill is ' + px(pr.height) + ' px tall on the phone');
+        if (!pill.querySelector('.seat')) w.push('no seat token in the pill'); if (!$('#who-model').textContent.trim()) w.push('no model in the pill');
+        if (!$('#who-eff').hidden && !$('#who-eff').textContent.trim()) w.push('the effort word is empty but shown');
+        if (!pill.querySelector('.who-chev svg')) w.push('no chevron in the pill');
+        if (pill.getAttribute('aria-haspopup') !== 'true') w.push('the pill does not say it opens something');
+      }
+      const go = rect('#go'); const goStyle = getComputedStyle($('#go'));
+      if (!phoneNow() && (Math.abs(go.width - 32) > 0.6 || Math.abs(go.height - 32) > 0.6 || goStyle.borderTopLeftRadius !== '50%')) w.push('send is ' + px(go.width) + 'x' + px(go.height) + ' with radius ' + goStyle.borderTopLeftRadius);
+      if (phoneNow() && (go.width < 43.5 || go.height < 43.5)) w.push('send is ' + px(go.width) + 'x' + px(go.height) + ' on the phone');
+      // the order, left to right: attach, then the pill, the mic (desktop), send
+      const xs = ['#attach-btn', '#who-pill', '#mic', '#go'].filter((s) => shown(s) && !phoneNow() || (phoneNow() && shown(s))).map((s) => [s, rect(s).left]);
+      for (let i = 1; i < xs.length; i++) if (xs[i][1] < xs[i - 1][1] - 0.5) w.push(xs[i][0] + ' sits left of ' + xs[i - 1][0]);
+      // the old row of controls is gone from the bar
+      for (const s of ['.bar .dd-btn', '.bar .acct-pick', '.bar .joined', '.bar #mode', '.bar #chrome', '.bar #speaker', '.bar #usage-line']) { const n = document.querySelector(s); if (n && n.getClientRects().length) w.push(s + ' still shows in the bar'); }
+      if ($('#dock > #usage-line')) w.push('the usage line still sits under the box');
+      // the real controls the code reads are all still in the page
+      for (const s of ['#acct', '#model', '#effort', '#mode', '#chrome', '#speaker', '#usage-line', '#mic', '#attach-btn', '#go', '#go-now', '#input']) if (!$(s)) w.push(s + ' is gone from the page');
+      for (const s of ['#acct', '#model', '#effort', '#mode']) if ($(s) && $(s).tagName !== 'SELECT') w.push(s + ' is not a select');
+      if (rect('#input').left < c.left || rect('#input').right > c.right + 0.5) w.push('the text leaves the box');
+      const b = rect('.bar'); for (const s of ['#who-pill', '#go']) { const r = rect(s); if (shown(s) && (r.right > c.right + 0.5 || r.left < c.left - 0.5)) w.push(s + ' leaves the box'); }
+      if (phoneNow() && c.right > innerWidth + 0.5) w.push('the box leaves the screen');
+    };
+    const popCheck = (w) => {
+      const p = $('#who-pop'); if (p.hidden) { w.push('the popover is not open'); return; }
+      const r = p.getBoundingClientRect(); const c = rect('#composer');
+      if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5) w.push('the popover leaves the screen: ' + [r.left, r.top, r.right, r.bottom].map(px).join(','));
+      if (!phoneNow() && r.bottom > c.top - 2) w.push('the popover covers the box (bottom ' + px(r.bottom) + ', box top ' + px(c.top) + ')');
+      if (!phoneNow() && r.width > 341) w.push('the popover is ' + px(r.width) + ' px wide');
+      if (phoneNow() && (r.bottom < innerHeight - 1 || r.width < innerWidth - 1)) w.push('the sheet is not at the bottom, full width: ' + [r.left, r.bottom, r.width].map(px).join(','));
+      if (getComputedStyle(p).borderTopLeftRadius === '0px' && !phoneNow()) w.push('no radius');
+      const sec = (n) => [...p.querySelectorAll('.who-sec')].find((x) => x.dataset.sec === n);
+      const rows = (n) => (sec(n) ? [...sec(n).querySelectorAll('.who-item')] : []);
+      const acc = rows('Account');
+      if (acc.length < 4) w.push(acc.length + ' accounts in the popover, 4 expected');
+      for (const a of acc) { if (!a.querySelector('.seat')) w.push('an account row has no seat token: ' + a.textContent); if (!a.querySelector('.who-name')?.textContent.trim()) w.push('an account row has no name'); }
+      if (!acc.some((a) => a.querySelector('.who-meta.crit'))) w.push('no account shows as nearly out');
+      if (!acc.some((a) => /not signed in/.test(a.textContent))) w.push('no account shows as failed (not signed in)');
+      if (!acc.some((a) => /\d+% left/.test(a.textContent))) w.push('no account shows its usage left');
+      if (!p.querySelector('.as-open')) w.push('Auto-switch is not reachable in the popover');
+      for (const n of ['Account', 'Model', 'Effort', 'Mode']) { const on = rows(n).filter((x) => x.classList.contains('on')).length; if (!sec(n)) w.push('no ' + n + ' section'); else if (on !== 1) w.push(on + ' rows marked on in ' + n); }
+      if (rows('Model').length < 3) w.push('only ' + rows('Model').length + ' models'); if (rows('Effort').length < 4) w.push('only ' + rows('Effort').length + ' efforts'); if (rows('Mode').length !== 3) w.push(rows('Mode').length + ' modes');
+      if (!phoneNow()) { // on the phone both buttons are .not-here (the host cannot do them), as before
+        if (!shown('#chrome') || !shown('#speaker')) w.push('the browser or read-aloud switch is not shown in the popover');
+        else for (const s of ['#chrome', '#speaker']) { const sr = rect(s); if (sr.right > r.right || sr.left < r.left) w.push(s + ' leaves the popover'); }
+        if (!/Browser in this chat|Claude in Chrome/.test(p.textContent) || !/Read replies aloud/.test(p.textContent)) w.push('the switch words are missing');
+      } else if (shown('#chrome') || shown('#speaker') || p.querySelector('.who-switches') && getComputedStyle(p.querySelector('.who-switches')).display !== 'none') w.push('an empty switches section shows on the phone');
+      if (!shown('#usage-line') || p.querySelectorAll('#usage-line .uitem').length < 2) w.push('the usage numbers are not in the popover');
+      if (p.scrollWidth > p.clientWidth + 1) w.push('the popover scrolls sideways');
+      if (phoneNow()) for (const b of p.querySelectorAll('button')) { if (!b.getClientRects().length) continue; const br = b.getBoundingClientRect(); if (br.height < 43.5 || br.width < 43.5) w.push('a tap target is ' + px(br.width) + 'x' + px(br.height) + ': ' + (b.textContent || b.id).trim().slice(0, 20)); }
+    };
+    Object.assign(STEPS, {
+      'comp-idle': async () => {
+        await pickAccount('c-tc'); const w = []; // an account with room: no amber chip
+        barCheck(w); if (shown('#mode-chip')) w.push('the mode chip shows for the usual mode'); if (shown('#low-chip')) w.push('the amber chip shows with room left'); if (shown('#who-pop')) w.push('the popover is open'); if (shown('#slash')) w.push('the slash menu is open');
+        if (!$('#who-eff').textContent.trim()) w.push('no effort word in the pill'); bad('COMP', w);
+      },
+      'comp-picker': async () => {
+        await pickAccount('c-tc'); $('#who-pill').click(); await wait(350); const w = []; barCheck(w); popCheck(w);
+        if ($('#who-pill').getAttribute('aria-expanded') !== 'true') w.push('aria-expanded is not true');
+        // Effort and Mode are one row each on the desktop (Dec 21, 2026): a lone "Max" or "Ask only" on a second line looked broken
+        for (const seg of document.querySelectorAll('#who-pop .who-seg')) { const tops = new Set([...seg.querySelectorAll('.who-item')].filter((i) => i.getClientRects().length).map((i) => Math.round(i.getBoundingClientRect().top))); if (tops.size > 1) w.push((seg.querySelector('.who-h') || seg).textContent.trim().slice(0, 12) + ' wraps onto ' + tops.size + ' lines'); }
+        bad('COMP', w);
+      },
+      'comp-mode': async () => {
+        await pickAccount('c-tc'); const s = $('#mode'); s.value = 'ask'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(350); const w = []; barCheck(w);
+        if (!shown('#mode-chip') || !/Ask only/.test($('#mode-chip').textContent)) w.push('the mode chip says "' + $('#mode-chip').textContent + '"'); if (!$('#mode-chip').querySelector('svg')) w.push('no icon on the mode chip');
+        if (rect('#mode-chip').right > rect('#who-pill').left + 0.5) w.push('the chip is not left of the pill');
+        s.value = 'edit'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(250); if (!/Edit files/.test($('#mode-chip').textContent)) w.push('Edit files says "' + $('#mode-chip').textContent + '"');
+        s.value = 'ask'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(250); bad('COMP', w);
+      },
+      'comp-low': async () => {
+        await pickAccount('c-main'); const w = []; barCheck(w); // 22% of its week is left: amber
+        if (!shown('#low-chip') || !/^22% left$/.test($('#low-chip').textContent) || !$('#low-chip').classList.contains('mid')) w.push('the amber chip says "' + $('#low-chip').textContent + '" (' + $('#low-chip').className + ')');
+        else if (!/#?[0-9a-f]/.test(getComputedStyle($('#low-chip')).color) && !getComputedStyle($('#low-chip')).color) w.push('no colour');
+        if (shown('#low-chip') && rect('#low-chip').right > rect('#who-pill').left + 0.5) w.push('the chip is not left of the pill');
+        await pickAccount('c-team'); if (!$('#low-chip').classList.contains('low') || !/^7% left$/.test($('#low-chip').textContent)) w.push('nearly out says "' + $('#low-chip').textContent + '" (' + $('#low-chip').className + ')');
+        await pickAccount('c-main'); bad('COMP', w);
+      },
+      'comp-busy': async () => { // a reply is running: Stop, a queued message, Send now once words are typed
+        await open('claude:desk'); await wait(250); const w = []; barCheck(w);
+        if (!$('#go').classList.contains('stop')) w.push('send is not Stop while the reply works'); if (shown('#go-now')) w.push('Send now shows with an empty box');
+        if (!/Queued/.test($('#log').textContent)) w.push('no queued message in the chat');
+        await typeInto('also add the release date to the page', 4); await wait(150);
+        if ($('#go').classList.contains('stop')) w.push('send stayed Stop with words typed'); if (!shown('#go-now')) w.push('no Send now'); else {
+          const n = rect('#go-now'); const g = rect('#go'); if (n.right > g.left + 0.5) w.push('Send now is not left of send'); if (Math.abs((n.top + n.bottom) / 2 - (g.top + g.bottom) / 2) > 3) w.push('Send now is not level with send');
+          if (n.left < rect('#who-pill').right - 0.5) w.push('Send now overlaps the pill');
+        }
+        barCheck(w); bad('COMP', w);
+      },
+      'comp-full': async () => { // files, the review chip, the stash, a notice and a long message, all in one box
+        window.__qw.stash['claude:long'] = [['Fix the upload path, then rerun the suite', []], ['Also check the retry logic', []]].map((x, i) => ({ id: 'cf' + i, at: Date.now() - (i + 1) * 17 * 60e3, text: x[0], files: x[1] }));
+        await STEPS['chg-chip'](); if (shown('#changes')) { $('#ch-close').click(); await wait(350); }
+        const s = sessions.find((x) => x.key === 'claude:long'); s.wt = { ...wtOf('calm-otter-1f2e3d'), note: 'This chat works in its own worktree, on the branch tm/calm-otter-1f2e3d. Its changes stay there until you merge them.' }; s.updated = Date.now() - 2 * MIN; emit('sessions', sessions); await wait(300); // a notice above the box
+        const dt = new DataTransfer(); dt.items.add(await picture(1600, 900, 'Screenshot 2026-12-21 021455')); dt.items.add(new File([new Uint8Array(48213)], 'Vendor agreement - Acme Hosting - signed renewal (August).pdf', { type: 'application/pdf' }));
+        $('#main').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); await wait(450);
+        const box = $('#input'); box.value = 'Fix the upload path on Windows, then rerun the whole suite and tell me which tests still fail.\n\nAlso check the retry logic in the mailer, the backoff, and what happens when the server answers 429 twice in a row.\n\nIf anything is flaky, list it with the file and the line, and do not change the tests themselves.\n\nWhen it is all green, write the release note for Friday in three short lines.'; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(300);
+        const w = []; barCheck(w);
+        if (!shown('#attach') || document.querySelectorAll('#attach .file-chip').length !== 2) w.push('the attached files are not both shown'); if (!shown('#review-chip')) w.push('no review chip'); if (!shown('#stash-btn') || !shown('#stashed-btn')) w.push('a stash button is missing'); if (!shown('#notice')) w.push('no notice');
+        if (!shown('#stash-btn') || rect('#stash-btn').top < rect('#input').bottom - 0.5) w.push('the stash buttons are not in the bar'); if (shown('#stash-btn') && rect('#stash-btn').left > rect('#who-pill').left) w.push('Stash is right of the pill');
+        if (rect('#composer').top < 60) w.push('the box grew up to the top: ' + px(rect('#composer').top)); if (box.scrollHeight > innerHeight * 0.4 + 2) w.push('the text is not capped at 40% of the window');
+        for (const s2 of ['#attach', '#reviewbar', '#notice', '#input', '.bar']) { const r = rect(s2); if (r.right > rect('#composer').right + 0.5) w.push(s2 + ' leaves the box'); }
+        bad('COMP', w);
+      },
+      'comp-full-narrow': async () => { await STEPS['comp-full'](); }, // the same box at 720 px: the bar wraps under the left group
+      'comp-wt': async () => { // the "Own worktree" switch of a new chat
+        $('#new').click(); await wait(500); const w = []; barCheck(w);
+        if (!shown('#wt-row') || !shown('#wt-switch')) w.push('no worktree switch'); else { const r = rect('#wt-row'); if (r.right > rect('#composer').right + 0.5) w.push('the row leaves the box'); if (r.bottom > rect('.bar').top + 0.5) w.push('the row is under the bar'); }
+        $('#wt-switch').click(); await wait(250); if ($('#wt-switch').getAttribute('aria-checked') !== 'true') w.push('the switch did not turn on'); bad('COMP', w);
+      },
+      'comp-dot': async () => { // a Dot's box: who you write to, no account or file controls, only Options (read aloud)
+        await open('dot:dot_tas'); const w = []; barCheck([]);
+        if (!shown('#dot-who') || !/TAS/.test($('#dot-who').textContent)) w.push('no Dot name'); if (shown('#attach-btn') || shown('#mode-chip') || shown('#low-chip') || shown('#go-now')) w.push('an account or file control shows in a Dot box');
+        if (!shown('#who-pill') || $('#who-pill').innerText.trim() !== 'Options') w.push('the pill says "' + $('#who-pill').innerText.trim() + '" in a Dot box');
+        if (document.querySelector('#who-model') && $('#who-model').getClientRects().length) w.push('the model shows in a Dot box');
+        $('#who-pill').click(); await wait(300); if (!shown('#speaker') || shown('#chrome')) w.push('a Dot box popover should hold only the read-aloud switch'); if (document.querySelectorAll('#who-lists .who-item').length) w.push('account rows in a Dot box');
+        const p = rect('#who-pop'); if (p.bottom > rect('#composer').top) w.push('the popover covers the box');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); $('#who-pop').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(100); if (shown('#who-pop')) w.push('Esc did not close it');
+        const dc = ['.acct-pick', '.joined'].filter((s) => $(s) && $(s).getClientRects().length); if (dc.length) w.push(dc.join(', ') + ' shows'); bad('COMP', w);
+      },
+      'comp-narrow': async () => { // 720 px window: the box shrinks, the bar keeps its order, nothing escapes
+        await pickAccount('c-main'); const s = $('#mode'); s.value = 'ask'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(300); const w = []; barCheck(w, true);
+        if (!shown('#mode-chip') || !shown('#low-chip')) w.push('the chips are missing'); const c = rect('#composer'); for (const x of ['#mode-chip', '#low-chip', '#who-pill', '#mic', '#go']) if (shown(x) && rect(x).right > c.right + 0.5) w.push(x + ' leaves the box');
+        $('#who-pill').click(); await wait(350); popCheck(w); bad('COMP', w);
+      },
+      // the keys and the clicks of the picker: every choice drives the real control
+      'comp-test': async () => {
+        const w = []; const calls = () => (window.__calls || []).filter((c) => c.fn === 'setPrefs'); await pickAccount('c-tc');
+        const pill = $('#who-pill'); pill.focus(); pill.click(); await wait(250); if (!shown('#who-pop')) w.push('a click did not open it');
+        if (document.activeElement.closest('#who-pop') == null) w.push('focus did not move into the popover'); const first = document.activeElement;
+        const key = (k, t = $('#who-pop')) => t.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+        key('ArrowDown', document.activeElement); await wait(30); if (document.activeElement === first) w.push('ArrowDown did not move'); key('ArrowUp', document.activeElement); await wait(30); if (document.activeElement !== first) w.push('ArrowUp did not come back');
+        key('End', document.activeElement); await wait(30); if (document.activeElement.closest('.who-sec')?.dataset.sec !== 'Mode' && !document.activeElement.closest('.who-switches, .who-sec')) w.push('End did not reach the last row');
+        key('Escape'); await wait(100); if (shown('#who-pop')) w.push('Esc did not close it'); if (document.activeElement !== pill) w.push('focus did not go back to the pill');
+        // a click outside closes it
+        pill.click(); await wait(250); document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); $('#log').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await wait(100); if (shown('#who-pop')) w.push('a click outside did not close it');
+        // a pick closes it and drives the real select (and the code reads it)
+        const rowOf = (sec, f) => [...document.querySelectorAll('#who-pop .who-sec')].find((x) => x.dataset.sec === sec)?.querySelectorAll('.who-item') && [...[...document.querySelectorAll('#who-pop .who-sec')].find((x) => x.dataset.sec === sec).querySelectorAll('.who-item')].find(f);
+        pill.click(); await wait(250); rowOf('Model', (r) => /Sonnet/.test(r.textContent))?.click(); await wait(300);
+        if (shown('#who-pop')) w.push('a pick did not close it'); if ($('#model').value !== 'claude-sonnet-5-5') w.push('the model select is "' + $('#model').value + '"'); if (!/Sonnet/.test($('#who-model').textContent)) w.push('the pill says "' + $('#who-model').textContent + '"');
+        if (!calls().some((c) => c.args[1].model === 'claude-sonnet-5-5')) w.push('the model was not saved');
+        pill.click(); await wait(250); rowOf('Effort', (r) => /^Low$/.test(r.textContent.trim()))?.click(); await wait(300); if ($('#effort').value !== 'low') w.push('the effort select is "' + $('#effort').value + '"'); if ($('#who-eff').textContent !== 'Low') w.push('the pill says effort "' + $('#who-eff').textContent + '"');
+        pill.click(); await wait(250); rowOf('Mode', (r) => /Edit files/.test(r.textContent))?.click(); await wait(300); if ($('#mode').value !== 'edit') w.push('the mode select is "' + $('#mode').value + '"'); if (!/Edit files/.test($('#mode-chip').textContent)) w.push('no mode chip after picking Edit files');
+        pill.click(); await wait(250); rowOf('Mode', (r) => /Bypass/.test(r.textContent))?.click(); await wait(300); if (shown('#mode-chip')) w.push('the mode chip stays for the usual mode');
+        pill.click(); await wait(250); rowOf('Account', (r) => /work@/.test(r.textContent) === false && /team@/.test(r.textContent))?.click(); await wait(400); if ($('#acct').value !== 'c-team') w.push('the account select is "' + $('#acct').value + '"'); if (!calls().some((c) => c.args[1].accountId === 'c-team')) w.push('the account was not saved');
+        // the two switches click the real buttons
+        pill.click(); await wait(250); const chromeBefore = $('#chrome').classList.contains('on'); document.querySelector('#who-pop .who-sw[data-sw="chrome"] .who-lab').click(); await wait(200); if ($('#chrome').classList.contains('on') === chromeBefore) w.push('the browser switch row did not toggle');
+        $('#speaker').click(); await wait(150); if (!$('#speaker').classList.contains('on')) w.push('read aloud did not turn on'); $('#speaker').click(); await wait(100);
+        // Esc: the box is where it was; Enter in the text still sends (a typed word enables send)
+        key('Escape'); await wait(100); const box = $('#input'); box.focus(); box.value = 'hello'; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(80); if ($('#go').disabled) w.push('send is off with a word typed');
+        box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); await pickAccount('c-tc'); bad('COMP', w);
+      },
+      // the phone: the same bar; the popover is a sheet; every tap target 44 px
+      'phone-comp': async () => { await wait(350); await open('claude:long'); await pickAccount('c-tc'); const w = []; barCheck(w); if (shown('#who-pop')) w.push('the sheet is open'); for (const s of ['#who-pill', '#go', '#input']) if (rect(s).height < 43.5) w.push(s + ' is ' + px(rect(s).height) + ' px tall'); bad('PHONE-COMP', w); },
+      'phone-comp-picker': async () => { await wait(350); await open('claude:long'); await pickAccount('c-tc'); $('#who-pill').click(); await wait(450); const w = []; barCheck(w); popCheck(w); if (!shown('#who-scrim')) w.push('no scrim behind the sheet'); bad('PHONE-COMP', w); },
+    });
+  }
+
   // ---------- messages when you are away (Dec 18, 2026): Telegram and the phone's push, and the pairing check ----------
   {
     const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };

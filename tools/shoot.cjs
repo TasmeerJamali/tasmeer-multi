@@ -50,14 +50,29 @@ for (const s of ['reach-waiting', 'reach-long']) STATES.push([s, 720, 860]);
 for (const s of ['phone-reach-off', 'phone-reach-error', 'phone-reach-waiting', 'phone-reach-linked', 'phone-reach-push-off', 'phone-reach-push-on', 'phone-reach-push-blocked', 'phone-reach-push-unsupported', 'phone-reach-long', 'phone-reach-settings', 'phone-reach-test', 'phone-pair-check', 'phone-pair-check-test']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // checkpoints and rewind (Dec 18, 2026): "Rewind to here", its dialog (all choices, refused, first message, error), the redo strip, the setting, and the exact Last reply
 for (const s of ['cp-btn', 'cp-dialog', 'cp-dialog-refused', 'cp-dialog-first', 'cp-dialog-notgit', 'cp-dialog-error', 'cp-strip', 'cp-strip-error', 'cp-test', 'cp-settings', 'chg-last-nocopy']) STATES.push([s, 1280, 860]);
+// the clean layout, the SIDEBAR (Dec 21, 2026; builder clean-side): its states
+for (const s of ['side-cards', 'side-compact', 'side-filter', 'side-accounts', 'side-browsers', 'side-footer', 'side-search']) STATES.push([s, 1280, 1000]);
+STATES.push(['side-narrow', 720, 860]);
+for (const s of ['phone-side', 'phone-side-accounts']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+
 for (const s of ['cp-dialog', 'cp-strip']) STATES.push([s, 720, 860]);
 for (const s of ['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // the command palette, the shortcuts list and long chats (Dec 18, 2026), on the desktop and the phone
 for (const s of ['pal-open', 'pal-results', 'pal-many', 'pal-long', 'pal-none', 'pal-keys', 'pal-keys-notes', 'pal-rebound', 'pal-test', 'big-open', 'big-prepend', 'big-stream', 'big-resize']) STATES.push([s, 1280, 860]);
+// the clean layout, the HEADER, details card and conversation (Dec 21, 2026; builder clean-main): its states
+for (const s of ['main-head', 'main-details', 'main-details-plain', 'main-chat', 'main-welcome']) STATES.push([s, 1280, 860]);
+STATES.push(['main-narrow', 720, 860]);
+for (const s of ['phone-main', 'phone-main-details']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+
 for (const s of ['pal-results', 'pal-keys']) STATES.push([s, 720, 860]);
 for (const s of ['phone-pal-open', 'phone-pal-results', 'phone-pal-none', 'phone-pal-keys', 'phone-pal-run']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // memory and learning (Dec 18, 2026, package I): notes, the note cards, learn from a chat, recipes, import, on the desktop and the phone
 for (const s of ['notes', 'notes-empty', 'notes-over', 'notes-test', 'remember-card', 'remember-many', 'remember-test', 'learn-intro', 'learn-working', 'learn-proposal', 'learn-diff', 'learn-error', 'learn-saved', 'learn-test', 'learn-offer', 'recipes-list', 'recipes-empty', 'recipes-many', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'recipe-from-chat', 'recipes-test', 'recipes-new', 'recipes-new-empty', 'import', 'import-test']) STATES.push([s, 1280, 860]);
+// the clean layout, the COMPOSER (Dec 21, 2026; builder clean-composer): its states
+for (const s of ['comp-idle', 'comp-picker', 'comp-mode', 'comp-low', 'comp-busy', 'comp-full', 'comp-wt', 'comp-dot', 'comp-test']) STATES.push([s, 1280, 860]);
+for (const s of ['comp-narrow', 'comp-full-narrow']) STATES.push([s, 720, 860]);
+for (const s of ['phone-comp', 'phone-comp-picker']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+
 for (const s of ['notes', 'learn-diff', 'recipes-list', 'remember-card']) STATES.push([s, 720, 860]);
 for (const s of ['phone-notes', 'phone-notes-over', 'phone-remember-card', 'phone-remember-many', 'phone-learn-intro', 'phone-learn-proposal', 'phone-learn-diff', 'phone-learn-saved', 'phone-learn-offer', 'phone-recipes-list', 'phone-recipes-long', 'phone-recipe-edit', 'phone-recipe-edit-new', 'phone-recipe-error', 'phone-recipes-new', 'phone-import', 'phone-settings-memory', 'phone-notes-test', 'phone-recipes-test', 'phone-learn-test']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 const THEMES = ['dark', 'light'];

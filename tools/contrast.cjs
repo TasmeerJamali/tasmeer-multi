@@ -6,13 +6,13 @@ const L = (h) => { const [r, g, b] = hex(h).map(lin); return 0.2126 * r + 0.7152
 const ratio = (a, b) => { const [x, y] = [L(a), L(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 const themes = {
   dark: {
-    bg: '#070709', side: '#111114', raise: '#15151a', bubble: '#131317', sel: '#1f1f24',
-    fg: '#ececf1', fg2: '#a1a1ab', fg3: '#84848f', done: '#3fb950', warn: '#d29922', err: '#f0605a',
-    claude: '#d97757', codex: '#a8a4f8', gemini: '#5aa9e6', ink: '#0b0b0d', invert: '#ffffff', invertFg: '#070709',
+    bg: '#0b0b0c', side: '#0b0b0c', raise: '#151517', bubble: '#1c1c1f', sel: '#232325', // the clean layout (Dec 21, 2026)
+    fg: '#f2f2f3', fg2: '#a3a3a9', fg3: '#8b8b92', done: '#3fb950', warn: '#d29922', err: '#f0605a',
+    claude: '#d97757', codex: '#a8a4f8', gemini: '#5aa9e6', ink: '#0b0b0d', invert: '#ededee', invertFg: '#0b0b0c',
   },
   light: {
-    bg: '#fcfcfb', side: '#f5f5f3', raise: '#ffffff', bubble: '#f1f1ef', sel: '#e8e8e5',
-    fg: '#1a1a1e', fg2: '#55555f', fg3: '#6b6b75', done: '#1a7f37', warn: '#8f5f00', err: '#cf222e',
+    bg: '#fcfcfb', side: '#fcfcfb', raise: '#ffffff', bubble: '#f1f1ef', sel: '#ebebe8',
+    fg: '#18181b', fg2: '#52525b', fg3: '#6b6b73', done: '#1a7f37', warn: '#8f5f00', err: '#cf222e',
     claude: '#b8502f', codex: '#5b54d6', gemini: '#1f6fb2', ink: '#ffffff', invert: '#1a1a1e', invertFg: '#ffffff',
   },
 };

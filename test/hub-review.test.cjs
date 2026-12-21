@@ -113,6 +113,7 @@ test('the Changes panel through the hub: views, the badge count, "last reply" fr
     const key = await firstChat();
     fs.writeFileSync(path.join(PROJ, 'a.txt'), 'one\\nTWO\\n'); fs.writeFileSync(path.join(PROJ, 'fresh.txt'), 'new\\n');
     const u = await hub.handlers.changes(null, key, 'uncommitted');
+    const afterView = ev('changes-count').filter((c) => c.key === key).pop(); // the count the view itself sent (Dec 21, 2026: it carries the lines too)
     await until(() => ev('changes-count').some((c) => c.key === key && c.files === 2), 15000, 'the badge count');
     const count = ev('changes-count').filter((c) => c.key === key).pop();
     // the chat file gets an Edit step in the last turn
@@ -123,8 +124,10 @@ test('the Changes panel through the hub: views, the badge count, "last reply" fr
     const branch = await hub.handlers.changes(null, key, 'branch');
     const one = await hub.handlers['changes-file'](null, key, 'uncommitted', 'fresh.txt');
     const nokey = await hub.handlers.changes(null, 'claude:nobody', 'uncommitted');
-    return { files: u.files.map((f) => f.path), count, last: last.files.map((f) => f.path), lastNote: last.note, branch: [branch.ok, branch.files.map((f) => f.path)], one: one.file.add, nokey };`);
+    return { files: u.files.map((f) => f.path), stats: u.stats, afterView, count, last: last.files.map((f) => f.path), lastNote: last.note, branch: [branch.ok, branch.files.map((f) => f.path)], one: one.file.add, nokey };`);
   assert.deepEqual(got.files, ['a.txt', 'fresh.txt']); assert.equal(got.count.repo, true); assert.equal(got.count.branch, 'topic');
+  assert.deepEqual([got.afterView.files, got.afterView.add, got.afterView.del], [2, got.stats.add, got.stats.del], 'opening the view keeps the header +n -n: it sends the same lines the 6 s count sends');
+  assert.ok(got.stats.add > 0);
   assert.deepEqual(got.last, ['a.txt', 'fresh.txt'], 'exact (checkpoints, Dec 18, 2026): everything changed since the copy saved before the message'); assert.match(got.lastNote, /^Exact: compared with the copy/);
   assert.equal(got.branch[0], true); assert.deepEqual(got.branch[1], ['a.txt', 'fresh.txt']);
   assert.equal(got.one, 1); assert.equal(got.nokey.ok, false);

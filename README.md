@@ -25,6 +25,27 @@ them archived. Only what no app keeps stays in this list: the archive or star of
 a star on a Codex or Gemini chat, and a Dot's rename, archive and star (they are not written back to ChatGPT). While the Claude desktop app is open it may write its old copy of a chat
 back over a change; the app writes the change again until the Claude app has been closed with it in place.
 
+### The sidebar: a list of cards, and everything else one click away
+
+The chat list owns the sidebar (the layout follows T3 Code's, MIT; see DESIGN.md "The clean layout"). From the top:
+
+- **Top row** (level with the header): the app name and the hide button (Ctrl+B).
+- **Search row:** the search box (Ctrl+K), then three small buttons: **Filter** (All, Claude, Codex, Gemini, Starred, Archived in a
+  popover; a dot on the button while a filter other than All is on), **New folder**, and **New chat** (Ctrl+N; a dot on it while the
+  new chat holds an unsent draft).
+- **The chats as cards.** Line 1: the project's two-letter badge and name, and at the right the status (working bars, a green
+  "Done", a "?" when it asks you something, "Limit", "Draft", a star, the archived mark) or the time. Line 2: the title and the
+  engine's mark. Line 3 only when there is something to say: the worktree's branch, or helper agents working. Right-click a card for
+  everything else (pin, star, rename, folders, delete); Ctrl or Shift and click pick several.
+- **Compact list:** Settings (the gear at the bottom) > Compact list brings back one-line rows, with the same marks. It is remembered.
+- **Group headers** (Needs you, Pinned, your folders, Chats with Sort by newest, Show more) are 32 px rows with the count and a
+  chevron at the right; dragging a chat onto them still works.
+- **The bottom bar:** Settings (gear), Theme, **Browsers** (the globe, with how many are plugged in; opens the Browsers panel above
+  the bar) and your **accounts** as small seat tokens with their usage rings (up to six, then +n). Click the tokens to open the
+  Accounts panel above the bar: every account with its usage bars, when each was checked, reset chips, Check usage now, Add an
+  account, and the right-click and double-click menus. Esc or a click outside closes a panel. On the phone the same bar sits under the
+  list, and Accounts opens as a sheet, as before.
+
 ### The right-click menu, and several chats at once
 
 Right-click a chat (or press the ... button in its header, or long-press it on the phone) for its menu. The app draws
@@ -64,7 +85,7 @@ out. A passing rate limit (an API 429) moves nothing, and an account you pick yo
 helpers start on the new account too. It never moves a chat to an account that uses your own API key (that is
 billed per message) and stays put when no other account has room.
 
-**Set it in the account picker.** Open the account picker in the message box: under the accounts, "Auto-switch"
+**Set it in the account picker.** Open the pill in the message box's bar (the account, model and effort; next section): under the accounts, "Auto-switch"
 shows the picked account's rule in one line and opens to it. Two sliders set how much may be left before its
 chats move: of the 5-hour limit (0 to 50%) and of the week (0 to 25%), 2% each until you change them (0 waits until
 the account is out). Below them, where its chats move: an account you pick, or the one with the most room (a pick
@@ -111,17 +132,41 @@ named like keys out of its shell.
 In a Claude chat, ask Claude to hand parts of a job to helpers: GPT (Codex), or Claude on another of
 your accounts. Claude sends up to three self-contained tasks in one go and they run at the same time, in
 the same folder. While they work, each helper has its own line under Claude's: its task, then the step
-it is on, then done. Every answer goes back to Claude, which checks the work and carries on.
+it is on, then done (the details card lists the helpers at work, with their engine and time). Every answer goes back to Claude, which checks the work and carries on.
 
 Helpers never get more permission than the chat (read-only when asked), see none of the conversation,
 and save no chats of their own: what they report back stays in Claude's chat.
 
 ![Claude with three GPT helpers at work: one done, one running the avatar test, one editing the banner code](docs/helpers.png)
 
+### The message box: one bar, one pill (Dec 21, 2026)
+
+The message box is 736 px wide, centred, with one bar under the text. At the left: **attach** (the paperclip; paste or
+drop works too) and, once you type, **Stash** and **Stashed (n)**. At the right, in this order: the **mode** as a
+small chip, only when it is not the usual "Bypass (auto)" (a pencil and "Edit files", or a shield and "Ask only"; a
+click opens the pill's popover); an amber chip such as "22% left" when the answering account has 30% or less left
+of its tightest limit (red at 10% or less); the **who-answers pill**; the **mic** (talk to type, or double-click the
+box); and **send** (a round button; the square **Stop** while a reply works; **Send now** beside it when a reply
+runs and you typed something).
+
+The **pill** shows the account's seat token (with its usage ring), the model and the effort word. One click (or
+Enter, Space or the down arrow on it) opens ONE popover above the box, in sections: **Account** (every account with
+its seat token, name and what is left; "Auto-switch near a limit" under the list), **Model**, **Effort**, **Mode**,
+two switches, **Browser in this chat** (or "Claude in Chrome" before any browser is plugged in) and **Read replies
+aloud** (right-click its switch to read the last reply now), and the **Usage** numbers that used to sit under the box (each limit window, when it resets, "checked 3m
+ago"). A pick closes it; so do Esc and a click outside. The arrow keys move through the rows, Enter picks. On the
+phone the popover is a sheet from the bottom with 44 px rows; the browser and read-aloud switches are not on the
+phone, as before. A Dot's box has no account, model or files; its pill says "Options" and holds only Read replies
+aloud.
+
+What moved, for anyone looking for it: the account, model, effort and mode pickers, the globe, the speaker and the
+usage line are all in the pill's popover now. The mic and send stay in the bar. Nothing was taken out: the choices still
+drive the same controls the app reads.
+
 ### Usage for every account
 
 5-hour and weekly limits with live reset countdowns, for Claude Code, Codex and Gemini (Antigravity's
-model groups), refreshed on their own. Two logins reporting identical numbers get a warning: probably
+model groups), refreshed on their own, in the Accounts panel (click the account tokens in the sidebar's bottom bar). Two logins reporting identical numbers get a warning: probably
 the same account signed in twice.
 
 ![The account list: a Codex account flagged as a likely duplicate login, and Gemini's two model groups](docs/usage.png)
@@ -160,7 +205,7 @@ with a click.
 
 ### Search the words inside every chat
 
-The box at the top of the list still filters chats by title. Type two letters or more and an **In messages**
+The search box in the sidebar's top row still filters chats by title (the Filter button beside it narrows by engine, stars and archive). Type two letters or more and an **In messages**
 part appears under the matching titles: the chat's title, who said it (you or the assistant), when, and a short
 snippet with your words marked. Click a result, or press Enter, and that chat opens (Enter opens the first
 chat shown: a title match, else the first message match). Put words in "quotes" to find them together, as
@@ -193,9 +238,38 @@ app gives its sessions.
 
 ![A chat handing work to another chat, starting a new one, and getting the reply back](docs/chats-talk.png)
 
+### The header and the details card
+
+The bar over a chat is bare (48 px, no fill, no line): the show-sidebar button (only while the sidebar is hidden), the
+project's badge (two letters of the folder's name, one of eight muted colours, the same badge as in the chat list), the
+project, "/", and the chat's title. At the right, small buttons: the context chip when it matters, **Changes** (with the
+lines added and removed, "+12 -3", once known: otherwise the number of files), **Terminal**, **Side chat**, **Details**
+(the right-panel icon) and the chat's menu (the three dots). On the phone the bar keeps the back arrow, the badge and
+title, Details and the menu; Changes, Terminal and Side chat are rows of the details sheet.
+
+**Details** opens a 280 px card at the top right, over the conversation. It is remembered (open or shut, per window) and
+Esc closes it; on the phone it is a sheet from the bottom that you close by tapping outside it. Everything that used to
+crowd the header is a row of it:
+
+- the chat's **folder** (it is also where a new chat picks its folder: click the path; clicking the project in the bar does the same),
+- the **history file** (Show: opens it in the file manager; the desktop only),
+- the **model** that wrote the last reply, as a quiet line,
+- the **worktree** and its branch when the chat has its own (click it for the chat's menu: Show folder, Remove worktree),
+- **Changes** (+n -n), **Terminal** and **Side chat**: each does exactly what its header button does,
+- **Helpers**: each helper at work (Claude's background agents and run_agent's GPT or Gemini helpers) with its engine
+  mark, its task and how long it has been going.
+
+The "+12 -3" comes from the hub's change count, checked every 6 seconds for the open chat: the same lines the
+Uncommitted view adds up (new files included, a binary file adds none). A new file is read again only when it changes.
+
+The conversation is a 736 px column in the middle. Your messages are a bubble (16 px corners, up to 80% wide) with the
+time and a Copy button under it on hover (always on the phone); the work folds, tool lines and the working line are
+13 px grey; helpers, chats talking to each other, queued messages, questions, plans, files and pictures are drawn on
+the same scale.
+
 ### Side chats
 
-Open a side chat from any Claude or GPT chat (the button next to the chat's title, or Side chat in its menu): a
+Open a side chat from any Claude or GPT chat (the Side chat button in the header, its row in the details card, or Side chat in the chat's menu): a
 copy of that chat, up to its last finished reply, in a panel beside it (a screen of its own on the phone). Ask it
 anything while the chat keeps working. When you open it you pick how long to keep it: 30 minutes, 2 hours, 1 day
 or 1 week. Then it is deleted for good, unless you keep it as a normal chat from its menu. It starts in Ask mode
@@ -285,8 +359,8 @@ chat's history to its folder.
 
 ### Review the changes, commit and open a pull request
 
-For a chat whose folder is in a git repository, a **Changes** button (it says "3 files changed" when there are some) sits in
-the chat's header. It opens a panel beside the chat (a screen of its own on the phone). All git work runs through `git` with
+For a chat whose folder is in a git repository, a **Changes** button (it shows "+12 -3", or the number of files, when there are some; its tooltip says "3 files changed") sits in
+the chat's header, and the details card has a Changes row. It opens a panel beside the chat (a screen of its own on the phone). All git work runs through `git` with
 plain argument lists, never a shell.
 
 - **Three views.** *Uncommitted* is the working folder and the index against the last commit, new (untracked) files
@@ -314,7 +388,7 @@ plain argument lists, never a shell.
 
 ### A terminal for each chat
 
-A **Terminal** button (a small window with a prompt) sits in the chat's header. It opens a panel beside the chat (a screen
+A **Terminal** button (a small window with a prompt) sits in the chat's header (and a Terminal row in the details card). It opens a panel beside the chat (a screen
 of its own on the phone) where you run commands in the chat's folder: its worktree when it has one. The header button shows
 a green dot while a command is running, even with the panel closed.
 
@@ -587,11 +661,11 @@ to it like any chat. Its messages live in ChatGPT, so there is no history file a
 
 ### Your own browsers, in any chat
 
-The Browsers panel lists every Chrome, Edge and Brave profile on your PC. Plug one in once (Connect, then
+The Browsers panel (the globe in the sidebar's bottom bar) lists every Chrome, Edge and Brave profile on your PC. Plug one in once (Connect, then
 Developer mode and Load unpacked in that browser: browsers never let an app install an extension by itself)
 and any Claude or GPT chat can use it: list its tabs, open a page, read it, take a screenshot, click, type,
 press keys, scroll, close a tab. Tabs a chat opens go in a "Tasmeer Multi" tab group. Each browser has a switch
-for whether chats may use it, each chat has its own on/off (the globe), the browser shows its debugging bar
+for whether chats may use it, each chat has its own on/off ("Browser in this chat", a switch in the pill's popover of the message box), the browser shows its debugging bar
 while a chat acts, and the extension's button has Disconnect. You can watch it work: a pointer tagged Claude or
 GPT glides to each spot before it clicks or types, and a chat waits for pages and scrolls the pane it points at.
 
@@ -620,7 +694,7 @@ page nor another program can drive your browser through them. It never types int
 
 ### The rest
 
-Files a run shows you as cards, model and effort pickers per chat, slash commands and skills,
+Files a run shows you as cards, model and effort pickers per chat (in the message box's pill), slash commands and skills,
 attachments by paste or drop, voice typing, read-aloud, and dark and light themes.
 
 ![The light theme](docs/light.png)
@@ -717,7 +791,7 @@ account's limit resets, and ChatGPT (chatgpt.com), for your Dots: to list them, 
 ## Before you rely on it
 
 - **Permissions:** new chats start in **Full access** (Claude Code's `bypassPermissions`) because that
-  is how its author works. Switch to Edit files or Ask only in the message box if you want prompts.
+  is how its author works. Switch to Edit files or Ask only in the pill's popover (Mode) if you want prompts.
 - **Chats messaging chats:** one chat can set another to work, with that chat's permissions. Chats in
   Ask only cannot; a loop of chats messaging each other stops after 6 in a row.
 - **Helpers:** a helper works in the chat's folder with the chat's permissions, so in a Full access chat

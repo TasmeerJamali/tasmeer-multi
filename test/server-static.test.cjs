@@ -62,6 +62,17 @@ test('the real page has the lines the rewrite needs', async () => {
   } finally { srv.close(); }
 });
 
+// the clean layout (Dec 21, 2026): each region's stylesheet lives in src/ui, so the phone must get .css from there too
+test('serves the stylesheets in src/ui, and nothing else new from there', async () => {
+  const d = fixture(); for (const r of ['side', 'main', 'composer']) fs.writeFileSync(path.join(d, 'ui', 'clean-' + r + '.css'), '/* css */');
+  fs.writeFileSync(path.join(d, 'ui', 'notes.txt'), 'not for the phone');
+  const { srv, port } = await serve(d);
+  try {
+    for (const r of ['side', 'main', 'composer']) { const res = await get(port, '/ui/clean-' + r + '.css'); assert.equal(res.status, 200, r); assert.match(res.headers['content-type'], /text\/css/, r); }
+    assert.equal((await get(port, '/ui/notes.txt')).status, 404, 'only scripts and stylesheets');
+  } finally { srv.close(); }
+});
+
 test('serves the window files with their types', async () => {
   const { srv, port } = await serve(fixture());
   try {

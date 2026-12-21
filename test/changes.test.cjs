@@ -50,6 +50,33 @@ test('uncommitted: staged changes, deleted files and untracked files are all the
     assert.deepEqual(by['new/dir/c.txt'].hunks[0].lines[1], ['+', null, 2, 'y']);
     assert.deepEqual(by['noeol.txt'].hunks[0].lines.map((l) => l[0]), ['+', '\\']);
     assert.equal((await C.countChanges(d)).files, 4, 'the header badge counts the same files');
+    const c = await C.countChanges(d); // the clean layout's header shows +n -n (Dec 21, 2026): the same lines the Uncommitted view adds up
+    assert.deepEqual([c.add, c.del], [r.stats.add, r.stats.del], 'the badge counts the same lines');
+    assert.ok(c.add > 0 && c.del > 0);
+  } finally { rm(d); }
+});
+
+test('the badge counts lines in a repository with no commits yet, and a binary file adds none', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-chg-'));
+  try {
+    g(d, 'init', '-q', '-b', 'main'); w(d, 'a.txt', 'one\ntwo\n'); fs.writeFileSync(path.join(d, 'pic.bin'), Buffer.from([0, 1, 2, 0, 255]));
+    g(d, 'add', 'a.txt'); w(d, 'b.txt', 'x\n');
+    const r = await C.view(d, 'uncommitted'); const c = await C.countChanges(d);
+    assert.equal(c.files, 3); assert.deepEqual([c.add, c.del], [3, 0]); assert.deepEqual([c.add, c.del], [r.stats.add, r.stats.del]);
+  } finally { rm(d); }
+});
+
+test('the badge (asked every 6 s) sees a new file change: grown, or rewritten to the same size', async () => {
+  const d = repo();
+  try {
+    w(d, 'n.txt', 'abcd\n'); fs.utimesSync(path.join(d, 'n.txt'), new Date(2026, 0, 1), new Date(2026, 0, 1));
+    assert.equal((await C.countChanges(d)).add, 1);
+    fs.appendFileSync(path.join(d, 'n.txt'), 'more\n');
+    assert.equal((await C.countChanges(d)).add, 2, 'grown');
+    w(d, 'n.txt', 'ab\ncd\nef'); fs.utimesSync(path.join(d, 'n.txt'), new Date(2026, 0, 2), new Date(2026, 0, 2)); // 8 bytes, three lines (the last with no newline)
+    assert.equal((await C.countChanges(d)).add, 3, 'rewritten');
+    w(d, 'n.txt', 'a\nb\nc\nd\n'); fs.utimesSync(path.join(d, 'n.txt'), new Date(2026, 0, 3), new Date(2026, 0, 3)); // 8 bytes again, four lines, a new time
+    assert.equal((await C.countChanges(d)).add, 4, 'same size, new time');
   } finally { rm(d); }
 });
 

@@ -153,7 +153,7 @@ function pushAccounts() {
   send('accounts', { accounts: list });
 }
 function pushOrg() { send('org', { meta: prefs.meta, folders: prefs.folders, pinOrder: prefs.pinOrder, listOrder: prefs.listOrder || null, theme: prefs.theme, readAloud: !!prefs.readAloud, chrome: chromeOn(), sideWidth: prefs.sideWidth || 300, sideHidden: !!prefs.sideHidden, sideChatWidth: prefs.sideChatWidth || 420,
-  keepAwake: prefs.keepAwake !== false, canKeepAwake: canKeepAwake(), // the settings switch: only where the PC is this app's own (Dec 18, 2026)
+  compactList: !!prefs.compactList, keepAwake: prefs.keepAwake !== false, canKeepAwake: canKeepAwake(), // the settings switch: only where the PC is this app's own (Dec 18, 2026)
   // auto-switch (Dec 7, 2026): for the account switcher's panel: on or off, each account's rule, the sliders' range
   autoSwitch: { on: prefs.autoSwitch !== false, rules: prefs.autoSwitchRules || {}, range: autoswitch.RANGE, defaults: autoswitch.ruleOf({}, '') } }); }
 let wasActive = new Set(); let lastPushed = '';
@@ -847,6 +847,7 @@ function organiseNow(op) {
     if (i >= 0 && j >= 0 && j < prefs.folders.length) [prefs.folders[i], prefs.folders[j]] = [prefs.folders[j], prefs.folders[i]];
   } else if (op.kind === 'read-aloud') { prefs.readAloud = !!op.on; if (!op.on) voice.stopSpeaking();
   } else if (op.kind === 'chrome') { prefs.chrome = !!op.on;
+  } else if (op.kind === 'compact-list') { prefs.compactList = !!op.on; // the clean layout (Dec 21, 2026): one-line chat rows, as before the cards
   } else if (op.kind === 'keep-awake') { prefs.keepAwake = !!op.on; syncAwake(); // the settings switch (Dec 18, 2026)
   } else if (op.kind === 'sidechat') { if (op.width) prefs.sideChatWidth = Math.max(320, Math.min(1600, Math.round(op.width))); // the side chat panel (Dec 3, 2026)
   } else if (op.kind === 'side') { if (op.width) prefs.sideWidth = Math.max(200, Math.min(640, Math.round(op.width))); if ('hidden' in op) prefs.sideHidden = !!op.hidden;
@@ -928,6 +929,7 @@ const act = {
   export: (key) => exportChat(key),
   // the settings menu
   'keep-awake': () => organise({ kind: 'keep-awake', on: prefs.keepAwake === false }),
+  'compact-list': () => organise({ kind: 'compact-list', on: !prefs.compactList }), // the settings menu's Compact list switch (Dec 21, 2026)
   schedules: () => send('ask', { kind: 'schedules' }),
   unattended: () => send('ask', { kind: 'unattended' }),
   reach: () => send('ask', { kind: 'reach' }),
@@ -958,6 +960,8 @@ handle('keybindings-open', () => {
 handle('settings-menu', () => {
   host.menu([
     ...(canKeepAwake() ? [{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => act['keep-awake']() }, { type: 'separator' }] : []),
+    { label: 'Compact list', type: 'checkbox', checked: !!prefs.compactList, click: () => act['compact-list']() }, // the chat list as one-line rows (Dec 21, 2026)
+    { type: 'separator' },
     ...(cph ? cph.settingsItems() : []), // how often a copy of the folder is saved (Dec 18, 2026)
     { label: 'Schedules...', icon: 'clock', click: () => act.schedules() }, // Dec 18, 2026
     { label: 'Unattended runs...', icon: 'shield', click: () => act.unattended() },

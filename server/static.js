@@ -36,7 +36,7 @@ function createStatic({ srcDir, build }) {
     let names = []; try { names = fs.readdirSync(path.join(srcDir, ...sub)); } catch { return; }
     for (const n of names) if (re.test(n)) add('/' + [...sub, n].join('/'), path.join(srcDir, ...sub, n));
   };
-  folder(['ui'], /^[\w.-]+\.js$/);
+  folder(['ui'], /^[\w.-]+\.(js|css)$/); // scripts, and since Dec 21, 2026 the clean layout's stylesheets (one per region)
   folder(['net'], /^[\w.-]+\.js$/);
   folder(['net', 'icons'], /^[\w.-]+\.png$/);
   files.delete('/net/sw.js'); // the service worker answers for the whole site only from the top: /sw.js

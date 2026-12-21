@@ -1,0 +1,194 @@
+/* The clean layout (Dec 21, 2026; DESIGN.md "The clean layout"): the header, the details card, the conversation (messages, folds, tool lines, helpers), the strips under the header.
+   Loaded after app.css; uses the tokens at the top of app.css. Phone rules for this region live here too (html.phone ...).
+   The numbers come from T3 Code's measured design (.worktrees/REDESIGN/t3-ui-spec.md): header 48, column 736, card 280 / 16, rows 32 / 8, bubble 16 / 12 x 14. */
+
+/* ---------- the header: 48 px, no fill, no border ---------- */
+#main { background: var(--bg); }
+#top { display: flex; align-items: center; gap: 4px; height: var(--head-h); flex: none; padding: 0 12px 0 16px; background: none; border: 0; }
+#shell:not(.noside) #side-toggle { display: none; }
+#top .icon-btn, #top .chg-btn { width: 28px; height: 28px; border-radius: var(--r-ctl); color: var(--fg-3); }
+#top .icon-btn:hover, #top .chg-btn:hover { background: var(--hover); color: var(--fg); }
+#top .icon-btn.on, #top .chg-btn.on, #top .term-btn.on, #side-chat.on { background: var(--sel); color: var(--fg); }
+#top .chg-btn { width: auto; min-width: 28px; padding: 0 7px; gap: 6px; justify-content: center; font: 500 12px var(--sans); font-variant-numeric: tabular-nums; }
+#top .chg-btn.has { color: var(--fg-2); }
+#top .chg-long { display: none; } /* the words stay in the page (a tooltip and the screen reader read the button's title); the bar shows the numbers */
+#top .chg-short { display: inline; } #top .chg-short:empty { display: none; }
+#top .chg-btn:has(.chg-diff:not(:empty)) .chg-short { display: none; }
+.chg-diff:empty { display: none; }
+.dc-add { color: var(--done); } .dc-del { color: var(--err); }
+.term-dot { top: 5px; right: 5px; }
+
+.crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding-left: 0; font-size: 13px; }
+.crumb-mono { display: inline-flex; flex: none; }
+.crumb-mono:empty { display: none; }
+.crumb-proj { flex: 0 1 auto; min-width: 0; max-width: 30%; color: var(--fg-3); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-chat="new"]:not(.phone) .crumb-proj { cursor: pointer; } html[data-chat="new"]:not(.phone) .crumb-proj:hover { color: var(--fg); }
+.crumb-sep { flex: none; color: var(--fg-3); opacity: .6; }
+.crumb-title { flex: 0 1 auto; min-width: 0; color: var(--fg); font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* the context chip: a small outlined chip in the bar */
+.ctx { height: 24px; border-radius: var(--r-row); font-size: 12px; margin-right: 2px; }
+
+/* ---------- the details card: 280 px, 16 px radius, --raise, hairline, floating under the header at the right ---------- */
+.dcard { position: absolute; z-index: 20; top: calc(var(--head-h) + 2px); right: 16px; width: 280px; max-height: calc(100% - var(--head-h) - 24px); overflow-y: auto; padding: 6px; box-sizing: border-box;
+  background: var(--raise); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--float); transform-origin: 100% 0; animation: dc-in 160ms var(--ease-out) both; }
+@keyframes dc-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+.dcard[data-empty="1"]::after { content: "Nothing to show for this chat yet."; display: block; padding: 8px; font-size: 13px; color: var(--fg-3); }
+.dc-group:not([hidden]) ~ .dc-group:not([hidden]) { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.dc-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent;
+  color: color-mix(in srgb, var(--fg) 80%, transparent); font: 500 13px var(--sans); text-align: left; cursor: pointer; transition: background-color 120ms, color 120ms; }
+.dc-row:hover:not(:disabled):not(div) { background: var(--hover); color: var(--fg); }
+.dc-row:disabled { cursor: default; }
+.dc-row > [data-icon], .dc-row > .ic { color: var(--fg-3); }
+.dc-row:hover:not(:disabled):not(div) > [data-icon] { color: var(--fg); }
+.dc-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-aside { flex: none; margin-left: auto; font: 400 12px var(--sans); color: var(--fg-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dc-row .folder-path { font: 500 12px var(--mono); }
+.dc-quiet { height: 28px; color: var(--fg-3); cursor: default; }
+.dc-quiet .ran { flex: 1; font: 400 12px var(--sans); color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dc-head { display: flex; align-items: center; justify-content: space-between; height: 28px; padding: 0 8px; font: 500 12px var(--sans); color: var(--fg-3); }
+.dc-helper { cursor: default; }
+.dc-helper.quiet { color: var(--fg-3); }
+.dc-helper .emark { margin: 0 2px; }
+.dc-clock { min-width: 4.2em; text-align: right; }
+.details-scrim { position: fixed; inset: 0; z-index: 59; background: var(--scrim); }
+@media (prefers-reduced-motion: reduce) { .dcard { animation: none; } }
+
+/* ---------- the strips under the header: 32 px, hairline, 13 px ---------- */
+.prw { min-height: 32px; padding: 0 12px 0 16px; gap: 8px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--fg-2); }
+.prw::before { width: 6px; height: 6px; }
+.prw-act { height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-row); font: 500 12px var(--sans); color: var(--fg-2); }
+.prw-act:hover { background: var(--hover); color: var(--fg); }
+
+/* ---------- the new-chat screen ---------- */
+#welcome { gap: 6px; padding: 24px 24px 6vh; }
+#welcome h1 { font: 600 20px/1.3 var(--display); letter-spacing: -.01em; }
+#welcome p { font-size: 13px; color: var(--fg-3); }
+.seats { gap: 8px; margin-top: 20px; max-width: var(--col-max); }
+.seat-card { width: 168px; padding: 14px 10px 12px; border: 1px solid var(--line); border-radius: var(--r-pop); background: transparent; }
+.seat-card:hover { background: var(--hover); }
+.seat-card.on { background: var(--sel); border-color: var(--line-2); }
+.seat-card .sc-name { font-size: 13px; font-weight: 500; }
+.sc-usage, .seat-card .sc-sub { font-size: 12px; }
+/* app.css later gives .sc-row to the side chat's message row (flex), which broke the card's three columns: the card's own rows are grid parts again */
+.sc-usage .sc-row { display: contents; }
+
+/* ---------- the conversation: a 736 px column, centred ---------- */
+/* the 11 px scrollbar is kept free (scrollbar-gutter), so the column is 736 px wide with or without it */
+#log { scrollbar-gutter: stable; padding: 16px max(24px, calc((100% - var(--col-max) - 11px) / 2)) 28px; gap: 16px; }
+/* The open details card sits beside the column, not over it (Dec 21, 2026). With room (#main 920 px or wider) the column keeps its
+   place while it clears the card, else moves left just enough (card 280 + 16 + a 24 px gap = 320 from the right edge), and narrows
+   only when it must. Under 920 px the card floats over the conversation as before. #main.dock is set by src/ui/details.js. */
+#main { container-type: inline-size; }
+@container (min-width: 920px) {
+  html:not(.phone) #main.dock :is(#log, #welcome, #dock) { --dock-r: max(320px, calc((100% - var(--col-max) - 11px) / 2));
+    padding-left: max(24px, calc(100% - var(--col-max) - 11px - var(--dock-r))); }
+  html:not(.phone) #main.dock :is(#log, #welcome) { padding-right: var(--dock-r); }
+  html:not(.phone) #main.dock #dock { padding-right: calc(var(--dock-r) + 11px); } /* the message box stays under the column (#log's scrollbar gutter is 11 px) */
+}
+.user-wrap { max-width: 80%; gap: 4px; }
+.msg.user { padding: 12px 14px; border-radius: var(--r-card); background: var(--bubble); font-size: 14.5px; line-height: 1.6; }
+/* the time and Copy under your message: on hover or focus, always on the phone (the room is kept, so nothing moves) */
+.user-wrap .stamp { display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-height: 24px; margin-top: -2px; font-size: 12px; color: var(--fg-3); opacity: 0; transition: opacity 120ms; }
+.user-wrap:hover .stamp, .user-wrap:focus-within .stamp, .user-wrap.queued .stamp { opacity: 1; }
+.stamp .icon-btn { width: 24px; height: 24px; border-radius: var(--r-row); }
+.stamp-text { padding: 0 4px; }
+.user-wrap .cp-row { margin-top: -22px; }
+.msg.assistant { gap: 8px; }
+.body { font-size: 14.5px; line-height: 1.65; }
+.code { border-radius: var(--r-ctl); }
+.reply-meta { margin: -2px 0 0 -4px; font-size: 12px; opacity: 0; transition: opacity 120ms; }
+.msg.assistant:hover .reply-meta, .msg.assistant:focus-within .reply-meta, .msg.assistant.live .reply-meta { opacity: 1; }
+.reply-meta .icon-btn { border-radius: var(--r-row); }
+@media (hover: none) { .user-wrap .stamp, .reply-meta { opacity: 1; } }
+
+/* "Worked for 15m" folds and tool lines: 13 px --fg-3 */
+.steps { font-size: 13px; }
+.steps summary { height: 28px; border-radius: var(--r-row); }
+.steps .tool-list { padding: 2px 0 4px 20px; }
+.steps .tool { line-height: 1.7; }
+.steps .tool b { font-weight: 500; }
+.steps .tool span, .steps .sum-tool { font-size: 12px; }
+.thought-text { font-size: 13px; }
+.stopped-note, .note-row { font-size: 13px; }
+.note-row::before, .note-row::after { background: var(--line); }
+.voice-line { font-size: 14px; }
+
+/* the working line, with the seat token */
+.who { font-size: 13px; gap: 8px; }
+.who .who-meta { font-size: 12px; }
+.activity { height: 24px; font-size: 13px; }
+.activity.sub { height: 22px; font-size: 12px; }
+.activity .act-time { font-size: 12px; }
+.activity .act-detail { font-size: 12px; }
+
+/* helpers: a card like the reference's sub-agent row (marks, count, time) */
+.agents { padding: 8px 12px; gap: 2px; border: 1px solid var(--line); border-radius: var(--r-pop); background: transparent; font-size: 13px; }
+.ag-head { height: 24px; }
+.ag-line { height: 24px; }
+.ag-ic { width: 16px; }
+.ag-state, .ag-time, .ag-step { font-size: 12px; }
+.ag-count { font-weight: 500; color: var(--fg); }
+
+/* chats talking to each other */
+.relay-out { max-width: 100%; padding: 8px 12px 10px; border: 1px solid var(--line); border-radius: var(--r-pop); }
+.relay-head { font-size: 13px; }
+.relay-meta { font-size: 12px; }
+.relay-text { font-size: 13px; }
+.relay-from { font-size: 12px; height: 24px; border-radius: var(--r-row); }
+
+/* queued messages, with Send now */
+.queued .q-label { font-size: 12px; min-height: 24px; }
+.queued .q-now, .said .q-now { height: 24px; padding: 0 8px; border-radius: var(--r-row); font-size: 12px; }
+.queued .q-drop, .said .q-drop { width: 24px; height: 24px; border-radius: var(--r-row); }
+.moved { font-size: 13px; }
+.error { border-radius: var(--r-ctl); font-size: 13px; }
+.suggest { font-size: 13px; }
+
+/* question cards, plans, answers you gave */
+.ask-card { max-width: 100%; padding: 14px; gap: 12px; border: 1px solid var(--line); border-radius: var(--r-pop); background: var(--raise); }
+.ask-head { font-size: 12px; }
+.ask-text { font-size: 14px; }
+.ask-opt { border-radius: var(--r-ctl); }
+.ask-label { font-size: 13px; }
+.ask-desc { font-size: 12px; }
+.ask-other { height: 32px; border-radius: var(--r-ctl); font-size: 13px; }
+.asked-q { font-size: 13px; } .asked-a { font-size: 13px; }
+.ask-plan { font-size: 14px; }
+
+/* files and pictures */
+.sent-img, .sent-file, .fcard { border-radius: var(--r-pop); border-color: var(--line-2); }
+.files-cap { font-size: 13px; color: var(--fg-3); }
+.fthumb { border-radius: var(--r-ctl); }
+.facts .ghost-btn { height: 28px; font-size: 12px; border-radius: var(--r-ctl); }
+.load-more { border-radius: var(--r-ctl); border-color: var(--line); }
+.empty-note { font-size: 13px; }
+
+/* ---------- the phone (html.phone): the same, with finger-sized targets ---------- */
+html.phone #top { height: 52px; padding: 0 4px; gap: 0; }
+html.phone #top .icon-btn, html.phone #top .chg-btn { width: 44px; height: 44px; border-radius: 12px; }
+html.phone #top .chg-btn { width: auto; min-width: 44px; }
+html.phone .crumbs { padding-left: 4px; gap: 8px; }
+html.phone .crumb-title { font-size: 16px; font-weight: 600; }
+/* the bar keeps the title and the two buttons that always help; Changes, Terminal and Side chat are rows of the details sheet (their buttons stay in the page: the command palette clicks them) */
+html.phone #top #changes-btn, html.phone #top #term-btn, html.phone #top #side-chat { display: none; }
+/* a command still running: its button and dot stay in the phone header (one tap back to it), as before the clean layout */
+html.phone #top #term-btn:not([hidden]):has(#term-dot:not([hidden])) { display: inline-flex; }
+html.phone .ctx { height: 44px; margin: 0; }
+html.phone .dcard { position: fixed; z-index: 60; left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 72dvh; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); border-radius: var(--r-card) var(--r-card) 0 0; border-width: 1px 0 0; transform-origin: 50% 100%; }
+@keyframes dc-up { from { transform: translateY(24px); opacity: 0; } }
+html.phone .dcard { animation-name: dc-up; }
+html.phone .dc-row { height: 48px; padding: 0 12px; font-size: 14px; border-radius: 12px; }
+html.phone .dc-quiet { height: 40px; }
+html.phone .dc-head { height: 36px; padding: 0 12px; }
+html.phone .dc-row .folder-path { font-size: 13px; }
+html.phone .prw { min-height: 44px; padding: 0 4px 0 14px; font-size: 13px; }
+html.phone .prw-act { min-width: 56px; height: 44px; border-radius: 0; }
+html.phone #log { padding: 12px 16px 20px; gap: 14px; }
+html.phone .user-wrap { max-width: 88%; }
+html.phone .user-wrap .stamp, html.phone .reply-meta { opacity: 1; }
+html.phone .stamp .icon-btn, html.phone .reply-meta .icon-btn { width: 44px; height: 44px; }
+html.phone .user-wrap .stamp { min-height: 28px; margin-top: -8px; }
+html.phone .reply-meta { margin-top: -8px; }
+html.phone #welcome { justify-content: flex-start; padding: 24px 16px; }
+html.phone .seat-card { width: auto; }

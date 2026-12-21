@@ -1,0 +1,17 @@
+/* The clean layout's shared pieces (Dec 21, 2026; DESIGN.md "The clean layout"). Loaded after app.css, before the
+   region files. The project badge (src/ui/monogram.js): two letters in a 16 px square, 4 px corners, its hue at 16%
+   behind letters in the hue itself; one of 8 muted hues picked from the project's name, darker in the light theme. */
+:root {
+  --mono-0: #b9352e; --mono-1: #a8620f; --mono-2: #7f6d0e; --mono-3: #237a4a; --mono-4: #16706b; --mono-5: #2366a6; --mono-6: #5d47b8; --mono-7: #9a3a74;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --mono-0: #e5655f; --mono-1: #df9a4a; --mono-2: #cfb44c; --mono-3: #5fbf85; --mono-4: #4fb4ae; --mono-5: #5aa6e0; --mono-6: #9b87e6; --mono-7: #d277b4;
+} }
+:root[data-theme="dark"] {
+  --mono-0: #e5655f; --mono-1: #df9a4a; --mono-2: #cfb44c; --mono-3: #5fbf85; --mono-4: #4fb4ae; --mono-5: #5aa6e0; --mono-6: #9b87e6; --mono-7: #d277b4;
+}
+.mono { display: inline-grid; place-items: center; flex: none; width: 16px; height: 16px; box-sizing: border-box; border-radius: 4px;
+  font: 700 8.5px/1 var(--mono); letter-spacing: -.2px; color: var(--mono-c); background: color-mix(in srgb, var(--mono-c) 16%, transparent);
+  user-select: none; -webkit-user-select: none; overflow: hidden; }
+.mono-0 { --mono-c: var(--mono-0); } .mono-1 { --mono-c: var(--mono-1); } .mono-2 { --mono-c: var(--mono-2); } .mono-3 { --mono-c: var(--mono-3); }
+.mono-4 { --mono-c: var(--mono-4); } .mono-5 { --mono-c: var(--mono-5); } .mono-6 { --mono-c: var(--mono-6); } .mono-7 { --mono-c: var(--mono-7); }
