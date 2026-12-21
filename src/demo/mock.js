@@ -2374,6 +2374,15 @@
     const clickRow = async (key) => { $('#chats .chat[data-key="' + key + '"]')?.click(); await wait(450); };
     const diffFit = (w, what) => { const l = $('#log'); if (l && l.scrollWidth > l.clientWidth + 1) w.push(what + ': the conversation scrolls sideways (' + l.scrollWidth + ' > ' + l.clientWidth + ')'); };
     const inside = (w, sel, box, what) => { const r = rect(sel); if (!r) { w.push(what + ': no ' + sel); return; } if (r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1) w.push(what + ': ' + sel + ' leaves its box (' + [r.left, r.top, r.right, r.bottom].map(Math.round) + ' vs ' + [box.left, box.top, box.right, box.bottom].map(Math.round) + ')'); };
+    // the open card sits beside the column, never over it, when #main is 920 px or wider; the column narrows only as much as it must
+    const dockCheck = (w) => {
+      const m = rect('#main'); const c = rect('#details'); if (!c || m.width < 920) return;
+      const l = $('#log'); const cs = getComputedStyle(l); const lr = l.getBoundingClientRect();
+      const right = lr.left + l.clientWidth - parseFloat(cs.paddingRight); const col = l.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      if (right > c.left - 8 + 0.5) w.push('the card covers the conversation: the column ends at ' + Math.round(right) + ', the card starts at ' + Math.round(c.left));
+      if (col < 560) w.push('the column shrank to ' + Math.round(col) + ' px beside the card');
+      const box = $('#composer'); if (box && box.getClientRects().length) { const b = box.getBoundingClientRect(); if (b.right > c.left - 8 + 0.5 && b.top < c.bottom) w.push('the card covers the message box'); }
+    };
     const headCheck = (w, phoneMode) => {
       const h = rect('#top'); if (!h) { w.push('no header'); return; }
       const cs = getComputedStyle($('#top'));
@@ -2414,7 +2423,7 @@
         if (!/\+12/.test($('#dc-changes-n').textContent) || !/-3/.test($('#dc-changes-n').textContent)) w.push('Changes says "' + $('#dc-changes-n').textContent + '"');
         const hs = [...document.querySelectorAll('#dc-helpers-list .dc-helper')]; if (hs.length !== 3) w.push(hs.length + ' helpers, wanted 3');
         else { const eng = hs.map((h) => h.querySelector('.emark').className.replace('emark ', '')).join(','); if (eng !== 'codex,antigravity,claude') w.push('helper engine marks: ' + eng); if (!hs.every((h) => /^\d+m \d\ds$|^\d+s$/.test(h.querySelector('.dc-clock').textContent))) w.push('helper clocks: ' + hs.map((h) => h.querySelector('.dc-clock').textContent)); }
-        inside(w, '#details', m, 'the card');
+        inside(w, '#details', m, 'the card'); dockCheck(w);
         // the rows do what the header buttons do
         $('#dc-changes').click(); await wait(400); if (!shown('#changes')) w.push('the Changes row did not open the Changes panel'); if (shown('#changes')) { $('#ch-close').click(); await wait(300); }
         $('#dc-term').click(); await wait(500); if (!shown('#term')) w.push('the Terminal row did not open the terminal'); if (shown('#term')) { $('#tm-close').click(); await wait(300); }
@@ -2431,7 +2440,7 @@
         for (const id of ['#dc-tree', '#dc-helpers']) if (shown(id)) w.push(id + ' is shown in a chat with no worktree and no helpers');
         const first = [...document.querySelectorAll('#details .dc-group')].find((g) => !g.hidden); if (first && getComputedStyle(first).borderTopWidth !== '0px') w.push('the first group has a top rule');
         if (!/\+40/.test($('#dc-changes-n').textContent)) w.push('Changes says "' + $('#dc-changes-n').textContent + '"');
-        bad('MAIN', w); },
+        dockCheck(w); bad('MAIN', w); },
       'main-chat': async () => {
         await wait(400); const w = []; diffFit(w, 'chat');
         const log = $('#log'); const cs = getComputedStyle(log); const col = log.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);

@@ -76,6 +76,14 @@ html[data-chat="new"]:not(.phone) .crumb-proj { cursor: pointer; } html[data-cha
 /* ---------- the conversation: a 736 px column, centred ---------- */
 /* the 11 px scrollbar is kept free (scrollbar-gutter), so the column is 736 px wide with or without it */
 #log { scrollbar-gutter: stable; padding: 16px max(24px, calc((100% - var(--col-max) - 11px) / 2)) 28px; gap: 16px; }
+/* The open details card sits beside the column, not over it (Dec 21, 2026). With room (#main 920 px or wider) the column keeps its
+   place while it clears the card, else moves left just enough (card 280 + 16 + a 24 px gap = 320 from the right edge), and narrows
+   only when it must. Under 920 px the card floats over the conversation as before. #main.dock is set by src/ui/details.js. */
+#main { container-type: inline-size; }
+@container (min-width: 920px) {
+  html:not(.phone) #main.dock #log { --dock-r: max(320px, calc((100% - var(--col-max) - 11px) / 2));
+    padding-right: var(--dock-r); padding-left: max(24px, calc(100% - var(--col-max) - 11px - var(--dock-r))); }
+}
 .user-wrap { max-width: 80%; gap: 4px; }
 .msg.user { padding: 12px 14px; border-radius: var(--r-card); background: var(--bubble); font-size: 14.5px; line-height: 1.6; }
 /* the time and Copy under your message: on hover or focus, always on the phone (the room is kept, so nothing moves) */

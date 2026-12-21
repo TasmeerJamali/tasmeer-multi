@@ -19,6 +19,7 @@
   // ---------- open and close ----------
   function paintOpen() {
     card.hidden = !open; btn.classList.toggle('on', open); btn.setAttribute('aria-expanded', String(open));
+    const main = $('#main'); if (main) main.classList.toggle('dock', open && !phone()); // the column moves aside for the card when there is room (clean-main.css)
     const sc = $('#details-scrim'); if (sc) sc.hidden = !(open && phone());
     if (open) { render(); tick(); loadStats(); }
   }
