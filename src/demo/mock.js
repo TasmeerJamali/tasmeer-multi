@@ -2922,6 +2922,12 @@
     });
   }
 
+  // ---------- round 2, the LIST: folder names switch, official logos, the filter's logo (Dec 21, 2026): its states go here (builder: r2-side) ----------
+
+  // ---------- round 2, the MESSAGE BOX: "/" anywhere, each engine's own commands (Dec 21, 2026): its states go here (builder: r2-composer) ----------
+
+  // ---------- round 2, SYNC with the CLIs: rewind and deleted messages (Dec 21, 2026): its states go here (builder: r2-sync) ----------
+
   // ---------- messages when you are away (Dec 18, 2026): Telegram and the phone's push, and the pairing check ----------
   {
     const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
