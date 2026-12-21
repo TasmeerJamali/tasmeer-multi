@@ -4,6 +4,8 @@
 const fs = require('fs');
 const path = require('path');
 const { MAIN } = require('./engine');
+const codexsegs = require('./codexsegs'); // Dec 21, 2026, round 2: a Codex chat that was taken back has a second file (src/codexsegs.js)
+const branch = require('./branch'); // Dec 21, 2026, round 2: only the branch Claude Code continues (src/branch.js)
 const { stripCatchUp } = require('./mixed'); // a mixed chat's messages carry a catch-up block in front (mixed.js)
 
 const CLAUDE_DIR = path.join(MAIN.claude, 'projects');
@@ -266,7 +268,7 @@ function infoFor(engine, file, st) {
       }
     }
     for (const e of tail) if (e.type === 'event_msg' && /thread_name/.test(e.payload?.type || '') && e.payload.name) title = e.payload.name;
-    if (!first && !title) return null;
+    if (!first && !title && !meta.history_base) return null; // Dec 21, 2026, round 2: the new file of a chat just taken back holds no message yet (src/codexsegs.js)
   }
   // the last real message in the tail; the file's time only when the tail holds none (one line bigger
   // than the tail, which is a message being written right now)
@@ -318,6 +320,7 @@ function list() {
   }
   for (const k of cache.keys()) if (!seen.has(k)) cache.delete(k);
   out.sort((a, b) => b.updated - a.updated);
+  foldCodexSegments(out);
   // Codex keeps the names you see in its app in session_index.jsonl (newest line per chat wins).
   const names = codexNames();
   const seenKey = new Set(); const final = [];
@@ -339,19 +342,58 @@ function list() {
   final.sort((a, b) => b.updated - a.updated);
   return final;
 }
+// Dec 21, 2026, round 2: a Codex chat taken back (thread/revert) lives in two or more rollout files (src/codexsegs.js). The list
+// shows it once, as its newest file, with the older ones in `segs`; the older files' entries leave the list.
+let segsByFile = new Map(); // newest file -> every file of the chat, oldest first
+function foldCodexSegments(out) {
+  const by = new Map();
+  for (const s of out) if (s.engine === 'codex') { if (!by.has(s.key)) by.set(s.key, []); by.get(s.key).push(s); }
+  const next = new Map(); const drop = new Set();
+  for (const arr of by.values()) {
+    if (arr.length < 2) continue;
+    const g = codexsegs.groups(arr.map((s) => s.file)).get(arr[0].id); if (!g) continue;
+    const files = g.map((x) => x.file); const newest = files[files.length - 1];
+    next.set(newest, files);
+    const root = arr.find((s) => s.file === files[0]); const top = arr.find((s) => s.file === newest);
+    for (const s of arr) if (s !== top) drop.add(s);
+    if (root && top) { const i = out.indexOf(top); if (i >= 0) out[i] = { ...top, title: root.title || top.title, updated: Math.max(top.updated, root.updated), segs: files }; }
+  }
+  segsByFile = next;
+  for (let i = out.length - 1; i >= 0; i -= 1) if (drop.has(out[i])) out.splice(i, 1);
+}
+const segsOf = (file) => segsByFile.get(file) || null;
+// the whole chat of a Codex file that has older files: { items, size } (size = the newest file's, where following goes on)
+function composeCodex(file) {
+  const segs = segsByFile.get(file); if (!segs) return null;
+  const total = segs.reduce((n, f) => { try { return n + fs.statSync(f).size; } catch { return n; } }, 0);
+  if (total > 300 * 1024 * 1024) return null; // too big to hold: shown as its newest file, as before
+  const g = codexsegs.groups(segs).values().next().value; if (!g) return null;
+  const lines = codexsegs.compose(g);
+  return { items: lines.flatMap((e) => normalize('codex', e)), size: fs.statSync(file).size };
+}
 function loadCache(f) { try { cache = new Map(Object.entries(JSON.parse(fs.readFileSync(f, 'utf8')))); } catch { /* none */ } }
 function saveCache(f) { try { fs.writeFileSync(f + '.tmp', JSON.stringify(Object.fromEntries(cache))); fs.renameSync(f + '.tmp', f); } catch { /* ignore */ } }
 
 // ---------- reading a chat ----------
+// Dec 21, 2026, round 2 (SYNC): a Claude history file keeps every branch (what you went back from in the terminal stays
+// in it), and Claude Code continues only the newest. The readers drop entries of the abandoned branches (src/branch.js), so
+// the window shows what `claude --resume` would. A chat rewound in place (src/rewind.js) ends at the entry it was rewound to.
+function branchFilter(engine, file) {
+  if (engine !== 'claude') return () => true;
+  let v = null; try { v = branch.view(file); } catch { /* unreadable: show it all, as before */ }
+  return v ? v.keeps : () => true;
+}
+function onBranch(engine, file, entries) { return engine === 'claude' ? entries.filter(branchFilter(engine, file)) : entries; }
 const CHUNK = 3 * 1024 * 1024;
 // Items from the part of the file that ends at `end`. Reads back further until there is something to show.
 function readBefore(engine, file, end) {
+  if (engine === 'codex' && end == null) { const c = composeCodex(file); if (c) return { items: c.items, start: 0, size: c.size }; }
   const size = fs.statSync(file).size;
   if (end == null) end = size;
   let start = end; let items = [];
   while (start > 0 && items.filter((i) => i.role !== 'tool' && i.role !== 'thinking').length < 6) {
     start = Math.max(0, start - CHUNK);
-    const entries = linesIn(file, start, end, size);
+    const entries = onBranch(engine, file, linesIn(file, start, end, size));
     items = entries.flatMap((e) => normalize(engine, e));
     if (end - start > 20 * CHUNK) break;
   }
@@ -364,10 +406,10 @@ function readAfter(engine, file, from) {
   const text = readRange(file, from, size);
   const lastNl = text.lastIndexOf('\n');
   if (lastNl < 0) return { items: [], end: from, size };
-  const items = [];
+  const items = []; const keeps = branchFilter(engine, file);
   for (const line of text.slice(0, lastNl).split('\n')) {
     if (!line || line.charCodeAt(0) !== 123) continue;
-    try { items.push(...normalize(engine, JSON.parse(line))); } catch { /* skip */ }
+    try { const e = JSON.parse(line); if (keeps(e)) items.push(...normalize(engine, e)); } catch { /* skip */ }
   }
   return { items, end: from + Buffer.byteLength(text.slice(0, lastNl + 1), 'utf8'), size };
 }
@@ -375,13 +417,21 @@ function readAfter(engine, file, from) {
 // shows the main chat it is a copy of, until it has a copy of its own (Dec 3, 2026). Reads the last 30 MB.
 function itemsUpTo(engine, file, uuid) {
   const size = fs.statSync(file).size; const start = Math.max(0, size - 30 * 1024 * 1024);
-  const entries = linesIn(file, start, size, size);
+  const entries = onBranch(engine, file, linesIn(file, start, size, size));
   const i = uuid ? entries.findIndex((e) => e && e.uuid === uuid) : -1;
   return (i >= 0 ? entries.slice(0, i + 1) : entries).flatMap((e) => normalize(engine, e));
 }
 function findFile(engine, id) {
-  for (const [eng, f] of allFiles()) if (eng === engine && path.basename(f).includes(id)) return f;
-  return null;
+  const hits = [];
+  for (const [eng, f] of allFiles()) if (eng === engine && path.basename(f).includes(id)) hits.push(f);
+  if (hits.length > 1 && engine === 'codex') { const g = codexsegs.groups(hits).values().next().value; if (g) return g[g.length - 1].file; } // the newest file of a chat that was taken back
+  return hits[0] || null;
+}
+// What a chat that Claude and GPT share reads from one engine's file: the last 30 MB, or a taken-back Codex chat whole.
+function readTail(engine, file, max = 30 * 1024 * 1024) {
+  if (engine === 'codex') { const c = composeCodex(file); if (c) return { items: c.items, end: c.size }; }
+  const size = fs.statSync(file).size; const r = readAfter(engine, file, Math.max(0, size - max));
+  return { items: r.items, end: r.end };
 }
 
 // Exact Claude model ids that answered your recent chats (e.g. claude-opus-5-5), newest chats first.
@@ -399,12 +449,13 @@ function claudeModelsSeen(limit = 60) {
 
 // Every display item of a chat, read line by line (safe for very large files).
 async function readAll(engine, file) {
+  if (engine === 'codex') { const c = composeCodex(file); if (c) return c.items; }
   const readline = require('readline');
-  const items = [];
+  const items = []; const keeps = branchFilter(engine, file);
   const rl = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
   for await (const line of rl) {
     if (!line || line.charCodeAt(0) !== 123) continue;
-    try { items.push(...normalize(engine, JSON.parse(line))); } catch { /* skip */ }
+    try { const e = JSON.parse(line); if (keeps(e)) items.push(...normalize(engine, e)); } catch { /* skip */ }
   }
   return items;
 }
@@ -484,4 +535,4 @@ function agentLogTimes(file, ids) {
   }
   return out;
 }
-module.exports = { agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, itemsUpTo, findFile, loadCache, saveCache, toolItem, normalize };
+module.exports = { segsOf, readTail, agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, itemsUpTo, findFile, loadCache, saveCache, toolItem, normalize };

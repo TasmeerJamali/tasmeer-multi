@@ -96,34 +96,60 @@ function createCheckpointHub(d) {
       if (m.sessions && m.sessions.codex && (m.turns || []).some((t) => t.engine === 'codex' && t.at >= rec.turnAt && !t.pending)) return 'GPT answered this chat from that message on, and a GPT conversation cannot be cut in the middle, so the chat itself cannot be rewound. The files can.';
       return null;
     }
-    return 'Rewinding the chat itself works in Claude chats and in chats Claude and GPT share. In this chat you can rewind the files.';
+    return 'Fork from here works in Claude chats and in chats Claude and GPT share. In this chat you can take the chat back or rewind the files.';
+  }
+  // Dec 21, 2026, round 2 (SYNC with the CLIs): "Rewind" now takes the chat back in place, as the terminal's rewind does: the later messages
+  // are gone here and in `claude --resume` (src/rewind.js). The fork (a new chat, the original stays) is its own choice: chatWhy above.
+  function inPlaceWhy(key, rec) {
+    const s = sessionOf(key);
+    if (!s) return 'That chat is not in the list any more.';
+    const FIRST1 = 'There is nothing in the chat before this message (it was the first one), so there is no earlier point to go back to.';
+    let file = s.file;
+    if (s.engine === 'mixed') { // a chat Claude and GPT share: its Claude part goes back, and its record forgets the turns from here on
+      const m = d.mixedChat ? d.mixedChat(key) : null; if (!m || !rec.turnAt) return 'This chat cannot be taken back to that point.';
+      if ((m.turns || []).some((t) => t.engine === 'codex' && t.at >= rec.turnAt && !t.pending)) return 'GPT answered this chat from that message on, and a GPT conversation cannot be cut in the middle, so the chat itself cannot be taken back. Fork from here, or rewind the files.';
+      if (!rec.pos && !(m.turns || []).some((t) => t.at < rec.turnAt && !t.pending)) return FIRST1;
+      if (!rec.pos) return 'Claude started in this chat with this message, so there is no earlier Claude point to go back to. Fork from here instead.';
+      const part = (s.parts || []).find((x) => x.engine === 'claude'); file = part && part.file;
+    } else if (s.engine === 'codex') { if (!rec.text) return 'This message was not saved with its words, so it cannot be found in the chat.'; } // Codex: the app-server takes it back (src/codexrewind.js)
+    else if (s.engine !== 'claude') return 'Taking the chat itself back in place works in Claude and Codex chats (and chats Claude and GPT share). Fork from here, or rewind the files.';
+    else if (!rec.pos) return FIRST1;
+    const run = d.runs().get(key); if (run && !run.done) return 'This chat is working right now. Stop it, or wait for it to finish, then rewind it.';
+    if (d.isLive && d.isLive(key)) return 'Claude is still working in the background for this chat (helper agents). Wait for it to finish, then rewind it.';
+    if (!file) return 'This chat has no history file on this computer.';
+    return null;
   }
   const recOf = (key, n) => cp().list(key).find((r) => r.n === Number(n) && r.kind === 'message') || null;
   async function info(key, n) {
     const rec = recOf(key, n); if (!rec) return { error: 'There is no saved copy for that message.' };
-    return { at: rec.at, text: rec.text, files: { why: await filesWhy(key) }, chat: { why: chatWhy(key, rec) }, outside: OUTSIDE };
+    return { at: rec.at, text: rec.text, files: { why: await filesWhy(key) }, chat: { why: inPlaceWhy(key, rec) }, fork: { why: chatWhy(key, rec) }, outside: OUTSIDE };
   }
 
   // ---------- rewind ----------
   async function rewind(key, n, what) {
-    what = ['files', 'chat', 'both'].includes(what) ? what : 'files';
+    what = ['files', 'chat', 'both', 'fork', 'forkboth'].includes(what) ? what : 'files'; // chat/both: this chat goes back (Dec 21, 2026); fork/forkboth: a new chat, as chat/both did before
     const rec = recOf(key, n); if (!rec) return { error: 'There is no saved copy for that message.' };
-    const doFiles = what !== 'chat'; const doChat = what !== 'files';
+    const doFiles = what !== 'chat' && what !== 'fork'; const doChat = what !== 'files'; const inPlace = what === 'chat' || what === 'both';
     const fw = doFiles ? await filesWhy(key) : null; if (fw) return { error: fw };
-    const cw = doChat ? chatWhy(key, rec) : null; if (cw) return { error: cw };
+    const cw = doChat ? (inPlace ? inPlaceWhy(key, rec) : chatWhy(key, rec)) : null; if (cw) return { error: cw };
     const out = { ok: true, what };
-    if (doChat) { // the fork first: it changes nothing in the folder, and the original chat stays
+    if (doChat && inPlace) { // this chat goes back to just before the message: one line appended to its history file, so the window and `claude --resume` agree
+      const s0 = sessionOf(key); const w = s0.engine === 'codex' ? await d.rewindCodex(key, s0, rec) : await d.rewindChat(key, s0, rec.pos);
+      if (w.error) return { error: w.error };
+      out.rewound = true; out.leaf = w.leaf;
+      if (s0.engine === 'mixed' && d.mixedCut) d.mixedCut(key, rec.turnAt);
+    } else if (doChat) { // the fork first: it changes nothing in the folder, and the original chat stays
       const f = await d.forkChat(key, { upTo: rec.pos || null, turnAt: rec.turnAt || 0 });
       if (f.error) return { error: f.error };
       out.forkKey = f.key;
     }
     if (doFiles) {
       const s = sessionOf(key); const res = await cp().restore(key, rec.n, s.cwd);
-      if (res.error) { push(key); return { error: res.error + (out.forkKey ? ' (The chat was forked anyway: it is open now.)' : ''), forkKey: out.forkKey }; }
+      if (res.error) { push(key); if (out.rewound && d.reopen) d.reopen(key); return { error: res.error + (out.forkKey ? ' (The chat was forked anyway: it is open now.)' : out.rewound ? ' (The chat itself was taken back anyway.)' : ''), forkKey: out.forkKey, rewound: out.rewound }; }
       out.changed = res.changed; out.verified = res.verified; out.at = rec.at;
       if (out.forkKey) cp().shareRedo(key, out.forkKey);
     }
-    push(key); if (out.forkKey) push(out.forkKey);
+    push(key); if (out.forkKey) push(out.forkKey); if (out.rewound && d.reopen) d.reopen(key);
     d.log(`rewind: chat ${key}, message ${rec.n} (${what})${out.changed ? `, ${out.changed.written} files written, ${out.changed.removed} removed${out.verified ? '' : ', NOT exactly as saved'}` : ''}${out.forkKey ? `, forked as ${out.forkKey}` : ''}`);
     return out;
   }
