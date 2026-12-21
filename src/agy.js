@@ -468,10 +468,10 @@ const stale = () => !catalog.list.length || Date.now() - catalog.at > 6 * 3600 *
 // At start-up and every 6 hours: from Antigravity's service when it runs. With no list yet, or one older than 6 hours, the
 // service is started hidden just to read it (never the Antigravity window); it stops by itself when idle. (Until Dec 22, 2026
 // an old list was kept as long as Antigravity was closed: his was 20 days old, so a new Gemini model would not have shown.)
-async function refreshModels() {
-  let s = await findService();
-  if (!s && stale()) s = await ensureService(null, deps(), { noApp: true }).catch(() => null);
-  if (s) await fetchModels(s).catch(() => false);
+async function refreshModels({ find = findService, ensure = () => ensureService(null, deps(), { noApp: true }), read = fetchModels } = {}) { // the three are swapped in tests
+  let s = await find();
+  if (!s && stale()) s = await Promise.resolve(ensure()).catch(() => null);
+  if (s) await read(s).catch(() => false);
   if (readOwn() && !active) scheduleIdleStop();
 }
 function models() { return catalog.list.map(({ value, label, desc }) => ({ value, label, desc })); }
