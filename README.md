@@ -235,8 +235,8 @@ crowd the header is a row of it:
 - **Helpers**: each helper at work (Claude's background agents and run_agent's GPT or Gemini helpers) with its engine
   mark, its task and how long it has been going.
 
-The "+12 -3" comes from the hub's change count when it sends the two numbers, and otherwise from one reading of the
-Changes view while the card is open (at most once in 15 seconds): planned, not verified built, in the real hub.
+The "+12 -3" comes from the hub's change count, checked every 6 seconds for the open chat: the same lines the
+Uncommitted view adds up (new files included, a binary file adds none). A new file is read again only when it changes.
 
 The conversation is a 736 px column in the middle. Your messages are a bubble (16 px corners, up to 80% wide) with the
 time and a Copy button under it on hover (always on the phone); the work folds, tool lines and the working line are

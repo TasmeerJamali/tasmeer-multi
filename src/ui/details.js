@@ -75,8 +75,9 @@
   const diffNodes = (diff) => { if (!diff) return []; const [a, d] = diff.split(' '); const x = document.createElement('span'); x.className = 'dc-add'; x.textContent = a; const y = document.createElement('span'); y.className = 'dc-del'; y.textContent = d; return [x, document.createTextNode(' '), y]; };
 
   // ---------- Changes: how many lines ----------
-  // The hub's count event carries the file count; when it carries add and del they are shown at once. If not, the numbers are read once
-  // from the Changes view (at most once in 15 s, and only while the card is open for a chat with changes): planned, not verified built, in the real hub.
+  // The hub's count event carries the file count and, since Dec 21, 2026, add and del too (src/changes.js countChanges, every 6 s for the
+  // open chat; the Uncommitted view sends the same numbers). A server without them: the numbers are read once from the Changes view
+  // (at most once in 15 s, and only while the card is open for a chat with changes).
   if (M && M.onChangesCount) M.onChangesCount((c) => {
     if (!c || !c.key) return;
     const was = stats[c.key]; const files = c.files || 0;
