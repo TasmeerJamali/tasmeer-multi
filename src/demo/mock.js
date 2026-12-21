@@ -2378,11 +2378,15 @@
     // the open card sits beside the column, never over it, when #main is 920 px or wider; the column narrows only as much as it must
     const dockCheck = (w) => {
       const m = rect('#main'); const c = rect('#details'); if (!c || m.width < 920) return;
+      if (!shown('#log')) { const s = rect('#seats'); if (s && s.right > c.left - 8 + 0.5) w.push('the card covers the new-chat screen: the seats end at ' + Math.round(s.right) + ', the card starts at ' + Math.round(c.left)); return; }
       const l = $('#log'); const cs = getComputedStyle(l); const lr = l.getBoundingClientRect();
-      const right = lr.left + l.clientWidth - parseFloat(cs.paddingRight); const col = l.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      const left = lr.left + parseFloat(cs.paddingLeft); const right = lr.left + l.clientWidth - parseFloat(cs.paddingRight); const col = right - left;
       if (right > c.left - 8 + 0.5) w.push('the card covers the conversation: the column ends at ' + Math.round(right) + ', the card starts at ' + Math.round(c.left));
       if (col < 560) w.push('the column shrank to ' + Math.round(col) + ' px beside the card');
-      const box = $('#composer'); if (box && box.getClientRects().length) { const b = box.getBoundingClientRect(); if (b.right > c.left - 8 + 0.5 && b.top < c.bottom) w.push('the card covers the message box'); }
+      const box = $('#composer'); if (box && box.getClientRects().length) { // the message box moves with the column
+        const b = box.getBoundingClientRect(); if (b.right > c.left - 8 + 0.5 && b.top < c.bottom) w.push('the card covers the message box');
+        if (Math.abs(b.left - left) > 2 || Math.abs(b.right - right) > 2) w.push('the message box (' + Math.round(b.left) + '-' + Math.round(b.right) + ') is not under the column (' + Math.round(left) + '-' + Math.round(right) + ')');
+      }
     };
     const headCheck = (w, phoneMode) => {
       const h = rect('#top'); if (!h) { w.push('no header'); return; }
@@ -2458,7 +2462,7 @@
         if (!shown('#welcome') || shown('#log')) w.push('the new-chat screen is not showing'); const cards = document.querySelectorAll('#seats .seat-card'); if (cards.length < 3) w.push(cards.length + ' seat cards');
         $('#details-btn').click(); await wait(350); if (!shown('#folder') || $('#folder').disabled) w.push('the folder row is not usable on a new chat'); if (shown('#reveal') || shown('#dc-model')) w.push('a new chat shows a history file or a model');
         if (shown('#chat-more')) w.push('the chat menu shows on a new chat'); if ($('#title').textContent !== 'New chat') w.push('title "' + $('#title').textContent + '"');
-        headCheck(w, false); inside(w, '#seats', rect('#main'), 'the seats'); bad('MAIN', w); },
+        headCheck(w, false); inside(w, '#seats', rect('#main'), 'the seats'); dockCheck(w); bad('MAIN', w); },
       'main-narrow': async () => {
         await wait(300); $('#details-btn').click(); await wait(400); const w = []; headCheck(w, false); diffFit(w, 'narrow');
         if (!shown('#details')) w.push('no card'); else inside(w, '#details', rect('#main'), 'the card');

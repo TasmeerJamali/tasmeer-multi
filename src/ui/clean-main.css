@@ -81,8 +81,10 @@ html[data-chat="new"]:not(.phone) .crumb-proj { cursor: pointer; } html[data-cha
    only when it must. Under 920 px the card floats over the conversation as before. #main.dock is set by src/ui/details.js. */
 #main { container-type: inline-size; }
 @container (min-width: 920px) {
-  html:not(.phone) #main.dock #log { --dock-r: max(320px, calc((100% - var(--col-max) - 11px) / 2));
-    padding-right: var(--dock-r); padding-left: max(24px, calc(100% - var(--col-max) - 11px - var(--dock-r))); }
+  html:not(.phone) #main.dock :is(#log, #welcome, #dock) { --dock-r: max(320px, calc((100% - var(--col-max) - 11px) / 2));
+    padding-left: max(24px, calc(100% - var(--col-max) - 11px - var(--dock-r))); }
+  html:not(.phone) #main.dock :is(#log, #welcome) { padding-right: var(--dock-r); }
+  html:not(.phone) #main.dock #dock { padding-right: calc(var(--dock-r) + 11px); } /* the message box stays under the column (#log's scrollbar gutter is 11 px) */
 }
 .user-wrap { max-width: 80%; gap: 4px; }
 .msg.user { padding: 12px 14px; border-radius: var(--r-card); background: var(--bubble); font-size: 14.5px; line-height: 1.6; }
