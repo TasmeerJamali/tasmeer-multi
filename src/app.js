@@ -1497,7 +1497,8 @@ function autoSwitchPanel({ place }) {
     option('any', 'The one with the most room');
     for (const t of targets) {
       const r = roomPct(t);
-      option(t.id, t.label, !t.signedIn ? 'not signed in' : r == null ? '' : r + '% left', !t.signedIn || (r != null && r <= 10) ? 'crit' : r != null && r <= 30 ? 'low' : '', !t.signedIn);
+      option(t.id, t.label, !t.signedIn ? 'not signed in' : r == null ? '' : window.TMPicker ? TMPicker.limitWords(t.usage).map((x) => x.text).join(', ') : r + '% left', // both limits, by name (Dec 22, 2026)
+        !t.signedIn || (r != null && r <= 10) ? 'crit' : r != null && r <= 30 ? 'low' : '', !t.signedIn);
     }
     if (!targets.length) group.append(el('div', 'as-none', `No other ${ENGINE_NAME[acct.engine]} account yet: add one under Accounts.`));
     body.append(group, note);
@@ -1509,7 +1510,8 @@ function autoSwitchPanel({ place }) {
 $('#acct').ddFooter = autoSwitchPanel; // drawn under the account list of the who-answers popover (Dec 21, 2026: the clean layout)
 // The who-answers pill and its one popover (Dec 21, 2026: the clean layout): its rows drive the real selects above.
 if (window.TMPicker) {
-  pickerUI = TMPicker.mount({ T, acctById, iconEl, onOpen: () => { closeStashed(); $('#slash').hidden = true; } });
+  pickerUI = TMPicker.mount({ T, acctById, iconEl, onOpen: () => { closeStashed(); $('#slash').hidden = true; },
+    setDefaultEffort: (effort) => { const a = acctById($('#acct').value); if (a) M.organise({ kind: 'default-effort', engine: a.engine, effort }); } }); // "Make High the default" (Dec 22, 2026)
   for (const id of ['#acct', '#model', '#effort', '#mode']) $(id).addEventListener('change', () => pickerUI.refresh());
   pickerUI.refresh();
 }
@@ -1531,8 +1533,15 @@ function renderModels(acct) {
   }
   const def = info.options.find((o) => o.value === info.default);
   const defName = info.defaultLabel || (def ? def.label : niceModel(info.default));
-  const d = el('option', null, info.default ? `${defName} (default)` : 'Default model'); d.value = ''; d.dataset.short = info.default ? defName : 'Model'; sel.append(d);
-  for (const o of info.options) { const x = el('option', null, o.label); x.value = o.value; x.title = o.desc || ''; sel.append(x); }
+  const named = info.default || (acct?.engine === 'claude' && info.defaultLabel); // Claude Code says what its own default runs too (Dec 22, 2026)
+  const d = el('option', null, named ? `${defName} (default)` : 'Default model'); d.value = ''; d.dataset.short = named ? defName : 'Model'; sel.append(d);
+  let older = null; // Dec 22, 2026: the list is Claude Code's own (src/models.js); its older versions go in a group of their own, one that needs an update is shown but cannot be picked
+  for (const o of info.options) {
+    const x = el('option', null, o.label); x.value = o.value; x.title = o.desc || ''; if (o.meta) x.dataset.meta = o.meta; x.disabled = !!o.disabled;
+    if (!o.old) { sel.append(x); continue; }
+    if (!older) { older = document.createElement('optgroup'); older.label = 'Older versions'; } older.append(x);
+  }
+  if (older) sel.append(older);
   const want = prefs?.model || '';
   if (want && !info.options.some((o) => o.value === want)) { const x = el('option', null, `${want} (not in this account's list)`); x.value = want; x.dataset.short = want; sel.append(x); }
   sel.value = want;
@@ -2373,15 +2382,19 @@ function usageBars(u) {
   }
   return box;
 }
+// Both limits of the account that answers, right under the box and by name, the tight one in amber or red (back there Dec 22,
+// 2026; Tasmeer: "its really hard to tell which limit we are approaching, weekly or 5h, and old app had good way to tell").
 function renderUsageLine(acct) {
   const line = $('#usage-line'); const u = acct && acct.usage;
   line.hidden = !u || !u.windows || !u.windows.length; line.textContent = '';
   if (line.hidden) return;
   for (const w of u.windows) {
-    const left = leftOf(w);
-    const it = el('span', 'uitem' + levelOf(left));
-    it.append(el('b', null, (w.group ? w.group + ' ' : '') + w.label), document.createTextNode(` ${left == null ? '' : left + '% left, '}${resetText(w.resetsAt, w.resetsText)}`));
-    line.append(it);
+    const left = w.resetsAt && w.resetsAt <= Date.now() ? 100 : leftOf(w); // its time came: full again until the next check says more
+    const it = el('span', 'uitem' + levelOf(left)); const [, when, clock] = resetText(w.resetsAt, w.resetsText).match(/^(.*?)( \(.*\))?$/);
+    const bar = el('span', 'ulimit'); bar.setAttribute('aria-hidden', 'true'); const fill = el('i'); fill.style.width = (left == null ? 0 : left) + '%'; bar.append(fill);
+    const words = el('span', 'uwords'); if (left != null) words.append(el('span', 'upct', left + '% left'));
+    if (when) words.append(el('span', 'ureset', (left == null ? '' : ', ') + when)); if (clock) words.append(el('span', 'uclock', clock)); // the phone leaves out the clock
+    it.append(el('b', null, (w.group ? w.group + ' ' : '') + w.label), bar, words); line.append(it);
   }
   line.append(freshness('uage', u.at, 'checked '));
   line.title = `Usage for ${acct.label}${u.failedAt && u.failedAt > u.at ? '. The last check failed, so these numbers may be old.' : ''}`;

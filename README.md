@@ -152,20 +152,43 @@ and save no chats of their own: what they report back stays in Claude's chat.
 The message box is 736 px wide, centred, with one bar under the text. At the left: **attach** (the paperclip; paste or
 drop works too) and, once you type, **Stash** and **Stashed (n)**. At the right, in this order: the **mode** as a
 small chip, only when it is not the usual "Bypass (auto)" (a pencil and "Edit files", or a shield and "Ask only"; a
-click opens the pill's popover); an amber chip such as "22% left" when the answering account has 30% or less left
-of its tightest limit (red at 10% or less); the **who-answers pill**; the **mic** (talk to type, or double-click the
+click opens the pill's popover); a red chip that names a limit with 10% or less left, such as "5-hour 7% left"; the
+**who-answers pill**; the **mic** (talk to type, or double-click the
 box); and **send** (a round button; the square **Stop** while a reply works; **Send now** beside it when a reply
 runs and you typed something).
 
 The **pill** shows the account's seat token (with its usage ring), the model and the effort word. One click (or
 Enter, Space or the down arrow on it) opens ONE popover above the box, in sections: **Account** (every account with
-its seat token, name and what is left; "Auto-switch near a limit" under the list), **Model**, **Effort**, **Mode**,
-two switches, **Browser in this chat** (or "Claude in Chrome" before any browser is plugged in) and **Read replies
-aloud** (right-click its switch to read the last reply now), and the **Usage** numbers that used to sit under the box (each limit window, when it resets, "checked 3m
-ago"). A pick closes it; so do Esc and a click outside. The arrow keys move through the rows, Enter picks. On the
+its seat token, name and both limits by name, "5h 85%  week 22%"; "Auto-switch near a limit" under the list), **Model**,
+**Effort**, **Mode**, and two switches, **Browser in this chat** (or "Claude in Chrome" before any browser is plugged in)
+and **Read replies aloud** (right-click its switch to read the last reply now). A pick closes it; so do Esc and a click outside. The arrow keys move through the rows, Enter picks. On the
 phone the popover is a sheet from the bottom with 44 px rows; the browser and read-aloud switches are not on the
 phone, as before. A Dot's box has no account, model or files; its pill says "Options" and holds only Read replies
 aloud.
+
+**Both limits, right under the box (Dec 22, 2026).** The line under the message box says, for the account that answers, each
+limit by name with a small bar, what is left and when it resets: "5-hour 85% left, resets in 2h 12m (4:26 AM)   Weekly 22%
+left, resets Fri 11:50 PM   checked 3m ago". The one you are getting close to turns amber at 30% and red at 10%. (For a day
+the clean layout kept it inside the popover, with a chip that did not say which limit it meant.) On the phone it is one short
+row; the tight limit also says when it resets.
+
+**Max by default (Dec 22, 2026).** A Claude chat where you picked no effort runs on **Max**. Claude Code never keeps Max as a
+default itself ("Claude Code applies max to the current session only", code.claude.com/docs/en/model-config) and, from Opus 5.5
+on, ignores an `effortLevel` in your own settings file, so this app holds the default. To change it, pick another effort, open the pill again and
+press **Make High the default** beside "Effort": it goes for new chats and for every chat where you picked none. Codex keeps
+the default of its config.toml until you set one the same way. An account on your own API key is left alone (each reply is
+paid for), and so are helper agents, which keep the login's own setting.
+
+**New models show up by themselves (Dec 22, 2026).** The model lists come from the providers, not from this app:
+- **Claude:** Claude Code's own list for each login, asked at start, every 6 hours, and when a run shows that Claude Code was
+  updated (its `initialize` answer: under a second, no model is called, only the models and the version are kept, in
+  `claude-models.json`). The default says what it really runs ("Opus 5.6"). Older versions are behind one row. A model that
+  needs a newer Claude Code is shown, greyed, with the version it needs.
+- **Codex:** the list Codex keeps fresh for your plan. It leaves out models that need a newer Codex.
+- **Gemini:** Antigravity's own list, read again when it is older than 6 hours (its service is started hidden for that, never
+  its window).
+Once a day the app reads the newest published versions of Claude Code and Codex (npm's public registry; nothing about you is
+sent). When yours is older, one quiet line under the models says so. The app never updates them itself.
 
 **"/" anywhere (Dec 21, 2026, round 2).** Type `/` at the start of any word (at the start of the box, after a space or on a
 new line) and the menu opens with what the engine that answers next can do there; keep typing to narrow it, Up and Down
@@ -190,8 +213,8 @@ The box's empty text says what works for the answering engine ("..., / for skill
 blank of it when that engine has nothing to list. The lists are read from the folders every 20 seconds (read-only), so a
 prompt or skill you add shows up without a restart, on the phone too.
 
-What moved, for anyone looking for it: the account, model, effort and mode pickers, the globe, the speaker and the
-usage line are all in the pill's popover now. The mic and send stay in the bar. Nothing was taken out: the choices still
+What moved, for anyone looking for it: the account, model, effort and mode pickers, the globe and the speaker are all in the
+pill's popover now. The mic and send stay in the bar. Nothing was taken out: the choices still
 drive the same controls the app reads.
 
 ### Usage for every account

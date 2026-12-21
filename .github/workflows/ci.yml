@@ -24,6 +24,8 @@ jobs:
           node --test --test-concurrency=1 --test-timeout=60000
           test/kill-tree.test.cjs
           test/side-core.test.cjs
+          test/models.test.cjs
+          test/hub-defaults.test.cjs
           test/list-r2.test.cjs
           test/worktrees.test.cjs
           test/hub-worktrees.test.cjs

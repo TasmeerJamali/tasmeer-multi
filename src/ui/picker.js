@@ -4,10 +4,12 @@
 // usage numbers. The idea is T3 Code's one model picker (MIT); the code is our own.
 // Every choice drives the REAL control: the selects #acct, #model, #effort and #mode stay in the page (hidden, inside the
 // popover's .who-store) and app.js reads them; a pick sets .value and dispatches 'change'. The two switches ARE the buttons
-// #chrome and #speaker, shown as switches. #usage-line lives in the popover.
-// Pure parts (tested in test/picker.test.cjs): pillText, modeChip, minLeft, lowChip, optionRows, step, pillLabel.
+// #chrome and #speaker, shown as switches. The limits (#usage-line) are under the box, not in here (Dec 22, 2026: "its really
+// hard to tell which limit we are approaching, weekly or 5h").
+// Pure parts (tested in test/picker.test.cjs): pillText, modeChip, minLeft, tightest, lowChip, limitWords, optionRows, step, pillLabel.
 (function (root) {
   const clean = (s) => String(s == null ? '' : s).replace(/\s*\(default\)\s*$/i, '').trim();
+  const OLDER = 'Older versions'; // the group app.js puts them in
 
   // what the pill says: the model and the effort word, never "(default)"
   function pillText({ model, effort }) { return { model: clean(model) || 'Model', effort: clean(effort) }; }
@@ -23,10 +25,28 @@
     if (!ws.length) return null;
     return Math.max(0, Math.min(...ws.map((w) => (w.resetsAt && w.resetsAt <= now ? 100 : 100 - w.used))));
   }
-  // the amber chip beside the pill: 30% or less left (the warning the usage line gave); red at 10% or less
-  function lowChip(left) {
-    if (left == null || left > 30) return null;
-    return { text: left + '% left', level: left <= 10 ? 'low' : 'mid' };
+  // the tightest window by name: { name: 'Weekly', left: 25 }
+  const leftNow = (w, now) => Math.max(0, w.resetsAt && w.resetsAt <= now ? 100 : 100 - w.used);
+  const measured = (usage) => ((usage && usage.windows) || []).filter((w) => typeof w.used === 'number');
+  function tightest(usage, now = Date.now()) {
+    let best = null;
+    for (const w of measured(usage)) { const left = leftNow(w, now); if (!best || left < best.left) best = { name: (w.group ? w.group + ' ' : '') + w.label, left }; }
+    return best;
+  }
+  // the red chip beside the pill: only a limit with 10% or less left, by name (both limits are always in the line under the box)
+  function lowChip(limit) {
+    if (!limit || limit.left > 10) return null;
+    return { text: limit.name + ' ' + limit.left + '% left', level: 'low' };
+  }
+  // an account's limits in its row: "5h 85%" and "week 22%", each with its own colour; an account with several groups of
+  // windows (Gemini) says its tightest one
+  function limitWords(usage, now = Date.now()) {
+    const ws = measured(usage); if (!ws.length) return [];
+    const short = { '5-hour': '5h', Weekly: 'week' };
+    const say = (w) => { const left = leftNow(w, now); return { text: (short[w.label] || w.label) + ' ' + left + '%', level: left <= 10 ? 'crit' : left <= 30 ? 'low' : '' }; };
+    const two = ['5-hour', 'Weekly'].map((l) => ws.find((w) => w.label === l && !w.group)).filter(Boolean);
+    if (two.length) return two.map(say);
+    return [say(ws.reduce((a, b) => (leftNow(b, now) < leftNow(a, now) ? b : a)))];
   }
   // the options of a select as rows: { group, value, label, meta, level, swatch, title, disabled, on }
   function optionRows(sel, { merge = false } = {}) {
@@ -71,6 +91,7 @@
     const lab = (id) => { const l = $(id).closest('label'); return !l || l.hidden; };
     const isDot = () => $('#composer').classList.contains('dot-chat');
     const isOpen = () => !pop.hidden;
+    let olderOpen = false; // the older models, shown or not: kept while the app is open
 
     function head(box, text) { const h = mk('div', 'who-h', text); box.append(h); }
     function row(rowData, sel, box, kind) {
@@ -80,7 +101,9 @@
       if (kind === 'acct') { const a = ctx.acctById(rowData.value); const slot = mk('span', 'who-tok'); if (a) slot.append(ctx.T.make(a, 16)); b.append(slot); }
       if (kind === 'mode') { const m = rowData.value === 'edit' ? 'edit' : rowData.value === 'ask' ? 'shield' : 'spark'; const slot = mk('span', 'who-ico'); slot.append(ctx.iconEl(m, 14)); b.append(slot); }
       const t = mk('span', 'who-name', kind === 'mode' || kind === 'effort' ? rowData.short : clean(rowData.label)); t.title = rowData.label; b.append(t);
-      if (rowData.meta && kind !== 'effort') b.append(mk('span', 'who-meta' + (rowData.level ? ' ' + rowData.level : ''), rowData.meta));
+      const own = kind === 'acct' ? ctx.acctById(rowData.value) : null; const limits = own && own.signedIn !== false ? limitWords(own.usage) : [];
+      if (limits.length) { const m = mk('span', 'who-meta who-limits'); for (const l of limits) m.append(mk('span', l.level || null, l.text)); b.append(m); } // which limit, not just "22% left" (Dec 22, 2026)
+      else if (rowData.meta && kind !== 'effort') b.append(mk('span', 'who-meta' + (rowData.level ? ' ' + rowData.level : ''), rowData.meta));
       b.addEventListener('click', () => pick(sel, rowData.twin ? '' : rowData.value));
       box.append(b); return b;
     }
@@ -106,11 +129,26 @@
         if (f) { f.classList.add('dd-foot', 'who-foot'); lists.append(f); }
       }
       const model = $('#model'); const ms = section('Model');
-      for (const r of optionRows(model, { merge: true })) row(r, model, ms, 'model');
+      const mrows = optionRows(model, { merge: true }); const older = mrows.filter((r) => r.group === OLDER);
+      for (const r of mrows) if (r.group !== OLDER) row(r, model, ms, 'model');
+      if (older.length) { // the older versions sit behind one row (Dec 22, 2026: the list is Claude Code's own now, about 15 long)
+        const box = mk('div', 'who-older'); const t = mk('button', 'who-item who-more'); t.type = 'button';
+        const show = (want) => { olderOpen = want; box.hidden = !want; t.setAttribute('aria-expanded', String(want)); };
+        t.append(mk('span', 'who-name', OLDER), mk('span', 'who-meta', String(older.length))); t.addEventListener('click', () => show(!olderOpen));
+        for (const r of older) row(r, model, box, 'model');
+        ms.append(t, box); show(olderOpen || older.some((r) => r.on));
+      }
       if (model.disabled) { const n = $('#model').closest('label'); if (n && n.title) ms.append(mk('div', 'who-note', n.title)); }
+      const who = ctx.acctById(acct.value); if (who && who.models && who.models.note) ms.append(mk('div', 'who-note', who.models.note)); // a newer CLI is out (src/models.js)
       if (!lab('#effort')) {
         const eff = $('#effort'); const es = section('Effort'); es.classList.add('who-seg');
-        for (const r of optionRows(eff, { merge: true })) row(r, eff, es, 'effort');
+        const erows = optionRows(eff, { merge: true }); for (const r of erows) row(r, eff, es, 'effort');
+        const picked = erows.find((r) => r.on); // a level that is not the default can be made the default for every chat that has not picked its own (Dec 22, 2026)
+        if (picked && !picked.twin && picked.value && ctx.setDefaultEffort) {
+          const name = clean(picked.label); const b = mk('button', 'who-default', 'Make ' + name + ' the default'); b.type = 'button';
+          b.title = 'New chats, and chats where you picked no effort, then run on ' + name; b.addEventListener('click', () => { ctx.setDefaultEffort(picked.value); close(true); });
+          es.querySelector('.who-h').append(b);
+        }
       }
       if (!lab('#mode')) {
         const md = $('#mode'); const ss = section('Mode'); ss.classList.add('who-seg');
@@ -123,7 +161,6 @@
       if (c && cl) cl.textContent = /^Claude in Chrome/i.test(c.getAttribute('aria-label') || '') ? 'Claude in Chrome' : 'Browser in this chat';
     }
 
-    let tok = null;
     function refresh() {
       const dot = isDot();
       const a = ctx.acctById($('#acct').value);
@@ -136,8 +173,8 @@
       pill.setAttribute('aria-expanded', String(isOpen()));
       const mc = modeChip(lab('#mode') || dot ? 'full' : $('#mode').value); const mb = $('#mode-chip');
       mb.hidden = !mc; if (mc) { mb.textContent = ''; mb.append(ctx.iconEl(mc.icon, 14), mk('span', null, mc.label)); mb.title = mc.label === 'Ask only' ? 'Ask only: it may not change anything. Click to change.' : 'Edit files: it may edit files but not run other things on its own. Click to change.'; }
-      const lc = dot ? null : lowChip(a && a.signedIn !== false ? minLeft(a.usage) : null); const lb = $('#low-chip');
-      lb.hidden = !lc; if (lc) { lb.textContent = lc.text; lb.className = 'low-chip ' + lc.level; lb.title = (a ? a.label : 'This account') + ' has ' + lc.text + ' of its tightest limit. Click for the numbers and the other accounts.'; }
+      const lc = dot ? null : lowChip(a && a.signedIn !== false ? tightest(a.usage) : null); const lb = $('#low-chip');
+      lb.hidden = !lc; if (lc) { lb.textContent = lc.text; lb.className = 'low-chip ' + lc.level; lb.title = (a ? a.label : 'This account') + ' is nearly out: ' + lc.text + '. Click to pick another account.'; }
       setSwitchRows();
       if (isOpen()) { // the numbers moved while it is open: draw it again and keep the scroll and the focused row
         const keep = pop.scrollTop; const act = doc.activeElement;
@@ -187,6 +224,6 @@
     return { refresh, close, open, isOpen };
   }
 
-  const api = { pillText, modeChip, minLeft, lowChip, optionRows, step, pillLabel, mount };
+  const api = { pillText, modeChip, minLeft, tightest, lowChip, limitWords, optionRows, step, pillLabel, mount, OLDER };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TMPicker = api;
 })(typeof window !== 'undefined' ? window : globalThis);

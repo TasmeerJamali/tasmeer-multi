@@ -79,6 +79,10 @@ for (const s of ['phone-list2-names-off', 'phone-list2-filter', 'phone-list2-set
 // round 2, the MESSAGE BOX: "/" anywhere, each engine's own commands (Dec 21, 2026; builder r2-composer): its states
 for (const s of ['slash2-mid', 'slash2-start', 'slash2-codex', 'slash2-codex-expand', 'slash2-gemini', 'slash2-none', 'slash2-long']) STATES.push([s, 1280, 860]);
 for (const s of ['slash2-mid', 'slash2-codex']) STATES.push([s, 720, 860]);
+// both limits under the box, Max by default, the live model list (Dec 22, 2026)
+for (const s of ['limits-week', 'limits-5h', 'limits-models']) STATES.push([s, 1280, 860]);
+STATES.push(['limits-week', 720, 860]);
+for (const s of ['phone-limits', 'phone-limits-models']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 for (const s of ['phone-slash2', 'phone-slash2-codex']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // round 2, SYNC with the CLIs: rewind and deleted messages (Dec 21, 2026; builder r2-sync): its states
 for (const s of ['sync-rewind-dialog', 'sync-rewind-refused', 'sync-rewind-click', 'sync-cli-rewound']) STATES.push([s, 1280, 860]);

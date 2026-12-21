@@ -159,7 +159,6 @@
             <div class="who-sw" data-sw="chrome"><span id="who-lab-chrome" class="who-lab">Browser in this chat</span><button type="button" id="chrome" class="icon-btn toggle who-swbtn" role="switch" aria-label="Claude in Chrome"><span data-icon="globe"></span></button></div>
             <div class="who-sw" data-sw="speaker"><span class="who-lab">Read replies aloud</span><button type="button" id="speaker" class="icon-btn toggle who-swbtn" role="switch" aria-label="Read replies aloud"></button></div>
           </div>
-          <div class="who-sec who-usage"><div class="who-h">Usage</div><div id="usage-line" class="usage-line" hidden></div></div>
           <div class="who-store" hidden><!-- the real selects the code reads; the popover's rows set them and send 'change' -->
             <label class="select acct-pick" title="Who answers next"><select id="acct"></select></label>
             <div class="joined">
@@ -175,6 +174,7 @@
         </div>
         <input type="file" id="file-pick" multiple hidden>
       </form>
+      <div id="usage-line" class="usage-line" hidden></div><!-- both limits of the account that answers, by name (back under the box Dec 22, 2026) -->
     </div>
   </main>
   <div id="sc-resizer" hidden title="Drag to resize the side chat. Double-click to reset."></div>

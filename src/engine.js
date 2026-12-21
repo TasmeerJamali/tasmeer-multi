@@ -14,6 +14,7 @@ const { BROWSER_TOOL_NAMES } = require('./browsers/schema');
 const byok = require('./byok'); // key accounts: the person's own API key, any model (Dec 5, 2026)
 const notesLib = require('./notes'); // the shared notes every run is given (Dec 18, 2026)
 const resets = require('./resets'); // limit resets: what each service says an account holds (Dec 8, 2026)
+const modelLists = require('./models'); // each Claude login's models, from Claude Code itself (Dec 22, 2026)
 // A key account whose model is not the maker's own (OpenRouter, a compatible service): Claude or OpenAI effort levels
 // mean nothing there, and a thinking setting it does not know could fail the request.
 const foreignModel = (acct) => !!(acct.byok && acct.byok.provider !== 'anthropic' && acct.byok.provider !== 'openai');
@@ -419,7 +420,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     if ((m.type === 'system' && m.subtype === 'init') || (m.type === 'user' && m.isReplay) || m.type === 'control_request'
       || ((m.type === 'assistant' || m.type === 'stream_event') && !m.parent_tool_use_id)) turnActive();
     if (m.type === 'system' && m.subtype === 'init') {
-      if (typeof m.claude_code_version === 'string' && /^\d+\.\d+\.\d+$/.test(m.claude_code_version)) claudeVersion = m.claude_code_version; // resets ask as this Claude Code
+      if (typeof m.claude_code_version === 'string' && /^\d+\.\d+\.\d+$/.test(m.claude_code_version)) { claudeVersion = m.claude_code_version; claudeSeen = claudeVersion; } // resets ask as this Claude Code
       emit({ kind: 'session', id: m.session_id });
       if (idle) { // a turn Claude started by itself (a helper's notice): init only ever comes for the main conversation
         idle = false; finished = false; clearTimeout(graceTimer);
@@ -723,6 +724,11 @@ function accountModels(root, acct, seenModels = []) {
   if (acct.engine === 'claude') {
     const cj = readJson(claudeJsonFor(root, acct)) || {};
     const settings = readJson(path.join(acct.main ? MAIN.claude : accountDir(root, acct), 'settings.json')) || {};
+    const effortsOf = () => ({ default: settings.effortLevel || '', options: ['low', 'medium', 'high', 'xhigh', 'max'].map((v) => ({ value: v, label: v === 'xhigh' ? 'Extra high' : v[0].toUpperCase() + v.slice(1) })) });
+    // Dec 22, 2026: Claude Code's own list for this login (src/models.js), once it has been read; without one, as before
+    const kept = modelLists.official(root, acct.id);
+    const rows = kept && modelLists.claudeOptions({ official: kept.models, seen: seenModels, cache: cj.additionalModelOptionsCache, installed: claudeInstalled(root, acct) });
+    if (rows) return { default: settings.model || '', defaultLabel: modelLists.defaultLabel(kept.models, settings.model || ''), options: rows, efforts: effortsOf() };
     // Exact versions: the ones your chats were really answered by, plus extras Claude Code cached for this login.
     const ids = new Set(seenModels);
     for (const o of cj.additionalModelOptionsCache || []) if (o?.value) ids.add(o.value);
@@ -766,6 +772,35 @@ function accountModels(root, acct, seenModels = []) {
 const claudeSettings = (root, acct) => readJson(path.join(acct.main ? MAIN.claude : accountDir(root, acct), 'settings.json')) || {};
 const defaultClaudeModel = (root, acct) => (acct.byok ? acct.byok.model : claudeSettings(root, acct).model || 'opus');
 const defaultClaudeEffort = (root, acct) => (foreignModel(acct) ? '' : claudeSettings(root, acct).effortLevel || '');
+
+// ---------- the models a login can use ----------
+// Claude Code's own list: the answer to the `initialize` request of its stream-json mode (Dec 22, 2026; under a second on
+// 2.1.354). No message is sent, so no model runs and no chat is kept; the MCP servers of the login are not started.
+// { models, claude_code_version, ... } or null.
+function probeClaudeModels(root, acct, ms = 45000) {
+  return new Promise((resolve) => {
+    prepare(root, acct);
+    const child = spawn(process.env.TM_MODELS_EXE || 'claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config'], { cwd: os.tmpdir(), env: envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
+    child.stdin.on('error', () => {}); // the CLI is missing or ended at once (EPIPE)
+    let buf = ''; let done = false; let timer = null;
+    const finish = (v) => { if (done) return; done = true; clearTimeout(timer); if (child.exitCode === null) killTree(child.pid); resolve(v); };
+    child.stdout.on('data', (d) => {
+      buf += d.toString('utf8'); let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.includes('"control_response"')) continue;
+        try { const j = JSON.parse(line); const r = j.response || {}; finish(r.subtype === 'success' && r.response && Array.isArray(r.response.models) ? r.response : null); } catch { /* keep reading */ }
+      }
+    });
+    child.on('error', () => finish(null)); child.on('close', () => finish(null));
+    timer = setTimeout(() => finish(null), ms);
+    try { child.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'tm-models', request: { subtype: 'initialize' } }) + '\n'); } catch { finish(null); }
+  });
+}
+// The installed versions, with no process started: Claude Code's from the newest thing that told it (a run, or its model
+// list), Codex's from the list it keeps itself.
+const claudeInstalled = (root, acct) => { const k = modelLists.official(root, acct.id); const v = (k && k.version) || ''; return claudeSeen && (!v || modelLists.newer(claudeSeen, v)) ? claudeSeen : v; };
+function codexInstalled(root, acct) { const c = readJson(path.join(accountDir(root, acct), 'models_cache.json')) || readJson(path.join(MAIN.codex, 'models_cache.json')); return String((c && c.client_version) || ''); }
+const installedVersion = (root, acct) => (!acct || acct.byok ? '' : acct.engine === 'claude' ? claudeInstalled(root, acct) : acct.engine === 'codex' ? codexInstalled(root, acct) : '');
 
 // ---------- slash commands ----------
 // Claude Code itself reports its commands and skills when a run starts. Start a tiny Haiku run, read that
@@ -938,6 +973,7 @@ function codexUseReset(root, acct, creditId) { // a new idempotency key per clic
 // here: an expired one is renewed by Claude Code itself (the hub runs the account's usage check first).
 const CLAUDE_API = () => { const b = process.env.TM_CLAUDE_API_BASE; return b && /^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(b) ? b : 'https://api.anthropic.com'; };
 let claudeVersion = '2.1.331'; // the installed Claude Code's, once a run reports it (its init message)
+let claudeSeen = ''; // the same, empty until a run really said it (Dec 22, 2026)
 const ORG_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function claudeSignIn(root, acct) {
   const cred = readJson(path.join(acct.main ? MAIN.claude : accountDir(root, acct), '.credentials.json'));
@@ -1022,5 +1058,5 @@ function rewindClaude(root, acct, { cwd, sessionId, at, timeoutMs = 60000 }) {
     child.stdin.end('/context tm-rewind\n');
   });
 }
-module.exports = { rewindClaude, codexArgs, codexMcpArgs, codexItemEvent, claudeBrowserArgs, mcpConfigFile, envFor, parseUsageText, probeUsage, codexUsage, codexLimits, codexLimitsFrom, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal,
+module.exports = { probeClaudeModels, installedVersion, rewindClaude, codexArgs, codexMcpArgs, codexItemEvent, claudeBrowserArgs, mcpConfigFile, envFor, parseUsageText, probeUsage, codexUsage, codexLimits, codexLimitsFrom, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal,
   codexResets, codexUseReset, claudeResets, claudeUseReset };
