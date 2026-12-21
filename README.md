@@ -8,6 +8,28 @@ and the same chat carries on.
 
 > Windows only for now. An independent project, not affiliated with Anthropic, OpenAI or Google.
 
+## What's new
+
+**December 20 to 22, 2026**
+
+- **A clean new layout.** The chat list owns the sidebar, the header is bare, and what used to crowd it sits in one
+  [details card](#the-header-and-the-details-card). Account, model, effort and mode are one button in the
+  [message box](#the-message-box-one-bar-one-pill). Every button that was there is still there.
+- **Both limits in sight.** The 5-hour and the weekly limit, by name, right under the message box, amber when one runs low.
+- **New models show up by themselves,** read from each provider's own list, and Claude chats start on **Max** effort.
+- **Official logos** for Claude, OpenAI and Gemini in the list and the filter, and a switch that hides the
+  [folder names](#the-sidebar-a-list-of-cards-and-everything-else-one-click-away).
+- **"/" anywhere in a message,** with Codex's and Gemini's own skills too.
+- **Rewind that the terminal agrees with:** take a chat back here and `claude --resume` or `codex exec resume` has gone back
+  as well, [and the other way round](#staying-in-step-with-the-clis).
+- **Our own [right-click menu](#the-right-click-menu-and-several-chats-at-once),** and several chats archived, moved or deleted at once.
+
+**December 18 and 19, 2026:** a [terminal](#a-terminal-for-each-chat) and a [Changes panel](#review-the-changes-commit-and-open-a-pull-request)
+for each chat, [worktrees](#a-worktree-for-each-chat), [search inside messages](#search-the-words-inside-every-chat), the
+[command palette](#keyboard-first-and-fast-with-long-chats), [schedules](#schedules-unattended-runs-and-continue-at-reset),
+[checkpoints](#checkpoints-and-rewind), [notes and recipes](#memory-and-learning), and
+[messages when you are away](#reach-you-away-from-the-desk).
+
 ## What it does
 
 ### All your agent chats in one list
@@ -29,6 +51,8 @@ back over a change; the app writes the change again until the Claude app has bee
 
 The chat list owns the sidebar (the layout follows T3 Code's, MIT; see DESIGN.md "The clean layout"). From the top:
 
+<img src="docs/list-cards.png" width="270" alt="The chat list as cards: project, title, engine logo, and a status only when there is one"> <img src="docs/list-names-off.png" width="270" alt="The same list with Folder names off: one line per chat"> <img src="docs/list-filter.png" width="270" alt="The filter: Claude, Codex and Gemini with their logos, Starred and Archived">
+
 - **Top row** (level with the header): the app name and the hide button (Ctrl+B).
 - **Search row:** the search box (Ctrl+K), then three small buttons: **Filter** (All, Claude, Codex, Gemini, Starred, Archived in a
   popover, each engine row with its logo; while a filter is on, the button shows that filter's logo, Claude's, OpenAI's for Codex or
@@ -43,7 +67,7 @@ The chat list owns the sidebar (the layout follows T3 Code's, MIT; see DESIGN.md
   is then the title line (the title, the status or the time, then the engine's logo) and, only when there is one, the branch and
   helpers line. It works with Compact list too and is remembered. The header still shows the project of the open chat. On the phone:
   the three dots > Settings > Chat list > Show or Hide folder names.
-- **Engine logos (Dec 21, 2026, round 2):** every engine mark is the official logo, drawn in one place (`src/ui/brand.css`): Claude in
+- **Engine logos:** every engine mark is the official logo, drawn in one place (`src/ui/brand.css`): Claude in
   its orange, OpenAI (Codex, Dot) in the text colour (black in the light theme, white in the dark one), Gemini in its purple, a chat
   Claude and GPT share shows both. Source: Simple Icons, CC0-1.0 (the file's header names versions, colours and trademark owners).
 - **Group headers** (Needs you, Pinned, your folders, Chats with Sort by newest, Show more) are 32 px rows with the count and a
@@ -63,7 +87,7 @@ menu is open and it finds the item by name, submenus included ("markd" finds Exp
 Enter and Esc work throughout. The settings, folder, account and side chat menus, and the spelling, cut, copy and paste
 menu of the message box, look and work the same way. On the phone the same menus open as a sheet from the bottom.
 
-![The chat menu: icons, the keys, Export as one submenu, Delete in red](docs/menu.png)
+<img src="docs/menu.png" width="300" alt="The chat menu: icons, the keys, Export as one submenu, Delete in red">
 
 Several chats at once: Ctrl+click picks a chat (or takes it out again), Shift+click picks every chat in between, and
 Select in a chat's menu starts picking (the phone's way). While chats are picked a click picks too, every row shows
@@ -72,7 +96,7 @@ picked chat): archive, move to a folder, pin, delete. Delete asks once, naming t
 right now; archive, move and pin come with one Undo for all of them. Esc lets go, and the Delete key deletes the
 picked chats (it asks first).
 
-![Three chats picked: their menu, and the bar under the list](docs/many.png)
+<img src="docs/many.png" width="320" alt="Three chats picked: their menu, and the bar under the list">
 
 ### Any account answers any chat, Claude or GPT
 
@@ -93,7 +117,7 @@ out. A passing rate limit (an API 429) moves nothing, and an account you pick yo
 helpers start on the new account too. It never moves a chat to an account that uses your own API key (that is
 billed per message) and stays put when no other account has room.
 
-**Set it in the account picker.** Open the pill in the message box's bar (the account, model and effort; next section): under the accounts, "Auto-switch"
+**Set it in the account picker.** Open the pill in the [message box](#the-message-box-one-bar-one-pill) (the account, model and effort): under the accounts, "Auto-switch"
 shows the picked account's rule in one line and opens to it. Two sliders set how much may be left before its
 chats move: of the 5-hour limit (0 to 50%) and of the week (0 to 25%), 2% each until you change them (0 waits until
 the account is out). Below them, where its chats move: an account you pick, or the one with the most room (a pick
@@ -105,17 +129,17 @@ A running Claude Code or Codex process is signed in as one account, so a reply c
 middle of a step: the switch happens between steps of the conversation, as above. Like any change to the app, it
 starts working once the app restarts: "Update ready" waits until no chat is working before it restarts.
 
-![The account picker with Auto-switch open: when main@ has 10% of its 5-hour or 2% of its week left, its chats move to work@](docs/auto-switch.png)
+<img src="docs/auto-switch.png" width="690" alt="The account picker with Auto-switch open: when main@ has 10% of its 5-hour or 2% of its week left, its chats move to work@">
 
-![A chat that moved by itself: "Moved here from ...: it has 2% left of its weekly limit, which resets in 17h 30m"](docs/auto-switch-note.png)
+<img src="docs/auto-switch-note.png" width="710" alt="A chat that moved by itself: &quot;Moved here from ...: it has 2% left of its weekly limit, which resets in 17h 30m&quot;">
 
 A chat you start in the app can even switch between Claude and GPT (Codex) from one message to the next:
 each engine keeps its own session for the chat, and the one that answers is first told what the other
-did. Claude can also put GPT to work as helpers (next section).
+did. Claude can also put GPT to work as [helpers](#claude-orchestrates-gpt-helpers-work-side-by-side).
 
-![Starting a new chat: every account with its 5-hour and weekly usage left and when each resets](docs/pick-who-answers.png)
+<img src="docs/pick-who-answers.png" width="710" alt="Starting a new chat: every account with its 5-hour and weekly usage left and when each resets">
 
-![A chat Claude and GPT share: GPT's reply under its own name, and the picker offering Claude Code and Codex accounts for the next message](docs/mixed-chat.png)
+<img src="docs/mixed-chat.png" width="880" alt="A chat Claude and GPT share: Claude fixes a test, GPT reviews the fix, Claude applies what GPT found, each reply under its own name and account">
 
 ### Your own API key, any model
 
@@ -145,9 +169,9 @@ it is on, then done (the details card lists the helpers at work, with their engi
 Helpers never get more permission than the chat (read-only when asked), see none of the conversation,
 and save no chats of their own: what they report back stays in Claude's chat.
 
-![Claude with three GPT helpers at work: one done, one running the avatar test, one editing the banner code](docs/helpers.png)
+<img src="docs/helpers.png" width="710" alt="Claude with three GPT helpers at work: one done, one running the avatar test, one editing the banner code">
 
-### The message box: one bar, one pill (Dec 21, 2026)
+### The message box: one bar, one pill
 
 The message box is 736 px wide, centred, with one bar under the text. At the left: **attach** (the paperclip; paste or
 drop works too) and, once you type, **Stash** and **Stashed (n)**. At the right, in this order: the **mode** as a
@@ -166,20 +190,23 @@ phone the popover is a sheet from the bottom with 44 px rows; the browser and re
 phone, as before. A Dot's box has no account, model or files; its pill says "Options" and holds only Read replies
 aloud.
 
-**Both limits, right under the box (Dec 22, 2026).** The line under the message box says, for the account that answers, each
+<img src="docs/picker.png" width="690" alt="The one button of the message box, open: every account with both of its limits by name, the models Claude Code offers, effort and mode">
+
+**Both limits, right under the box.** The line under the message box says, for the account that answers, each
 limit by name with a small bar, what is left and when it resets: "5-hour 85% left, resets in 2h 12m (4:26 AM)   Weekly 22%
-left, resets Fri 11:50 PM   checked 3m ago". The one you are getting close to turns amber at 30% and red at 10%. (For a day
-the clean layout kept it inside the popover, with a chip that did not say which limit it meant.) On the phone it is one short
+left, resets Fri 11:50 PM   checked 3m ago". The one you are getting close to turns amber at 30% and red at 10%. On the phone it is one short
 row; the tight limit also says when it resets.
 
-**Max by default (Dec 22, 2026).** A Claude chat where you picked no effort runs on **Max**. Claude Code never keeps Max as a
+<img src="docs/limits.png" width="690" alt="Under the message box: 5-hour 85% left, and Weekly 22% left in amber with the time it resets">
+
+**Max by default.** A Claude chat where you picked no effort runs on **Max**. Claude Code never keeps Max as a
 default itself ("Claude Code applies max to the current session only", code.claude.com/docs/en/model-config) and, from Opus 5.5
 on, ignores an `effortLevel` in your own settings file, so this app holds the default. To change it, pick another effort, open the pill again and
 press **Make High the default** beside "Effort": it goes for new chats and for every chat where you picked none. Codex keeps
 the default of its config.toml until you set one the same way. An account on your own API key is left alone (each reply is
 paid for), and so are helper agents, which keep the login's own setting.
 
-**New models show up by themselves (Dec 22, 2026).** The model lists come from the providers, not from this app:
+**New models show up by themselves.** The model lists come from the providers, not from this app:
 - **Claude:** Claude Code's own list for each login, asked at start, every 6 hours, and when a run shows that Claude Code was
   updated (its `initialize` answer: under a second, no model is called, only the models and the version are kept, in
   `claude-models.json`). The default says what it really runs ("Opus 5.6"). Older versions are behind one row. A model that
@@ -190,10 +217,13 @@ paid for), and so are helper agents, which keep the login's own setting.
 Once a day the app reads the newest published versions of Claude Code and Codex (npm's public registry; nothing about you is
 sent). When yours is older, one quiet line under the models says so. The app never updates them itself.
 
-**"/" anywhere (Dec 21, 2026, round 2).** Type `/` at the start of any word (at the start of the box, after a space or on a
+**"/" anywhere.** Type `/` at the start of any word (at the start of the box, after a space or on a
 new line) and the menu opens with what the engine that answers next can do there; keep typing to narrow it, Up and Down
 move, Enter or Tab picks, Esc (or a space) closes it. A pick replaces only that word and keeps the rest of your text and the
 caret. A `/` inside a path, a link or a date (`src/app.js`, `12/21`) never opens it.
+
+<img src="docs/slash.png" width="690" alt="&quot;/&quot; in the middle of a message: the skills that match, and a note about commands that only work at the start">
+
 - **Claude.** At the very start: your skills and Claude Code's commands. In the middle of a message: skills only, because
   Claude Code runs a built-in or custom slash command (such as `/compact`) only at the start of a message; the menu says so
   at its foot. Checked on Dec 21, 2026 with a throwaway skill: `claude -p "hello, please use /pong-test now"` ran the skill.
@@ -213,17 +243,14 @@ The box's empty text says what works for the answering engine ("..., / for skill
 blank of it when that engine has nothing to list. The lists are read from the folders every 20 seconds (read-only), so a
 prompt or skill you add shows up without a restart, on the phone too.
 
-What moved, for anyone looking for it: the account, model, effort and mode pickers, the globe and the speaker are all in the
-pill's popover now. The mic and send stay in the bar. Nothing was taken out: the choices still
-drive the same controls the app reads.
-
 ### Usage for every account
 
 5-hour and weekly limits with live reset countdowns, for Claude Code, Codex and Gemini (Antigravity's
-model groups), refreshed on their own, in the Accounts panel (click the account tokens in the sidebar's bottom bar). Two logins reporting identical numbers get a warning: probably
-the same account signed in twice.
+model groups), refreshed on their own. The account that answers has both limits right under the message box; every account
+is in the Accounts panel (click the account tokens in the sidebar's bottom bar) and, by name, in the pill's popover. Two logins
+reporting identical numbers get a warning: probably the same account signed in twice.
 
-![The account list: a Codex account flagged as a likely duplicate login, and Gemini's two model groups](docs/usage.png)
+<img src="docs/usage.png" width="330" alt="The Accounts panel: every account with its limits by name, the resets it holds, a Codex login flagged as a likely duplicate, and Gemini's two model groups">
 
 ### Limit resets
 
@@ -234,7 +261,7 @@ and the date it must be used by. Use asks once more right there; nothing is used
 click. Claude's are read with the account's own sign-in (kept in memory, never shown or saved), Codex's
 through Codex itself. Gemini and accounts on your own API key have none.
 
-![A Claude account's resets: a full reset that ends in two days, and two Fable resets, one of them cooling down](docs/resets.png)
+<img src="docs/resets.png" width="470" alt="A Claude account's resets: a full reset that ends in two days, and two Fable resets, one of them cooling down">
 
 ### Runs you can follow
 
@@ -248,14 +275,14 @@ step and how long it has run, and marks one that failed or went quiet; the chat'
 many are working. A message you send while they work goes into the same run, so they keep working (if you
 changed the chat's account, model, effort or the like since, it waits for them instead).
 
-![Three of Claude's helper agents at work, each with its task, its current step and its time, and a fourth that failed](docs/agents.png)
+<img src="docs/agents.png" width="710" alt="Three of Claude's helper agents at work, each with its task, its current step and its time, and a fourth that failed">
 
 ### It can ask you things
 
 Questions, permission prompts and plan approvals from Claude Code appear as cards in the chat; answer
 with a click.
 
-![Claude asking two questions as a card: pick options or type your own answer](docs/questions.png)
+<img src="docs/questions.png" width="710" alt="Claude asking two questions as a card: pick options or type your own answer">
 
 ### Search the words inside every chat
 
@@ -266,6 +293,8 @@ chat shown: a title match, else the first message match). Put words in "quotes" 
 written; without quotes every word must be in the message, and the word you are still typing matches as a start.
 Results are ranked by how well they fit, with a small lift for recent messages, at most four from one chat, and
 at most 50 in all. A pasted key, token or password is hidden in the snippet.
+
+<img src="docs/search.png" width="270" alt="Searching the words inside chats: titles first, then messages with the words marked">
 
 What is searched: what you wrote and what Claude, Codex and Gemini answered, in Claude Code chats, Codex chats,
 mixed chats (through their parts) and Gemini chats. Not searched: tool output, thinking, and ChatGPT Dots (not in
@@ -290,7 +319,7 @@ A Claude chat can list your chats, read one, send one a message (that chat's own
 there, or the Dot itself in a Dot's chat) or start a new chat for a side task, and get the reply back. This mirrors what the Claude desktop
 app gives its sessions.
 
-![A chat handing work to another chat, starting a new one, and getting the reply back](docs/chats-talk.png)
+<img src="docs/chats-talk.png" width="710" alt="A chat handing work to another chat, starting a new one, and getting the reply back">
 
 ### The header and the details card
 
@@ -301,7 +330,8 @@ lines added and removed, "+12 -3", once known: otherwise the number of files), *
 (the right-panel icon) and the chat's menu (the three dots). On the phone the bar keeps the back arrow, the badge and
 title, Details and the menu; Changes, Terminal and Side chat are rows of the details sheet.
 
-**Details** opens a 280 px card at the top right, over the conversation. It is remembered (open or shut, per window) and
+**Details** opens a 280 px card at the top right. While it is open the conversation and the message box move aside, so it
+covers nothing (in a narrow window it floats over them). It is remembered (open or shut, per window) and
 Esc closes it; on the phone it is a sheet from the bottom that you close by tapping outside it. Everything that used to
 crowd the header is a row of it:
 
@@ -310,8 +340,10 @@ crowd the header is a row of it:
 - the **model** that wrote the last reply, as a quiet line,
 - the **worktree** and its branch when the chat has its own (click it for the chat's menu: Show folder, Remove worktree),
 - **Changes** (+n -n), **Terminal** and **Side chat**: each does exactly what its header button does,
-- **Helpers**: each helper at work (Claude's background agents and run_agent's GPT or Gemini helpers) with its engine
-  mark, its task and how long it has been going.
+- **Helpers**: each helper at work (Claude's background agents and run_agent's GPT or Gemini helpers) with its engine's
+  logo, its task and how long it has been going.
+
+![The bare header and the details card beside the conversation: folder, model, branch, changes, terminal, side chat, and three helpers at work](docs/details.png)
 
 The "+12 -3" comes from the hub's change count, checked every 6 seconds for the open chat: the same lines the
 Uncommitted view adds up (new files included, a binary file adds none). A new file is read again only when it changes.
@@ -336,7 +368,7 @@ that side chat until you send them. A file dropped on the side panel goes to the
 
 ![A side chat beside its chat on the desktop, answering in Ask mode while the chat stays as it was](docs/side-chat.png)
 
-<img src="docs/side-chat-files.png" width="420" alt="A side chat's box with a pasted screenshot and a PDF ready to send, and its own paperclip">
+<img src="docs/side-chat-files.png" width="380" alt="A side chat's box with a pasted screenshot and a PDF ready to send, and its own paperclip">
 
 <img src="docs/phone-side-chat.png" width="260" alt="A side chat on the phone: a screen of its own over the chat, with Back to the chat">
 
@@ -359,19 +391,19 @@ own app (the Claude app's records, Codex's own archive and rename, Antigravity),
 too, through the same path. One toast at a time: a new action replaces the old toast and its Undo. Delete
 permanently keeps its question and has no Undo, and sending has none either.
 
-![The undo toast after archiving a chat](docs/undo-toast.png)
+<img src="docs/undo-toast.png" width="690" alt="The undo toast above the message box after archiving a chat">
 
 **Stash.** Parks what is in the message box, words and attached files, for that chat, and empties the box: press
-**Ctrl+Shift+S** or use the Stash button above the box (it shows when there is something to park). A small
+**Ctrl+Shift+S** or use the Stash button at the left of the bar (it shows when there is something to park). A small
 **Stashed (n)** button lists what is parked for the chat; picking one puts it back above anything you have typed
 since (its files come back too) and removes it from the list. It is kept in your settings, so it survives a
 restart, up to 20 per chat. It works the same on the phone.
 
-![The Stashed list above the message box](docs/stash-list.png)
+<img src="docs/stash-list.png" width="690" alt="The Stashed list above the message box">
 
 **Keep the PC awake while chats work.** While any reply or helper agent is working, the desktop app asks Windows not
 to suspend the PC (Electron's `prevent-app-suspension`), and lets go when everything is idle. The switch is in the
-settings menu (the three dots in the Accounts header), on by default. The phone server's computer is not yours to
+settings menu (the gear at the bottom of the sidebar), on by default. The phone server's computer is not yours to
 manage, so it ignores this.
 
 **Context nearly full.** From 80% a quiet chip in the chat header says how full the chat's context is ("Context
@@ -382,7 +414,8 @@ Codex, its own `token_count` events, which carry the window. An idle chat shows 
 no compact command this app can send (`codex exec` has no slash commands), so for Codex the chip warns without the
 button; Compact waits while a reply is running.
 
-![The amber context chip with Compact](docs/context-warn.png)
+<img src="docs/context-warn.png" width="880" alt="The amber context chip with Compact, in the header">
+
 ### A worktree for each chat
 
 Two chats working in the same project folder can overwrite each other's files. Start a new chat in a folder that is a
@@ -417,6 +450,8 @@ For a chat whose folder is in a git repository, a **Changes** button (it shows "
 the chat's header, and the details card has a Changes row. It opens a panel beside the chat (a screen of its own on the phone). All git work runs through `git` with
 plain argument lists, never a shell.
 
+![The Changes panel beside a chat: a file's changes, and a comment being written on a line](docs/changes.png)
+
 - **Three views.** *Uncommitted* is the working folder and the index against the last commit, new (untracked) files
   included. *This branch* is everything since the branch started: for a chat with its own worktree, its recorded start
   commit; for any other chat, the point where it left the project's main branch. *Last reply* is exact when the app saved a
@@ -445,6 +480,8 @@ plain argument lists, never a shell.
 A **Terminal** button (a small window with a prompt) sits in the chat's header (and a Terminal row in the details card). It opens a panel beside the chat (a screen
 of its own on the phone) where you run commands in the chat's folder: its worktree when it has one. The header button shows
 a green dot while a command is running, even with the panel closed.
+
+![A terminal beside a chat: the tests ran, with their colours](docs/terminal.png)
 
 **What works, and what does not.** There is no real terminal behind it (no PTY): each command is run by your shell with its
 output, errors and input on pipes. Ordinary commands, builds, tests, installs and dev servers work. **Programs that draw on
@@ -475,7 +512,7 @@ For those, use your own terminal window. The panel says this in one line at the 
   On the phone's server it is **off by default**: run `tasmeer-multi-server terminal on` on the server to allow it (and
   `terminal off` to stop it; the app reads the setting on every call). Until then the phone's panel says how to turn it on.
 
-### Staying in step with the CLIs (Dec 21, 2026, round 2)
+### Staying in step with the CLIs
 
 You chat here and also resume the same chats in the terminal (`claude --resume`, `codex resume`). What each tool shows must be the same.
 Measured on this PC with throwaway chats (Claude Code 2.1.331, Codex 0.155.0):
@@ -508,7 +545,7 @@ saved beside the send, never in front of it: if saving fails for any reason the 
 to `errors.log`.
 
 - **Rewind to here.** On each of your messages that has a copy, a small **Rewind to here** button (always shown on the phone;
-  on the desktop it shows when you point at the message). Five choices (Dec 21, 2026, round 2): **Files** puts the folder back as it was just
+  on the desktop it shows when you point at the message). Five choices: **Files** puts the folder back as it was just
   before that message (the folder as it is now is saved first, so the rewind can be undone); **Chat** takes THIS chat back to just
   before that message, the way the terminal's rewind does: the later messages are gone here and in `claude --resume` / `codex resume`
   (see Staying in step with the CLIs); **Both** does both; **Fork from here** is what Chat did before: a new chat without the later
@@ -516,6 +553,9 @@ to `errors.log`.
   and in chats Claude and GPT share when GPT did not answer from that message on (a GPT conversation cannot be cut in the middle;
   Fork from here has the same limit). The dialog always says what commands did outside the folder (databases, installs, pushes) is not
   undone, and git history (commits, branches) is not changed.
+
+  <img src="docs/rewind.png" width="490" alt="Rewind to here: Files, Chat, Both, Fork from here, or Fork and files, each saying what it does">
+
 - **When it says no.** Files is refused, in words, while this chat is working, while another chat is working in the same
   folder (a chat in its own worktree has its own folder and is not in the way), and when the folder is not a git
   repository. Chat is refused for the first message (nothing is before it). A refusal changes nothing.
@@ -542,7 +582,7 @@ card open, and chats stopped by a usage limit. Each row says which. A chat leave
 
 ### Schedules, unattended runs and continue at reset
 
-Open **Schedules** from the settings menu (the `...` button at the top of the list; on the phone, Settings, then
+Open **Schedules** from the settings menu (the gear at the bottom of the sidebar; on the phone, Settings, then
 Schedules), or from a chat's menu with **Schedule a message...** (it opens with that chat chosen). The phone has the same
 screen.
 
@@ -678,6 +718,8 @@ The actions are not copies: the ones in the chat menu and the settings menu call
 replaces each of those functions with a spy, clicks the menu item, runs the palette action and checks they called the same
 thing with the same arguments.
 
+<img src="docs/palette.png" width="620" alt="The command palette: chats, folders and actions that match, each with its shortcut">
+
 **Keys.** **F6** moves the focus: chat list, chat, message box, then the Changes or side chat panel when one is open, then
 round again (a quick ring shows where it went). **Ctrl+/** lists every shortcut, with the name each has in `keybindings.json`.
 Built in: Ctrl+Shift+P palette, Ctrl+K search chats, Ctrl+/ shortcuts, Ctrl+N new chat, Ctrl+B chat list, F6 focus,
@@ -728,7 +770,7 @@ stays in view (or the bottom, if you were there).
 ### Dot (ChatGPT)
 
 A Dot is OpenAI's own agent in ChatGPT: it writes to you by itself (a check-in, a reminder) and answers when you
-write. Each Dot of a Codex account signed in with ChatGPT shows in the list as a chat, with a round mark, named as in
+write. Each Dot of a Codex account signed in with ChatGPT shows in the list as a chat, with OpenAI's logo, named as in
 ChatGPT. Open it to read its messages; new ones show while it is open. A message you send goes at once, and the chat
 shows "Waiting for <name>" until the Dot has answered and gone quiet (it may answer in several messages, later, or
 not at all; its answer always shows when it comes). A message it sends by itself marks its chat and tells you, once;
@@ -736,7 +778,7 @@ one you already read in ChatGPT does not, and one you read here is read in ChatG
 (the Dot answers as itself) and takes no files (it cannot open files on your PC). Other chats can read it and write
 to it like any chat. Its messages live in ChatGPT, so there is no history file and no delete here.
 
-![A Dot's chat: its check-ins and answers, each with its own time, a message just sent, and "Waiting for TAS"](docs/dot.png)
+![A Dot's chat: its check-ins and answers, a message just sent, and "Waiting for TAS"](docs/dot.png)
 
 ### Your own browsers, in any chat
 
@@ -757,15 +799,15 @@ site, shows a Stop pill on the page, and works in the background: its tabs do no
 background windows work. A minimized window can fail: its screenshot can hit the 8 s limit (seen in about 2 of 6
 real runs). After updating, click Reload on the extension (the Browsers panel says when).
 
-![A chat using your own Chrome: it lists your browsers, opens the supplier's portal, finds the order and reads its status, with the Browsers panel in the sidebar](docs/browsers.png)
+![A chat using your own Chrome: it lists your browsers, opens the supplier's portal, finds the order and reads its status](docs/browsers.png)
 
 A new site, the first time a chat wants it (allowed sites show under the browser in the panel, where × removes one):
 
-![A chat asking before it uses a new site in your Chrome: Don't allow, Allow for this chat, or Always allow](docs/browser-ask.png)
+<img src="docs/browser-ask.png" width="710" alt="A chat asking before it uses a new site in your Chrome: Don't allow, Allow for this chat, or Always allow">
 
 Plugging a profile in, once:
 
-![Plugging Chrome in: three steps, the extension's folder already copied, and the app waiting for the extension to connect](docs/browser-setup.png)
+<img src="docs/browser-setup.png" width="450" alt="Plugging Chrome in: three steps, the extension's folder already copied, and the app waiting for the extension to connect">
 
 The extension talks only to the app on your PC (127.0.0.1). Each profile gets its own key, which never leaves
 the PC's files: the extension and the app each prove they hold it before anything happens, so neither a web
@@ -817,7 +859,7 @@ npm start
 
 `npm run dist` builds a portable, unsigned `.exe` into `dist\` (Windows SmartScreen will warn about it).
 
-To add an account: **Accounts > +**, pick Claude Code or Codex, give it a name. A console opens; sign in
+To add an account: click the account tokens at the bottom of the sidebar, then **+**, pick Claude Code or Codex, give it a name. A console opens; sign in
 there (your browser handles the password, the app never sees it).
 
 ## How it works
@@ -842,6 +884,10 @@ there (your browser handles the password, the app never sees it).
   after another unless the tool changes nothing, so the app starts a call's tasks together itself, as
   one-off `codex exec --ephemeral` or `claude -p --no-session-persistence` runs, and answers with every
   result.
+- **Models:** each Claude login's list is Claude Code's own answer to the `initialize` request of its stream-json mode
+  (`probeClaudeModels` in `src/engine.js`; no model is called), kept in `claude-models.json`; Codex's is its own
+  `models_cache.json`; Gemini's comes from Antigravity's service. `src/models.js` puts them in order, names the default and
+  holds the default effort.
 - **Usage:** Claude Code's `/usage`, the limits Claude Code reports during runs, Codex's own app server
   (`account/rateLimits/read`, once a minute), and Antigravity's local quota service.
 - **Limit resets:** Claude's are read from Anthropic's usage service with the account's own sign-in and used
@@ -866,6 +912,8 @@ Antigravity's local service, and to its own browser extension in the browsers yo
 CLIs talk to their vendors as they always do. The app itself talks to two services, each with the sign-in your
 own login already has, read when needed and never shown, copied or saved: Anthropic, to read and use a Claude
 account's limit resets, and ChatGPT (chatgpt.com), for your Dots: to list them, read their messages and send yours.
+Once a day it also asks npm's public registry for the newest version numbers of Claude Code and Codex, with no sign-in and
+nothing about you. Telegram and phone messages go out only if you set them up.
 
 ## Before you rely on it
 
@@ -899,7 +947,8 @@ no account:
 - `npx electron tools/probe.cjs <state> dark "<js>"` loads one state offscreen and prints what the
   expression returns; the window's own tests run this way (for example `live-test`, with its results
   in `window.__liveResult`).
-- `npx electron tools/readme-images.cjs` cuts the pictures in this README from the gallery's shots.
+- `node tools/readme-images.cjs [name ...]` takes the pictures in this README from the demo, at twice the size, each cut
+  around the parts it shows.
 
 ## License
 
