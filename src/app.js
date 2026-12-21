@@ -821,7 +821,13 @@ function blockNode(b, mixedChat = !!(cur && cur.engine === 'mixed')) { // mixedC
     w.append(...userNodes(text, 'msg user'));
     const via = rel || b.midRun ? '' : b.via; // a message from another chat says so above it, not "sent from headless"
     const told = b.caughtUp ? 'with what the other agent did since' : ''; // a mixed chat: the app passed the other engine's turns along
-    if (b.ts || via || b.midRun || told) { const st = el('div', 'stamp', [b.ts ? when(b.ts) : '', b.midRun ? 'sent while it worked' : via ? 'sent from ' + via : '', told].filter(Boolean).join(', ')); if (told) st.title = 'Tasmeer Multi put a short account of the turns this agent did not see in front of your message'; w.append(st); }
+    { // Dec 21, 2026 (the clean layout): the time and Copy under your message, shown on hover (always on the phone)
+      const words = [b.ts ? when(b.ts) : '', b.midRun ? 'sent while it worked' : via ? 'sent from ' + via : '', told].filter(Boolean).join(', ');
+      const st = el('div', 'stamp'); if (words) st.append(el('span', 'stamp-text', words));
+      if (told) st.title = 'Tasmeer Multi put a short account of the turns this agent did not see in front of your message';
+      if (String(text || '').trim()) { const c = el('button', 'icon-btn reply-copy user-copy'); c.type = 'button'; c.title = 'Copy your message'; c.setAttribute('aria-label', 'Copy your message'); c.append(iconEl('copy', 14)); c._text = String(text); st.append(c); }
+      if (st.childNodes.length) w.append(st);
+    }
     if (window.cpUI && !b.midRun && arguments.length < 2) window.cpUI.mark(w, b.ts); // (a side chat passes 2 arguments: it has no copies of its own) // "Rewind to here" on a message that has a saved copy (checkpoints, Dec 18, 2026)
     return w;
   }
@@ -1259,9 +1265,10 @@ function renderHead() {
   // The model that really wrote the last reply, read from the chat file itself.
   // in a mixed chat, the model of whichever engine wrote last (a Codex reply carries it in its "who")
   const lastModel = cur ? [...cur.items].reverse().map((i) => (cur.engine === 'mixed' && i.who ? (i.who.model ? { model: i.who.model } : null) : i.model && i.model !== '<synthetic>' ? i : null)).find(Boolean) : null;
-  const ran = $('#ran'); ran.hidden = !lastModel;
+  const ran = $('#ran'); ran.hidden = false; // Dec 21, 2026 (the clean layout): #ran is a quiet line in the details card; with no reply yet it says so
   if (cur && cur.engine === 'antigravity') { renderModels(acctById(prefs && prefs.accountId)); if (window.syncDropdowns) window.syncDropdowns(); } // its locked picker names the model of the last reply
   if (lastModel) { ran.textContent = 'last reply: ' + niceModel(lastModel.model) + (lastModel.effort ? ', ' + lastModel.effort : ''); ran.title = 'Read from the chat file: ' + lastModel.model + (lastModel.effort ? ', effort ' + lastModel.effort : ''); }
+  else { ran.textContent = 'No reply yet'; ran.title = 'The model that wrote the last reply shows here once there is one'; }
   const isNew = isNewChat();
   document.documentElement.dataset.chat = isNew ? 'new' : 'old'; // the phone shows the folder button for a new chat only
   const welcome = isNew && !lives.new;
@@ -1269,6 +1276,7 @@ function renderHead() {
   $('#log').hidden = welcome;
   const p = project(cur?.cwd);
   $('#crumb-proj').textContent = p.name; $('#crumb-proj').title = cur?.cwd || '';
+  { const cm = $('#crumb-mono'); if (cm.dataset.name !== p.name) { cm.dataset.name = p.name; cm.replaceChildren(window.TMMonogram ? window.TMMonogram.el(p.name, 16) : ''); } } // the project's badge, the same as in the list (Dec 21, 2026)
   $('#title').textContent = cur ? cur.title : 'New chat'; $('#title').title = cur ? cur.title : '';
   renderCrumbMark();
   $('#folder-path').textContent = shortPath(cur?.cwd);
@@ -1276,6 +1284,14 @@ function renderHead() {
   $('#folder').disabled = !isNew; $('#folder').hidden = !isNew && cur?.engine === 'dot';
   $('#reveal').hidden = isNew || cur?.engine === 'dot'; // a Dot's messages live in ChatGPT: no history file here
   if (welcome) renderSeats();
+  pushDetails(isNew);
+}
+// What the details card shows (Dec 21, 2026; src/ui/details.js): the chat's worktree and the helpers at work now (run_agent's helpers, and the background agents)
+function pushDetails(isNew) {
+  if (!window.TMDetails) return;
+  const k = cur && cur.key; const s = k && sessions.find((x) => x.key === k);
+  const helpers = k && window.TMDetailsCore ? window.TMDetailsCore.helpersAtWork(lives[k] && !lives[k].done ? lives[k] : null, agentView(k), Date.now()) : [];
+  window.TMDetails.set({ key: k || null, isNew: !!isNew, dot: cur?.engine === 'dot', noReveal: !!(isNew || cur?.engine === 'dot'), wt: s && s.wt ? s.wt : null, helpers });
 }
 function shortPath(p) { if (!p) return 'folder'; const parts = p.split(/[\\/]/).filter(Boolean); return parts.length > 2 ? `...\\${parts.slice(-2).join('\\')}` : p; }
 
@@ -1575,7 +1591,7 @@ $('#log').addEventListener('click', (e) => {
   const c = e.target.closest('.copy');
   if (c) { const code = c.closest('.code').querySelector('code').textContent; navigator.clipboard.writeText(code).then(() => { c.textContent = 'Copied'; setTimeout(() => { c.textContent = 'Copy'; }, 1200); }).catch(() => {}); return; }
   const r = e.target.closest('.reply-copy');
-  if (r) navigator.clipboard.writeText(r._text || '').then(() => { r.innerHTML = icon('check', 14); r.title = 'Copied'; setTimeout(() => { r.innerHTML = icon('copy', 14); r.title = 'Copy this reply'; }, 1200); }).catch(() => {});
+  if (r) navigator.clipboard.writeText(r._text || '').then(() => { r.innerHTML = icon('check', 14); r.title = 'Copied'; setTimeout(() => { r.innerHTML = icon('copy', 14); r.title = r.classList.contains('user-copy') ? 'Copy your message' : 'Copy this reply'; }, 1200); }).catch(() => {});
 });
 
 // ---------- dialog ----------

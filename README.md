@@ -111,7 +111,7 @@ named like keys out of its shell.
 In a Claude chat, ask Claude to hand parts of a job to helpers: GPT (Codex), or Claude on another of
 your accounts. Claude sends up to three self-contained tasks in one go and they run at the same time, in
 the same folder. While they work, each helper has its own line under Claude's: its task, then the step
-it is on, then done. Every answer goes back to Claude, which checks the work and carries on.
+it is on, then done (the details card lists the helpers at work, with their engine and time). Every answer goes back to Claude, which checks the work and carries on.
 
 Helpers never get more permission than the chat (read-only when asked), see none of the conversation,
 and save no chats of their own: what they report back stays in Claude's chat.
@@ -193,9 +193,38 @@ app gives its sessions.
 
 ![A chat handing work to another chat, starting a new one, and getting the reply back](docs/chats-talk.png)
 
+### The header and the details card
+
+The bar over a chat is bare (48 px, no fill, no line): the show-sidebar button (only while the sidebar is hidden), the
+project's badge (two letters of the folder's name, one of eight muted colours, the same badge as in the chat list), the
+project, "/", and the chat's title. At the right, small buttons: the context chip when it matters, **Changes** (with the
+lines added and removed, "+12 -3", once known: otherwise the number of files), **Terminal**, **Side chat**, **Details**
+(the right-panel icon) and the chat's menu (the three dots). On the phone the bar keeps the back arrow, the badge and
+title, Details and the menu; Changes, Terminal and Side chat are rows of the details sheet.
+
+**Details** opens a 280 px card at the top right, over the conversation. It is remembered (open or shut, per window) and
+Esc closes it; on the phone it is a sheet from the bottom that you close by tapping outside it. Everything that used to
+crowd the header is a row of it:
+
+- the chat's **folder** (it is also where a new chat picks its folder: click the path; clicking the project in the bar does the same),
+- the **history file** (Show: opens it in the file manager; the desktop only),
+- the **model** that wrote the last reply, as a quiet line,
+- the **worktree** and its branch when the chat has its own (click it for the chat's menu: Show folder, Remove worktree),
+- **Changes** (+n -n), **Terminal** and **Side chat**: each does exactly what its header button does,
+- **Helpers**: each helper at work (Claude's background agents and run_agent's GPT or Gemini helpers) with its engine
+  mark, its task and how long it has been going.
+
+The "+12 -3" comes from the hub's change count when it sends the two numbers, and otherwise from one reading of the
+Changes view while the card is open (at most once in 15 seconds): planned, not verified built, in the real hub.
+
+The conversation is a 736 px column in the middle. Your messages are a bubble (16 px corners, up to 80% wide) with the
+time and a Copy button under it on hover (always on the phone); the work folds, tool lines and the working line are
+13 px grey; helpers, chats talking to each other, queued messages, questions, plans, files and pictures are drawn on
+the same scale.
+
 ### Side chats
 
-Open a side chat from any Claude or GPT chat (the button next to the chat's title, or Side chat in its menu): a
+Open a side chat from any Claude or GPT chat (the Side chat button in the header, its row in the details card, or Side chat in the chat's menu): a
 copy of that chat, up to its last finished reply, in a panel beside it (a screen of its own on the phone). Ask it
 anything while the chat keeps working. When you open it you pick how long to keep it: 30 minutes, 2 hours, 1 day
 or 1 week. Then it is deleted for good, unless you keep it as a normal chat from its menu. It starts in Ask mode
@@ -285,8 +314,8 @@ chat's history to its folder.
 
 ### Review the changes, commit and open a pull request
 
-For a chat whose folder is in a git repository, a **Changes** button (it says "3 files changed" when there are some) sits in
-the chat's header. It opens a panel beside the chat (a screen of its own on the phone). All git work runs through `git` with
+For a chat whose folder is in a git repository, a **Changes** button (it shows "+12 -3", or the number of files, when there are some; its tooltip says "3 files changed") sits in
+the chat's header, and the details card has a Changes row. It opens a panel beside the chat (a screen of its own on the phone). All git work runs through `git` with
 plain argument lists, never a shell.
 
 - **Three views.** *Uncommitted* is the working folder and the index against the last commit, new (untracked) files
@@ -314,7 +343,7 @@ plain argument lists, never a shell.
 
 ### A terminal for each chat
 
-A **Terminal** button (a small window with a prompt) sits in the chat's header. It opens a panel beside the chat (a screen
+A **Terminal** button (a small window with a prompt) sits in the chat's header (and a Terminal row in the details card). It opens a panel beside the chat (a screen
 of its own on the phone) where you run commands in the chat's folder: its worktree when it has one. The header button shows
 a green dot while a command is running, even with the panel closed.
 
