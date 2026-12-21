@@ -172,6 +172,8 @@ html.phone .crumbs { padding-left: 4px; gap: 8px; }
 html.phone .crumb-title { font-size: 16px; font-weight: 600; }
 /* the bar keeps the title and the two buttons that always help; Changes, Terminal and Side chat are rows of the details sheet (their buttons stay in the page: the command palette clicks them) */
 html.phone #top #changes-btn, html.phone #top #term-btn, html.phone #top #side-chat { display: none; }
+/* a command still running: its button and dot stay in the phone header (one tap back to it), as before the clean layout */
+html.phone #top #term-btn:not([hidden]):has(#term-dot:not([hidden])) { display: inline-flex; }
 html.phone .ctx { height: 44px; margin: 0; }
 html.phone .dcard { position: fixed; z-index: 60; left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 72dvh; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); border-radius: var(--r-card) var(--r-card) 0 0; border-width: 1px 0 0; transform-origin: 50% 100%; }
 @keyframes dc-up { from { transform: translateY(24px); opacity: 0; } }
