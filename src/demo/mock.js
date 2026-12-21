@@ -23,6 +23,7 @@
   Object.assign(PHONE, Object.fromEntries(['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last'].map((k) => [k, 'chat-long'])));
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
+  Object.assign(PHONE, { 'phone-slash2': 'chat-long', 'phone-slash2-codex': 'chat-long' }); // the "/" menu on the phone (Dec 21, 2026, round 2)
   Object.assign(PHONE, { 'phone-comp': 'chat-long', 'phone-comp-picker': 'chat-long' }); // the composer of the clean layout (Dec 21, 2026)
   Object.assign(PHONE, { 'phone-select': 'chat-long', 'phone-menu-sheet': 'chat-long' }); // our own menu on the phone, several chats at once (Dec 20, 2026)
   Object.assign(PHONE, { 'phone-main': 'main-chat', 'phone-main-details': 'main-details' }); // the clean layout, the HEADER (Dec 21, 2026): the conversation and the details sheet on the phone
@@ -439,6 +440,15 @@
     { name: 'team-skills:incident-deep-dive-with-a-really-long-plugin-skill-name', kind: 'skill', desc: 'Build a detailed, evidence-tiered incident report with a timeline, the root cause and the follow-ups' },
     { name: 'unified-review', kind: 'command', desc: 'Review the current diff' },
     { name: 'usage', kind: 'command', desc: 'Show plan usage limits' },
+    // Dec 21, 2026, round 2: Codex's and Gemini's own items (each has an engine), as src/enginecmds.js lists them
+    { name: 'my-voice', kind: 'skill', engine: 'codex', desc: 'Write anything Tasmeer will post under his own name so it sounds like him' },
+    { name: 'grill-me', kind: 'skill', engine: 'codex', desc: 'Interactive alignment interview, one question at a time' },
+    { name: 'clear-answers', kind: 'skill', engine: 'codex', desc: 'Short plain verdict first, then tables' },
+    { name: 'draftpr', kind: 'prompt', engine: 'codex', desc: 'Draft a pull request description', hint: 'FILE=<path>', body: 'Draft a pull request description for $FILE. Notes: $ARGUMENTS' },
+    { name: 'release-notes', kind: 'prompt', engine: 'codex', desc: 'Write release notes for a version', body: 'Write release notes for version $1, in plain words.' },
+    { name: 'clear-answers', kind: 'skill', engine: 'antigravity', desc: 'Short plain verdict first, then tables' },
+    { name: 'my-voice', kind: 'skill', engine: 'antigravity', desc: 'Write anything Tasmeer will post under his own name' },
+    { name: 'gdrive', kind: 'skill', engine: 'antigravity', desc: 'Read and search files in Google Drive' },
   ];
   const prefsBy = {
     new: { accountId: 'c-main', mode: 'full', model: '', effort: '', cwd: HOME + '\\code\\ops' },
@@ -3104,6 +3114,109 @@
   }
 
   // ---------- round 2, the MESSAGE BOX: "/" anywhere, each engine's own commands (Dec 21, 2026): its states go here (builder: r2-composer) ----------
+  {
+    // The "/" menu: anywhere in the text, one list per engine. Every state checks itself and logs "SLASH2-CHECK FAILED: ...".
+    const bad = (list) => { if (list.length) console.error('SLASH2-CHECK FAILED: ' + list.join('; ')); };
+    const shown = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const open = async (key) => { $('#chats .chat[data-key="' + key + '"]')?.click(); await wait(450); };
+    const rows = () => [...document.querySelectorAll('#slash .slash-item')];
+    const names = () => rows().map((r) => r.querySelector('.slash-name').textContent);
+    const kinds = () => rows().map((r) => r.querySelector('.slash-kind').textContent);
+    const fresh = async (key) => { await wait(350); await open(key); const b = $('#input'); b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true })); return b; };
+    const key = (b, k) => { b.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); };
+    const type = async (b, text, caret) => { b.value = text; const c = caret == null ? text.length : caret; b.setSelectionRange(c, c); b.dispatchEvent(new Event('input', { bubbles: true })); await wait(130); };
+    const insideBox = (w) => {
+      const m = $('#slash').getBoundingClientRect(); const c = $('#composer').getBoundingClientRect();
+      if (m.left < c.left - 1 || m.right > c.right + 1) w.push('the menu leaves the box: ' + Math.round(m.left) + '..' + Math.round(m.right) + ' vs ' + Math.round(c.left) + '..' + Math.round(c.right));
+      if (m.top < 0) w.push('the menu leaves the top of the window');
+      for (const n of document.querySelectorAll('#slash .slash-name, #slash .slash-desc, #slash .slash-note')) { const r = n.getBoundingClientRect(); if (r.width && r.right > m.right + 1) w.push('"' + n.textContent.slice(0, 30) + '" leaves the menu'); }
+    };
+    const phoneNow = () => document.documentElement.classList.contains('phone');
+    const tall = (w) => { if (!phoneNow()) return; for (const r of rows()) if (r.getBoundingClientRect().height < 43.5) w.push('a row is ' + Math.round(r.getBoundingClientRect().height) + ' px tall'); };
+    Object.assign(STEPS, {
+      'slash2-mid': async () => { // Claude, "/" in the middle of a message: skills only, and the words around the pick stay
+        const b = await fresh('claude:long'); const w = [];
+        await type(b, 'check /un then deploy', 9);
+        if (!shown('#slash')) w.push('no menu for a "/" in the middle'); else {
+          if (kinds().some((k) => k !== 'skill')) w.push('a command is listed in the middle of a message: ' + names().join(','));
+          if (!names().includes('/unslop-ui')) w.push('the skill is not listed: ' + names().join(','));
+          if (!/only works at the start of a message/.test($('#slash .slash-note')?.textContent || '')) w.push('no note about commands that run only at the start');
+        }
+        key(b, 'Enter'); await wait(100);
+        if (b.value !== 'check /unslop-ui then deploy') w.push('the pick left "' + b.value + '"');
+        if (b.selectionStart !== 'check /unslop-ui '.length) w.push('the caret is at ' + b.selectionStart);
+        if (shown('#slash')) w.push('the menu stayed open after the pick');
+        await type(b, 'please run the review and then /un');
+        if (!shown('#slash')) w.push('the menu did not open at the end of a message'); insideBox(w); bad(w);
+      },
+      'slash2-start': async () => { // Claude, at the start: skills and commands
+        const b = await fresh('claude:long'); const w = []; await type(b, '/un');
+        if (!shown('#slash')) w.push('no menu at the start'); else {
+          if (!kinds().includes('skill') || !kinds().includes('command')) w.push('at the start both skills and commands are listed, got: ' + kinds().join(','));
+          if ($('#slash .slash-note')) w.push('a note shows at the start');
+        }
+        key(b, 'Escape'); await wait(60); if (shown('#slash')) w.push('Esc did not close it');
+        await type(b, '/un'); insideBox(w); bad(w);
+      },
+      'slash2-codex': async () => { // Codex: its skills ($name) and custom prompts (/prompts:name)
+        const b = await fresh('codex:mail'); const w = [];
+        if (!/\/ for skills and prompts/.test(b.placeholder)) w.push('the empty box does not say what works: "' + b.placeholder + '"');
+        await type(b, '/');
+        if (!shown('#slash')) w.push('no Codex menu'); else {
+          if (names().some((n) => !/^(\$|\/prompts:)/.test(n))) w.push('a name is not written the way Codex takes it: ' + names().join(','));
+          if (!kinds().includes('skill') || !kinds().includes('prompt')) w.push('skills and prompts are both expected: ' + kinds().join(','));
+          if (names().some((n) => /unslop|reviewer/.test(n))) w.push("Claude's skills are listed in a Codex chat");
+        }
+        await type(b, 'then /');
+        if (names().some((n) => /^\/prompts:/.test(n))) w.push('a prompt is listed in the middle of a message');
+        if (!/at the start of a message/.test($('#slash .slash-note')?.textContent || '')) w.push('no note about prompts');
+        await type(b, '/'); insideBox(w); bad(w);
+      },
+      'slash2-codex-expand': async () => { // a Codex prompt line: the full text it will be sent as is shown above the box
+        const b = await fresh('codex:mail'); const w = [];
+        await type(b, '/prompts:draftpr "the login page" FILE=src/login.js');
+        const n = $('#slash-expand');
+        if (!n || n.hidden) w.push('no preview of what will be sent'); else {
+          if (!/Draft a pull request description for src\/login\.js\. Notes: "the login page" FILE=src\/login\.js/.test(n.textContent)) w.push('the preview says: ' + n.textContent);
+          const r = n.getBoundingClientRect(); const c = $('#composer').getBoundingClientRect(); if (r.right > c.right + 1 || r.left < c.left - 1) w.push('the preview leaves the box');
+        }
+        await type(b, '/prompts:draftpr only the words');
+        if (!$('#slash-expand').classList.contains('bad') || !/FILE=/.test($('#slash-expand').textContent)) w.push('a prompt missing its FILE is not flagged: ' + $('#slash-expand').textContent);
+        await type(b, '/prompts:draftpr "the login page" FILE=src/login.js'); bad(w);
+      },
+      'slash2-gemini': async () => { // Gemini: its skills, written as a plain sentence
+        const b = await fresh('antigravity:voice'); const w = [];
+        if (!/\/ for skills/.test(b.placeholder)) w.push('the empty box does not say what works: "' + b.placeholder + '"');
+        await type(b, 'please /');
+        if (!shown('#slash')) w.push('no Gemini menu'); else {
+          if (kinds().some((k) => k !== 'skill')) w.push('only skills are expected: ' + kinds().join(','));
+          if (names().some((n) => /^[\/$]/.test(n))) w.push('a name has a slash or dollar the Gemini box does not use: ' + names().join(','));
+          if (names().some((n) => /unslop|draftpr/.test(n))) w.push("another engine's items are listed: " + names().join(','));
+        }
+        key(b, 'Enter'); await wait(100);
+        if (!/^please use the [\w-]+ skill $/.test(b.value)) w.push('the pick wrote "' + b.value + '"');
+        await type(b, '/'); insideBox(w); bad(w);
+      },
+      'slash2-none': async () => { // nothing matches
+        const b = await fresh('claude:long'); const w = []; await type(b, 'see /zzqx');
+        if (!shown('#slash') || rows().length || !/No skill or command matches/.test($('#slash').textContent)) w.push('the empty menu says: ' + $('#slash').textContent);
+        key(b, 'Escape'); await wait(60); if (shown('#slash')) w.push('Esc did not close the empty menu'); await type(b, 'see /zzqx');
+        insideBox(w); bad(w);
+      },
+      'slash2-long': async () => { // a very long name and description stay inside the menu
+        const b = await fresh('claude:long'); const w = []; await type(b, 'check /incident');
+        if (!rows().length) w.push('the long skill is not listed'); insideBox(w); tall(w); bad(w);
+      },
+      'phone-slash2': async () => { // the phone: a "/" in the middle, big rows, inside the screen
+        const b = await fresh('claude:long'); const w = []; await type(b, 'please use /un');
+        if (!shown('#slash')) w.push('no menu on the phone'); const m = $('#slash').getBoundingClientRect(); if (m.right > innerWidth + 0.5 || m.left < -0.5) w.push('the menu leaves the screen'); insideBox(w); tall(w); bad(w);
+      },
+      'phone-slash2-codex': async () => { // the phone, a Codex chat
+        const b = await fresh('codex:mail'); const w = []; await type(b, '/');
+        if (!shown('#slash') || !rows().length) w.push('no Codex menu on the phone'); const m = $('#slash').getBoundingClientRect(); if (m.right > innerWidth + 0.5 || m.left < -0.5) w.push('the menu leaves the screen'); insideBox(w); tall(w); bad(w);
+      },
+    });
+  }
 
   // ---------- round 2, SYNC with the CLIs: rewind and deleted messages (Dec 21, 2026): its states go here (builder: r2-sync) ----------
 

@@ -15,6 +15,7 @@ const resets = require('../resets'); // limit resets an account holds, seen and 
 const history = require('../history');
 const voice = require('../voice');
 const agy = require('../agy');
+const enginecmds = require('../enginecmds'); // Codex's and Gemini's skills and prompts for the "/" menu (Dec 21, 2026, round 2)
 const mixed = require('../mixed');
 const { decideStart, changedKeys, queueNote, inPlaceNote, inPlaceChange } = require('../reuse');
 const { createProcs } = require('../procs');
@@ -583,10 +584,19 @@ function refreshCommands() {
   const acct = getAcct('main-claude'); if (!acct) return;
   engine.probeCommands(root(), acct).then((p) => {
     const list = engine.commandList(p);
-    if (list.length) { commands = list; try { fs.writeFileSync(commandsFile(), JSON.stringify(list)); } catch { /* ignore */ } send('commands', commands); }
+    if (list.length) { commands = list; try { fs.writeFileSync(commandsFile(), JSON.stringify(list)); } catch { /* ignore */ } send('commands', allCommands()); }
   }).catch(() => {});
 }
-handle('commands', () => commands);
+// Dec 21, 2026, round 2: the same list carries Codex's and Gemini's items (each has an `engine`; Claude's have none), read from their
+// folders (read-only) and looked at again every 20 s, so a prompt or skill you add shows up without a restart.
+let engineCmds = []; let engineSig = '';
+const allCommands = () => [...commands, ...engineCmds];
+function refreshEngineCommands() {
+  try { const l = enginecmds.all(); const sig = enginecmds.signature(l); if (sig !== engineSig) { engineSig = sig; engineCmds = l; send('commands', allCommands()); } } catch { /* a folder is busy: next time */ }
+}
+atStart.push(() => refreshEngineCommands());
+every(refreshEngineCommands, 20000);
+handle('commands', () => allCommands());
 // ---------- usage per account ----------
 function usageLog(line) {
   try {
@@ -2785,7 +2795,7 @@ function closing() { if (!started) return; awake.release(); stopOneOffs(); if (t
 function shutdown() { if (stopped) return; stopped = true; awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
-  pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', commands);
+  pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', allCommands());
   lastPushed = ''; pushSessions(); sched.push(); mem.pushWaiting(); send('search-status', searchStatus); // after the list: the first events keep their order
   if (updateReady) send('update', { ready: true, waiting: restartWhenIdle });
   for (const k of Object.keys(prefs.queue || {})) if (queueOf(k).length) pushQueue(k);

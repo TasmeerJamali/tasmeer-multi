@@ -167,6 +167,29 @@ phone the popover is a sheet from the bottom with 44 px rows; the browser and re
 phone, as before. A Dot's box has no account, model or files; its pill says "Options" and holds only Read replies
 aloud.
 
+**"/" anywhere (Dec 21, 2026, round 2).** Type `/` at the start of any word (at the start of the box, after a space or on a
+new line) and the menu opens with what the engine that answers next can do there; keep typing to narrow it, Up and Down
+move, Enter or Tab picks, Esc (or a space) closes it. A pick replaces only that word and keeps the rest of your text and the
+caret. A `/` inside a path, a link or a date (`src/app.js`, `12/21`) never opens it.
+- **Claude.** At the very start: your skills and Claude Code's commands. In the middle of a message: skills only, because
+  Claude Code runs a built-in or custom slash command (such as `/compact`) only at the start of a message; the menu says so
+  at its foot. Checked on Dec 21, 2026 with a throwaway skill: `claude -p "hello, please use /pong-test now"` ran the skill.
+- **Codex.** Its skills (from `~/.codex/skills` and `~/.agents/skills`), written `$name` (checked with codex-cli 0.155.0:
+  `codex exec` ran a skill named as `$pong-test` in the middle of a message), and its custom prompts
+  (`~/.codex/prompts/*.md`), at the start: `/prompts:name arguments`. `codex exec` does not expand slash commands (a
+  `/skills` message arrived as plain text), so this app does it before sending, with the rules of OpenAI's custom-prompts page
+  (`$1` to `$9`, `$ARGUMENTS`, `$NAME` given as `NAME=value`, `$$`) and shows the full text it will send above the box. A
+  prompt that needs a `NAME=` you did not give is not sent. OpenAI marks custom prompts as deprecated in favour of skills
+  (learn.chatgpt.com/docs/custom-prompts, read Dec 21, 2026); they are listed because they still work in Codex. Codex's own
+  built-in commands (`/model`, `/status`...) are menus of its terminal and are not listed.
+- **Gemini (Antigravity).** Its skills (from `~/.gemini/config/skills` and the installed plugins). A pick writes the plain
+  sentence "use the NAME skill" into the box, which the model acts on: it is not known that Antigravity's service
+  (`agentapi`) expands `/name` the way its own window does, so nothing relies on that. Old-style workflow files are not
+  listed (Antigravity marks them as replaced by skills).
+The box's empty text says what works for the answering engine ("..., / for skills" or "..., / for skills and prompts"), and is
+blank of it when that engine has nothing to list. The lists are read from the folders every 20 seconds (read-only), so a
+prompt or skill you add shows up without a restart, on the phone too.
+
 What moved, for anyone looking for it: the account, model, effort and mode pickers, the globe, the speaker and the
 usage line are all in the pill's popover now. The mic and send stay in the bar. Nothing was taken out: the choices still
 drive the same controls the app reads.
