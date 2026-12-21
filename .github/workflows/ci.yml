@@ -59,6 +59,10 @@ jobs:
           test/hub-fork.test.cjs
           test/dots.test.cjs
           test/hub-dots.test.cjs
+          test/branch.test.cjs
+          test/rewind-hub.test.cjs
+          test/codex-segments.test.cjs
+          test/codex-rewind.test.cjs
           test/undo.test.cjs
           test/stash.test.cjs
           test/awake.test.cjs

@@ -998,5 +998,29 @@ function codexUsage(file) {
   } catch { return null; }
 }
 
-module.exports = { codexArgs, codexMcpArgs, codexItemEvent, claudeBrowserArgs, mcpConfigFile, envFor, parseUsageText, probeUsage, codexUsage, codexLimits, codexLimitsFrom, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal,
+// Dec 21, 2026, round 2 (SYNC with the CLIs): take a Claude chat back in place. Runs the local command /context (no model call, no cost)
+// with --resume-session-at <entry>: Claude Code writes its lines as children of that entry, in the same chat file, so
+// `claude --resume` goes on from there (src/rewind.js has the measurements). Resolves { ok } | { error }.
+function rewindClaude(root, acct, { cwd, sessionId, at, timeoutMs = 60000 }) {
+  return new Promise((resolve) => {
+    if (acct.engine !== 'claude') { resolve({ error: 'Only Claude chats can be taken back in place.' }); return; }
+    if (!SAFE_ID.test(String(sessionId || '')) || !SAFE_ID.test(String(at || ''))) { resolve({ error: 'That chat or point is not valid.' }); return; }
+    prepare(root, acct);
+    const exe = process.env.TM_CLAUDE_EXE || 'claude';
+    const args = ['-p', '--output-format', 'json', '--resume', sessionId, '--resume-session-at', at];
+    const child = spawn(exe, args, { cwd: cwd && fs.existsSync(cwd) ? cwd : HOME, env: envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
+    let out = ''; let err = ''; let settled = false;
+    const end = (r) => { if (settled) return; settled = true; clearTimeout(timer); resolve(r); };
+    const timer = setTimeout(() => { try { killTree(child.pid); } catch { /* gone */ } end({ error: 'Claude Code did not answer in time.' }); }, timeoutMs);
+    child.stdin.on('error', () => {});
+    child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { err += d; });
+    child.on('error', (e) => end({ error: 'Could not start Claude Code: ' + e.message }));
+    child.on('close', (code) => {
+      if (code === 0) end({ ok: true });
+      else { let m = ''; try { m = String(JSON.parse(out.trim().split('\n').pop()).result || ''); } catch { /* not JSON */ } end({ error: (m || err || 'it stopped with code ' + code).trim().slice(0, 300) }); }
+    });
+    child.stdin.end('/context tm-rewind\n');
+  });
+}
+module.exports = { rewindClaude, codexArgs, codexMcpArgs, codexItemEvent, claudeBrowserArgs, mcpConfigFile, envFor, parseUsageText, probeUsage, codexUsage, codexLimits, codexLimitsFrom, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal,
   codexResets, codexUseReset, claudeResets, claudeUseReset };

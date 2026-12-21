@@ -99,7 +99,7 @@ test('"both": forks the chat from just before the message, puts the files back, 
     const st = await state(key); const second = st.items.find((i) => i.text === 'Second message');
     const original = claudeFile(key); const origBefore = fs.readFileSync(original, 'utf8'); const origTurns = turnsOf(key);
     const info = await hub.handlers['checkpoint-info'](null, key, second.n);
-    const res = await hub.handlers.rewind(null, key, second.n, 'both');
+    const res = await hub.handlers.rewind(null, key, second.n, 'forkboth');
     const forkFile = res.forkKey ? claudeFile(res.forkKey) : null; const fl = forkFile ? linesOf(forkFile) : [];
     const after = { a: rd('a.txt'), made: fs.existsSync(path.join(PROJ, 'made-by-reply.txt')), b: rd('b.txt') };
     const stForkState = res.forkKey ? await state(res.forkKey) : null;
@@ -108,7 +108,7 @@ test('"both": forks the chat from just before the message, puts the files back, 
     return { second, info, res, forkTexts: fl.filter((o) => o.type === 'user').map((o) => o.message.content), forkTurns: turnsOf(res.forkKey), origTurns, origTurnsAfter: turnsOf(key), after, stRedo: st.redo, forkRedo: stForkState && stForkState.redo, redo, redone,
       origSame: fs.readFileSync(original, 'utf8') === origBefore, selected: ev('select').pop(), state2: await state(key) };`);
   assert.ok(got.second && got.second.canChat, 'the second message knows where in the chat it started: ' + JSON.stringify(got.second));
-  assert.equal(got.info.files.why, null); assert.equal(got.info.chat.why, null); assert.match(got.info.outside, /not undone/);
+  assert.equal(got.info.files.why, null); assert.equal(got.info.fork.why, null); assert.match(got.info.outside, /not undone/);
   assert.equal(got.res.ok, true, JSON.stringify(got.res)); assert.match(got.res.forkKey, /^mixed:/); assert.equal(got.res.changed.removed >= 1, true);
   assert.deepEqual(got.forkTexts, ['First message'], 'the fork holds the chat only up to before message 2'); assert.deepEqual(got.forkTurns, ['First message']); assert.deepEqual(got.origTurnsAfter, got.origTurns, 'the original keeps its turns');
   assert.deepEqual(got.after, { a: 'one\ntwo\nSTATE BEFORE MESSAGE 2\n', made: false, b: 'bee\n' }, 'files as they were just before the message');
@@ -128,7 +128,7 @@ test('"files" only and "chat" only; Redo clears at the next message', () => {
     const filesOnly = { r: f, a: rd('a.txt'), forkKey: f.forkKey || null, listSame: listed().length === listBefore, redo: (await state(key)).redo };
     await sendAndWait(key, 'Three'); const afterThree = (await state(key)).redo;
     const st3 = await state(key); const three = st3.items.find((i) => i.text === 'Three'); wr('a.txt', 'v4\\n');
-    const c = await hub.handlers.rewind(null, key, three.n, 'chat');
+    const c = await hub.handlers.rewind(null, key, three.n, 'fork');
     return { filesOnly, afterThree, chat: { r: c, aStill: rd('a.txt'), forkTexts: c.forkKey ? turnsOf(c.forkKey) : null } };`);
   assert.equal(got.filesOnly.r.ok, true); assert.equal(got.filesOnly.a, 'v2\n'); assert.equal(got.filesOnly.forkKey, null); assert.equal(got.filesOnly.listSame, true);
   assert.ok(got.filesOnly.redo && got.filesOnly.redo.toAt, 'the strip has what it needs');
@@ -141,15 +141,15 @@ test('refusals: this chat is running, another chat is running in the same folder
   const got = inChild(`
     const key = await firstChat('One'); await sendAndWait(key, 'Two');
     const st = await state(key); const one = st.items.find((i) => i.text === 'One'); const two = st.items.find((i) => i.text === 'Two');
-    const firstOnly = await hub.handlers.rewind(null, key, one.n, 'chat'); const firstBoth = await hub.handlers['checkpoint-info'](null, key, one.n);
+    const firstOnly = await hub.handlers.rewind(null, key, one.n, 'fork'); const firstBoth = await hub.handlers['checkpoint-info'](null, key, one.n);
     // another chat starts in the same folder and works for a while
     await hub.handlers.open(null, 'new'); const n0 = listed().length; await hub.handlers.send(null, 'new', '[STEP] work in the same folder');
     await until(() => argvs().length >= 2, 20000, 'the second chat to start');
     const sameFolder = await hub.handlers.rewind(null, key, two.n, 'files'); const sameInfo = await hub.handlers['checkpoint-info'](null, key, two.n);
     const filesAfterRefusal = rd('a.txt');
-    return { firstOnly, firstInfo: { files: firstBoth.files, chat: firstBoth.chat }, sameFolder, sameInfo, filesAfterRefusal };`);
+    return { firstOnly, firstInfo: { files: firstBoth.files, chat: firstBoth.fork }, sameFolder, sameInfo, filesAfterRefusal };`);
   assert.match(got.firstOnly.error, /first one/); assert.equal(got.firstInfo.files.why, null, 'the files of the first message can be rewound');
-  assert.match(got.sameFolder.error, /Another chat .* working in this same folder/); assert.match(got.sameInfo.files.why, /same folder/); assert.equal(got.sameInfo.chat.why, null, 'the chat itself can still be forked');
+  assert.match(got.sameFolder.error, /Another chat .* working in this same folder/); assert.match(got.sameInfo.files.why, /same folder/); assert.equal(got.sameInfo.fork.why, null, 'the chat itself can still be forked');
   assert.equal(got.filesAfterRefusal, 'one\ntwo\n', 'a refusal changes nothing');
   const running = inChild(`
     const key = await firstChat('One'); const st = await state(key); const one = st.items[0];
