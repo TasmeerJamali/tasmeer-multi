@@ -31,13 +31,21 @@ The chat list owns the sidebar (the layout follows T3 Code's, MIT; see DESIGN.md
 
 - **Top row** (level with the header): the app name and the hide button (Ctrl+B).
 - **Search row:** the search box (Ctrl+K), then three small buttons: **Filter** (All, Claude, Codex, Gemini, Starred, Archived in a
-  popover; a dot on the button while a filter other than All is on), **New folder**, and **New chat** (Ctrl+N; a dot on it while the
+  popover, each engine row with its logo; while a filter is on, the button shows that filter's logo, Claude's, OpenAI's for Codex or
+  Gemini's, or the star or archive icon, and its tooltip says which filter it is), **New folder**, and **New chat** (Ctrl+N; a dot on it while the
   new chat holds an unsent draft).
 - **The chats as cards.** Line 1: the project's two-letter badge and name, and at the right the status (working bars, a green
   "Done", a "?" when it asks you something, "Limit", "Draft", a star, the archived mark) or the time. Line 2: the title and the
   engine's mark. Line 3 only when there is something to say: the worktree's branch, or helper agents working. Right-click a card for
   everything else (pin, star, rename, folders, delete); Ctrl or Shift and click pick several.
 - **Compact list:** Settings (the gear at the bottom) > Compact list brings back one-line rows, with the same marks. It is remembered.
+- **Folder names:** Settings (the gear) > Folder names, on by default. Off takes the folder line (badge and name) off every card: a card
+  is then the title line (the title, the status or the time, then the engine's logo) and, only when there is one, the branch and
+  helpers line. It works with Compact list too and is remembered. The header still shows the project of the open chat. On the phone:
+  the three dots > Settings > Chat list > Show or Hide folder names.
+- **Engine logos (Dec 21, 2026, round 2):** every engine mark is the official logo, drawn in one place (`src/ui/brand.css`): Claude in
+  its orange, OpenAI (Codex, Dot) in the text colour (black in the light theme, white in the dark one), Gemini in its purple, a chat
+  Claude and GPT share shows both. Source: Simple Icons, CC0-1.0 (the file's header names versions, colours and trademark owners).
 - **Group headers** (Needs you, Pinned, your folders, Chats with Sort by newest, Show more) are 32 px rows with the count and a
   chevron at the right; dragging a chat onto them still works.
 - **The bottom bar:** Settings (gear), Theme, **Browsers** (the globe, with how many are plugged in; opens the Browsers panel above
@@ -158,6 +166,29 @@ ago"). A pick closes it; so do Esc and a click outside. The arrow keys move thro
 phone the popover is a sheet from the bottom with 44 px rows; the browser and read-aloud switches are not on the
 phone, as before. A Dot's box has no account, model or files; its pill says "Options" and holds only Read replies
 aloud.
+
+**"/" anywhere (Dec 21, 2026, round 2).** Type `/` at the start of any word (at the start of the box, after a space or on a
+new line) and the menu opens with what the engine that answers next can do there; keep typing to narrow it, Up and Down
+move, Enter or Tab picks, Esc (or a space) closes it. A pick replaces only that word and keeps the rest of your text and the
+caret. A `/` inside a path, a link or a date (`src/app.js`, `12/21`) never opens it.
+- **Claude.** At the very start: your skills and Claude Code's commands. In the middle of a message: skills only, because
+  Claude Code runs a built-in or custom slash command (such as `/compact`) only at the start of a message; the menu says so
+  at its foot. Checked on Dec 21, 2026 with a throwaway skill: `claude -p "hello, please use /pong-test now"` ran the skill.
+- **Codex.** Its skills (from `~/.codex/skills` and `~/.agents/skills`), written `$name` (checked with codex-cli 0.155.0:
+  `codex exec` ran a skill named as `$pong-test` in the middle of a message), and its custom prompts
+  (`~/.codex/prompts/*.md`), at the start: `/prompts:name arguments`. `codex exec` does not expand slash commands (a
+  `/skills` message arrived as plain text), so this app does it before sending, with the rules of OpenAI's custom-prompts page
+  (`$1` to `$9`, `$ARGUMENTS`, `$NAME` given as `NAME=value`, `$$`) and shows the full text it will send above the box. A
+  prompt that needs a `NAME=` you did not give is not sent. OpenAI marks custom prompts as deprecated in favour of skills
+  (learn.chatgpt.com/docs/custom-prompts, read Dec 21, 2026); they are listed because they still work in Codex. Codex's own
+  built-in commands (`/model`, `/status`...) are menus of its terminal and are not listed.
+- **Gemini (Antigravity).** Its skills (from `~/.gemini/config/skills` and the installed plugins). A pick writes the plain
+  sentence "use the NAME skill" into the box, which the model acts on: it is not known that Antigravity's service
+  (`agentapi`) expands `/name` the way its own window does, so nothing relies on that. Old-style workflow files are not
+  listed (Antigravity marks them as replaced by skills).
+The box's empty text says what works for the answering engine ("..., / for skills" or "..., / for skills and prompts"), and is
+blank of it when that engine has nothing to list. The lists are read from the folders every 20 seconds (read-only), so a
+prompt or skill you add shows up without a restart, on the phone too.
 
 What moved, for anyone looking for it: the account, model, effort and mode pickers, the globe, the speaker and the
 usage line are all in the pill's popover now. The mic and send stay in the bar. Nothing was taken out: the choices still
@@ -421,6 +452,29 @@ For those, use your own terminal window. The panel says this in one line at the 
   On the phone's server it is **off by default**: run `tasmeer-multi-server terminal on` on the server to allow it (and
   `terminal off` to stop it; the app reads the setting on every call). Until then the phone's panel says how to turn it on.
 
+### Staying in step with the CLIs (Dec 21, 2026, round 2)
+
+You chat here and also resume the same chats in the terminal (`claude --resume`, `codex resume`). What each tool shows must be the same.
+Measured on this PC with throwaway chats (Claude Code 2.1.331, Codex 0.155.0):
+
+- **Claude.** A history file is a tree (every line has `uuid` and `parentUuid`). Going back in the terminal (Esc Esc, /rewind) writes the next message
+  as a child of an older line, so the file keeps the old branch AND the new one, and `claude --resume` follows only the newest. The window used
+  to show both. `src/branch.js` now reads the chain (an index of uuid -> parent per file, built once, extended as the file grows) and the readers in
+  `src/history.js` drop the abandoned branch; a window that is open reloads the chat when it was rewound elsewhere. Compaction boundaries
+  (`logicalParentUuid`), tool steps and side-chain lines behave as before. Files over 600 MB are shown as before (not filtered).
+- **Rewind here = the same chat, in the terminal too.** `src/rewind.js` runs `claude -p --resume <id> --resume-session-at <message> /context tm-rewind`
+  (`engine.rewindClaude`): /context is a local command, so no model is called and nothing is billed, and Claude Code writes its lines as children of
+  that message, in the same file. Nothing is deleted (the later messages stay in the file as an abandoned branch, like after Esc Esc); a line of our own
+  appended to the file does NOT move where Claude Code continues, which is why the command is used. Refused while the chat works or has helpers running.
+- **Codex.** `thread/resume` then `thread/revert { threadId, beforeTurnId }` on `codex app-server` (`src/codexrewind.js`). It leaves the old rollout file alone and
+  starts a second one for the thread whose first line says `history_base: { end_ordinal_exclusive, ... }`; `src/codexsegs.js` composes the chat from them
+  (the old file up to that ordinal, then the new one), which is what `codex exec resume` knows. `thread/rollback` is not used (deprecated, and refused for these chats).
+- **Gemini / Antigravity.** Chats are Antigravity's own SQLite files; the app re-reads them when they change. There is no rewind here: Files only.
+- **Deleting a chat** removes the history file, its side folder, the Claude app's record and now Claude Code's `session-env` / `file-history` folders; a Codex chat
+  is deleted by Codex itself (all its files); a chat Claude and GPT share does that for each part. **Archive** is app-only for a chat Claude and GPT share
+  (the menu says so); for a Claude chat known to the Claude app, a Codex chat and an Antigravity chat it is the tool's own archive. **Rename** is written to
+  each tool's own record.
+
 ### Checkpoints and rewind
 
 For a chat whose folder is in a git repository, the app saves a copy of the folder just before each message goes out (from
@@ -431,11 +485,13 @@ saved beside the send, never in front of it: if saving fails for any reason the 
 to `errors.log`.
 
 - **Rewind to here.** On each of your messages that has a copy, a small **Rewind to here** button (always shown on the phone;
-  on the desktop it shows when you point at the message). Three choices: **Files** puts the folder back as it was just
-  before that message (the folder as it is now is saved first, so the rewind can be undone); **Chat** forks the chat from
-  just before that message with the fork machinery (the fork opens, the original stays); **Both** does both. Chat works
-  in Claude chats and in chats Claude and GPT share when GPT did not answer from that message on (a GPT conversation cannot
-  be cut in the middle). The dialog always says what commands did outside the folder (databases, installs, pushes) is not
+  on the desktop it shows when you point at the message). Five choices (Dec 21, 2026, round 2): **Files** puts the folder back as it was just
+  before that message (the folder as it is now is saved first, so the rewind can be undone); **Chat** takes THIS chat back to just
+  before that message, the way the terminal's rewind does: the later messages are gone here and in `claude --resume` / `codex resume`
+  (see Staying in step with the CLIs); **Both** does both; **Fork from here** is what Chat did before: a new chat without the later
+  messages, the original stays as it is; **Fork and files** does that and puts the files back. Chat works in Claude and Codex chats,
+  and in chats Claude and GPT share when GPT did not answer from that message on (a GPT conversation cannot be cut in the middle;
+  Fork from here has the same limit). The dialog always says what commands did outside the folder (databases, installs, pushes) is not
   undone, and git history (commits, branches) is not changed.
 - **When it says no.** Files is refused, in words, while this chat is working, while another chat is working in the same
   folder (a chat in its own worktree has its own folder and is not in the way), and when the folder is not a git

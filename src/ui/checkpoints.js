@@ -1,7 +1,7 @@
 // Rewind to here and the redo strip (checkpoints, Dec 18, 2026; ideas from T3 Code, Conductor, opcode and OpenCode). The hub saves a copy of
 // the chat's folder just before each message (src/checkpointhub.js); this file draws what that allows, for the desktop and the phone alike:
 //   - on each of your messages that has a copy: a small "Rewind to here" button (always on the phone, on hover or focus on the desktop)
-//   - its dialog: Files | Chat | Both, each with its reason when it cannot be done, and the note about what commands did outside the folder
+//   - its dialog: Files | Chat | Both | Fork from here | Fork and files, each with its reason when it cannot be done, and the note about what commands did outside the folder
 //   - the strip under the header: "Rewound to 3:41 PM. Redo" (until your next message makes it final)
 // It keeps nothing the hub does not: the list of copies and the redo come from the hub's `checkpoints` event.
 (function () {
@@ -12,10 +12,14 @@
   const clock = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const state = {}; let key = null; let dlg = null;
   const OUTSIDE = 'Only the files in this folder come back. What commands did outside it (databases, installs, pushes, other folders) is not undone.';
+  // Dec 21, 2026, round 2 (SYNC with the CLIs): Chat and Both now take THIS chat back, as the terminal's rewind does (the later
+  // messages are gone here and in `claude --resume`). The old behaviour, a new chat with the original left as it is, is Fork.
   const CHOICES = [
     ['files', 'Files', 'Put the folder back as it was just before this message. The folder as it is now is saved first, so you can undo this.'],
-    ['chat', 'Chat', 'Fork the chat from just before this message. The fork opens and this chat stays as it is. The files are not touched.'],
-    ['both', 'Both', 'Fork the chat from just before this message and put the files back.'],
+    ['chat', 'Chat', 'Take this chat back to just before this message. The later messages are gone here and in the terminal (claude --resume, codex resume). The files are not touched.'],
+    ['both', 'Both', 'Take this chat back to just before this message and put the files back.'],
+    ['fork', 'Fork from here', 'A new chat without the later messages. The original stays as it is, here and in the terminal. The files are not touched.'],
+    ['forkboth', 'Fork and files', 'A new chat without the later messages, and the files put back. The original chat stays as it is.'],
   ];
 
   // which copy belongs to a message: the one saved closest before it (its time is a moment after the copy's)
@@ -56,7 +60,10 @@
     const root = $('#cpdlg'); const box = root.querySelector('.cp-choices'); box.replaceChildren();
     if (info.error) { box.append(el('p', 'cp-why', info.error)); return; }
     for (const [what, name, help] of CHOICES) {
-      const why = what === 'files' ? info.files.why : what === 'chat' ? info.chat.why : info.files.why ? 'Not possible while Files is refused (see its reason above).' : info.chat.why ? 'Not possible while Chat is refused (see its reason above).' : null;
+      const forkWhy = (info.fork || info.chat).why; // an older hub has only the fork, as chat
+      const why = what === 'files' ? info.files.why : what === 'chat' ? info.chat.why : what === 'fork' ? forkWhy
+        : what === 'both' ? (info.files.why ? 'Not possible while Files is refused (see its reason above).' : info.chat.why ? 'Not possible while Chat is refused (see its reason above).' : null)
+        : (info.files.why ? 'Not possible while Files is refused (see its reason above).' : forkWhy ? 'Not possible while Fork from here is refused (see its reason above).' : null);
       const b = el('button', 'cp-choice'); b.type = 'button'; b.dataset.what = what; b.disabled = !!why || dlg.busy;
       b.append(el('span', 'cp-name', name), el('span', 'cp-help', help));
       if (why) b.append(el('span', 'cp-why', why));
@@ -67,12 +74,12 @@
   function say(text, bad) { const m = $('#cpdlg .cp-msg'); if (!m) return; m.textContent = text || ''; m.hidden = !text; m.classList.toggle('bad', !!bad); }
   async function go(what) {
     if (!dlg || dlg.busy) return; dlg.busy = true; document.querySelectorAll('#cpdlg .cp-choice').forEach((b) => { b.disabled = true; });
-    say(what === 'chat' ? 'Forking the chat...' : 'Putting the files back...');
+    say(what === 'fork' ? 'Forking the chat...' : what === 'chat' ? 'Taking the chat back...' : what === 'forkboth' ? 'Forking the chat and putting the files back...' : what === 'both' ? 'Taking the chat back and putting the files back...' : 'Putting the files back...');
     let r; try { r = await M.rewind(dlg.key, dlg.n, what); } catch (e) { r = { error: 'It did not work: ' + String((e && e.message) || e) }; }
     if (!dlg) return;
     if (r && r.error) { dlg.busy = false; say(r.error, true); try { draw(await M.checkpointInfo(dlg.key, dlg.n)); } catch { /* the message stays */ } return; }
     closeDialog();
-    if (window.tmUI && window.tmUI.toast) window.tmUI.toast(r.forkKey && r.changed ? 'Forked the chat and put the files back.' : r.forkKey ? 'Forked the chat from before that message.' : 'Put the files back. Redo is under the header.');
+    if (window.tmUI && window.tmUI.toast) window.tmUI.toast(r.forkKey && r.changed ? 'Forked the chat and put the files back.' : r.forkKey ? 'Forked the chat from before that message.' : r.rewound && r.changed ? 'Took the chat back and put the files back. Redo is under the header.' : r.rewound ? 'Took the chat back to before that message.' : 'Put the files back. Redo is under the header.');
   }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && dlg) { e.stopPropagation(); closeDialog(); } });
   const root0 = $('#cpdlg');

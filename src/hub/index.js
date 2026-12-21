@@ -13,8 +13,12 @@ const byok = require('../byok'); // key accounts: the person's own API key, any 
 const autoswitch = require('../autoswitch'); // a chat moves to another account of its kind near a limit (Dec 6, 2026)
 const resets = require('../resets'); // limit resets an account holds, seen and used from here (Dec 8, 2026)
 const history = require('../history');
+const branchLib = require('../branch'); // Dec 21, 2026, round 2: the branch of a Claude chat that Claude Code continues
+const rewindLib = require('../rewind');
+const codexRewind = require('../codexrewind'); // Dec 21, 2026, round 2: take a Codex chat back with the app-server (thread/revert) // Dec 21, 2026, round 2: rewind a Claude chat in place
 const voice = require('../voice');
 const agy = require('../agy');
+const enginecmds = require('../enginecmds'); // Codex's and Gemini's skills and prompts for the "/" menu (Dec 21, 2026, round 2)
 const mixed = require('../mixed');
 const { decideStart, changedKeys, queueNote, inPlaceNote, inPlaceChange } = require('../reuse');
 const { createProcs } = require('../procs');
@@ -153,7 +157,7 @@ function pushAccounts() {
   send('accounts', { accounts: list });
 }
 function pushOrg() { send('org', { meta: prefs.meta, folders: prefs.folders, pinOrder: prefs.pinOrder, listOrder: prefs.listOrder || null, theme: prefs.theme, readAloud: !!prefs.readAloud, chrome: chromeOn(), sideWidth: prefs.sideWidth || 300, sideHidden: !!prefs.sideHidden, sideChatWidth: prefs.sideChatWidth || 420,
-  compactList: !!prefs.compactList, keepAwake: prefs.keepAwake !== false, canKeepAwake: canKeepAwake(), // the settings switch: only where the PC is this app's own (Dec 18, 2026)
+  compactList: !!prefs.compactList, folderNames: prefs.folderNames !== false, keepAwake: prefs.keepAwake !== false, canKeepAwake: canKeepAwake(), // the settings switch: only where the PC is this app's own (Dec 18, 2026)
   // auto-switch (Dec 7, 2026): for the account switcher's panel: on or off, each account's rule, the sliders' range
   autoSwitch: { on: prefs.autoSwitch !== false, rules: prefs.autoSwitchRules || {}, range: autoswitch.RANGE, defaults: autoswitch.ruleOf({}, '') } }); }
 let wasActive = new Set(); let lastPushed = '';
@@ -245,7 +249,7 @@ function readMixed(s) { // the whole merged chat, and where each file was read u
   const m = mixedOf(s.key); const files = []; const items = [];
   for (const part of s.parts || []) {
     const fl = { engine: part.engine, file: part.file, end: 0 };
-    try { const size = fs.statSync(part.file).size; const r = history.readAfter(part.engine, part.file, Math.max(0, size - MIXED_READ)); fl.end = r.end; if (m) items.push(...mixedItems(m, part.engine, r.items)); } catch { /* not written yet */ }
+    try { const r = history.readTail(part.engine, part.file, MIXED_READ); fl.end = r.end; if (m) items.push(...mixedItems(m, part.engine, r.items)); } catch { /* not written yet */ }
     files.push(fl);
   }
   return { items: byTime(items), files };
@@ -512,6 +516,8 @@ function refreshContext(key, force) { // at most every 1.5 s per chat (a run wri
 
 // ---------- open / follow a chat ----------
 // openChat() also sends the chat's stash list and its context reading (Dec 18, 2026); openChatBase() is the opening itself.
+// the entry a Claude chat continues from (null for other engines or an unreadable file)
+function claudeLeaf(engineName, file) { if (engineName !== 'claude') return null; try { const v = branchLib.view(file); return v ? v.leaf : null; } catch { return null; } }
 function openChat(key) { openChatBase(key); pushStash(key); refreshContext(key, true); if (reviewHub) reviewHub.onOpen(key); if (termHub) termHub.onOpen(key); } // reviewHub: the Changes panel's comments, watch and badge (Dec 18, 2026)
 function openChatBase(key) {
   if (isMixed(key)) {
@@ -544,7 +550,7 @@ function openChatBase(key) {
   }
   let r;
   try { r = history.readBefore(s.engine, s.file); } catch (e) { send('view', { key, engine: s.engine, cwd: s.cwd, title: s.title, items: [], more: false, error: e.message }); return; }
-  view = { key, engine: s.engine, id: s.id, file: s.file, start: r.start, end: r.size };
+  view = { key, engine: s.engine, id: s.id, file: s.file, start: r.start, end: r.size, leaf: claudeLeaf(s.engine, s.file) };
   send('view', { key, engine: s.engine, cwd: s.cwd, title: prefs.meta[key]?.title || s.title, items: sched.withNotes(key, r.items, r.start), more: r.start > 0 });
   pushPrefsFor(key, s.engine); pushLive(key); pushQueue(key);
 }
@@ -563,12 +569,17 @@ every(() => {
     const v = view; const s = sessions.find((x) => x.key === v.key); const m = mixedOf(v.key);
     if (s) for (const part of s.parts || []) if (!v.files.some((x) => x.file === part.file)) v.files.push({ engine: part.engine, file: part.file, end: 0 });
     const out = [];
+    // Dec 21, 2026, round 2: a Claude part that was rewound somewhere else (terminal, Rewind here) is read again whole
+    for (const fl of v.files) { if (fl.engine !== 'claude') continue; try { const bv = branchLib.view(fl.file); if (bv && fl.leaf && bv.wentAnotherWay(fl.leaf)) { openChatBase(v.key); refreshContext(v.key); return; } if (bv) fl.leaf = bv.leaf; } catch { /* busy */ } }
     for (const fl of v.files) { try { const r = history.readAfter(fl.engine, fl.file, fl.end); if (r.end > fl.end) { fl.end = r.end; if (m) out.push(...mixedItems(m, fl.engine, r.items)); } } catch { /* busy */ } }
     if (out.length && view === v) { send('append', { key: v.key, items: byTime(out) }); refreshContext(v.key); }
     return;
   }
   if (!view || !view.file || view.engine === 'antigravity') return;
   try {
+    if (view.engine === 'codex') { const cur = sessions.find((x) => x.key === view.key); if (cur && cur.file && cur.file !== view.file) { openChatBase(view.key); return; } } // Dec 21, 2026, round 2: a Codex chat taken back has a newer file
+    // Dec 21, 2026, round 2: the chat was rewound somewhere else (Esc Esc in the terminal, "Rewind" here): what the window showed past that point is gone, so the whole view is read again
+    if (view.engine === 'claude' && view.leaf && fs.statSync(view.file).size > view.end) { const bv = (() => { try { return branchLib.view(view.file); } catch { return null; } })(); if (bv && bv.wentAnotherWay(view.leaf)) { openChatBase(view.key); refreshContext(view.key); return; } if (bv) view.leaf = bv.leaf; }
     const r = history.readAfter(view.engine, view.file, view.end);
     if (r.end > view.end) { view.end = r.end; if (r.items.length) send('append', { key: view.key, items: r.items }); refreshContext(view.key); }
   } catch { /* file busy */ }
@@ -583,10 +594,19 @@ function refreshCommands() {
   const acct = getAcct('main-claude'); if (!acct) return;
   engine.probeCommands(root(), acct).then((p) => {
     const list = engine.commandList(p);
-    if (list.length) { commands = list; try { fs.writeFileSync(commandsFile(), JSON.stringify(list)); } catch { /* ignore */ } send('commands', commands); }
+    if (list.length) { commands = list; try { fs.writeFileSync(commandsFile(), JSON.stringify(list)); } catch { /* ignore */ } send('commands', allCommands()); }
   }).catch(() => {});
 }
-handle('commands', () => commands);
+// Dec 21, 2026, round 2: the same list carries Codex's and Gemini's items (each has an `engine`; Claude's have none), read from their
+// folders (read-only) and looked at again every 20 s, so a prompt or skill you add shows up without a restart.
+let engineCmds = []; let engineSig = '';
+const allCommands = () => [...commands, ...engineCmds];
+function refreshEngineCommands() {
+  try { const l = enginecmds.all(); const sig = enginecmds.signature(l); if (sig !== engineSig) { engineSig = sig; engineCmds = l; send('commands', allCommands()); } } catch { /* a folder is busy: next time */ }
+}
+atStart.push(() => refreshEngineCommands());
+every(refreshEngineCommands, 20000);
+handle('commands', () => allCommands());
 // ---------- usage per account ----------
 function usageLog(line) {
   try {
@@ -848,6 +868,7 @@ function organiseNow(op) {
   } else if (op.kind === 'read-aloud') { prefs.readAloud = !!op.on; if (!op.on) voice.stopSpeaking();
   } else if (op.kind === 'chrome') { prefs.chrome = !!op.on;
   } else if (op.kind === 'compact-list') { prefs.compactList = !!op.on; // the clean layout (Dec 21, 2026): one-line chat rows, as before the cards
+  } else if (op.kind === 'folder-names') { prefs.folderNames = !!op.on; // round 2 (Dec 21, 2026): the project name on each card, on unless turned off
   } else if (op.kind === 'keep-awake') { prefs.keepAwake = !!op.on; syncAwake(); // the settings switch (Dec 18, 2026)
   } else if (op.kind === 'sidechat') { if (op.width) prefs.sideChatWidth = Math.max(320, Math.min(1600, Math.round(op.width))); // the side chat panel (Dec 3, 2026)
   } else if (op.kind === 'side') { if (op.width) prefs.sideWidth = Math.max(200, Math.min(640, Math.round(op.width))); if ('hidden' in op) prefs.sideHidden = !!op.hidden;
@@ -930,6 +951,7 @@ const act = {
   // the settings menu
   'keep-awake': () => organise({ kind: 'keep-awake', on: prefs.keepAwake === false }),
   'compact-list': () => organise({ kind: 'compact-list', on: !prefs.compactList }), // the settings menu's Compact list switch (Dec 21, 2026)
+  'folder-names': () => organise({ kind: 'folder-names', on: prefs.folderNames === false }), // the settings menu's Folder names switch (Dec 21, 2026, round 2)
   schedules: () => send('ask', { kind: 'schedules' }),
   unattended: () => send('ask', { kind: 'unattended' }),
   reach: () => send('ask', { kind: 'reach' }),
@@ -961,6 +983,7 @@ handle('settings-menu', () => {
   host.menu([
     ...(canKeepAwake() ? [{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => act['keep-awake']() }, { type: 'separator' }] : []),
     { label: 'Compact list', type: 'checkbox', checked: !!prefs.compactList, click: () => act['compact-list']() }, // the chat list as one-line rows (Dec 21, 2026)
+    { label: 'Folder names', type: 'checkbox', checked: prefs.folderNames !== false, click: () => act['folder-names']() }, // the project name on each chat card; off hides it (Dec 21, 2026, round 2)
     { type: 'separator' },
     ...(cph ? cph.settingsItems() : []), // how often a copy of the folder is saved (Dec 18, 2026)
     { label: 'Schedules...', icon: 'clock', click: () => act.schedules() }, // Dec 18, 2026
@@ -996,7 +1019,8 @@ function chatMenu(key) {
       { label: 'New folder...', click: () => send('ask', { kind: 'new-folder', key }) },
       { label: 'Back to its project', enabled: !!(mt.folder || mt.pin), click: () => organise({ kind: 'move', key, to: 'project' }) },
     ] },
-    { label: archived ? 'Unarchive' : 'Archive', icon: 'archive', ...(!archived && s.engine === 'claude' && !s.record ? { note: 'Only in this list: Claude Code keeps no archive' } : {}), click: () => act.archive(key) },
+    { label: archived ? 'Unarchive' : 'Archive', icon: 'archive', ...(!archived && s.engine === 'claude' && !s.record ? { note: 'Only in this list: Claude Code keeps no archive' } : {}), ...(!archived && s.engine === 'mixed' ? { note: 'Only in this list: neither Claude Code nor Codex sees it' } : {}), // Dec 21, 2026, round 2: a chat shared by Claude and GPT is archived here only
+    click: () => act.archive(key) },
     { label: 'Select', icon: 'select', accel: 'Ctrl+Click', click: () => send('select-mode', { key }) }, // several chats at once (Dec 20, 2026)
     { type: 'separator' },
     { label: 'Schedule a message...', icon: 'clock', click: () => act.schedule(key) }, // Dec 18, 2026
@@ -1145,21 +1169,31 @@ async function deleteChat(key) {
 // A chat's files, gone: its history (Codex deletes its own chat, files and records; the file is removed here only if Codex
 // cannot), the Claude app's record of it, Antigravity's journal, the side folder (helpers, tool output), and for a mixed
 // chat each engine's file and its record. '' when done, else what went wrong. Shared by one delete and many (Dec 20, 2026).
+// Dec 21, 2026, round 2 (SYNC with the CLIs): what Claude Code keeps beside a chat besides its history file: its session-env and
+// file-history folders (found on a throwaway chat: session-env/<id> stayed after the chat was deleted here).
+async function claudeLeftovers(file, id) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(id || ''))) return;
+  const base = path.resolve(path.dirname(file), '..', '..'); // <config dir>/projects/<folder>/<id>.jsonl -> <config dir>
+  for (const d of ['session-env', 'file-history']) { const p = path.join(base, d, id); try { if (fs.existsSync(p) && !fs.lstatSync(p).isSymbolicLink()) await fs.promises.rm(p, { recursive: true, force: true }); } catch { /* in use: left */ } }
+}
 async function eraseChat(s) {
   try {
     if (s.engine === 'mixed') {
       for (const x of s.parts || []) {
-        await fs.promises.rm(x.file, { force: true });
+        // a GPT part: Codex deletes its own thread (files and its records) first, as for a chat of its own; the file goes here only if it could not
+        const cx = x.engine === 'codex' ? await originals.deleteCodex(x.id).catch(() => ({ error: 'failed' })) : null;
+        if (!cx || cx.error) for (const f of history.segsOf(x.file) || [x.file]) await fs.promises.rm(f, { force: true });
         const side = x.engine === 'claude' ? path.join(path.dirname(x.file), x.id) : null;
         if (side && fs.existsSync(side) && !fs.lstatSync(side).isSymbolicLink()) await fs.promises.rm(side, { recursive: true, force: true });
+        if (x.engine === 'claude') { originals.deleteClaudeRecords(x.id); await claudeLeftovers(x.file, x.id); }
       }
       mixed.remove(s.id);
       return '';
     }
     const cx = s.engine === 'codex' ? await originals.deleteCodex(s.id) : null;
-    // deleted in the background: a multi-GB chat file must not freeze the window
-    if (!cx || cx.error) await fs.promises.rm(s.file, { force: true });
-    if (s.engine === 'claude') originals.deleteClaudeRecords(s.id); // and the Claude app's record of it
+    // deleted in the background: a multi-GB chat file must not freeze the window; a taken-back Codex chat has more than one file
+    if (!cx || cx.error) for (const f of s.segs || [s.file]) await fs.promises.rm(f, { force: true });
+    if (s.engine === 'claude') { originals.deleteClaudeRecords(s.id); await claudeLeftovers(s.file, s.id); } // and the Claude app's record of it
     if (s.engine === 'antigravity') for (const x of ['-wal', '-shm']) await fs.promises.rm(s.file + x, { force: true });
     const side = s.engine === 'claude' ? path.join(path.dirname(s.file), s.id) : null;
     if (side && fs.existsSync(side) && !fs.lstatSync(side).isSymbolicLink()) await fs.promises.rm(side, { recursive: true, force: true });
@@ -1283,7 +1317,7 @@ function readSide(m) {
     const part = m.sessions[eng] && s && (s.parts || []).find((x) => x.engine === eng);
     if (part) {
       const fl = { engine: eng, file: part.file, end: 0 };
-      try { const size = fs.statSync(part.file).size; const r = history.readAfter(eng, part.file, Math.max(0, size - MIXED_READ)); fl.end = r.end; items.push(...mixedItems(m, eng, r.items)); } catch { /* not written yet */ }
+      try { const r = history.readTail(eng, part.file, MIXED_READ); fl.end = r.end; items.push(...mixedItems(m, eng, r.items)); } catch { /* not written yet */ }
       files.push(fl); continue;
     }
     const f = m.forkOf && m.forkOf[eng];
@@ -2782,7 +2816,7 @@ function closing() { if (!started) return; awake.release(); stopOneOffs(); if (t
 function shutdown() { if (stopped) return; stopped = true; awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
-  pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', commands);
+  pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', allCommands());
   lastPushed = ''; pushSessions(); sched.push(); mem.pushWaiting(); send('search-status', searchStatus); // after the list: the first events keep their order
   if (updateReady) send('update', { ready: true, waiting: restartWhenIdle });
   for (const k of Object.keys(prefs.queue || {})) if (queueOf(k).length) pushQueue(k);
@@ -2836,7 +2870,15 @@ termHub = createTermHub({ handle, send, sessions: () => sessions, where: () => h
 // ---------- checkpoints and rewind (Dec 18, 2026; src/checkpointhub.js, src/checkpoints.js) ----------
 let cph = null;
 cph = createCheckpointHub({ root, prefs: () => prefs, save: savePrefs, send, handle, every, atStart: (fn) => atStart.push(fn), sessions: () => sessions, runs: () => runs, forkChat, host: () => host,
-  viewKey: () => (view && view.key !== 'new' ? view.key : null), log: usageLog, mixedChat: (k) => (isMixed(k) ? mixedOf(k) : null) });
+  viewKey: () => (view && view.key !== 'new' ? view.key : null), log: usageLog, reopen: (k) => { if (view && view.key === k) openChatBase(k); }, isLive: (k) => { const s = sessions.find((x) => x.key === k); return [k, ...((s && s.parts) || []).map((x) => x.key)].some((kk) => { const h = procs.get(kk); return !!(h && h.canTake && h.canTake()); }); }, rewindCodex: (key, s, rec) => codexRewind.rewindCodex({ file: s.file, segs: history.segsOf(s.file), threadId: s.id, rec, appServer: (steps) => sidechat.appServer(steps) }),
+    rewindChat: (key, s, at) => { // a Claude chat, or the Claude part of a chat Claude and GPT share
+      const mx = isMixed(key) ? mixedOf(key) : null; const part = mx ? (s.parts || []).find((x) => x.engine === 'claude') : null;
+      const file = mx ? part && part.file : s.file; const sid = mx ? part && part.id : s.id;
+      if (!file || !sid) return Promise.resolve({ error: 'This chat has no Claude history to take back.' });
+      let acct = getAcct(chatPrefs(key, mx ? 'mixed' : 'claude').accountId); if (!acct || acct.engine !== 'claude') acct = getAcct(prefs.lastAccount.claude) || getAcct('main-claude');
+      return rewindLib.rewindChat(file, at, (target) => engine.rewindClaude(root(), acct, { cwd: s.cwd, sessionId: sid, at: target }));
+    },
+    mixedCut: (key, turnAt) => { const m = mixedOf(key); if (m && turnAt) { m.turns = m.turns.filter((t) => t.at < turnAt); mixed.save(m); } }, mixedChat: (k) => (isMixed(k) ? mixedOf(k) : null) });
 function createAppHub({ root: dir, host: h, opts = {} }) {
   if (created) throw new Error('one hub per process');
   created = true; rootDir = dir; host = h; hubOpts = { ...hubOpts, ...opts };

@@ -311,6 +311,15 @@
       b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String((d.theme || 'dark') === v)); seg.append(b);
     }
     body.append(el('div', 'tm-group', 'Theme'), seg);
+    if (d.folderNames) { // the project name on each chat card (round 2, Dec 21, 2026): the phone's settings are this sheet, not the desktop's menu
+      body.append(el('div', 'tm-group', 'Chat list'));
+      const segF = el('div', 'tm-seg'); segF.setAttribute('role', 'radiogroup'); segF.setAttribute('aria-label', 'Folder names on the chat cards');
+      for (const [v, label] of [[true, 'Show folder names'], [false, 'Hide folder names']]) {
+        const b = btn('tm-segb' + (d.folderNames.on === v ? ' on' : ''), label, () => { d.folderNames.set(v); for (const x of segF.children) { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); } });
+        b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(d.folderNames.on === v)); segF.append(b);
+      }
+      body.append(segF);
+    }
     if (d.schedules || d.unattended) { // scheduled messages and unattended runs (Dec 18, 2026)
       body.append(el('div', 'tm-group', 'Automation'));
       for (const [label, fn] of [['Schedules', d.schedules], ['Unattended runs', d.unattended]]) if (fn) { const r = el('div', 'tm-device'); r.append(el('span', 'tm-label', label), btn('tm-act', 'Open', () => fn())); body.append(r); }

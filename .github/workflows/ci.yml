@@ -24,6 +24,7 @@ jobs:
           node --test --test-concurrency=1 --test-timeout=60000
           test/kill-tree.test.cjs
           test/side-core.test.cjs
+          test/list-r2.test.cjs
           test/worktrees.test.cjs
           test/hub-worktrees.test.cjs
           test/platform-guards.test.cjs
@@ -58,6 +59,10 @@ jobs:
           test/hub-fork.test.cjs
           test/dots.test.cjs
           test/hub-dots.test.cjs
+          test/branch.test.cjs
+          test/rewind-hub.test.cjs
+          test/codex-segments.test.cjs
+          test/codex-rewind.test.cjs
           test/undo.test.cjs
           test/stash.test.cjs
           test/awake.test.cjs
@@ -93,6 +98,8 @@ jobs:
           test/palette.test.cjs
           test/hub-palette.test.cjs
           test/picker.test.cjs
+          test/slash-core.test.cjs
+          test/enginecmds.test.cjs
   # the one-line install, from the checkout, in a fresh Ubuntu container on both processors: no systemd, no
   # Tailscale (CI has neither); then the server must answer on 127.0.0.1
   install:

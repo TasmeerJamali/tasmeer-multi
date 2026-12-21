@@ -23,13 +23,16 @@
   Object.assign(PHONE, Object.fromEntries(['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last'].map((k) => [k, 'chat-long'])));
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
+  Object.assign(PHONE, { 'phone-slash2': 'chat-long', 'phone-slash2-codex': 'chat-long' }); // the "/" menu on the phone (Dec 21, 2026, round 2)
   Object.assign(PHONE, { 'phone-comp': 'chat-long', 'phone-comp-picker': 'chat-long' }); // the composer of the clean layout (Dec 21, 2026)
+  Object.assign(PHONE, { 'phone-sync-rewind-dialog': 'chat-long', 'phone-sync-rewind-refused': 'chat-long', 'phone-sync-cli-rewound': 'chat-long' }); // Dec 21, 2026, round 2 (SYNC): the phone's names must be known here, before the states below are set up
   Object.assign(PHONE, { 'phone-select': 'chat-long', 'phone-menu-sheet': 'chat-long' }); // our own menu on the phone, several chats at once (Dec 20, 2026)
   Object.assign(PHONE, { 'phone-main': 'main-chat', 'phone-main-details': 'main-details' }); // the clean layout, the HEADER (Dec 21, 2026): the conversation and the details sheet on the phone
   Object.assign(PHONE, { 'phone-side': 'chat-long', 'phone-side-accounts': 'accounts' }); // the clean layout, the SIDEBAR (Dec 21, 2026)
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
   // Dec 18, 2026 (command palette): the palette, its results, the shortcuts list and the phone's way in
   Object.assign(PHONE, { 'phone-pal-open': 'chat-long', 'phone-pal-results': 'chat-long', 'phone-pal-none': 'chat-long', 'phone-pal-keys': 'chat-long', 'phone-pal-run': 'chat-long' });
+  Object.assign(PHONE, { 'phone-list2-names-off': 'chat-long', 'phone-list2-filter': 'chat-long', 'phone-list2-settings': 'chat-long' }); // round 2, the LIST (Dec 21, 2026)
   const asked = q.get('demo');
   const phone = Object.prototype.hasOwnProperty.call(PHONE, asked) ? asked : null;
   const state = phone ? PHONE[phone] : asked;
@@ -438,6 +441,15 @@
     { name: 'team-skills:incident-deep-dive-with-a-really-long-plugin-skill-name', kind: 'skill', desc: 'Build a detailed, evidence-tiered incident report with a timeline, the root cause and the follow-ups' },
     { name: 'unified-review', kind: 'command', desc: 'Review the current diff' },
     { name: 'usage', kind: 'command', desc: 'Show plan usage limits' },
+    // Dec 21, 2026, round 2: Codex's and Gemini's own items (each has an engine), as src/enginecmds.js lists them
+    { name: 'my-voice', kind: 'skill', engine: 'codex', desc: 'Write anything Tasmeer will post under his own name so it sounds like him' },
+    { name: 'grill-me', kind: 'skill', engine: 'codex', desc: 'Interactive alignment interview, one question at a time' },
+    { name: 'clear-answers', kind: 'skill', engine: 'codex', desc: 'Short plain verdict first, then tables' },
+    { name: 'draftpr', kind: 'prompt', engine: 'codex', desc: 'Draft a pull request description', hint: 'FILE=<path>', body: 'Draft a pull request description for $FILE. Notes: $ARGUMENTS' },
+    { name: 'release-notes', kind: 'prompt', engine: 'codex', desc: 'Write release notes for a version', body: 'Write release notes for version $1, in plain words.' },
+    { name: 'clear-answers', kind: 'skill', engine: 'antigravity', desc: 'Short plain verdict first, then tables' },
+    { name: 'my-voice', kind: 'skill', engine: 'antigravity', desc: 'Write anything Tasmeer will post under his own name' },
+    { name: 'gdrive', kind: 'skill', engine: 'antigravity', desc: 'Read and search files in Google Drive' },
   ];
   const prefsBy = {
     new: { accountId: 'c-main', mode: 'full', model: '', effort: '', cwd: HOME + '\\code\\ops' },
@@ -484,6 +496,7 @@
     if (op.kind === 'theme') org.theme = op.theme;
     else if (op.kind === 'side') { if ('width' in op) org.sideWidth = op.width; if ('hidden' in op) org.sideHidden = op.hidden; }
     else if (op.kind === 'chrome') org.chrome = op.on;
+    else if (op.kind === 'folder-names') org.folderNames = !!op.on; // round 2, the LIST (Dec 21, 2026)
     else if (op.kind === 'read-aloud') org.readAloud = op.on;
     else if (op.kind === 'star') (org.meta[op.key] ||= {}).star = op.on;
     else if (op.kind === 'new-folder') org.folders.push({ id: 'f' + Date.now(), name: op.name || 'New folder', order: op.key ? [op.key] : Array.isArray(op.keys) ? op.keys.slice() : [] });
@@ -879,13 +892,15 @@
       const cpMode = window.__cp ? window.__cp.mode : 'each';
       return showMenu([
         { id: '0', label: 'Keep this PC awake while chats work', type: 'checkbox', checked: !!org.keepAwake }, { type: 'separator' },
-        { id: '1', label: 'Compact list', type: 'checkbox', checked: !!org.compactList }, { type: 'separator' }, // the clean layout, the SIDEBAR (Dec 21, 2026)
+        { id: '1', label: 'Compact list', type: 'checkbox', checked: !!org.compactList },
+        { id: '1b', label: 'Folder names', type: 'checkbox', checked: org.folderNames !== false }, { type: 'separator' }, // the clean layout, the SIDEBAR (Dec 21, 2026); Folder names: round 2, the LIST (Dec 21, 2026)
         { id: '2', label: 'Checkpoints', icon: 'flag', sub: modes.map(([v, l], i) => ({ id: '2.' + i, label: l, type: 'radio', checked: cpMode === v })) },
         { id: '3', label: 'Schedules...', icon: 'clock' }, { id: '4', label: 'Unattended runs...', icon: 'shield' }, { id: '5', label: 'Messages when you are away...', icon: 'bell' },
         { type: 'separator' }, { id: '7', label: 'Notes...', icon: 'note' }, { id: '8', label: 'Recipes...', icon: 'bookmark' }, { id: '9', label: 'Import chat bundle...', icon: 'import' },
       ], {
         '0': () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); },
         '1': () => { org.compactList = !org.compactList; emit('org', JSON.parse(JSON.stringify(org))); },
+        '1b': () => { org.folderNames = org.folderNames === false; emit('org', JSON.parse(JSON.stringify(org))); }, // round 2, the LIST (Dec 21, 2026)
         ...Object.fromEntries(modes.map(([v], i) => ['2.' + i, () => window.multi.checkpointMode(v)])),
         '3': () => emit('ask', { kind: 'schedules' }), '4': () => emit('ask', { kind: 'unattended' }), '5': () => emit('ask', { kind: 'reach' }),
         '7': () => emit('ask', { kind: 'notes' }), '8': () => emit('ask', { kind: 'recipes' }), '9': () => emit('ask', { kind: 'import-bundle' }),
@@ -1859,7 +1874,7 @@
         if (px(pop, 'borderTopLeftRadius') !== 12) w.push('popover radius ' + cs(pop, 'borderTopLeftRadius'));
         $('#filter [data-f="claude"]').click(); await wait(300);
         if (vis('#filter-pop')) w.push('the popover stays open after a choice');
-        if (!$('#filter-btn .s-dot').getClientRects().length) w.push('no dot on the filter button while Claude is on');
+        if (!vis('#filter-btn .f-brand.claude')) w.push('no Claude logo on the filter button while Claude is on'); // round 2 (Dec 21, 2026): the logo replaced the dot; as strict as before
         const keys = [...document.querySelectorAll('#chats .chat')].map((r) => r.dataset.key); const other = keys.filter((k) => { const s = sx(k); return s && s.engine !== 'claude' && !(s.engine === 'mixed' && (s.engines || []).includes('claude')); });
         if (!keys.length || other.length) w.push('the list shows other chats: ' + other.join(','));
         btn.click(); await wait(300);
@@ -2922,6 +2937,347 @@
     });
   }
 
+  // ---------- round 2, the LIST: folder names switch, official logos, the filter's logo (Dec 21, 2026): its states go here (builder: r2-side) ----------
+  // Each state checks itself and logs "LIST2-CHECK FAILED: ..." (the gallery counts that as a problem).
+  {
+    const bad = (list) => { if (list.length) console.error('LIST2-CHECK FAILED: ' + list.join('; ')); };
+    const vis = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const sx = (k) => sessions.find((x) => x.key === k);
+    const cs = (n, p, pe) => getComputedStyle(n, pe)[p];
+    const isPhoneNow = () => document.documentElement.classList.contains('phone');
+    const reorg = () => emit('org', JSON.parse(JSON.stringify(org)));
+    const rgb = (c) => { const t = document.createElement('span'); t.style.color = c; document.body.append(t); const v = getComputedStyle(t).color; t.remove(); return v; };
+    const within = (root, w, what) => { const r = root.getBoundingClientRect(); for (const n of root.querySelectorAll('*')) { if (n.matches('.pick')) continue; const b = n.getBoundingClientRect(); if (!b.width) continue; if (b.right > r.right + 1 || b.left < r.left - 1) { w.push(what + ': ' + (n.className.baseVal ?? n.className) + ' sticks out'); break; } } };
+    // every kind of card: a long title, working, done, a question waiting, a limit, a worktree branch, a draft, helpers, a star, an archived file; every engine
+    const setCards2 = () => {
+      org.pinOrder = []; org.folders = []; org.meta = { 'claude:long': { star: true }, 'claude:emoji': { star: true }, 'codex:g2': { star: true } };
+      Object.assign(sx('claude:team'), { asking: true, askKind: 'question' }); Object.assign(sx('claude:err'), { limited: true });
+      sx('claude:longword').wt = wtOf('browser-reconnect-window-auto-fill-1a2b3c'); sx('claude:pin1').wt = wtOf('status-page-v5-9f8e7d', true);
+      sx('claude:long').agents = 2; sx('codex:arch').archivedFile = true;
+      sx('claude:u1').title = 'A very long title that has to stay on one line however wide the sidebar is made, with a PR #1270 at the end';
+      try { localStorage.setItem('tm-draft:claude:u1', 'ask Dana whether the profile numbers are final'); } catch { /* storage off */ }
+      emit('sessions', sessions); reorg();
+    };
+    // the logo of one mark: a mask from a data URI, a flat colour, 12 to 14 px high, no box and no border (mixed: two logos, checked on its two pseudo elements)
+    const markCheck = (n, w, what) => {
+      const eng = ['claude', 'codex', 'antigravity', 'mixed', 'dot'].find((e) => n.classList.contains(e)); if (!eng) return;
+      const r = n.getBoundingClientRect(); if (!r.width) return;
+      if (r.height < 11.5 || r.height > 18.5) w.push(what + ' ' + eng + ' mark is ' + Math.round(r.height) + ' px high');
+      if (cs(n, 'borderTopWidth') !== '0px') w.push(what + ' ' + eng + ' mark has a border');
+      const masks = eng === 'mixed' ? [cs(n, 'webkitMaskImage', '::before'), cs(n, 'webkitMaskImage', '::after')] : [cs(n, 'webkitMaskImage')];
+      if (!masks.every((m) => /^url\("data:image\/svg\+xml,/.test(m))) w.push(what + ' ' + eng + ' mark has no logo mask: ' + masks.join(' | ').slice(0, 40));
+      const want = { claude: 'rgb(217, 119, 87)', antigravity: 'rgb(142, 117, 178)', codex: rgb('var(--fg)'), dot: rgb('var(--fg)') }[eng];
+      if (want && cs(n, 'backgroundColor') !== want) w.push(what + ' ' + eng + ' mark is ' + cs(n, 'backgroundColor') + ', want ' + want);
+      if (eng === 'mixed') { if (cs(n, 'backgroundColor', '::before') !== 'rgb(217, 119, 87)') w.push(what + ' mixed mark: Claude half is ' + cs(n, 'backgroundColor', '::before')); if (cs(n, 'backgroundColor', '::after') !== rgb('var(--fg)')) w.push(what + ' mixed mark: OpenAI half is ' + cs(n, 'backgroundColor', '::after')); }
+    };
+    const allMarks = (w, what, root = document) => { const ms = [...root.querySelectorAll('.emark')].filter((n) => n.getClientRects().length); for (const n of ms) markCheck(n, w, what); return ms; };
+    const rows = () => [...document.querySelectorAll('#chats .chat')];
+    // a card with the folder line gone: only a title line (title, status or time, then the logo) and a branch / helpers line when it has one
+    const namesOffCheck = (w, compact) => {
+      const rs = rows(); if (!rs.length) { w.push('no cards'); return rs; }
+      if (document.querySelectorAll('#chats .proj, #chats .mono').length) w.push('a folder name or badge is still in the list');
+      if ($('#chats').scrollWidth > $('#chats').clientWidth + 1) w.push('the list scrolls sideways');
+      for (const r of rs) {
+        const name = '"' + (r.querySelector('.tt')?.textContent || '').slice(0, 22) + '"';
+        within(r, w, 'card ' + name);
+        const tt = r.querySelector('.tt'); if (!tt || tt.getBoundingClientRect().height > 23) w.push('a title takes more than one line: ' + name);
+        const mk = r.querySelector('.emark'); const right = r.querySelector('.right');
+        if (!mk || !mk.getClientRects().length) { w.push('no logo on ' + name); continue; }
+        const rt = tt.getBoundingClientRect(); const rm = mk.getBoundingClientRect(); const rr = right.getBoundingClientRect();
+        if (!compact) { // the compact list keeps today's order: logo, title, status
+          if (rr.left < rt.right - 1 && rr.width) w.push('the status overlaps the title on ' + name);
+          if (rm.left < rr.right - 0.5 && rr.width) w.push('the logo is not after the status on ' + name);
+          if (Math.abs((rm.top + rm.height / 2) - (rt.top + rt.height / 2)) > 3) w.push('the logo is not level with the title on ' + name);
+        }
+        if (!compact) {
+          const h = r.getBoundingClientRect().height; const has3 = !!r.querySelector('.c3');
+          if (!has3 && h > (isPhoneNow() ? 60 : 40)) w.push('a title-only card is ' + Math.round(h) + ' px tall: ' + name);
+          if (has3 && h > (isPhoneNow() ? 84 : 62)) w.push('a card with a branch line is ' + Math.round(h) + ' px tall: ' + name);
+          if (r.querySelector('.c1')) w.push('a folder line is still in ' + name);
+        } else if (Math.round(r.getBoundingClientRect().height) !== 32) w.push('a compact row is ' + Math.round(r.getBoundingClientRect().height) + ' px tall: ' + name);
+      }
+      return rs;
+    };
+    const need = (w, sel, what) => { if (!document.querySelector('#chats .chat ' + sel)) w.push('no card shows ' + what); };
+    const needAll = (w) => { need(w, '.eq', 'the working bars'); need(w, '.done-dot', 'the done dot'); need(w, '.ask-dot, .need-why', 'a question or a limit'); need(w, '.draft-mark', 'Draft'); need(w, '.wt-tag', 'a worktree branch'); need(w, '.ag-mark', 'helper agents'); need(w, '.star', 'a star'); };
+    const turnNamesOff = async (viaMenu) => { // through the real settings switch on the desktop
+      if (viaMenu) {
+        $('#settings-btn').click(); await wait(250);
+        const item = [...document.querySelectorAll('.cm [role="menuitemcheckbox"]')].find((i) => /Folder names/.test(i.textContent));
+        if (!item) return 'no "Folder names" in the settings menu'; if (item.getAttribute('aria-checked') !== 'true') return 'Folder names is not on at first';
+        item.click(); await wait(500);
+      } else { org.folderNames = false; reorg(); await wait(400); }
+      return '';
+    };
+    const pickFilter = async (f) => { $('#filter-btn').click(); await wait(250); $('#filter [data-f="' + f + '"]').click(); await wait(350); };
+    const filterCase = async (f, eng, glyph, want) => {
+      setCards2(); await wait(250); const w = []; const btn = $('#filter-btn');
+      if (btn.querySelector('.f-brand') || btn.classList.contains('has')) w.push('the button shows a filter with All on');
+      if (btn.getAttribute('aria-label') !== 'Filter the chats') w.push('aria-label with All: ' + btn.getAttribute('aria-label'));
+      await pickFilter(f);
+      const mk = btn.querySelector('.f-brand');
+      if (!mk || !mk.getClientRects().length) w.push('the button shows no mark');
+      else if (eng) { if (!mk.classList.contains(eng)) w.push('the button mark is ' + mk.className); markCheck(mk, w, 'the filter button'); const r = mk.getBoundingClientRect(); if (Math.abs(r.width - 16) > 0.6) w.push('button logo is ' + r.width + ' px wide'); }
+      else if (!mk.querySelector('svg') || mk.getBoundingClientRect().width < 14) w.push('the button shows no ' + glyph + ' icon');
+      if (btn.querySelector('.s-dot').getClientRects().length) w.push('the dot shows beside the logo');
+      if (btn.querySelector('[data-sicon]').getClientRects().length) w.push('the plain filter icon shows beside the mark');
+      if (!/Filter the chats/.test(btn.title) || !btn.title.includes(want) || btn.getAttribute('aria-label') !== btn.title) w.push('tooltip / aria-label: ' + btn.title + ' / ' + btn.getAttribute('aria-label'));
+      const rs = rows(); if (!rs.length) w.push('the list is empty');
+      const wrong = rs.filter((r) => { const s = sx(r.dataset.key); return f === 'star' ? !((org.meta[s.key] || {}).star || s.starred) : !(s.engine === f || (s.engine === 'mixed' && (s.engines || []).includes(f))); });
+      if (wrong.length) w.push('the list shows other chats: ' + wrong.map((r) => r.dataset.key).join(','));
+      const bw = btn.getBoundingClientRect(); if (bw.width < 27.5 || (isPhoneNow() ? bw.width < 43.5 : false)) w.push('the filter button is ' + bw.width + ' px wide');
+      btn.click(); await wait(300); // the popover open for the picture: the logo on the button, the rows with theirs
+      const pop = $('#filter-pop'); if (!vis('#filter-pop')) w.push('the popover did not open');
+      else {
+        for (const id of ['claude', 'codex', 'antigravity']) { const e = $('#filter [data-f="' + id + '"] .emark'); if (!e) w.push('no logo in the ' + id + ' row'); }
+        for (const id of ['star', 'archived']) if (!$('#filter [data-f="' + id + '"] .ic')) w.push('no icon in the ' + id + ' row');
+        allMarks(w, 'filter row', pop);
+        if ($('#filter [data-f="' + f + '"]').getAttribute('class') && !$('#filter [data-f="' + f + '"]').classList.contains('on')) w.push('the chosen filter is not marked in the popover');
+        const r = pop.getBoundingClientRect(); if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) w.push('the popover leaves the window');
+      }
+      return w;
+    };
+    Object.assign(STEPS, {
+      // Folder names off, switched through the real settings menu: the list before and after
+      'list2-names-off': async () => {
+        setCards2(); await wait(300); const w = [];
+        if (!document.querySelector('#chats .proj')) w.push('names are not shown at first (the default is on)');
+        const err = await turnNamesOff(true); if (err) { bad([err]); return; }
+        namesOffCheck(w, false); needAll(w); allMarks(w, 'a card');
+        const longT = rows().find((r) => /A very long title/.test(r.textContent)); if (!longT) w.push('the long title is missing'); else if (longT.querySelector('.tt').scrollWidth <= longT.querySelector('.tt').clientWidth) w.push('the long title is not cut with an ellipsis');
+        if (!(await new Promise((res) => { document.documentElement.classList.contains('compact-list') ? res(false) : res(true); }))) w.push('the list is compact');
+        bad(w);
+      },
+      'list2-names-off-compact': async () => {
+        setCards2(); org.compactList = true; org.folderNames = false; reorg(); await wait(500); const w = [];
+        namesOffCheck(w, true); allMarks(w, 'a row');
+        for (const sel of ['.eq', '.done-dot', '.draft-mark', '.ag-mark', '.star', '.wt-tag', '.need-why']) need(w, sel, sel);
+        bad(w);
+      },
+      // names on again: the card is exactly what it was (folder line, then title)
+      'list2-names-on': async () => {
+        setCards2(); await wait(300); const w = []; org.folderNames = false; reorg(); await wait(300); org.folderNames = true; reorg(); await wait(400);
+        const rs = rows(); if (!rs.length || rs.some((r) => !r.querySelector('.c1 .proj') || !r.querySelector('.c1 .mono'))) w.push('not every card has its folder line back');
+        for (const r of rs) { const kids = [...r.querySelector('.c2').children].map((c) => c.className.split(' ')[0]); if (kids[0] !== 'emark' || kids[1] !== 'tt' || kids.length !== 2) w.push('the title line changed: ' + kids.join(',')); }
+        allMarks(w, 'a card'); bad(w);
+      },
+      'list2-filter-claude': async () => { bad(await filterCase('claude', 'claude', null, 'Claude')); },
+      'list2-filter-codex': async () => { bad(await filterCase('codex', 'codex', null, 'Codex')); },
+      'list2-filter-gemini': async () => { bad(await filterCase('antigravity', 'antigravity', null, 'Gemini')); },
+      'list2-filter-star': async () => { bad(await filterCase('star', null, 'starFill', 'Starred')); },
+      // every engine's logo in the cards (Claude, Codex, Gemini, a mixed chat, a Dot) and in the heading of the multi-select menu
+      'list2-logos': async () => {
+        setCards2(); await wait(300); const w = [];
+        const have = new Set(rows().map((r) => r.querySelector('.emark')?.className.replace('emark ', '')));
+        for (const e of ['claude', 'codex', 'antigravity', 'mixed', 'dot']) if (!have.has(e)) w.push('no card with a ' + e + ' mark');
+        const ms = allMarks(w, 'a card'); if (ms.length < 8) w.push('only ' + ms.length + ' marks');
+        $('#filter-btn').click(); await wait(300); allMarks(w, 'filter row', $('#filter-pop'));
+        bad(w);
+      },
+      // the same marks at 56 px: the shapes (Claude's spark, OpenAI's knot, Gemini's four-point star) can be read in the picture
+      'list2-logos-big': async () => {
+        await wait(300); const w = []; const box = document.createElement('div');
+        box.style.cssText = 'position:fixed;left:24px;top:24px;right:24px;z-index:9999;display:flex;gap:28px;align-items:center;padding:24px;border-radius:12px;background:var(--raise);border:1px solid var(--line-2)';
+        for (const e of ['claude', 'codex', 'antigravity', 'mixed', 'dot']) { const m = document.createElement('span'); m.className = 'emark ' + e; m.style.cssText = e === 'mixed' ? 'zoom:4' : 'width:56px;height:56px'; box.append(m); }
+        document.body.append(box); await wait(100);
+        for (const m of box.querySelectorAll('.emark')) { if (m.classList.contains('mixed')) continue; if (cs(m, 'webkitMaskImage') === 'none') w.push('a big mark has no mask'); }
+        bad(w);
+      },
+      // the phone: names off at 360, 390 and 412
+      'phone-list2-names-off': async () => {
+        setCards2(); await wait(300); const w = []; if (!isPhoneNow()) w.push('not in phone mode');
+        org.folderNames = false; reorg(); await wait(400);
+        namesOffCheck(w, false); allMarks(w, 'a card');
+        for (const r of rows()) { const h = r.getBoundingClientRect().height; if (h < 47.5) { w.push('a card is only ' + Math.round(h) + ' px tall to tap'); break; } }
+        if (document.documentElement.scrollWidth > innerWidth + 1) w.push('the page scrolls sideways');
+        bad(w);
+      },
+      // the phone's own settings sheet has the switch: Hide folder names takes the folder line off the cards, Show brings it back
+      'phone-list2-settings': async () => {
+        setCards2(); await wait(300); const w = []; if (!isPhoneNow()) w.push('not in phone mode');
+        if (!document.querySelector('#chats .proj')) w.push('names are not shown at first');
+        $('#phone-more').click(); await wait(500);
+        const sw = [...document.querySelectorAll('[aria-label="Folder names on the chat cards"] button')]; if (sw.length !== 2) { bad(['the phone settings have no Folder names choice (' + sw.length + ')']); return; }
+        for (const b of sw) if (b.getBoundingClientRect().height < 43.5) w.push('a choice is only ' + Math.round(b.getBoundingClientRect().height) + ' px to tap');
+        if (sw[0].getAttribute('aria-checked') !== 'true') w.push('Show is not the chosen one at first');
+        sw[1].click(); await wait(500);
+        if (sw[1].getAttribute('aria-checked') !== 'true') w.push('Hide is not marked after the tap');
+        if (org.folderNames !== false) w.push('the choice did not reach the app (org.folderNames=' + org.folderNames + ')');
+        if (document.querySelectorAll('#chats .proj').length) w.push('the cards still show folder names behind the sheet');
+        bad(w);
+      },
+      'phone-list2-filter': async () => {
+        const w = await filterCase('claude', 'claude', null, 'Claude'); if (!isPhoneNow()) w.push('not in phone mode');
+        for (const b of document.querySelectorAll('#filter [data-f]')) if (b.getBoundingClientRect().height < 47.5) { w.push('a filter row is ' + Math.round(b.getBoundingClientRect().height) + ' px'); break; }
+        bad(w);
+      },
+    });
+  }
+
+  // ---------- round 2, the MESSAGE BOX: "/" anywhere, each engine's own commands (Dec 21, 2026): its states go here (builder: r2-composer) ----------
+  {
+    // The "/" menu: anywhere in the text, one list per engine. Every state checks itself and logs "SLASH2-CHECK FAILED: ...".
+    const bad = (list) => { if (list.length) console.error('SLASH2-CHECK FAILED: ' + list.join('; ')); };
+    const shown = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const open = async (key) => { $('#chats .chat[data-key="' + key + '"]')?.click(); await wait(450); };
+    const rows = () => [...document.querySelectorAll('#slash .slash-item')];
+    const names = () => rows().map((r) => r.querySelector('.slash-name').textContent);
+    const kinds = () => rows().map((r) => r.querySelector('.slash-kind').textContent);
+    const fresh = async (key) => { await wait(350); await open(key); const b = $('#input'); b.value = ''; b.dispatchEvent(new Event('input', { bubbles: true })); return b; };
+    const key = (b, k) => { b.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); };
+    const type = async (b, text, caret) => { b.value = text; const c = caret == null ? text.length : caret; b.setSelectionRange(c, c); b.dispatchEvent(new Event('input', { bubbles: true })); await wait(130); };
+    const insideBox = (w) => {
+      const m = $('#slash').getBoundingClientRect(); const c = $('#composer').getBoundingClientRect();
+      if (m.left < c.left - 1 || m.right > c.right + 1) w.push('the menu leaves the box: ' + Math.round(m.left) + '..' + Math.round(m.right) + ' vs ' + Math.round(c.left) + '..' + Math.round(c.right));
+      if (m.top < 0) w.push('the menu leaves the top of the window');
+      for (const n of document.querySelectorAll('#slash .slash-name, #slash .slash-desc, #slash .slash-note')) { const r = n.getBoundingClientRect(); if (r.width && r.right > m.right + 1) w.push('"' + n.textContent.slice(0, 30) + '" leaves the menu'); }
+    };
+    const phoneNow = () => document.documentElement.classList.contains('phone');
+    const tall = (w) => { if (!phoneNow()) return; for (const r of rows()) if (r.getBoundingClientRect().height < 43.5) w.push('a row is ' + Math.round(r.getBoundingClientRect().height) + ' px tall'); };
+    Object.assign(STEPS, {
+      'slash2-mid': async () => { // Claude, "/" in the middle of a message: skills only, and the words around the pick stay
+        const b = await fresh('claude:long'); const w = [];
+        await type(b, 'check /un then deploy', 9);
+        if (!shown('#slash')) w.push('no menu for a "/" in the middle'); else {
+          if (kinds().some((k) => k !== 'skill')) w.push('a command is listed in the middle of a message: ' + names().join(','));
+          if (!names().includes('/unslop-ui')) w.push('the skill is not listed: ' + names().join(','));
+          if (!/only works at the start of a message/.test($('#slash .slash-note')?.textContent || '')) w.push('no note about commands that run only at the start');
+        }
+        key(b, 'Enter'); await wait(100);
+        if (b.value !== 'check /unslop-ui then deploy') w.push('the pick left "' + b.value + '"');
+        if (b.selectionStart !== 'check /unslop-ui '.length) w.push('the caret is at ' + b.selectionStart);
+        if (shown('#slash')) w.push('the menu stayed open after the pick');
+        await type(b, 'please run the review and then /un');
+        if (!shown('#slash')) w.push('the menu did not open at the end of a message'); insideBox(w); bad(w);
+      },
+      'slash2-start': async () => { // Claude, at the start: skills and commands
+        const b = await fresh('claude:long'); const w = []; await type(b, '/un');
+        if (!shown('#slash')) w.push('no menu at the start'); else {
+          if (!kinds().includes('skill') || !kinds().includes('command')) w.push('at the start both skills and commands are listed, got: ' + kinds().join(','));
+          if ($('#slash .slash-note')) w.push('a note shows at the start');
+        }
+        key(b, 'Escape'); await wait(60); if (shown('#slash')) w.push('Esc did not close it');
+        await type(b, '/un'); insideBox(w); bad(w);
+      },
+      'slash2-codex': async () => { // Codex: its skills ($name) and custom prompts (/prompts:name)
+        const b = await fresh('codex:mail'); const w = [];
+        if (!/\/ for skills and prompts/.test(b.placeholder)) w.push('the empty box does not say what works: "' + b.placeholder + '"');
+        await type(b, '/');
+        if (!shown('#slash')) w.push('no Codex menu'); else {
+          if (names().some((n) => !/^(\$|\/prompts:)/.test(n))) w.push('a name is not written the way Codex takes it: ' + names().join(','));
+          if (!kinds().includes('skill') || !kinds().includes('prompt')) w.push('skills and prompts are both expected: ' + kinds().join(','));
+          if (names().some((n) => /unslop|reviewer/.test(n))) w.push("Claude's skills are listed in a Codex chat");
+        }
+        await type(b, 'then /');
+        if (names().some((n) => /^\/prompts:/.test(n))) w.push('a prompt is listed in the middle of a message');
+        if (!/at the start of a message/.test($('#slash .slash-note')?.textContent || '')) w.push('no note about prompts');
+        await type(b, '/'); insideBox(w); bad(w);
+      },
+      'slash2-codex-expand': async () => { // a Codex prompt line: the full text it will be sent as is shown above the box
+        const b = await fresh('codex:mail'); const w = [];
+        await type(b, '/prompts:draftpr "the login page" FILE=src/login.js');
+        const n = $('#slash-expand');
+        if (!n || n.hidden) w.push('no preview of what will be sent'); else {
+          if (!/Draft a pull request description for src\/login\.js\. Notes: "the login page" FILE=src\/login\.js/.test(n.textContent)) w.push('the preview says: ' + n.textContent);
+          const r = n.getBoundingClientRect(); const c = $('#composer').getBoundingClientRect(); if (r.right > c.right + 1 || r.left < c.left - 1) w.push('the preview leaves the box');
+        }
+        await type(b, '/prompts:draftpr only the words');
+        if (!$('#slash-expand').classList.contains('bad') || !/FILE=/.test($('#slash-expand').textContent)) w.push('a prompt missing its FILE is not flagged: ' + $('#slash-expand').textContent);
+        await type(b, '/prompts:draftpr "the login page" FILE=src/login.js'); bad(w);
+      },
+      'slash2-gemini': async () => { // Gemini: its skills, written as a plain sentence
+        const b = await fresh('antigravity:voice'); const w = [];
+        if (!/\/ for skills/.test(b.placeholder)) w.push('the empty box does not say what works: "' + b.placeholder + '"');
+        await type(b, 'please /');
+        if (!shown('#slash')) w.push('no Gemini menu'); else {
+          if (kinds().some((k) => k !== 'skill')) w.push('only skills are expected: ' + kinds().join(','));
+          if (names().some((n) => /^[\/$]/.test(n))) w.push('a name has a slash or dollar the Gemini box does not use: ' + names().join(','));
+          if (names().some((n) => /unslop|draftpr/.test(n))) w.push("another engine's items are listed: " + names().join(','));
+        }
+        key(b, 'Enter'); await wait(100);
+        if (!/^please use the [\w-]+ skill $/.test(b.value)) w.push('the pick wrote "' + b.value + '"');
+        await type(b, '/'); insideBox(w); bad(w);
+      },
+      'slash2-none': async () => { // nothing matches
+        const b = await fresh('claude:long'); const w = []; await type(b, 'see /zzqx');
+        if (!shown('#slash') || rows().length || !/No skill or command matches/.test($('#slash').textContent)) w.push('the empty menu says: ' + $('#slash').textContent);
+        key(b, 'Escape'); await wait(60); if (shown('#slash')) w.push('Esc did not close the empty menu'); await type(b, 'see /zzqx');
+        insideBox(w); bad(w);
+      },
+      'slash2-long': async () => { // a very long name and description stay inside the menu
+        const b = await fresh('claude:long'); const w = []; await type(b, 'check /incident');
+        if (!rows().length) w.push('the long skill is not listed'); insideBox(w); tall(w); bad(w);
+      },
+      'phone-slash2': async () => { // the phone: a "/" in the middle, big rows, inside the screen
+        const b = await fresh('claude:long'); const w = []; await type(b, 'please use /un');
+        if (!shown('#slash')) w.push('no menu on the phone'); const m = $('#slash').getBoundingClientRect(); if (m.right > innerWidth + 0.5 || m.left < -0.5) w.push('the menu leaves the screen'); insideBox(w); tall(w); bad(w);
+      },
+      'phone-slash2-codex': async () => { // the phone, a Codex chat
+        const b = await fresh('codex:mail'); const w = []; await type(b, '/');
+        if (!shown('#slash') || !rows().length) w.push('no Codex menu on the phone'); const m = $('#slash').getBoundingClientRect(); if (m.right > innerWidth + 0.5 || m.left < -0.5) w.push('the menu leaves the screen'); insideBox(w); tall(w); bad(w);
+      },
+    });
+  }
+
+  // ---------- round 2, SYNC with the CLIs: rewind and deleted messages (Dec 21, 2026): its states go here (builder: r2-sync) ----------
+  // The dialog of "Rewind to here" with both kinds of "chat" (this chat goes back / a fork), and a window told by the hub that the chat
+  // was rewound somewhere else (the follow loop sends the view again). Each state checks itself and logs "SYNC2-CHECK FAILED: ...".
+  {
+    const bad = (list) => { if (list.length) console.error('SYNC2-CHECK FAILED: ' + list.join('; ')); };
+    const q = (s) => document.querySelector(s); const KEY = 'claude:long';
+    const shown = (sel) => { const n = q(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const choice = (what) => q('#cpdlg .cp-choice[data-what="' + what + '"]');
+    const isPhone = () => document.documentElement.classList.contains('phone');
+    const btns = () => [...document.querySelectorAll('#log .user-wrap .cp-btn')];
+    const openChat = async () => { q('#chats .chat[data-key="' + KEY + '"]')?.click(); await wait(550); };
+    const fits = (w) => { const d = q('#cpdlg .dialog'); if (!d) { w.push('no dialog'); return; } const r = d.getBoundingClientRect(); if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5) w.push('the dialog leaves the window (' + Math.round(r.top) + '..' + Math.round(r.bottom) + ' of ' + innerHeight + ')'); if (d.scrollWidth > d.clientWidth + 1) w.push('the dialog scrolls sideways'); for (const c of document.querySelectorAll('#cpdlg .cp-choice')) { if (c.scrollWidth > c.clientWidth + 1) w.push(c.dataset.what + ' overflows its box'); } };
+    const tall = (w) => { if (!isPhone()) return; for (const b of document.querySelectorAll('#cpdlg .cp-choice, #cpdlg .cp-cancel')) { if (b.getClientRects().length && b.getBoundingClientRect().height < 43.5) w.push((b.dataset.what || b.className) + ' is ' + Math.round(b.getBoundingClientRect().height) + ' px tall'); } };
+    const dlg = async (refused) => { const cp = window.__cp; cp.calls.length = 0; cp.redo = null; cp.filesWhy = null; cp.fail = null; cp.chatWhy = refused ? 'This chat is working right now. Stop it, or wait for it to finish, then rewind it.' : null; cp.forkWhy = null; await openChat(); btns()[1].click(); await wait(350); };
+    Object.assign(STEPS, {
+      'sync-rewind-dialog': async () => {
+        await dlg(false); const w = [];
+        const want = ['files', 'chat', 'both', 'fork', 'forkboth']; const got = [...document.querySelectorAll('#cpdlg .cp-choice')].map((b) => b.dataset.what);
+        if (got.join() !== want.join()) w.push('choices are ' + got.join() + ', want ' + want.join());
+        const t = (x) => (choice(x) ? choice(x).textContent : '');
+        if (!/gone here and in the terminal/.test(t('chat'))) w.push('Chat does not say the later messages are gone here and in the terminal: "' + t('chat') + '"');
+        if (!/Fork from here/.test(t('fork')) || !/new chat without the later messages/.test(t('fork')) || !/original stays as it is/.test(t('fork'))) w.push('Fork does not say a new chat and the original stays: "' + t('fork') + '"');
+        for (const x of want) if (choice(x) && choice(x).disabled) w.push(x + ' is off');
+        fits(w); tall(w); bad(w);
+      },
+      'sync-rewind-refused': async () => {
+        await dlg(true); const w = [];
+        if (!choice('chat').disabled || !choice('both').disabled) w.push('Chat and Both are not off while the chat works');
+        if (!/working right now/.test(choice('chat').textContent)) w.push('no reason on Chat');
+        if (choice('fork').disabled || choice('forkboth').disabled) w.push('Fork is off though only Chat is refused');
+        if (choice('files').disabled) w.push('Files is off'); fits(w); tall(w); bad(w);
+      },
+      'sync-rewind-click': async () => {
+        await dlg(false); const w = []; const cp = window.__cp;
+        choice('chat').click(); await wait(600);
+        if (cp.calls.map((c) => c.join()).join('|') !== 'rewind,2,chat') w.push('Chat asked: ' + JSON.stringify(cp.calls)); if (shown('#cpdlg')) w.push('the dialog stayed after Chat');
+        const toast = document.body.textContent; if (!/Took the chat back to before that message/.test(toast)) w.push('no toast saying the chat went back'); if (/Forked/.test(document.querySelector('.toast, #toast')?.textContent || '')) w.push('Chat said it forked');
+        cp.calls.length = 0; cp.redo = null; btns()[1].click(); await wait(350); choice('fork').click(); await wait(600);
+        if (cp.calls.map((c) => c.join()).join('|') !== 'rewind,2,fork') w.push('Fork asked: ' + JSON.stringify(cp.calls)); bad(w);
+      },
+      'sync-cli-rewound': async () => {
+        await openChat(); const w = []; const log = () => q('#log').textContent;
+        const send = (items) => emit('view', { key: KEY, engine: 'claude', cwd: HOME + '/code/app', title: 'Rewound in the terminal', items: items.slice(), more: false });
+        send([...kept, ...gone]); await wait(400);
+        if (!/rewound-away message/.test(log()) || !/kept message/.test(log())) w.push('the chat with all four messages did not show them');
+        // the hub tells the window the chat was rewound in the terminal: the same chat again, with the later messages gone
+        send(kept); await wait(400);
+        if (/rewound-away/.test(log())) w.push('what was rewound away is still shown'); if (!/kept message/.test(log()) || !/A kept answer/.test(log())) w.push('the kept messages are gone');
+        if (/Remember the word|Make the UI feel designed/.test(log())) w.push('the old chat is still under the new one');
+        bad(w);
+      },
+    });
+    Object.assign(STEPS, { 'phone-sync-rewind-dialog': async () => { await STEPS['sync-rewind-dialog'](); }, 'phone-sync-rewind-refused': async () => { await STEPS['sync-rewind-refused'](); }, 'phone-sync-cli-rewound': async () => { await STEPS['sync-cli-rewound'](); } });
+    // a made-up chat: three exchanges, then the hub sends the chat again with the last two gone (what a rewind in the terminal does)
+    const t0 = now - 90 * MIN;
+    const kept = [{ role: 'user', text: 'First: a kept message', ts: new Date(t0).toISOString() }, { role: 'assistant', text: 'A kept answer.', ts: new Date(t0 + 1000).toISOString(), model: 'claude-opus-5-5' }];
+    const gone = [{ role: 'user', text: 'Second: a rewound-away message', ts: new Date(t0 + 60000).toISOString() }, { role: 'assistant', text: 'A rewound-away answer.', ts: new Date(t0 + 61000).toISOString(), model: 'claude-opus-5-5' }];
+  }
+
   // ---------- messages when you are away (Dec 18, 2026): Telegram and the phone's push, and the pairing check ----------
   {
     const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
@@ -3041,12 +3397,12 @@
     Object.assign(window.multi, {
       onCheckpoints: on('checkpoints'),
       checkpoints: async (k) => stateOf(k),
-      checkpointInfo: async (_k, n) => { const c = cp.items.find((x) => x.n === n); await wait(60); return { at: c.at, text: c.text, files: { why: cp.filesWhy }, chat: { why: c.canChat ? cp.chatWhy : FIRST }, outside: 'Only the files in this folder are put back.' }; },
+      checkpointInfo: async (_k, n) => { const c = cp.items.find((x) => x.n === n); await wait(60); return { at: c.at, text: c.text, files: { why: cp.filesWhy }, chat: { why: c.canChat ? cp.chatWhy : FIRST }, fork: { why: cp.forkWhy !== undefined ? cp.forkWhy : c.canChat ? cp.chatWhy : FIRST }, outside: 'Only the files in this folder are put back.' }; },
       rewind: async (_k, n, what) => {
         cp.calls.push(['rewind', n, what]); await wait(150); if (cp.fail) return { error: cp.fail };
         const c = cp.items.find((x) => x.n === n); const out = { ok: true, what };
-        if (what !== 'chat') { cp.redo = { at: Date.now(), toAt: c.at, text: c.text }; out.changed = { written: 4, removed: 1 }; out.verified = true; }
-        if (what !== 'files') out.forkKey = 'claude:fork-demo';
+        if (what !== 'chat' && what !== 'fork') { cp.redo = { at: Date.now(), toAt: c.at, text: c.text }; out.changed = { written: 4, removed: 1 }; out.verified = true; }
+        if (what === 'fork' || what === 'forkboth') out.forkKey = 'claude:fork-demo'; else if (what === 'chat' || what === 'both') out.rewound = true;
         push(); return out;
       },
       rewindRedo: async () => { cp.calls.push(['redo']); await wait(120); if (cp.redoFail) return { error: cp.redoFail, stale: true }; cp.redo = null; push(); return { ok: true, changed: { written: 4, removed: 1 } }; },
@@ -3060,7 +3416,7 @@
     const dlgOk = (w) => { const d = q('#cpdlg .dialog'); if (!d) { w.push('no dialog'); return; } const r = d.getBoundingClientRect(); if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5) w.push('the dialog leaves the window'); if (d.scrollWidth > d.clientWidth + 1) w.push('the dialog scrolls sideways'); };
     const small = (w) => { if (!isPhone()) return; for (const b of document.querySelectorAll('#cpdlg button, #cpstrip button, #log .cp-btn')) { if (!b.getClientRects().length) continue; const r = b.getBoundingClientRect(); if (r.height < 43.5) w.push((b.className || b.tagName) + ' is ' + Math.round(r.height) + ' px tall'); } };
     const choice = (what) => q('#cpdlg .cp-choice[data-what="' + what + '"]');
-    const reset = () => { Object.assign(cp, { mode: 'each', calls: [], redo: null, filesWhy: null, chatWhy: null, fail: null, redoFail: null }); };
+    const reset = () => { Object.assign(cp, { mode: 'each', calls: [], redo: null, filesWhy: null, chatWhy: null, forkWhy: undefined, fail: null, redoFail: null }); };
     const dialog = async (i) => { reset(); await open(); btns()[i].click(); await wait(300); };
     Object.assign(STEPS, {
       'cp-btn': async () => {

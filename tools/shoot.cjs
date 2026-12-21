@@ -72,6 +72,18 @@ for (const s of ['notes', 'notes-empty', 'notes-over', 'notes-test', 'remember-c
 for (const s of ['comp-idle', 'comp-picker', 'comp-mode', 'comp-low', 'comp-busy', 'comp-full', 'comp-wt', 'comp-dot', 'comp-test']) STATES.push([s, 1280, 860]);
 for (const s of ['comp-narrow', 'comp-full-narrow']) STATES.push([s, 720, 860]);
 for (const s of ['phone-comp', 'phone-comp-picker']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// round 2, the LIST: folder names switch, official logos, the filter's logo (Dec 21, 2026; builder r2-side): its states
+for (const s of ['list2-names-off', 'list2-names-off-compact', 'list2-names-on', 'list2-filter-claude', 'list2-filter-codex', 'list2-filter-gemini', 'list2-filter-star', 'list2-logos', 'list2-logos-big']) STATES.push([s, 1280, 860]);
+for (const s of ['list2-names-off', 'list2-logos']) STATES.push([s, 720, 860]);
+for (const s of ['phone-list2-names-off', 'phone-list2-filter', 'phone-list2-settings']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// round 2, the MESSAGE BOX: "/" anywhere, each engine's own commands (Dec 21, 2026; builder r2-composer): its states
+for (const s of ['slash2-mid', 'slash2-start', 'slash2-codex', 'slash2-codex-expand', 'slash2-gemini', 'slash2-none', 'slash2-long']) STATES.push([s, 1280, 860]);
+for (const s of ['slash2-mid', 'slash2-codex']) STATES.push([s, 720, 860]);
+for (const s of ['phone-slash2', 'phone-slash2-codex']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// round 2, SYNC with the CLIs: rewind and deleted messages (Dec 21, 2026; builder r2-sync): its states
+for (const s of ['sync-rewind-dialog', 'sync-rewind-refused', 'sync-rewind-click', 'sync-cli-rewound']) STATES.push([s, 1280, 860]);
+for (const s of ['sync-rewind-dialog']) STATES.push([s, 720, 860]);
+for (const s of ['phone-sync-rewind-dialog', 'phone-sync-rewind-refused', 'phone-sync-cli-rewound']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 
 for (const s of ['notes', 'learn-diff', 'recipes-list', 'remember-card']) STATES.push([s, 720, 860]);
 for (const s of ['phone-notes', 'phone-notes-over', 'phone-remember-card', 'phone-remember-many', 'phone-learn-intro', 'phone-learn-proposal', 'phone-learn-diff', 'phone-learn-saved', 'phone-learn-offer', 'phone-recipes-list', 'phone-recipes-long', 'phone-recipe-edit', 'phone-recipe-edit-new', 'phone-recipe-error', 'phone-recipes-new', 'phone-import', 'phone-settings-memory', 'phone-notes-test', 'phone-recipes-test', 'phone-learn-test']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
