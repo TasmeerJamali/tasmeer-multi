@@ -25,6 +25,27 @@ them archived. Only what no app keeps stays in this list: the archive or star of
 a star on a Codex or Gemini chat, and a Dot's rename, archive and star (they are not written back to ChatGPT). While the Claude desktop app is open it may write its old copy of a chat
 back over a change; the app writes the change again until the Claude app has been closed with it in place.
 
+### The sidebar: a list of cards, and everything else one click away
+
+The chat list owns the sidebar (the layout follows T3 Code's, MIT; see DESIGN.md "The clean layout"). From the top:
+
+- **Top row** (level with the header): the app name and the hide button (Ctrl+B).
+- **Search row:** the search box (Ctrl+K), then three small buttons: **Filter** (All, Claude, Codex, Gemini, Starred, Archived in a
+  popover; a dot on the button while a filter other than All is on), **New folder**, and **New chat** (Ctrl+N; a dot on it while the
+  new chat holds an unsent draft).
+- **The chats as cards.** Line 1: the project's two-letter badge and name, and at the right the status (working bars, a green
+  "Done", a "?" when it asks you something, "Limit", "Draft", a star, the archived mark) or the time. Line 2: the title and the
+  engine's mark. Line 3 only when there is something to say: the worktree's branch, or helper agents working. Right-click a card for
+  everything else (pin, star, rename, folders, delete); Ctrl or Shift and click pick several.
+- **Compact list:** Settings (the gear at the bottom) > Compact list brings back one-line rows, with the same marks. It is remembered.
+- **Group headers** (Needs you, Pinned, your folders, Chats with Sort by newest, Show more) are 32 px rows with the count and a
+  chevron at the right; dragging a chat onto them still works.
+- **The bottom bar:** Settings (gear), Theme, **Browsers** (the globe, with how many are plugged in; opens the Browsers panel above
+  the bar) and your **accounts** as small seat tokens with their usage rings (up to six, then +n). Click the tokens to open the
+  Accounts panel above the bar: every account with its usage bars, when each was checked, reset chips, Check usage now, Add an
+  account, and the right-click and double-click menus. Esc or a click outside closes a panel. On the phone the same bar sits under the
+  list, and Accounts opens as a sheet, as before.
+
 ### The right-click menu, and several chats at once
 
 Right-click a chat (or press the ... button in its header, or long-press it on the phone) for its menu. The app draws
@@ -121,7 +142,7 @@ and save no chats of their own: what they report back stays in Claude's chat.
 ### Usage for every account
 
 5-hour and weekly limits with live reset countdowns, for Claude Code, Codex and Gemini (Antigravity's
-model groups), refreshed on their own. Two logins reporting identical numbers get a warning: probably
+model groups), refreshed on their own, in the Accounts panel (click the account tokens in the sidebar's bottom bar). Two logins reporting identical numbers get a warning: probably
 the same account signed in twice.
 
 ![The account list: a Codex account flagged as a likely duplicate login, and Gemini's two model groups](docs/usage.png)
@@ -160,7 +181,7 @@ with a click.
 
 ### Search the words inside every chat
 
-The box at the top of the list still filters chats by title. Type two letters or more and an **In messages**
+The search box in the sidebar's top row still filters chats by title (the Filter button beside it narrows by engine, stars and archive). Type two letters or more and an **In messages**
 part appears under the matching titles: the chat's title, who said it (you or the assistant), when, and a short
 snippet with your words marked. Click a result, or press Enter, and that chat opens (Enter opens the first
 chat shown: a title match, else the first message match). Put words in "quotes" to find them together, as
@@ -616,7 +637,7 @@ to it like any chat. Its messages live in ChatGPT, so there is no history file a
 
 ### Your own browsers, in any chat
 
-The Browsers panel lists every Chrome, Edge and Brave profile on your PC. Plug one in once (Connect, then
+The Browsers panel (the globe in the sidebar's bottom bar) lists every Chrome, Edge and Brave profile on your PC. Plug one in once (Connect, then
 Developer mode and Load unpacked in that browser: browsers never let an app install an extension by itself)
 and any Claude or GPT chat can use it: list its tabs, open a page, read it, take a screenshot, click, type,
 press keys, scroll, close a tab. Tabs a chat opens go in a "Tasmeer Multi" tab group. Each browser has a switch

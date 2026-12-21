@@ -104,50 +104,10 @@ kbd { font: 500 10.5px var(--mono); color: var(--fg-3); }
 .turn-who .tw-acct { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---------- sidebar ---------- */
-#side { width: var(--side-w); transform: translateX(calc(var(--side-col, var(--side-w)) - var(--side-w))); background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 8px 8px 6px; user-select: none; }
-.side-top { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 2px 0 8px; }
-.brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
-.brand-mark { display: grid; place-items: center; width: 20px; height: 20px; flex: none; }
-.brand-name { font: 600 13.5px var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* an update to the app landed: restart when ready */
-.update-row { display: flex; align-items: center; gap: 8px; height: 32px; margin-top: 4px; padding: 0 4px 0 10px; border-radius: 8px; background: var(--hover); color: var(--fg-2); font-size: 12.5px; flex: none; }
-.update-row .grow { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.update-row .ghost-btn { height: 26px; padding: 0 9px; font-size: 12px; color: var(--fg); }
-.new-row { display: flex; align-items: center; gap: 9px; height: 32px; margin: 6px 0 8px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--btn); color: var(--fg); cursor: pointer; transition: background-color 120ms; }
-.new-row:hover { background: var(--sel); }
-.new-label { flex: 1; text-align: left; font-weight: 500; }
-.find { display: flex; flex-direction: column; gap: 6px; padding: 0 0 6px; }
-.search { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px 0 9px; border: 1px solid var(--line-2); border-radius: 8px; color: var(--fg-3); transition: border-color 120ms; }
-.search:focus-within { border-color: var(--fg-3); color: var(--fg-2); }
-.search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--fg); font: 13px var(--sans); padding: 0; }
-.search input::placeholder { color: var(--fg-3); }
-.filters { display: flex; flex-wrap: wrap; gap: 2px; }
-.filters button { height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-3); font-size: 12px; cursor: pointer; transition: background-color 120ms, color 120ms; }
-.filters button:hover { color: var(--fg-2); background: var(--hover); }
-.filters button.on { color: var(--fg); background: var(--sel); }
-.filters .f-icon { width: 26px; justify-content: center; padding: 0; }
 
-#chats { flex: 1; min-height: 60px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 1px; padding: 2px 0 6px; }
-.group { display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 8px; margin-top: 4px; border: 0; border-radius: 7px; background: transparent; color: var(--fg-3); font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; flex: none; }
-.group:hover { color: var(--fg-2); }
-.group .chev { transition: transform 180ms var(--ease-out); }
-.group.shut .chev { transform: rotate(-90deg); }
-.group .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.group .count { font-weight: 400; font-variant-numeric: tabular-nums; }
 .group.drop-into { color: var(--fg); background: color-mix(in srgb, var(--drop) 10%, transparent); box-shadow: inset 0 0 0 1.5px var(--drop); }
-.list-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 4px 4px 8px; color: var(--fg-3); font-size: 12px; font-weight: 600; flex: none; }
-.list-sort { height: 22px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-3); font: 400 11.5px var(--sans); cursor: pointer; }
-.list-sort:hover { color: var(--fg); background: var(--hover); }
 
-.chat { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px 0 11px; border: 0; border-radius: 7px; background: transparent; color: var(--fg); text-align: left; cursor: pointer; flex: none; transition: background-color 120ms; }
-.chat:hover { background: var(--hover); }
-.chat.on { background: var(--sel); }
-.chat .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--fg-2); }
-.chat:hover .tt, .chat.on .tt { color: var(--fg); }
-.chat.on .tt { font-weight: 500; }
-.chat.done .tt { color: var(--fg); font-weight: 600; }
-.chat .right { display: flex; align-items: center; gap: 7px; flex: none; color: var(--fg-3); }
-.chat .when { font-size: 11px; font-variant-numeric: tabular-nums; }
 /* something typed or attached in that chat and not sent: one step brighter and heavier than the time it replaces */
 .draft-mark { font-size: 11px; font-weight: 600; color: var(--fg-2); letter-spacing: .01em; }
 .chat .star { color: var(--fg-2); }
@@ -179,7 +139,6 @@ kbd { font: 500 10.5px var(--mono); color: var(--fg-3); }
 .search-note::before, .search-note::after { content: ""; position: absolute; left: 2px; bottom: 0; height: 2px; border-radius: 2px; }
 .search-note::before { right: 2px; background: var(--line); }
 .search-note::after { width: calc((100% - 4px) * var(--p, 0) / 100); background: var(--fg-3); transition: width 300ms var(--ease-out); }
-#side.searching #browsers-panel, #side.searching #acct-panel { display: none; } /* typing in the search box: the list gets the room */
 .msg-sect { display: flex; flex-direction: column; gap: 1px; flex: none; min-width: 0; max-width: 100%; }
 .msg-count { font-weight: 400; font-variant-numeric: tabular-nums; }
 .msg-note { margin: 0; padding: 6px 10px 8px 11px; color: var(--fg-3); font-size: 12.5px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -196,7 +155,6 @@ kbd { font: 500 10.5px var(--mono); color: var(--fg-3); }
 .mh-snip mark { background: color-mix(in srgb, var(--drop) 28%, transparent); color: var(--fg); border-radius: 2px; padding: 0 1px; }
 
 /* accounts */
-#acct-panel { border-top: 1px solid var(--line); padding-top: 4px; display: flex; flex-direction: column; min-height: 0; max-height: 36vh; flex: none; }
 .acct-head { display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 2px 0 4px; flex: none; }
 .sect-toggle { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px 0 4px; border: 0; border-radius: 6px; background: transparent; color: var(--fg-3); font-size: 12px; font-weight: 600; cursor: pointer; }
 .sect-toggle:hover { color: var(--fg-2); }
@@ -243,7 +201,6 @@ kbd { font: 500 10.5px var(--mono); color: var(--fg-3); }
 /* ---------- Browsers (Nov 30, 2026): the profiles chats may use ---------- */
 /* Rows like the accounts, quieter: no brand logos, no hue for "connected" (green means finished here); the one
    control per row is the switch, or Connect until the profile is plugged in. */
-#browsers-panel { border-top: 1px solid var(--line); padding-top: 4px; display: flex; flex-direction: column; min-height: 0; max-height: 30vh; flex: none; }
 #browsers { overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding-bottom: 4px; }
 .brow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px 4px 6px; border-radius: 7px; flex: none; transition: background-color 120ms; }
 .brow:hover { background: var(--hover); }
@@ -685,8 +642,6 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 .wt-row { display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 0 4px; font-size: 12.5px; }
 .wt-label { color: var(--fg); font-weight: 500; flex: none; }
 .wt-hint { color: var(--fg-3); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat .wt-tag { flex: 0 1 auto; max-width: 80px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 10.5px var(--mono); color: var(--fg-3); padding: 1px 5px; border: 1px solid var(--line-2); border-radius: 5px; }
-.chat .wt-tag.gone { text-decoration: line-through; opacity: .75; }
 .chat .need-why { font-size: 11px; font-weight: 600; color: var(--warn); }
 .needs-sub { padding: 0 8px 4px 11px; font-size: 11.5px; color: var(--fg-3); line-height: 1.4; flex: none; }
 /* the phone: every row of a list 44 px; the switch a 44 x 44 target with the same track drawn inside it; sliders 44 px */
@@ -699,7 +654,6 @@ html.phone .wt-row .switch::before { content: ""; position: absolute; left: 4px;
 html.phone .wt-row .switch[aria-checked="true"]::before { background: var(--fg); }
 html.phone .wt-row .switch::after { z-index: 1; top: 14px; left: 7px; width: 16px; height: 16px; }
 html.phone .wt-row .switch[aria-checked="true"]::after { transform: translateX(14px); }
-html.phone .chat .wt-tag { max-width: 84px; font-size: 11px; }
 html.phone .needs-sub { font-size: 12.5px; padding-left: 14px; }
 html.phone .as-head .switch, html.phone .as-head .switch[aria-checked="true"] { width: 44px; height: 44px; border-radius: 10px; background: transparent; }
 html.phone .as-head .switch::before { content: ""; position: absolute; left: 4px; top: 11px; width: 36px; height: 22px; border-radius: 11px; background: var(--line-2); transition: background-color 140ms; }
@@ -877,28 +831,9 @@ html.phone #sc-box { margin: 0 8px calc(8px + env(safe-area-inset-bottom)); bord
 html.phone #sc-mode { height: 44px; font-size: 14px; }
 html.phone #sc-input { font-size: 16px; min-height: 44px; padding-top: 10px; box-sizing: border-box; }
 /* the list screen */
-html.phone .side-top { height: 52px; padding: 0 0 0 8px; gap: 2px; flex: none; }
-html.phone .brand-mark { width: 24px; height: 24px; }
-html.phone .brand-name { font-size: 17px; }
 html.phone .seat-btn { width: 44px; height: 44px; place-items: center; padding: 0; border: 0; border-radius: 12px; background: transparent; cursor: pointer; }
 html.phone .icon-btn { width: 44px; height: 44px; border-radius: 12px; color: var(--fg-2); }
-html.phone .new-row { height: 48px; margin: 4px 0 10px; padding: 0 14px; border-radius: 12px; font-size: 15px; flex: none; }
-html.phone .search { height: 44px; border-radius: 12px; padding: 0 12px; }
-html.phone .search input { font-size: 16px; }
-html.phone .filters { flex-wrap: nowrap; overflow-x: auto; gap: 2px; margin: 6px -8px 0; padding: 0 8px; scrollbar-width: none; }
-html.phone .filters::-webkit-scrollbar { display: none; }
-html.phone .filters button { height: 44px; min-width: 44px; padding: 6px 12px; flex: none; border-radius: 10px; background-clip: content-box; font-size: 13.5px; } /* 32 px chip inside a 44 px target */
-html.phone .filters .f-icon { width: auto; padding: 6px; }
-html.phone .filters .f-icon > * { width: 32px; }
-html.phone #chats { gap: 2px; padding: 6px 0 calc(16px + env(safe-area-inset-bottom)); }
-html.phone .chat { height: 52px; padding: 0 12px 0 14px; gap: 12px; border-radius: 12px; }
-html.phone .chat .tt { font-size: 15px; }
-html.phone .chat .when { font-size: 12.5px; }
-html.phone .chat:hover:not(.on) { background: transparent; }
-html.phone .chat:hover .tt { color: var(--fg-2); } html.phone .chat.on .tt, html.phone .chat.done .tt { color: var(--fg); }
 html.phone .chat.pressing, html.phone .group.pressing, html.phone .acct.pressing { background: var(--hover); transition: background-color 500ms linear; }
-html.phone .group { height: 44px; padding: 0 12px; margin-top: 8px; border-radius: 12px; font-size: 13px; }
-html.phone #side > #acct-panel, html.phone #browsers-panel { display: none; }
 /* a chat */
 /* the phone header: drawn in ui/clean-main.css (Dec 21, 2026) */
 
@@ -933,12 +868,9 @@ html.phone #m-form button, html.phone #k-form button { min-height: 44px; }
 html.phone .seg label { min-height: 44px; position: relative; }
 html.phone .seg input { position: absolute; width: 0; height: 0; opacity: 0; }
 /* the accounts list, in its sheet */
-.tm-panel #acct-panel { max-height: none; border-top: 0; padding-top: 0; }
 html.phone .acct { padding: 10px 8px; border-radius: 12px; }
 
 /* the phone: the chat's own small controls get finger-sized targets; the look stays */
-html.phone .search { height: 46px; }
-html.phone .search input { align-self: stretch; }
 html.phone .more-in { height: 44px; border-radius: 12px; font-size: 13.5px; }
 html.phone .search-note { font-size: 12.5px; padding-bottom: 9px; }
 html.phone .msg-hit { min-height: 64px; padding: 10px 12px; border-radius: 12px; gap: 5px; }

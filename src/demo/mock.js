@@ -23,8 +23,9 @@
   Object.assign(PHONE, Object.fromEntries(['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last'].map((k) => [k, 'chat-long'])));
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
-  Object.assign(PHONE, { 'phone-select': 'chat-long', 'phone-menu-sheet': 'chat-long' });
-  Object.assign(PHONE, { 'phone-main': 'main-chat', 'phone-main-details': 'main-details' }); // the clean layout, the HEADER (Dec 21, 2026): the conversation and the details sheet on the phone // our own menu on the phone, several chats at once (Dec 20, 2026)
+  Object.assign(PHONE, { 'phone-select': 'chat-long', 'phone-menu-sheet': 'chat-long' }); // our own menu on the phone, several chats at once (Dec 20, 2026)
+  Object.assign(PHONE, { 'phone-main': 'main-chat', 'phone-main-details': 'main-details' }); // the clean layout, the HEADER (Dec 21, 2026): the conversation and the details sheet on the phone
+  Object.assign(PHONE, { 'phone-side': 'chat-long', 'phone-side-accounts': 'accounts' }); // the clean layout, the SIDEBAR (Dec 21, 2026)
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
   // Dec 18, 2026 (command palette): the palette, its results, the shortcuts list and the phone's way in
   Object.assign(PHONE, { 'phone-pal-open': 'chat-long', 'phone-pal-results': 'chat-long', 'phone-pal-none': 'chat-long', 'phone-pal-keys': 'chat-long', 'phone-pal-run': 'chat-long' });
@@ -877,11 +878,13 @@
       const cpMode = window.__cp ? window.__cp.mode : 'each';
       return showMenu([
         { id: '0', label: 'Keep this PC awake while chats work', type: 'checkbox', checked: !!org.keepAwake }, { type: 'separator' },
+        { id: '1', label: 'Compact list', type: 'checkbox', checked: !!org.compactList }, { type: 'separator' }, // the clean layout, the SIDEBAR (Dec 21, 2026)
         { id: '2', label: 'Checkpoints', icon: 'flag', sub: modes.map(([v, l], i) => ({ id: '2.' + i, label: l, type: 'radio', checked: cpMode === v })) },
         { id: '3', label: 'Schedules...', icon: 'clock' }, { id: '4', label: 'Unattended runs...', icon: 'shield' }, { id: '5', label: 'Messages when you are away...', icon: 'bell' },
         { type: 'separator' }, { id: '7', label: 'Notes...', icon: 'note' }, { id: '8', label: 'Recipes...', icon: 'bookmark' }, { id: '9', label: 'Import chat bundle...', icon: 'import' },
       ], {
         '0': () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); },
+        '1': () => { org.compactList = !org.compactList; emit('org', JSON.parse(JSON.stringify(org))); },
         ...Object.fromEntries(modes.map(([v], i) => ['2.' + i, () => window.multi.checkpointMode(v)])),
         '3': () => emit('ask', { kind: 'schedules' }), '4': () => emit('ask', { kind: 'unattended' }), '5': () => emit('ask', { kind: 'reach' }),
         '7': () => emit('ask', { kind: 'notes' }), '8': () => emit('ask', { kind: 'recipes' }), '9': () => emit('ask', { kind: 'import-bundle' }),
@@ -1286,11 +1289,11 @@
       $('#input').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
       await wait(300); await typeInto('why does this row still say 3m', 5);
     },
-    accounts: () => { const a = $('#accounts'); a.scrollTop = a.scrollHeight; }, // the Codex accounts: three usage windows, a same-login warning
+    accounts: async () => { window.SideUI.open('accts'); await wait(250); const a = $('#accounts'); a.scrollTop = a.scrollHeight; }, // the Codex accounts: three usage windows, a same-login warning (the accounts popover, Dec 21, 2026)
     // a chat that used your browser: its steps unfolded (the README's picture)
     'browser-chat': async () => { await wait(200); document.querySelectorAll('#log details.steps').forEach((x) => { x.open = true; }); await wait(250); },
     // the Browsers panel: one profile in every state, a long name, an older extension
-    browsers: async () => { await wait(200); },
+    browsers: async () => { await wait(200); window.SideUI.open('browsers'); await wait(250); }, // the browsers popover (Dec 21, 2026)
     // plugging a profile in: the three steps, the copied folder, waiting for the extension
     'browser-setup': async () => { await wait(200); document.querySelector('#browsers .brow[data-id="chrome:Profile 1"] .bconnect').click(); await wait(300); },
     // the panel, the setup dialog and the globe per chat, checked step by step: results in window.__browsersResult
@@ -1767,6 +1770,193 @@
     },
   };
   // ---------- the clean layout, the SIDEBAR (Dec 21, 2026): its states go here (builder: clean-side) ----------
+  // Each state checks itself and logs "SIDE-CHECK FAILED: ..." (the gallery counts that as a problem).
+  {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const vis = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const sx = (k) => sessions.find((x) => x.key === k);
+    const cs = (n, p) => getComputedStyle(n)[p];
+    const px = (n, p) => parseFloat(cs(n, p));
+    const isPhoneNow = () => document.documentElement.classList.contains('phone');
+    const reorg = () => emit('org', JSON.parse(JSON.stringify(org)));
+    // nothing inside the card, popover or sidebar sticks out past its box (the one thing the person would see as broken)
+    const within = (root, w, what, skip = '.pick') => {
+      const r = root.getBoundingClientRect();
+      for (const n of root.querySelectorAll('*')) { if (skip && n.matches(skip)) continue; const b = n.getBoundingClientRect(); if (!b.width) continue; if (b.right > r.right + 1 || b.left < r.left - 1) { w.push(what + ': ' + (n.className.baseVal ?? n.className) + ' leaves its box (' + Math.round(b.left) + '..' + Math.round(b.right) + ' in ' + Math.round(r.left) + '..' + Math.round(r.right) + ')'); break; } }
+    };
+    const inWindow = (n, w, what) => { const r = n.getBoundingClientRect(); if (r.left < -0.5 || r.top < -0.5 || r.right > innerWidth + 0.5 || r.bottom > innerHeight + 0.5) w.push(what + ' leaves the window: ' + [r.left, r.top, r.right, r.bottom].map(Math.round)); };
+    // the list with an example of everything a row can say: working, done, asking, limit, draft, helpers, star, archived, worktrees, long names
+    const setCards = () => {
+      org.pinOrder = []; org.folders = []; org.meta = { 'claude:long': { star: true }, 'claude:emoji': { star: true } }; reorg();
+      Object.assign(sx('claude:team'), { asking: true, askKind: 'question' }); Object.assign(sx('claude:err'), { limited: true });
+      sx('claude:longword').wt = wtOf('browser-reconnect-window-auto-fill-1a2b3c'); sx('claude:pin1').wt = wtOf('status-page-v5-9f8e7d', true);
+      sx('claude:long').agents = 2; sx('codex:arch').archivedFile = true;
+      sx('claude:u2').cwd = HOME + '\\code\\a-very-long-project-folder-name-to-test-the-badge-and-the-ellipsis';
+      sx('claude:u1').title = 'A very long title that has to stay on one line however wide the sidebar is made, with a PR #1270 at the end';
+      try { localStorage.setItem('tm-draft:claude:u1', 'ask Dana whether the profile numbers are final'); } catch { /* storage off */ }
+      emit('sessions', sessions);
+    };
+    // archived chats are only listed under the Archived filter: look there, then come back to All
+    const archivedShown = async () => { $('#filter [data-f="archived"]').click(); await wait(250); const ok = !!document.querySelector('#chats .chat .arch'); $('#filter [data-f="all"]').click(); await wait(250); return ok; };
+    const cardsCheck = (w) => {
+      const rows = [...document.querySelectorAll('#chats .chat')]; const list = $('#chats');
+      if (!rows.length) { w.push('no cards'); return rows; }
+      if (list.scrollWidth > list.clientWidth + 1) w.push('the list scrolls sideways');
+      for (const r of rows) {
+        within(r, w, 'card "' + (r.querySelector('.tt')?.textContent || '').slice(0, 24) + '"');
+        const tt = r.querySelector('.tt'); if (tt && tt.getBoundingClientRect().height > 23) w.push('a title takes more than one line: ' + tt.textContent.slice(0, 30));
+      }
+      return rows;
+    };
+    Object.assign(STEPS, {
+      // the list as cards
+      'side-cards': async () => {
+        setCards(); await wait(300); const w = [];
+        const rows = cardsCheck(w); const one = rows.find((r) => r.querySelector('.c3')) || rows[0];
+        const need = (sel, what) => { if (!document.querySelector('#chats .chat ' + sel)) w.push('no card shows ' + what); };
+        need('.eq', 'the working bars'); need('.done-dot', 'the done dot'); need('.done-word', '"Done"'); need('.ask-dot, .need-why', 'a question or a limit'); need('.draft-mark', 'Draft');
+        need('.ag-mark', 'helper agents'); need('.star', 'a star'); need('.wt-tag .ic', 'a worktree branch with its icon'); need('.wt-tag.gone', 'a removed worktree');
+        if (![...document.querySelectorAll('#chats .need-why')].some((x) => x.textContent === 'Limit')) w.push('no card says "Limit"');
+        if (document.querySelectorAll('#chats .chat .mono').length !== rows.length) w.push('not every card has its project badge');
+        const m = rows[0].querySelector('.mono'); if (m) { const b = m.getBoundingClientRect(); if (Math.round(b.width) !== 16 || Math.round(b.height) !== 16) w.push('the badge is ' + b.width + 'x' + b.height); if (px(m, 'borderTopLeftRadius') !== 4) w.push('badge radius ' + cs(m, 'borderTopLeftRadius')); }
+        const tt = one.querySelector('.tt'); if (px(tt, 'fontSize') !== 14 || ![500, 600].includes(Number(cs(tt, 'fontWeight')))) w.push('title is ' + cs(tt, 'fontSize') + ' / ' + cs(tt, 'fontWeight'));
+        const pj = one.querySelector('.proj'); if (px(pj, 'fontSize') !== 12) w.push('project name is ' + cs(pj, 'fontSize'));
+        if (px(one, 'borderTopLeftRadius') !== 6 || px(one, 'paddingTop') !== 8 || px(one, 'paddingLeft') !== 10) w.push('card radius/padding ' + cs(one, 'borderTopLeftRadius') + ' ' + cs(one, 'paddingTop') + ' ' + cs(one, 'paddingLeft'));
+        const longP = [...document.querySelectorAll('#chats .proj')].find((p) => /a-very-long-project/.test(p.textContent)); if (!longP) w.push('the long project name is not shown'); else if (longP.scrollWidth <= longP.clientWidth) w.push('the long project name was not cut with an ellipsis');
+        const plain = rows.find((r) => !r.querySelector('.c3')); if (plain && plain.getBoundingClientRect().height > 62) w.push('a card with two lines is ' + plain.getBoundingClientRect().height + ' px tall');
+        if (!await archivedShown()) w.push('the Archived filter shows no archived mark');
+        bad('SIDE-CARDS', w);
+      },
+      // Settings > Compact list: one-line rows with the same indicators
+      'side-compact': async () => {
+        setCards(); await wait(200); const w = [];
+        $('#settings-btn').click(); await wait(250);
+        const item = [...document.querySelectorAll('.cm [role="menuitemcheckbox"]')].find((i) => /Compact list/.test(i.textContent));
+        if (!item) { bad('SIDE-COMPACT', ['no "Compact list" in the settings menu']); return; }
+        if (item.getAttribute('aria-checked') !== 'false') w.push('the switch is not off at first');
+        item.click(); await wait(500);
+        if (!document.documentElement.classList.contains('compact-list')) w.push('the list is not compact after the click');
+        const rows = cardsCheck(w);
+        for (const r of rows) { const h = Math.round(r.getBoundingClientRect().height); if (h !== 32) { w.push('a compact row is ' + h + ' px tall: ' + (r.querySelector('.tt')?.textContent || '').slice(0, 24)); break; } }
+        if ([...document.querySelectorAll('#chats .chat .mono')].some((m) => m.getClientRects().length)) w.push('a badge still shows');
+        if (!await archivedShown()) w.push('the Archived filter shows no archived mark in the compact list');
+        for (const sel of ['.eq', '.done-dot', '.draft-mark', '.ag-mark', '.star', '.wt-tag', '.need-why']) if (!document.querySelector('#chats .chat ' + sel)) w.push('no row shows ' + sel);
+        if ([...document.querySelectorAll('#chats .chat .done-word')].some((m) => m.getClientRects().length)) w.push('"Done" shows in the compact list (the dot and the time do)');
+        bad('SIDE-COMPACT', w);
+      },
+      // the filter popover: Claude chosen, the dot on the button, the list narrowed; then opened again
+      'side-filter': async () => {
+        const w = []; const btn = $('#filter-btn');
+        if ($('#filter-btn .s-dot').getClientRects().length) w.push('a dot shows with no filter');
+        btn.click(); await wait(250);
+        const pop = $('#filter-pop'); if (!vis('#filter-pop')) { bad('SIDE-FILTER', ['the popover did not open']); return; }
+        const b6 = pop.querySelectorAll('[data-f]'); if (b6.length !== 6) w.push(b6.length + ' filters in the popover');
+        for (const b of b6) if (b.getBoundingClientRect().height < 31) w.push('a filter row is ' + b.getBoundingClientRect().height + ' px');
+        inWindow(pop, w, 'the popover'); if (pop.getBoundingClientRect().top < btn.getBoundingClientRect().bottom) w.push('the popover covers its button');
+        if (px(pop, 'borderTopLeftRadius') !== 12) w.push('popover radius ' + cs(pop, 'borderTopLeftRadius'));
+        $('#filter [data-f="claude"]').click(); await wait(300);
+        if (vis('#filter-pop')) w.push('the popover stays open after a choice');
+        if (!$('#filter-btn .s-dot').getClientRects().length) w.push('no dot on the filter button while Claude is on');
+        const keys = [...document.querySelectorAll('#chats .chat')].map((r) => r.dataset.key); const other = keys.filter((k) => { const s = sx(k); return s && s.engine !== 'claude' && !(s.engine === 'mixed' && (s.engines || []).includes('claude')); });
+        if (!keys.length || other.length) w.push('the list shows other chats: ' + other.join(','));
+        btn.click(); await wait(300);
+        if (!$('#filter [data-f="claude"]').classList.contains('on')) w.push('Claude is not marked in the popover');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(120);
+        if (vis('#filter-pop')) w.push('Esc did not close the popover');
+        btn.click(); await wait(300);
+        document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); await wait(120);
+        if (vis('#filter-pop')) w.push('a click outside did not close the popover');
+        btn.click(); await wait(300); // left open for the picture
+        bad('SIDE-FILTER', w);
+      },
+      // the accounts popover: seven accounts, one low, one whose check failed, the reset chips
+      'side-accounts': async () => {
+        const w = []; const strip = $('#acct-strip');
+        if (!strip.querySelectorAll('.seat').length) w.push('no tokens in the strip');
+        strip.click(); await wait(300);
+        const pop = $('#acct-panel'); if (!vis('#acct-panel') || !pop.classList.contains('pop-open')) { bad('SIDE-ACCOUNTS', ['the popover did not open']); return; }
+        const rows = pop.querySelectorAll('#accounts .acct'); if (rows.length !== 7) w.push(rows.length + ' account rows, wanted 7');
+        if (!pop.querySelector('.ubar.low')) w.push('no low bar'); if (!pop.querySelector('.ucheck.stale')) w.push('no failed check'); if (pop.querySelectorAll('.reset-chip').length < 2) w.push('no reset chips');
+        for (const id of ['#usage-refresh', '#add-acct', '#acct-toggle']) if (!vis(id)) w.push(id + ' is not visible in the popover');
+        const r = pop.getBoundingClientRect(); inWindow(pop, w, 'the popover');
+        if (r.height > innerHeight * 0.7 + 1) w.push('the popover is ' + Math.round(r.height) + ' px tall (limit ' + Math.round(innerHeight * 0.7) + ')');
+        if (r.bottom > $('#side-foot').getBoundingClientRect().top + 1) w.push('the popover covers the footer');
+        within(pop, w, 'the popover', '.pick, .seat-ring, .seat-ring *');
+        // right-click on a row opens its menu and the popover stays
+        rows[0].dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 60, clientY: 200 })); await wait(300);
+        if (!document.querySelector('.cm')) w.push('right-click opened no account menu'); else if (!vis('#acct-panel')) w.push('the popover closed under the account menu');
+        if (window.TMMenu && window.TMMenu.close) window.TMMenu.close(); await wait(150);
+        if (!vis('#acct-panel')) w.push('the popover did not stay after the menu closed');
+        bad('SIDE-ACCOUNTS', w);
+      },
+      // the browsers popover
+      'side-browsers': async () => {
+        browserState.rows = [B('chrome:Default', 'Personal', 'connected', { sites: ['app.example.com', 'portal.example.org'] }), B('chrome:Profile 1', 'work.example.com', 'new'), B('edge:Default', 'Profile 1', 'closed', { allowed: false }),
+          B('edge:Profile 2', 'Profile 2', 'new'), B('brave:Default', 'A profile with a very long name for testing the row width', 'connected', { update: true }), B('chrome:Profile 3', 'Side project', 'paused')];
+        emit('browsers', browsersNow());
+        const w = []; await wait(300); if (!vis('#brow-btn')) { bad('SIDE-BROWSERS', ['no browsers button in the footer']); return; }
+        $('#brow-btn').click(); await wait(300); const pop = $('#browsers-panel');
+        if (!pop.classList.contains('pop-open') || !vis('#browsers-panel')) { bad('SIDE-BROWSERS', ['the popover did not open']); return; }
+        if (pop.querySelectorAll('#browsers .brow').length !== 6) w.push('not six browser rows');
+        for (const sel of ['.bconnect', '.switch', '.bchip-x']) if (!pop.querySelector(sel)) w.push('no ' + sel);
+        inWindow(pop, w, 'the popover'); within(pop, w, 'the popover'); if (pop.getBoundingClientRect().height > innerHeight * 0.7 + 1) w.push('taller than 70% of the window');
+        bad('SIDE-BROWSERS', w);
+      },
+      // nine accounts: six tokens and "+3"
+      'side-footer': async () => {
+        for (const [i, label] of ['ops@example.com', 'qa@example.com'].entries()) accounts.push({ id: 'x-extra' + i, engine: 'codex', label, signedIn: true, models: codexModels, usage: usage(10 + i * 40, 20) });
+        emit('accounts', { accounts }); await wait(400); const w = [];
+        const strip = $('#acct-strip'); const seats = strip.querySelectorAll('.seat'); const more = strip.querySelector('.strip-more');
+        if (seats.length !== 6) w.push(seats.length + ' tokens, wanted 6'); if (!more || more.textContent !== '+3') w.push('the rest says "' + (more && more.textContent) + '", wanted +3');
+        const f = $('#side-foot').getBoundingClientRect(); if (Math.round(f.height) !== 40) w.push('footer is ' + f.height + ' px');
+        for (const s of seats) if (px(s.querySelector('.seat-face'), 'width') !== 20) { w.push('a token is not 20 px'); break; }
+        const sr = strip.getBoundingClientRect(); for (const n of strip.children) { const b = n.getBoundingClientRect(); if (b.right > sr.right + 1 || b.left < sr.left - 1) { w.push('the strip is wider than its button'); break; } }
+        for (const id of ['#settings-btn', '#theme']) { const n = $(id); const b = n.getBoundingClientRect(); if (n.hidden) { if (id !== '#settings-btn') w.push(id + ' is hidden'); } else if (Math.round(b.width) !== 28) w.push(id + ' is ' + b.width + ' px'); }
+        bad('SIDE-FOOTER', w);
+      },
+      // typing in the search box: titles, then "In messages" hits, as cards
+      'side-search': async () => {
+        await STEPS['search-results'](); const w = []; await wait(200);
+        const row = $('.srow'); if (Math.round(row.getBoundingClientRect().height) !== 32) w.push('the search row is ' + row.getBoundingClientRect().height + ' px');
+        const sr = $('.search').getBoundingClientRect(); const bs = [...document.querySelectorAll('.srow .s-ic')]; if (bs.length !== 3) w.push(bs.length + ' buttons beside the search box');
+        for (const b of bs) { const r = b.getBoundingClientRect(); if (Math.round(r.width) !== 28 || Math.round(r.height) !== 28) w.push(b.id + ' is ' + r.width + 'x' + r.height); if (r.left < sr.right - 0.5) w.push(b.id + ' overlaps the search box'); }
+        if (!$('.msg-sect .msg-hit')) w.push('no message hits'); for (const h of document.querySelectorAll('.msg-hit')) within(h, w, 'a hit');
+        const list = $('#chats'); if (list.scrollWidth > list.clientWidth + 1) w.push('the list scrolls sideways');
+        bad('SIDE-SEARCH', w);
+      },
+      // a 720 px window: the sidebar keeps its width, the strip and the search row fit
+      'side-narrow': async () => {
+        setCards(); await wait(300); const w = []; const sd = $('#side').getBoundingClientRect(); cardsCheck(w);
+        if (sd.width > 330) w.push('the sidebar is ' + sd.width + ' px'); within($('#side'), w, 'the sidebar', '.pick, .seat-ring, .seat-ring *');
+        const f = $('#side-foot'); if (f.scrollWidth > f.clientWidth + 1) w.push('the footer scrolls sideways');
+        $('#acct-strip').click(); await wait(300); inWindow($('#acct-panel'), w, 'the accounts popover'); bad('SIDE-NARROW', w);
+      },
+      // the phone: the list in the same order, tap targets 44 px, a card per chat
+      'phone-side': async () => {
+        setCards(); await wait(300); const w = []; if (!isPhoneNow()) w.push('not in phone mode');
+        const rows = cardsCheck(w);
+        for (const sel of ['#phone-more', '#search', '#filter-btn', '#newf-btn', '#new', '#theme', '#acct-strip']) { const n = $(sel); if (!n) { w.push(sel + ' is missing'); continue; } const r = n.closest('label') ? n.closest('label').getBoundingClientRect() : n.getBoundingClientRect(); if (!n.hidden && r.height < 43.5) w.push(sel + ' is ' + Math.round(r.height) + ' px tall'); if (!n.hidden && sel !== '#search' && r.width < 43.5) w.push(sel + ' is ' + Math.round(r.width) + ' px wide'); }
+        if (!$('#phone-accts').querySelector('.seat')) w.push('the top accounts button has no token');
+        for (const r of rows) { const h = r.getBoundingClientRect().height; if (h < 63.5) { w.push('a card is ' + Math.round(h) + ' px tall'); break; } }
+        const top = $('.side-top').getBoundingClientRect(); const first = $('.find').getBoundingClientRect(); if (first.top < top.bottom - 0.5) w.push('the search row sits over the top row');
+        $('#filter-btn').click(); await wait(300); const pop = $('#filter-pop'); if (!vis('#filter-pop')) w.push('the filter panel did not open'); else { const r = pop.getBoundingClientRect(); if (Math.abs(r.bottom - innerHeight) > 1 || r.left > 1 || r.right < innerWidth - 1) w.push('the filter panel is not at the bottom, full width: ' + [r.left, r.right, r.bottom].map(Math.round)); for (const b of pop.querySelectorAll('[data-f]')) if (b.getBoundingClientRect().height < 43.5) { w.push('a filter row is under 44 px'); break; } }
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(150);
+        bad('PHONE-SIDE', w);
+      },
+      // the phone's accounts: the footer strip and the top button open the same sheet
+      'phone-side-accounts': async () => {
+        await wait(200); const w = []; if (!$('#acct-strip').querySelectorAll('.seat').length) w.push('no tokens in the strip');
+        $('#acct-strip').click(); await wait(500);
+        const sheet = document.querySelector('.tm-sheet'); if (!sheet) { bad('PHONE-SIDE-ACCOUNTS', ['no sheet']); return; }
+        if (!sheet.contains($('#acct-panel')) || !vis('#acct-panel')) w.push('the accounts are not in the sheet');
+        if (sheet.querySelectorAll('#accounts .acct').length !== 7) w.push('not seven accounts in the sheet');
+        const sr = sheet.getBoundingClientRect(); if (sr.right > innerWidth + 0.5 || sr.left < -0.5) w.push('the sheet leaves the screen');
+        for (const id of ['#usage-refresh', '#add-acct']) { const r = $(id).getBoundingClientRect(); if (r.height < 43.5 || r.width < 43.5) w.push(id + ' is ' + Math.round(r.width) + 'x' + Math.round(r.height)); }
+        within(sheet, w, 'the sheet', '.seat-ring, .seat-ring *');
+        bad('PHONE-SIDE-ACCOUNTS', w);
+      },
+    });
+  }
 
   // ---------- quick wins (Dec 18, 2026): the states of the undo toast, prompt stash, context chip and settings ----------
   // Each one checks itself and logs "<NAME>-CHECK FAILED: ..." (the gallery counts that as a problem).

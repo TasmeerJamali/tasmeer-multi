@@ -13,24 +13,30 @@
 </head>
 <body>
 <div id="shell">
-  <aside id="side" data-fit>
+  <aside id="side" data-fit><!-- the clean layout (Dec 21, 2026): top row, search row, the list, the footer; the filters, browsers and accounts are popovers (src/ui/sidebar.js) -->
     <div class="side-top">
       <div class="brand"><span id="brand-mark" class="brand-mark"></span><span class="brand-name">Tasmeer Multi</span></div>
       <button id="side-close" class="icon-btn" title="Hide the sidebar (Ctrl+B)" aria-label="Hide the sidebar"><span data-icon="sidebar"></span></button>
       <button id="phone-accts" class="phone-only seat-btn" type="button" aria-label="Accounts and usage"></button>
       <button id="phone-more" class="icon-btn phone-only" type="button" aria-label="Settings"><span data-icon="more" data-size="20"></span></button>
     </div>
-    <button id="new" class="new-row"><span data-icon="plus"></span><span class="new-label">New chat</span><kbd>Ctrl N</kbd></button>
     <div class="find">
-      <label class="search"><span data-icon="search" data-size="15"></span><input id="search" placeholder="Search chats" spellcheck="false"><kbd>Ctrl K</kbd></label>
+      <div class="srow">
+        <label class="search"><span data-icon="search" data-size="16"></span><input id="search" placeholder="Search" aria-label="Search chats" spellcheck="false"><kbd>Ctrl K</kbd></label>
+        <button id="filter-btn" class="icon-btn s-ic" type="button" title="Filter the chats" aria-label="Filter the chats" aria-haspopup="true" aria-expanded="false"><span data-sicon="filter"></span><i class="s-dot" hidden></i></button>
+        <button id="newf-btn" class="icon-btn s-ic" type="button" title="New folder" aria-label="New folder"><span data-sicon="folderPlus"></span></button>
+        <button id="new" class="icon-btn s-ic new-row" type="button" title="New chat (Ctrl N)" aria-label="New chat"><span data-sicon="compose"></span><span class="new-label">New chat</span></button>
+      </div>
       <p id="search-note" class="search-note" role="status" hidden></p>
+    </div>
+    <div id="filter-pop" class="filter-pop" role="dialog" aria-label="Filter the chats" hidden>
       <div class="filters" id="filter" role="tablist">
         <button data-f="all" class="on">All</button>
         <button data-f="claude" title="Claude Code chats"><span class="emark claude"></span>Claude</button>
         <button data-f="codex" title="Codex chats"><span class="emark codex"></span>Codex</button>
         <button data-f="antigravity" title="Gemini chats (Antigravity)"><span class="emark antigravity"></span>Gemini</button>
-        <button data-f="star" class="f-icon" title="Starred"><span data-icon="star" data-size="14"></span></button>
-        <button data-f="archived" class="f-icon" title="Archived"><span data-icon="archive" data-size="14"></span></button>
+        <button data-f="star" class="f-icon" title="Starred"><span data-icon="star" data-size="14"></span><span class="f-label">Starred</span></button>
+        <button data-f="archived" class="f-icon" title="Archived"><span data-icon="archive" data-size="14"></span><span class="f-label">Archived</span></button>
       </div>
     </div>
     <nav id="chats" aria-label="Chats"></nav>
@@ -41,6 +47,12 @@
       <button id="sb-more" type="button" class="sb-ic" title="More for the selected chats: move, pin" aria-label="More for the selected chats"><span data-icon="more" data-size="15"></span></button>
       <button id="sb-x" type="button" class="sb-ic sb-x" title="Clear the selection (Esc)" aria-label="Clear the selection"><span data-icon="close" data-size="15"></span></button>
     </div>
+    <div id="side-foot" class="side-foot">
+      <button id="settings-btn" class="icon-btn" type="button" title="Settings (Ctrl+,)" aria-label="Settings" hidden><span data-sicon="gear"></span></button><!-- the keep-awake switch (Dec 18, 2026) -->
+      <button id="theme" class="icon-btn" title="Theme"></button>
+      <button id="brow-btn" class="icon-btn" type="button" title="Browsers: the Chrome, Edge and Brave profiles your chats may use" aria-label="Browsers" aria-haspopup="true" aria-expanded="false" hidden><span data-icon="globe"></span><span class="b-count"></span></button>
+      <button id="acct-strip" class="acct-strip" type="button" title="Accounts and usage" aria-label="Accounts and usage" aria-haspopup="true" aria-expanded="false"></button>
+    </div>
     <section id="browsers-panel" aria-label="Browsers" hidden>
       <div class="acct-head">
         <button id="brow-toggle" class="sect-toggle" title="Show or hide your browsers: the Chrome, Edge and Brave profiles your chats may use"><span class="chev" data-icon="chevronDown" data-size="14"></span>Browsers <span id="brow-count" class="count"></span></button>
@@ -49,15 +61,13 @@
       <p id="brow-note" class="brow-note" hidden></p>
       <div id="browsers"></div>
     </section>
-    <section id="acct-panel">
+    <section id="acct-panel" aria-label="Accounts">
       <div class="acct-head">
         <button id="acct-toggle" class="sect-toggle" title="Show or hide the account list"><span class="chev" data-icon="chevronDown" data-size="14"></span>Accounts <span id="acct-count" class="count"></span></button>
         <span id="acct-dots" class="acct-dots"></span>
         <span class="grow"></span>
         <button id="usage-refresh" class="icon-btn" title="Check usage now. You never need to: it checks on its own every 3 minutes, when you come back to the window, after each reply and right after a limit resets, and live while a run goes."><span data-icon="refresh" data-size="15"></span></button>
         <button id="add-acct" class="icon-btn" title="Add an account"><span data-icon="plus" data-size="15"></span></button>
-        <button id="settings-btn" class="icon-btn" type="button" title="Settings" aria-label="Settings" hidden><span data-icon="more" data-size="15"></span></button><!-- the keep-awake switch (Dec 18, 2026) -->
-        <button id="theme" class="icon-btn" title="Theme"></button>
       </div>
       <div id="accounts"></div>
     </section>
@@ -351,6 +361,7 @@
 <script src="ui/spring.js"></script>
 <script src="ui/icons.js"></script>
 <script src="ui/token.js"></script>
+<script src="ui/side-core.js"></script>
 <script src="ui/reach.js"></script>
 <script src="ui/keys.js"></script>
 <script src="ui/palette-core.js"></script>
@@ -368,6 +379,7 @@
 <script src="ui/term-core.js"></script><script src="ui/terminal.js"></script><!-- the terminal (Dec 19, 2026) -->
 <script src="ui/details.js"></script><!-- the details card (Dec 21, 2026) -->
 <script src="ui/checkpoints.js"></script><!-- Rewind to here, the redo strip (Dec 18, 2026) -->
+<script src="ui/sidebar.js"></script><!-- the sidebar popovers and footer (Dec 21, 2026) -->
 <script src="app.js"></script>
 <script src="schedui.js"></script><!-- schedules, unattended runs, continue at reset (Dec 18, 2026) -->
 <script src="memui.js"></script><!-- notes, learn from a chat, chat bundles, recipes (Dec 18, 2026) -->

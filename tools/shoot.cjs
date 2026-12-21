@@ -51,7 +51,9 @@ for (const s of ['phone-reach-off', 'phone-reach-error', 'phone-reach-waiting', 
 // checkpoints and rewind (Dec 18, 2026): "Rewind to here", its dialog (all choices, refused, first message, error), the redo strip, the setting, and the exact Last reply
 for (const s of ['cp-btn', 'cp-dialog', 'cp-dialog-refused', 'cp-dialog-first', 'cp-dialog-notgit', 'cp-dialog-error', 'cp-strip', 'cp-strip-error', 'cp-test', 'cp-settings', 'chg-last-nocopy']) STATES.push([s, 1280, 860]);
 // the clean layout, the SIDEBAR (Dec 21, 2026; builder clean-side): its states
-for (const s of []) STATES.push([s, 1280, 860]);
+for (const s of ['side-cards', 'side-compact', 'side-filter', 'side-accounts', 'side-browsers', 'side-footer', 'side-search']) STATES.push([s, 1280, 1000]);
+STATES.push(['side-narrow', 720, 860]);
+for (const s of ['phone-side', 'phone-side-accounts']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 
 for (const s of ['cp-dialog', 'cp-strip']) STATES.push([s, 720, 860]);
 for (const s of ['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);

@@ -133,17 +133,23 @@ function chatRow(s, where, facts = chatFacts(s, where)) {
   const { mt, working, done, draft } = facts;
   const b = el('button', 'chat' + (cur && s.key === cur.key ? ' on' : '') + (working ? ' working' : '') + (done ? ' done' : ''));
   b.type = 'button'; b.draggable = !isPhone(); b.dataset.key = s.key; b.dataset.where = where;
-  b.append(el('span', 'emark ' + s.engine), el('span', 'tt', titleOf(s)));
-  if (s.wt) { const tg = el('span', 'wt-tag' + (s.wt.gone ? ' gone' : ''), s.wt.branch); tg.title = s.wt.gone ? `Its worktree folder was removed. Branch ${s.wt.branch} is kept.` : `Own worktree, branch ${s.wt.branch}`; b.append(tg); } // a chat in its own worktree: its branch (Dec 18, 2026)
+  // Dec 21, 2026: the clean layout. A card of up to three lines: 1 = project badge, project name and, at the right, the status or the
+  // time; 2 = the title and the engine mark; 3 (only when there is something to say) = the worktree branch and the helper agents.
+  // "Compact list" (settings) shows the one-line rows from the very same elements: the lines are display: contents there.
+  const pj = project(s.cwd);
+  const line1 = el('span', 'c1'); const line2 = el('span', 'c2'); const line3 = el('span', 'c3');
+  line2.append(el('span', 'emark ' + s.engine), el('span', 'tt', titleOf(s)));
+  if (s.wt) { const tg = el('span', 'wt-tag' + (s.wt.gone ? ' gone' : '')); tg.append(window.SideUI.iconEl('branch', 12), el('span', 'wt-name', s.wt.branch)); tg.title = s.wt.gone ? `Its worktree folder was removed. Branch ${s.wt.branch} is kept.` : `Own worktree, branch ${s.wt.branch}`; line3.append(tg); } // a chat in its own worktree: its branch (Dec 18, 2026)
   const right = el('span', 'right');
   if (where === 'needs') right.append(el('span', 'need-why', s.asking ? ({ question: 'Question', plan: 'Plan', permission: 'Permission' }[s.askKind] || 'Question') : 'Limit')); // what it waits for (Dec 18, 2026)
-  if (s.agents > 0) { const ag = el('span', 'ag-mark'); ag.append(el('i', 'ag-pulse'), el('span', null, `${s.agents} agent${s.agents === 1 ? '' : 's'}`)); right.append(ag); } // helper agents working in the background
+  if (s.agents > 0) { const ag = el('span', 'ag-mark'); ag.append(el('i', 'ag-pulse'), el('span', null, `${s.agents} agent${s.agents === 1 ? '' : 's'}`)); line3.append(ag); } // helper agents working in the background
   if (s.archivedFile) { const a = el('span', 'arch'); a.append(iconEl('archive', 13)); right.append(a); }
   if (isStarred(s)) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
   if (s.asking) { const q = el('span', 'ask-dot', '?'); q.title = 'Waiting for your answer'; right.append(q); }
   else if (working) { const eq = el('span', 'eq'); for (const o of [-200, -500, -800]) eq.append(inPhase(el('i'), 900, o)); right.append(eq); }
-  else { if (done) right.append(doneDot(s.key)); right.append(draft ? el('span', 'draft-mark', 'Draft') : el('span', 'when', ago(s.updated))); }
-  b.append(right);
+  else { if (done) right.append(doneDot(s.key), el('span', 'done-word', 'Done')); right.append(draft ? el('span', 'draft-mark', 'Draft') : el('span', 'when', ago(s.updated))); } // the card says "Done" beside its dot (Dec 21, 2026); the compact list keeps the dot and the time
+  line1.append(window.TMMonogram.el(pj.name, 16), el('span', 'proj', pj.name), right);
+  b.append(line1, line2); if (line3.children.length) b.append(line3);
   b.title = facts.tip;
   const pk = el('span', 'pick'); pk.append(iconEl('check', 11)); b.prepend(pk); // its box while chats are picked (Dec 20, 2026)
   b.onmousedown = (e) => { if (!isPhone() && (e.shiftKey || e.ctrlKey || e.metaKey)) e.preventDefault(); }; // picking: no text selection, no drag
@@ -178,7 +184,7 @@ function clearDrop() { document.querySelectorAll('.drop-before, .drop-after, .dr
 function groupHead(id, name, count, opts = {}) {
   const head = el('button', 'group' + (collapsed[id] ? ' shut' : ''));
   head.type = 'button';
-  head.append(iconEl('chevronDown', 14, 'chev'));
+  head.append(iconEl('chevronDown', 12, 'chev')); // 12 px, at the right of the count (the clean layout, Dec 21, 2026)
   if (opts.icon) head.append(iconEl(opts.icon, 14));
   head.append(el('span', 'gname', name), el('span', 'count', String(count)));
   head.title = opts.title || name; head.dataset.group = id; // data-group: the palette finds a folder's heading by it
@@ -198,8 +204,10 @@ function dropTarget(node, onDrop) {
 function newDraftMark() {
   const b = $('#new'); if (!b) return;
   const on = hasDraft('new'); draftShown.set('new', on); let m = b.querySelector('.draft-mark'); const kb = b.querySelector('kbd');
-  if (on && !m) { m = el('span', 'draft-mark', 'Draft'); b.insertBefore(m, kb); } else if (!on && m) m.remove();
+  // the clean layout (Dec 21, 2026): New chat is an icon button; while the new chat holds unsent words a small dot sits on it (its word "Draft" stays for readers)
+  if (on && !m) { m = el('span', 'draft-mark', 'Draft'); b.append(m); } else if (!on && m) m.remove();
   if (kb) kb.hidden = on;
+  b.title = on ? 'New chat (Ctrl N): the new chat holds an unsent draft' : 'New chat (Ctrl N)';
 }
 // The list is kept between updates (Dec 1, 2026). Updates arrive every few seconds while anything works, and
 // emptying the list replaced the row under the pointer: its hover flickered, its tooltip reset, and a click whose
@@ -296,9 +304,11 @@ function renderSide() {
   renderPicks(); // picked rows stay marked when the list is drawn again (Dec 20, 2026)
   renderAccounts();
   renderBrowsers();
+  window.SideUI.filterDot(filter); // a filter other than All is on: a dot on the filter button (Dec 21, 2026, the clean layout)
 }
 // Accounts can be tucked away: the heading stays, with one small square per account in its colour.
 function renderAccounts() {
+  window.SideUI.renderStrip(accounts); // the footer's seat tokens (Dec 21, 2026, the clean layout); the full list is the popover below
   const tucked = !!collapsed.__accounts;
   $('#acct-toggle').classList.toggle('shut', tucked);
   $('#acct-count').textContent = accounts.length ? String(accounts.length) : '';
@@ -473,6 +483,7 @@ $('#filter').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   filter = b.dataset.f; for (const x of $('#filter').children) x.classList.toggle('on', x === b); renderSide();
 });
+$('#newf-btn').addEventListener('click', () => askFolder()); // New folder, on the search row (Dec 21, 2026; it was only at the foot of the list)
 // chats can be dropped onto the plain list to leave Pinned or a folder
 $('#chats').addEventListener('dragover', (e) => { if (drag) e.preventDefault(); });
 $('#chats').addEventListener('drop', (e) => { if (!drag || e.defaultPrevented) return; e.preventDefault(); const k = drag; clearDrop(); M.organise({ kind: 'move', key: k, to: 'project' }); });
@@ -1763,7 +1774,7 @@ function applyTheme() {
   const t = org.theme || 'dark';
   document.documentElement.dataset.theme = t;
   const b = $('#theme'); if (!b) return;
-  b.innerHTML = icon(t === 'dark' ? 'moon' : t === 'light' ? 'sun' : 'system', 15);
+  b.innerHTML = icon(t === 'dark' ? 'moon' : t === 'light' ? 'sun' : 'system', 16);
   b.title = `Theme: ${t} (click to change)`;
 }
 $('#theme').addEventListener('click', () => { const t = THEMES[(THEMES.indexOf(org.theme || 'dark') + 1) % THEMES.length]; org.theme = t; applyTheme(); M.organise({ kind: 'theme', theme: t }); });
@@ -1870,6 +1881,8 @@ const rootStyle = document.documentElement.style;
 let sideMotion = null;
 const sideTarget = () => (org.sideHidden ? 0 : (org.sideWidth || 300));
 function applySide(animate = false) {
+  document.documentElement.classList.toggle('compact-list', !!org.compactList); // Settings > Compact list: one-line chat rows (Dec 21, 2026)
+  if (org.sideHidden) window.SideUI.close(); // a popover never stays open over a hidden sidebar
   rootStyle.setProperty('--side-w', (org.sideWidth || 300) + 'px');
   const shell = $('#shell'); const target = sideTarget();
   if (!sideMotion) {
@@ -1943,6 +1956,7 @@ function renderBrowsers() {
   $('#brow-count').textContent = paired ? String(paired) : '';
   const dots = $('#brow-dots'); dots.textContent = ''; dots.hidden = !tucked;
   if (tucked) for (const r of rows) { const d = el('i', r.state === 'connected' ? 'on' : ''); d.title = `${r.label}: ${BROWSER_WORDS[r.state] || r.state}`; dots.append(d); }
+  window.SideUI.browsersBtn(!panel.hidden, paired); // the footer's browsers button opens this panel as a popover (Dec 21, 2026)
   const noteText = browserState.note || (!browserState.codex && rows.some((r) => r.paired) ? 'GPT chats cannot use browsers yet: Codex refused the tools.' : '');
   const note = $('#brow-note'); note.textContent = noteText; note.hidden = !noteText || tucked;
   const box = $('#browsers'); box.hidden = tucked; box.textContent = '';
@@ -2246,6 +2260,10 @@ document.addEventListener('drop', (e) => {
 });
 
 $('#acct-toggle').addEventListener('click', () => { collapsed.__accounts = !collapsed.__accounts; M.setCollapsed(collapsed); renderSide(); });
+// the clean layout (Dec 21, 2026): the lists are popovers now, so one folded away in the old sidebar opens unfolded; the strip follows the footer's width
+window.SideUI.hooks.open.accts = () => { if (collapsed.__accounts) { collapsed.__accounts = false; M.setCollapsed(collapsed); renderAccounts(); } };
+window.SideUI.hooks.open.browsers = () => { if (collapsed.__browsers) { collapsed.__browsers = false; M.setCollapsed(collapsed); renderBrowsers(); } };
+window.SideUI.hooks.fit = () => window.SideUI.renderStrip(accounts);
 
 // ---------- effort ----------
 function renderEfforts(acct) {

@@ -1,2 +1,186 @@
 /* The clean layout (Dec 21, 2026; DESIGN.md "The clean layout"): the sidebar: brand row, search row, chat list cards, group headers, footer bar, accounts and browsers popovers, the selection bar.
    Loaded after app.css; uses the tokens at the top of app.css. Phone rules for this region live here too (html.phone ...). */
+
+/* ---------- the column ---------- */
+#side { width: var(--side-w); transform: translateX(calc(var(--side-col, var(--side-w)) - var(--side-w))); background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; user-select: none; }
+
+/* the top row: level with the header (48 px) */
+.side-top { display: flex; align-items: center; gap: 8px; height: var(--head-h); padding: 0 10px 0 18px; flex: none; }
+.brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; }
+.brand-mark { display: grid; place-items: center; width: 20px; height: 20px; flex: none; }
+.brand-name { font: 600 14px var(--display); letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* an update to the app landed: restart when ready */
+.update-row { display: flex; align-items: center; gap: 8px; height: 32px; margin: 0 8px 6px; padding: 0 4px 0 10px; border-radius: var(--r-row); background: var(--hover); color: var(--fg-2); font-size: 13px; flex: none; }
+.update-row .grow { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.update-row .ghost-btn { height: 24px; padding: 0 9px; font-size: 12px; color: var(--fg); }
+
+/* ---------- the search row: search box + filter, new folder, new chat (32 px) ---------- */
+.find { display: flex; flex-direction: column; padding: 0 8px 6px; flex: none; }
+.srow { display: flex; align-items: center; gap: 4px; height: 32px; }
+.search { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg-3); transition: background-color 120ms, color 120ms, box-shadow 120ms; }
+.search:hover { background: var(--hover); color: var(--fg-2); }
+.search:focus-within { background: var(--hover); color: var(--fg-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--fg); font: 500 14px var(--sans); padding: 0; }
+.search input::placeholder { color: var(--fg-3); font-weight: 500; }
+.search kbd { flex: none; font: 400 11px var(--sans); color: var(--fg-3); opacity: .8; white-space: nowrap; }
+.search:focus-within kbd { opacity: 0; }
+#side .s-ic { position: relative; width: 28px; height: 28px; border-radius: var(--r-row); }
+#side .s-ic .ic { width: 16px; height: 16px; }
+#side .s-ic.open, #side .s-ic.has { color: var(--fg); }
+#side .s-ic.open { background: var(--sel); }
+.s-dot, #new .draft-mark { position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; padding: 0; border-radius: 50%; background: var(--fg); box-shadow: 0 0 0 2px var(--side); font-size: 0; line-height: 0; overflow: hidden; pointer-events: none; }
+.s-dot[hidden] { display: none; }
+.new-label { display: none; } /* the button is an icon now: its name is its aria-label and tooltip ("New chat (Ctrl N)") */
+
+/* ---------- popovers: 12 px radius, --raise, hairline, --float, 160 ms in; at most 70% of the window tall (src/ui/sidebar.js places them) ---------- */
+body > .side-pop { position: fixed; z-index: 60; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--raise); color: var(--fg); border: 1px solid var(--line-2); border-radius: var(--r-pop); box-shadow: var(--float); padding: 6px; animation: pop-in 160ms var(--ease-out) both; }
+body > .side-pop:not(.pop-open) { display: none; }
+.filter-pop .filters { display: flex; flex-direction: column; gap: 1px; }
+.filter-pop .filters button { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 28px 0 10px; border: 0; border-radius: 4px; background: transparent; color: var(--fg-2); font: 13px var(--sans); text-align: left; cursor: pointer; transition: background-color 120ms, color 120ms; }
+.filter-pop .filters button:hover { background: var(--hover); color: var(--fg); }
+.filter-pop .filters button.on { background: var(--sel); color: var(--fg); font-weight: 500; }
+.filter-pop .filters button.on::after { content: ""; position: absolute; right: 12px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--fg); }
+.filter-pop .filters .emark, .filter-pop .filters [data-icon] { flex: none; width: 14px; }
+.filter-pop .filters .emark { width: 8px; margin: 0 3px; }
+.filter-pop .f-label { flex: 1; }
+
+/* ---------- the list ---------- */
+#chats { flex: 1; min-height: 60px; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; gap: 2px; padding: 2px 8px 8px; }
+/* a chat as a card: line 1 project, line 2 title, line 3 branch and helpers (only when there are some) */
+.chat { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-row); background: transparent; color: var(--fg); text-align: left; cursor: pointer; flex: none; transition: background-color 120ms; }
+.chat:hover { background: var(--hover); }
+.chat.on { background: var(--sel); }
+.c1, .c2, .c3 { display: flex; align-items: center; min-width: 0; }
+.c1 { gap: 6px; min-height: 18px; }
+.c1 .proj { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 16px; color: var(--fg-3); }
+.chat .right { display: flex; align-items: center; gap: 6px; flex: none; color: var(--fg-3); font-size: 12px; line-height: 16px; }
+.chat .when { font-size: 12px; font-variant-numeric: tabular-nums; }
+.c2 { gap: 8px; min-height: 20px; }
+.c2 .emark { order: 2; }
+.chat .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 14px/20px var(--sans); color: var(--fg); }
+.chat.done .tt { font-weight: 600; }
+.c3 { gap: 8px; min-height: 16px; font-size: 12px; line-height: 16px; color: var(--fg-3); }
+.chat .wt-tag { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; font: 400 12px/16px var(--sans); color: var(--fg-3); }
+.chat .wt-tag .ic { flex: none; }
+.chat .wt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat .wt-tag.gone .wt-name { text-decoration: line-through; opacity: .75; }
+.chat .need-why, .chat .draft-mark { font-size: 12px; line-height: 16px; }
+.chat .ag-mark { font-size: 12px; color: var(--fg-3); }
+.chat .star { color: var(--fg-2); display: inline-flex; }
+.chat .arch { color: var(--warn); display: inline-flex; }
+.chat .ask-dot { width: 16px; height: 16px; font-size: 11px; }
+.chat .done-dot { width: 7px; height: 7px; }
+.chat .right:has(.done-dot) .when { display: none; } /* a finished chat says "done" with its dot; its time stays in the tooltip */
+.chat .done-word { font-size: 12px; font-weight: 500; color: var(--done); }
+html.compact-list .chat .done-word { display: none; }
+.chat.drop-before::before, .chat.drop-after::after { left: 0; right: 0; }
+
+/* Compact list (Settings): today's one-line rows, drawn from the same elements (the three lines dissolve into one) */
+html.compact-list #chats { gap: 1px; }
+html.compact-list .chat { flex-direction: row; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 11px; border-radius: 7px; }
+html.compact-list .c1, html.compact-list .c2, html.compact-list .c3 { display: contents; }
+html.compact-list .chat .mono, html.compact-list .chat .proj { display: none; }
+html.compact-list .chat .emark { order: 0; }
+html.compact-list .chat .tt { order: 1; font: 400 13px var(--sans); color: var(--fg-2); }
+html.compact-list .chat:hover .tt, html.compact-list .chat.on .tt { color: var(--fg); }
+html.compact-list .chat.on .tt { font-weight: 500; }
+html.compact-list .chat.done .tt { color: var(--fg); font-weight: 600; }
+html.compact-list .chat .wt-tag { order: 2; max-width: 84px; padding: 1px 5px; border: 1px solid var(--line-2); border-radius: 5px; font: 400 10.5px var(--mono); }
+html.compact-list .chat .wt-tag .ic { display: none; }
+html.compact-list .chat .ag-mark { order: 3; }
+html.compact-list .chat .right { order: 4; gap: 7px; }
+html.compact-list .chat .when, html.compact-list .chat .draft-mark, html.compact-list .chat .need-why { font-size: 11px; }
+html.compact-list .chat .right:has(.done-dot) .when { display: inline; }
+
+/* drag and drop, menu-for, picked: the states stay */
+.chat.dragging { opacity: .4; }
+.chat.menu-for, .group.menu-for { background: var(--hover); box-shadow: inset 0 0 0 1px var(--line-2); }
+
+/* group headers: 32 px, 13 px 500 --fg-2, the count at the right, a 12 px chevron that turns */
+.group { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px; margin-top: 4px; border: 0; border-radius: var(--r-row); background: transparent; color: var(--fg-2); font: 500 13px var(--sans); text-align: left; cursor: pointer; flex: none; transition: background-color 120ms, color 120ms; }
+.group:hover { background: var(--hover); color: var(--fg); }
+.group > .ic:not(.chev) { color: var(--fg-3); }
+.group .gname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group .count { order: 8; font: 400 12px var(--sans); color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.group .chev { order: 9; color: var(--fg-3); transition: transform 180ms var(--ease-out); }
+.group.shut .chev { transform: rotate(-90deg); }
+.list-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding: 0 6px 0 10px; margin-top: 4px; color: var(--fg-2); font: 500 13px var(--sans); flex: none; }
+.list-sort { height: 24px; padding: 0 8px; border: 0; border-radius: var(--r-row); background: transparent; color: var(--fg-3); font: 400 12px var(--sans); cursor: pointer; }
+.list-sort:hover { color: var(--fg); background: var(--hover); }
+.more-in { height: 32px; padding: 0 10px; border-radius: var(--r-row); font-size: 13px; }
+.needs-sub { padding: 0 10px 4px; font-size: 12px; }
+.cont-row { padding: 0 10px 6px; font-size: 12px; }
+.side-empty { padding: 14px 10px; font-size: 13px; }
+.msg-hit { padding: 8px 10px; border-radius: var(--r-row); }
+.mh-title { font-size: 14px; }
+.msg-note { padding: 6px 10px 8px; font-size: 12px; }
+
+/* several chats at once: the pick box sits at the left of the card; the card makes room */
+.chat .pick { left: 10px; top: 14px; margin-top: 0; }
+#chats.selecting .chat { padding-left: 34px; }
+#chats.selecting .chat.picked { background: var(--sel); }
+html.compact-list .chat .pick { top: 50%; margin-top: -7px; left: 11px; }
+#selbar { margin: 0 8px 6px; border-radius: var(--r-pop); }
+
+/* ---------- the footer bar (40 px): settings, theme, browsers, and the accounts strip ---------- */
+.side-foot { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px; flex: none; }
+.side-foot .icon-btn { width: 28px; height: 28px; border-radius: var(--r-row); }
+.side-foot .icon-btn .ic { width: 16px; height: 16px; }
+.side-foot .icon-btn.open { background: var(--sel); color: var(--fg); }
+#brow-btn { display: inline-flex; gap: 3px; }
+#brow-btn:has(.b-count:not(:empty)) { width: auto; padding: 0 6px; }
+#brow-btn .b-count { font: 400 11px var(--sans); font-variant-numeric: tabular-nums; }
+.acct-strip { flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; justify-content: flex-end; padding: 0 6px; margin-left: 4px; border: 0; border-radius: var(--r-row); background: transparent; color: var(--fg-3); cursor: pointer; transition: background-color 120ms; }
+.acct-strip:hover { background: var(--hover); }
+.acct-strip[aria-expanded="true"] { background: var(--sel); }
+.acct-strip .seat + .seat { margin-left: -5px; }
+.acct-strip .strip-more { margin-left: 6px; font: 500 11px var(--sans); color: var(--fg-2); font-variant-numeric: tabular-nums; flex: none; }
+.acct-strip.empty::before { content: "Add account"; font: 400 12px var(--sans); }
+.acct-strip:focus-visible, .side-foot .icon-btn:focus-visible { outline-offset: -1px; }
+
+/* the accounts and browsers popovers: the panels as they were, now floating above the footer */
+body > #acct-panel, body > #browsers-panel { padding: 4px; }
+.acct-head { display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 2px 0 4px; flex: none; }
+.sect-toggle { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 4px; border: 0; border-radius: var(--r-row); background: transparent; color: var(--fg-2); font: 500 13px var(--sans); cursor: pointer; }
+.sect-toggle:hover { color: var(--fg); }
+.sect-toggle .chev { transition: transform 180ms var(--ease-out); }
+.sect-toggle.shut .chev { transform: rotate(-90deg); }
+.sect-toggle .count { font-weight: 400; color: var(--fg-3); }
+.acct-head > .icon-btn, .acct-head > .sect-toggle { flex: none; }
+.acct-head > .acct-dots { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+#accounts, #browsers { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: 0 2px 2px; }
+#accounts .acct, #browsers .brow { border-radius: var(--r-ctl); }
+
+/* ---------- the phone (html.phone): the same order; every tap target 44 px; the popovers are panels at the bottom ---------- */
+html.phone .side-top { height: 52px; padding: 0 0 0 8px; gap: 2px; }
+html.phone .brand-mark { width: 24px; height: 24px; }
+html.phone .brand-name { font-size: 17px; }
+html.phone .find { padding: 0 0 8px; }
+html.phone .srow { height: 44px; gap: 2px; }
+html.phone .search { height: 44px; border-radius: 12px; padding: 0 12px; background: var(--hover); }
+html.phone .search input { font-size: 16px; align-self: stretch; }
+html.phone #side .s-ic { width: 44px; height: 44px; border-radius: 12px; }
+html.phone #side .s-ic .ic { width: 20px; height: 20px; }
+html.phone .s-dot, html.phone #new .draft-mark { top: 9px; right: 9px; }
+html.phone #chats { gap: 4px; padding: 6px 0 12px; }
+html.phone .chat { padding: 10px 14px; border-radius: 12px; min-height: 64px; gap: 3px; }
+html.phone .c1 .proj, html.phone .chat .right, html.phone .chat .when, html.phone .c3 { font-size: 13px; }
+html.phone .chat .tt { font-size: 16px; line-height: 22px; }
+html.phone .chat .pick { left: 14px; top: 22px; width: 18px; height: 18px; border-radius: 5px; }
+html.phone #chats.selecting .chat { padding-left: 44px; }
+html.phone .chat:hover:not(.on) { background: transparent; }
+html.phone .group { height: 44px; padding: 0 14px; margin-top: 8px; border-radius: 12px; font-size: 14px; }
+html.phone .group:hover { background: transparent; }
+html.phone .list-label { height: 44px; padding-left: 14px; }
+html.phone .more-in { height: 44px; border-radius: 12px; font-size: 14px; }
+html.phone .needs-sub, html.phone .cont-row { padding-left: 14px; font-size: 13px; }
+html.phone .side-foot { height: auto; min-height: 52px; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); gap: 4px; border-top: 1px solid var(--line); }
+html.phone .side-foot .icon-btn { width: 44px; height: 44px; border-radius: 12px; }
+html.phone .side-foot .icon-btn .ic { width: 20px; height: 20px; }
+html.phone #brow-btn, html.phone #settings-btn { display: none !important; } /* the browsers are the PC's; settings are the top row's three dots */
+html.phone .acct-strip { height: 44px; border-radius: 12px; }
+html.phone .acct-strip .strip-more { font-size: 13px; }
+html.phone body > .side-pop { left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important; width: auto !important; max-height: 70dvh !important; border-radius: 16px 16px 0 0; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); animation: tm-rise 300ms var(--ease-out) both; }
+html.phone .filter-pop .filters button { height: 48px; border-radius: 12px; font-size: 15px; }
+/* the accounts list inside the phone's sheet (src/net/ui.js moves #acct-panel there): a plain block, as before */
+.tm-panel #acct-panel { display: flex; flex-direction: column; position: static; width: auto; max-height: none; padding: 0; border: 0; box-shadow: none; background: none; animation: none; }

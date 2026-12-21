@@ -332,6 +332,24 @@ test('awake: turning the switch off while held lets go at once; the settings men
   assert.deepEqual(got.calls, [true, false]); assert.equal(got.on, false);
 });
 
+// ================= Compact list (the clean layout, Dec 21, 2026) =================
+test('compact list: off by default, a checkbox second in the settings menu, remembered, told to the window in the org event', () => {
+  const got = inChild(`
+    const first = ev('org').pop();
+    await hub.handlers['settings-menu']();
+    const menu = rec.filter(([c]) => c === '(menu)').pop()[1];
+    const item = menu.find((i) => i.label === 'Compact list');
+    const before = { type: item.type, checked: item.checked };
+    item.click(); await wait(200);
+    const on = ev('org').pop().compactList; const saved = (await prefsNow()).compactList;
+    await hub.handlers['settings-menu']();
+    const again = rec.filter(([c]) => c === '(menu)').pop()[1].find((i) => i.label === 'Compact list').checked;
+    await hub.handlers.organise(null, { kind: 'compact-list', on: false });
+    return { before, on, saved, again, off: ev('org').pop().compactList, first: !!(first && first.compactList) };`);
+  assert.deepEqual(got.before, { type: 'checkbox', checked: false });
+  assert.equal(got.on, true); assert.equal(got.saved, true); assert.equal(got.again, true); assert.equal(got.off, false);
+});
+
 test('awake: a host with no keepAwake (the phone server) works as before and shows no switch', () => {
   const got = inChild(`
     await hub.handlers.send(null, ${JSON.stringify(CHAT)}, 'hello'); await wait(1500);
