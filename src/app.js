@@ -1281,6 +1281,7 @@ function shortPath(p) { if (!p) return 'folder'; const parts = p.split(/[\\/]/).
 
 // ---------- composer ----------
 let pickTok = null; // the seat token in the message box: springs when the account changes
+let pickerUI = null; // the who-answers pill and its popover (src/ui/picker.js, Dec 21, 2026: the clean layout)
 function renderPicker() {
   const dotChat = !!(cur && cur.key !== 'new' && cur.engine === 'dot');
   $('#composer').classList.toggle('dot-chat', dotChat);
@@ -1303,7 +1304,7 @@ function renderPicker() {
   }
   if (prefs) sel.value = prefs.accountId;
   const acct = acctById(sel.value);
-  if (!pickTok) { pickTok = T.make(acct, 20); $('#acct-seat').append(pickTok); } else T.update(pickTok, acct);
+  if (!pickTok) { pickTok = T.make(acct, 16); $('#acct-seat').append(pickTok); } else T.update(pickTok, acct); // 16 px, in the who-answers pill (Dec 21, 2026: the clean layout)
   if (prefs) $('#mode').value = prefs.mode || 'full';
   renderModels(acct); renderEfforts(acct); applyChrome(); renderUsageLine(acct); renderCrumbMark();
   if (window.syncDropdowns) window.syncDropdowns();
@@ -1319,6 +1320,7 @@ function renderPicker() {
   $('#notice').hidden = !busyElsewhere && !arch && !wtNote;
   $('#notice').textContent = wtNote ? wtNote : arch ? (s.archivedFile ? 'This chat is archived: its history file was moved out of its project, so a reply will fail. Right-click it and choose Unarchive to bring it back.' : 'This chat is archived in ' + ({ claude: 'the Claude app', codex: 'Codex', antigravity: 'Antigravity' }[s.engine] || 'this app') + '. Right-click it and choose Unarchive to bring it back.') : busyElsewhere ? 'This chat was written to in the last minute, maybe from another window. Sending here runs next to it.' : '';
   renderWtSwitch();
+  if (pickerUI) pickerUI.refresh(); // the pill, the mode chip and the amber chip (Dec 21, 2026: the clean layout)
   if (!$('#welcome').hidden) renderSeats();
 }
 // The "Own worktree" switch of a new chat (Dec 18, 2026): shown when the folder is in a git repository; off by default and remembered per project.
@@ -1465,7 +1467,13 @@ function autoSwitchPanel({ place }) {
   box.append(body); show();
   return box;
 }
-$('#acct').ddFooter = autoSwitchPanel;
+$('#acct').ddFooter = autoSwitchPanel; // drawn under the account list of the who-answers popover (Dec 21, 2026: the clean layout)
+// The who-answers pill and its one popover (Dec 21, 2026: the clean layout): its rows drive the real selects above.
+if (window.TMPicker) {
+  pickerUI = TMPicker.mount({ T, acctById, iconEl, onOpen: () => { closeStashed(); $('#slash').hidden = true; } });
+  for (const id of ['#acct', '#model', '#effort', '#mode']) $(id).addEventListener('change', () => pickerUI.refresh());
+  pickerUI.refresh();
+}
 $('#mode').addEventListener('change', (e) => M.setPrefs(key(), { mode: e.target.value }));
 $('#model').addEventListener('change', (e) => M.setPrefs(key(), { model: e.target.value }));
 // The model list comes from the picked account itself, so it is always that login's current models.
@@ -1901,6 +1909,7 @@ function applyChrome() {
     const live = browserState.rows.filter((r) => r.state === 'connected' && r.allowed).map((r) => r.label);
     b.title = on ? `Browser tools are ON for this chat: it can use ${live.length ? live.join(', ') : 'your plugged-in browsers'}. Click to turn them off for this chat.` : 'Browser tools are OFF for this chat. Click to turn them on.';
     b.setAttribute('aria-label', 'Browser tools for this chat');
+    b.setAttribute('aria-checked', String(on)); if (pickerUI) pickerUI.refresh();
     return;
   }
   const on = org.chrome !== false;
@@ -1908,6 +1917,7 @@ function applyChrome() {
   b.title = on ? 'Claude in Chrome is ON: Claude can use your Chrome through the extension. Click to turn off.' : 'Claude in Chrome is OFF. Click to turn on.';
   b.hidden = eng !== 'claude'; // only Claude Code links to the Claude in Chrome extension
   b.setAttribute('aria-label', 'Claude in Chrome');
+  b.setAttribute('aria-checked', String(on)); if (pickerUI) pickerUI.refresh();
 }
 $('#chrome').addEventListener('click', () => {
   if (browsersInUse()) { const on = chatBrowsersOn(); if (prefs) prefs.browsers = !on; applyChrome(); M.setPrefs(key(), { browsers: !on }); return; }
@@ -2047,7 +2057,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') endTalk();
 // Speaker: on = read every finished reply aloud. Right-click reads the last reply now (or stops the voice).
 function applySpeaker() {
   const b = $('#speaker'); b.classList.toggle('on', !!org.readAloud);
-  b.innerHTML = icon(org.readAloud ? 'speaker' : 'speakerOff', 16);
+  b.innerHTML = icon(org.readAloud ? 'speaker' : 'speakerOff', 16); b.setAttribute('aria-checked', String(!!org.readAloud)); // a switch in the who-answers popover (Dec 21, 2026)
   b.title = org.readAloud ? 'Reading replies aloud (click to turn off). Right-click: read the last reply now.' : 'Read replies aloud is off (click to turn on). Right-click: read the last reply now.';
 }
 $('#speaker').addEventListener('click', () => { org.readAloud = !org.readAloud; applySpeaker(); M.organise({ kind: 'read-aloud', on: org.readAloud }); });
@@ -2357,7 +2367,7 @@ function renderUsageLine(acct) {
   line.title = `Usage for ${acct.label}${u.failedAt && u.failedAt > u.at ? '. The last check failed, so these numbers may be old.' : ''}`;
 }
 // the countdowns move every minute even when nothing else redraws
-setInterval(() => { renderAccounts(); renderSeats(); const a = acctById($('#acct').value); if (a) renderUsageLine(a); }, 60000);
+setInterval(() => { renderAccounts(); renderSeats(); const a = acctById($('#acct').value); if (a) renderUsageLine(a); if (pickerUI) pickerUI.refresh(); }, 60000);
 $('#usage-refresh').addEventListener('click', () => { const b = $('#usage-refresh'); b.classList.add('spinning'); b.disabled = true; M.refreshUsage(); });
 M.onUsageDone(() => { const b = $('#usage-refresh'); b.classList.remove('spinning'); b.disabled = false; });
 
