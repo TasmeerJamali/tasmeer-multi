@@ -58,7 +58,9 @@ for (const s of ['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-c
 // the command palette, the shortcuts list and long chats (Dec 18, 2026), on the desktop and the phone
 for (const s of ['pal-open', 'pal-results', 'pal-many', 'pal-long', 'pal-none', 'pal-keys', 'pal-keys-notes', 'pal-rebound', 'pal-test', 'big-open', 'big-prepend', 'big-stream', 'big-resize']) STATES.push([s, 1280, 860]);
 // the clean layout, the HEADER, details card and conversation (Dec 21, 2026; builder clean-main): its states
-for (const s of []) STATES.push([s, 1280, 860]);
+for (const s of ['main-head', 'main-details', 'main-details-plain', 'main-chat', 'main-welcome']) STATES.push([s, 1280, 860]);
+STATES.push(['main-narrow', 720, 860]);
+for (const s of ['phone-main', 'phone-main-details']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 
 for (const s of ['pal-results', 'pal-keys']) STATES.push([s, 720, 860]);
 for (const s of ['phone-pal-open', 'phone-pal-results', 'phone-pal-none', 'phone-pal-keys', 'phone-pal-run']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);

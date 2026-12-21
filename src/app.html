@@ -65,24 +65,40 @@
 
   <div id="resizer" title="Drag to resize. Double-click to reset. Ctrl+B hides the sidebar."></div>
   <main id="main">
-    <header id="top" data-fit>
+    <header id="top" data-fit><!-- the clean layout (Dec 21, 2026): a bare 48 px bar. The folder, the history file and the last reply's model moved into the details card below (#details); Changes, Terminal and Side chat keep their buttons and are in the card too -->
       <button id="back" class="icon-btn phone-only" type="button" aria-label="Back to the chats"><span data-icon="chevronLeft" data-size="22"></span></button>
       <button id="side-toggle" class="icon-btn" title="Show or hide the sidebar (Ctrl+B)" aria-label="Show or hide the sidebar"><span data-icon="sidebar"></span></button>
       <nav class="crumbs" aria-label="Chat">
-        <span id="crumb-mark" class="emark"></span>
+        <span id="crumb-mono" class="crumb-mono" aria-hidden="true"></span>
         <span id="crumb-proj" class="crumb-proj"></span>
         <span class="crumb-sep" aria-hidden="true">/</span>
         <span id="title" class="crumb-title"></span>
       </nav>
-      <span id="ran" class="ran" hidden></span>
       <span id="ctx" class="ctx" hidden><span id="ctx-text" class="ctx-text"></span><button id="ctx-compact" class="ctx-compact" type="button" hidden>Compact</button></span><!-- how full the chat's context is (Dec 18, 2026) -->
-      <button id="folder" class="ghost-btn folder-btn"><span data-icon="folder" data-size="15"></span><span id="folder-path" class="folder-path"></span></button>
-      <button id="reveal" class="icon-btn" title="Show the history file"><span data-icon="file" data-size="15"></span></button>
-      <button id="changes-btn" class="chg-btn" type="button" hidden aria-expanded="false"><span data-icon="changes" data-size="15"></span><span id="changes-long" class="chg-long"></span><span id="changes-short" class="chg-short"></span></button><!-- the Changes panel, with how many files changed (Dec 18, 2026) -->
+      <button id="changes-btn" class="chg-btn" type="button" hidden aria-expanded="false"><span data-icon="changes" data-size="15"></span><span id="changes-long" class="chg-long"></span><span id="changes-short" class="chg-short"></span><span id="changes-diff" class="chg-diff"></span></button><!-- the Changes panel, with how many files changed (Dec 18, 2026); +n -n once known -->
       <button id="term-btn" class="icon-btn term-btn" type="button" hidden aria-expanded="false" title="Terminal: run commands in this chat's folder" aria-label="Terminal"><span data-icon="terminal" data-size="16"></span><span id="term-dot" class="term-dot" hidden></span></button><!-- the terminal panel; the dot shows a command running (Dec 19, 2026) -->
       <button id="side-chat" class="icon-btn" type="button" hidden title="Side chat: a copy of this chat beside it, deleted after the time you pick" aria-label="Side chat"><span data-icon="sidechat" data-size="16"></span><span id="side-count" class="side-count" hidden></span></button>
+      <button id="details-btn" class="icon-btn" type="button" aria-expanded="false" aria-controls="details" title="Details: folder, history file, model, worktree, changes, helpers" aria-label="Details"><svg class="ic" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.25" y="3" width="11.5" height="10" rx="2"/><path d="M9.75 3v10"/></svg></button>
       <button id="chat-more" class="icon-btn" type="button" aria-label="Chat menu" title="This chat's menu (the same as a right-click on it)"><span data-icon="more" data-size="20"></span></button>
     </header>
+    <div id="details-scrim" class="details-scrim" hidden></div>
+    <aside id="details" class="dcard" hidden aria-label="Details of this chat"><!-- the details card (Dec 21, 2026): src/ui/details.js; pure parts in src/ui/details-core.js -->
+      <div class="dc-group">
+        <button id="folder" class="dc-row folder-btn" type="button"><span data-icon="folder" data-size="15"></span><span id="folder-path" class="folder-path dc-text"></span></button>
+        <button id="reveal" class="dc-row" type="button" title="Show the history file"><span data-icon="file" data-size="15"></span><span class="dc-text">History file</span><span class="dc-aside">Show</span></button>
+        <div id="dc-model" class="dc-row dc-quiet" hidden><span id="crumb-mark" class="emark"></span><span id="ran" class="ran dc-text"></span></div>
+        <button id="dc-tree" class="dc-row" type="button" hidden title="This chat has its own worktree: its menu has Show folder and Remove worktree"><span data-icon="fork" data-size="15"></span><span id="dc-branch" class="dc-text"></span><span id="dc-tree-aside" class="dc-aside"></span></button>
+      </div>
+      <div class="dc-group" id="dc-tools">
+        <button id="dc-changes" class="dc-row" type="button" hidden><span data-icon="changes" data-size="15"></span><span class="dc-text">Changes</span><span id="dc-changes-n" class="dc-aside"></span></button>
+        <button id="dc-term" class="dc-row" type="button" hidden><span data-icon="terminal" data-size="15"></span><span class="dc-text">Terminal</span><span id="dc-term-n" class="dc-aside"></span></button>
+        <button id="dc-side" class="dc-row" type="button" hidden><span data-icon="sidechat" data-size="15"></span><span class="dc-text">Side chat</span><span id="dc-side-n" class="dc-aside"></span></button>
+      </div>
+      <div class="dc-group dc-helpers" id="dc-helpers" hidden>
+        <div class="dc-head"><span>Helpers</span><span id="dc-helpers-n" class="dc-aside"></span></div>
+        <div id="dc-helpers-list" class="dc-list"></div>
+      </div>
+    </aside>
     <div id="prw" class="prw" hidden data-fit><span id="prw-text" class="prw-text"></span><button id="prw-act" class="prw-act" type="button">Stop</button></div><!-- Watch this PR: "Watching PR #12" with Stop (Dec 18, 2026) -->
 
     <div id="cpstrip" class="prw cpstrip" hidden data-fit role="status"><span id="cps-text" class="prw-text"></span><button id="cps-act" class="prw-act" type="button">Redo</button></div><!-- "Rewound to 3:41 PM. Redo" (checkpoints, Dec 18, 2026): src/ui/checkpoints.js -->
@@ -338,7 +354,7 @@
 <script src="ui/reach.js"></script>
 <script src="ui/keys.js"></script>
 <script src="ui/palette-core.js"></script>
-<script src="ui/monogram.js"></script><!-- the project badge (Dec 21, 2026) -->
+<script src="ui/monogram.js"></script><script src="ui/details-core.js"></script><!-- the project badge (Dec 21, 2026) -->
 <script src="ui/palette.js"></script><!-- the command palette and the keys (Dec 18, 2026) -->
 <script src="ui/menu-core.js"></script><script src="ui/menu.js"></script><!-- our own right-click menu (Dec 20, 2026) -->
 <script src="markdown.js"></script>
@@ -350,6 +366,7 @@
 <script src="group.js"></script>
 <script src="ui/changes.js"></script>
 <script src="ui/term-core.js"></script><script src="ui/terminal.js"></script><!-- the terminal (Dec 19, 2026) -->
+<script src="ui/details.js"></script><!-- the details card (Dec 21, 2026) -->
 <script src="ui/checkpoints.js"></script><!-- Rewind to here, the redo strip (Dec 18, 2026) -->
 <script src="app.js"></script>
 <script src="schedui.js"></script><!-- schedules, unattended runs, continue at reset (Dec 18, 2026) -->

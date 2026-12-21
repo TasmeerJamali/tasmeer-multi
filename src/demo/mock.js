@@ -23,7 +23,8 @@
   Object.assign(PHONE, Object.fromEntries(['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last'].map((k) => [k, 'chat-long'])));
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
-  Object.assign(PHONE, { 'phone-select': 'chat-long', 'phone-menu-sheet': 'chat-long' }); // our own menu on the phone, several chats at once (Dec 20, 2026)
+  Object.assign(PHONE, { 'phone-select': 'chat-long', 'phone-menu-sheet': 'chat-long' });
+  Object.assign(PHONE, { 'phone-main': 'main-chat', 'phone-main-details': 'main-details' }); // the clean layout, the HEADER (Dec 21, 2026): the conversation and the details sheet on the phone // our own menu on the phone, several chats at once (Dec 20, 2026)
   Object.assign(PHONE, { 'phone-undo': 'chat-long', 'phone-stash': 'chat-long', 'phone-stash-list': 'chat-long', 'phone-context': 'chat-long', 'phone-context-warn': 'chat-long' });
   // Dec 18, 2026 (command palette): the palette, its results, the shortcuts list and the phone's way in
   Object.assign(PHONE, { 'phone-pal-open': 'chat-long', 'phone-pal-results': 'chat-long', 'phone-pal-none': 'chat-long', 'phone-pal-keys': 'chat-long', 'phone-pal-run': 'chat-long' });
@@ -2138,6 +2139,158 @@
   }
 
   // ---------- the clean layout, the HEADER, the details card and the conversation (Dec 21, 2026): states here (builder: clean-main) ----------
+  // main-head (every header button, a long title and project), main-details (the details card with a worktree, changes and three helpers),
+  // main-details-plain (no worktree, no helpers), main-chat (a long conversation), main-welcome (the new-chat screen), main-narrow (720 px),
+  // phone-main and phone-main-details. Each checks itself and logs "MAIN-CHECK FAILED: ...".
+  {
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const shown = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const rect = (sel) => { const n = $(sel); return n ? n.getBoundingClientRect() : null; };
+    const sx = (k) => sessions.find((x) => x.key === k);
+    const TITLE = 'Unslop the Tasmeer Multi window, then move every control of the old header into one details card without losing a single button';
+    const KEY = 'claude:long'; const TEAM = 'claude:team';
+    const REPO = decodeURIComponent(location.pathname.replace(/^\//, '')).replace(/\/src\/app\.html$/, '').replace(/\//g, '\\');
+    // ----- the data (read when the page starts) -----
+    if (state === 'main-head') Object.assign(sx(KEY), { cwd: HOME + '\\code\\a-very-long-project-folder-name-for-the-crumb-test', title: TITLE });
+    if (state === 'main-details') { // the team chat: its own worktree, three helpers at work (a GPT, a Gemini, a Claude one)
+      const slug = 'fix-the-three-failing-tests-3f2a91';
+      Object.assign(sx(TEAM), { running: true, updated: now - 5e3, cwd: WTD + slug, wt: wtOf(slug) });
+      const task = (n) => 'Fix the failing ' + n + ' test (test/' + n + '.test.js) and say what caused it';
+      lives[TEAM] = { user: 'Give each failing test to its own helper at the same time, then check their fixes and run the whole suite again.', text: '', thinking: '', phase: 'tool', account: 'main@example.com', engine: 'claude', error: null, suggest: null,
+        startedAt: now - 2.3 * MIN, steps: 3, subSteps: 0, sub: null,
+        helpers: [{ who: 'GPT 1/3', task: task('upload'), step: 'Shell', detail: 'npm test -- test/upload.test.js --repeat 20', steps: 4, done: false, error: false }, { who: 'Gemini 2/3', task: task('avatar'), step: 'Edit', detail: 'src/avatar.js', steps: 3, done: false, error: false }, { who: 'Helper 3/3', task: task('promo banner'), step: 'Read', detail: 'src/banner.js', steps: 2, done: false, error: false }],
+        step: { name: 'mcp__tasmeer_multi__run_agent', detail: '3 tasks', id: 'tm-3', at: now - 2.2 * MIN }, running: [{ name: 'mcp__tasmeer_multi__run_agent', detail: '3 tasks', id: 'tm-3', at: now - 2.2 * MIN }] };
+    }
+    if (/^main-(chat|narrow)$/.test(state)) { // a long conversation, with a question waiting and a message queued behind it
+      const a = REPO + '\\docs\\usage.png'; const b = REPO + '\\docs\\agents.png';
+      chats[KEY].push(
+        { role: 'user', text: 'Look at the attached pictures and tell me which account the team should use.\n\nAttached files (open from these paths):\n- ' + a + '\n- ' + HOME + '\\Downloads\\Vendor agreement - Acme Hosting - signed renewal (August).pdf', ts: iso(3 * MIN), via: 'Tasmeer Multi' },
+        { role: 'tool', name: 'Read', detail: a, ts: iso(2.9 * MIN) }, { role: 'tool', name: 'Bash', detail: 'node tools/contrast.cjs', ts: iso(2.8 * MIN) },
+        { role: 'assistant', text: 'The second Codex account shows the same numbers as the first one, so it is probably the same login. Use `main@example.com` for the team and keep the other for overflow.', ts: iso(2.6 * MIN), model: 'claude-opus-5-5' },
+        { role: 'relay', kind: 'send', to: 'claude:g1', text: 'When you finish the onboarding review, list the PRs that have no reviewer yet, with the PR number and the author.', reportBack: true, ts: iso(2.4 * MIN), id: 'rl-main' },
+        { role: 'user', text: '/release-desk run this end to end', ts: iso(2.2 * MIN), via: 'Tasmeer Multi' },
+        { role: 'ask', questions: [{ question: 'When the page is ready, should I post it in the team channel, or hold it so you can check it first?', header: 'Posting', options: ['Hold it for me', 'Post it in the channel'] }], ts: iso(2.1 * MIN) },
+        { role: 'answered', pairs: [['When the page is ready, should I post it in the team channel, or hold it so you can check it first?', 'Hold it for me']], ts: iso(2 * MIN) },
+        { role: 'plan', text: ASKS.plan.input.plan, ts: iso(1.8 * MIN) },
+        { role: 'files', files: [a, b], caption: 'The two pictures, side by side', ts: iso(1.4 * MIN) },
+        { role: 'assistant', text: 'Saved and shown above. I will ask once more before anything is posted.', ts: iso(1.2 * MIN), model: 'claude-opus-5-5' },
+        { role: 'user', text: 'Great. Now run the whole thing again for the other 14 PRs and tell me which ones still wait on a reviewer.', ts: iso(50e3), via: 'Tasmeer Multi' },
+      );
+      lives[KEY] = { user: null, text: '', tools: [], account: 'main@example.com', error: null, suggest: null, startedAt: now - 40e3, steps: 4, step: null, ask: ASKS.ask };
+      sx(KEY).asking = true;
+      queues[KEY] = [{ id: 'q-main', text: 'also add the release date to the page', by: 'you', from: null, at: now - 20e3 }];
+    }
+    // ----- the steps -----
+    const clickRow = async (key) => { $('#chats .chat[data-key="' + key + '"]')?.click(); await wait(450); };
+    const diffFit = (w, what) => { const l = $('#log'); if (l && l.scrollWidth > l.clientWidth + 1) w.push(what + ': the conversation scrolls sideways (' + l.scrollWidth + ' > ' + l.clientWidth + ')'); };
+    const inside = (w, sel, box, what) => { const r = rect(sel); if (!r) { w.push(what + ': no ' + sel); return; } if (r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1) w.push(what + ': ' + sel + ' leaves its box (' + [r.left, r.top, r.right, r.bottom].map(Math.round) + ' vs ' + [box.left, box.top, box.right, box.bottom].map(Math.round) + ')'); };
+    const headCheck = (w, phoneMode) => {
+      const h = rect('#top'); if (!h) { w.push('no header'); return; }
+      const cs = getComputedStyle($('#top'));
+      if (Math.abs(h.height - (phoneMode ? 52 : 48)) > 0.6) w.push('the header is ' + h.height + ' px tall');
+      if (parseFloat(cs.borderBottomWidth) !== 0 || !/^rgba\(0, 0, 0, 0\)|transparent/.test(cs.backgroundColor)) w.push('the header has a fill or a border: ' + cs.backgroundColor + ' ' + cs.borderBottomWidth);
+      const kids = [...$('#top').children].filter((n) => n.getClientRects().length);
+      for (const n of kids) { const r = n.getBoundingClientRect(); if (r.right > h.right + 0.5) w.push((n.id || n.className) + ' runs out of the header on the right'); }
+      const crumbs = rect('.crumbs'); const btns = kids.filter((n) => n.matches('button, #ctx')); const first = btns.find((n) => n.getBoundingClientRect().left > crumbs.left + 10);
+      if (first && crumbs.right > first.getBoundingClientRect().left + 1) w.push('the crumbs run under ' + first.id);
+      const min = phoneMode ? 44 : 28;
+      for (const id of ['#details-btn', '#chat-more', '#changes-btn', '#term-btn', '#side-chat', '#back', '#side-toggle']) { if (!shown(id)) continue; const r = rect(id); if (r.height < min - 0.6 || r.width < min - 0.6) w.push(id + ' is ' + Math.round(r.width) + ' x ' + Math.round(r.height)); }
+    };
+    Object.assign(STEPS, {
+      'main-head': async () => {
+        $('#side-close').click(); await wait(500); window.__ctx(KEY, 190000, 200000); await wait(150);
+        emit('changes-count', { key: KEY, repo: true, files: 7, add: 12, del: 3, branch: 'tm/fix-the-login-bug-3f2a91', detached: false, hasCommits: true, upstream: '', ahead: 2, behind: 0, onDefault: false }); await wait(250);
+        const w = []; headCheck(w, false);
+        for (const id of ['#side-toggle', '#ctx', '#ctx-compact', '#changes-btn', '#term-btn', '#side-chat', '#details-btn', '#chat-more']) if (!shown(id)) w.push(id + ' is not shown');
+        const mono = $('#crumb-mono .mono'); if (!mono || mono.getBoundingClientRect().width !== 16 || !/^[A-Z0-9?]{1,2}$/.test(mono.textContent)) w.push('no 16 px project badge in the crumbs: ' + (mono && mono.textContent));
+        const t = $('#title'); if (t.scrollWidth <= t.clientWidth) w.push('the long title does not truncate'); const p = $('#crumb-proj'); if (p.scrollWidth <= p.clientWidth) w.push('the long project does not truncate');
+        if (getComputedStyle(t).fontSize !== '14px' || getComputedStyle(p).fontSize !== '13px') w.push('crumb sizes: ' + getComputedStyle(p).fontSize + ' / ' + getComputedStyle(t).fontSize);
+        if (!/\+12/.test($('#changes-diff').textContent) || !/-3/.test($('#changes-diff').textContent)) w.push('the Changes button says "' + $('#changes-btn').textContent + '", not +12 -3');
+        if (shown('#details')) w.push('the details card is open by itself'); if (shown('#folder')) w.push('the folder is still in the header');
+        bad('MAIN', w); },
+      'main-details': async () => {
+        await clickRow(TEAM); emit('changes-count', { key: TEAM, repo: true, files: 7, add: 12, del: 3, branch: 'tm/fix-the-three-failing-tests-3f2a91', detached: false, hasCommits: true, upstream: '', ahead: 2, behind: 0, onDefault: false }); await wait(300);
+        const w = []; if (shown('#details')) w.push('the card is open before the button was pressed'); $('#details-btn').click(); await wait(400);
+        if (!shown('#details')) { w.push('no details card'); bad('MAIN', w); return; }
+        const c = rect('#details'); const m = rect('#main'); const hd = rect('#top');
+        if ($('#details-btn').getAttribute('aria-expanded') !== 'true') w.push('aria-expanded is not true');
+        if (Math.abs(c.width - 280) > 0.6) w.push('the card is ' + c.width + ' px wide'); if (getComputedStyle($('#details')).borderRadius !== '16px') w.push('card radius ' + getComputedStyle($('#details')).borderRadius);
+        if (c.top < hd.bottom - 0.5 || Math.abs(m.right - c.right - 16) > 1) w.push('the card is not 16 px from the right under the header: ' + Math.round(c.top) + ' / ' + Math.round(m.right - c.right));
+        const rows = [...document.querySelectorAll('#details .dc-row')].filter((r) => r.getClientRects().length && !r.classList.contains('dc-quiet'));
+        for (const r of rows) { const h = r.getBoundingClientRect().height; if (Math.abs(h - 32) > 0.6) w.push('a row is ' + h + ' px: ' + r.textContent.trim().slice(0, 30)); }
+        for (const id of ['#folder', '#reveal', '#dc-model', '#dc-tree', '#dc-changes', '#dc-term', '#dc-side', '#dc-helpers']) if (!shown(id)) w.push(id + ' is not shown');
+        if (!/Opus 5\.5|Sonnet|Haiku|claude/i.test($('#ran').textContent)) w.push('the model line says "' + $('#ran').textContent + '"');
+        if (!/^tm\//.test($('#dc-branch').textContent)) w.push('the branch says "' + $('#dc-branch').textContent + '"');
+        if (!/\+12/.test($('#dc-changes-n').textContent) || !/-3/.test($('#dc-changes-n').textContent)) w.push('Changes says "' + $('#dc-changes-n').textContent + '"');
+        const hs = [...document.querySelectorAll('#dc-helpers-list .dc-helper')]; if (hs.length !== 3) w.push(hs.length + ' helpers, wanted 3');
+        else { const eng = hs.map((h) => h.querySelector('.emark').className.replace('emark ', '')).join(','); if (eng !== 'codex,antigravity,claude') w.push('helper engine marks: ' + eng); if (!hs.every((h) => /^\d+m \d\ds$|^\d+s$/.test(h.querySelector('.dc-clock').textContent))) w.push('helper clocks: ' + hs.map((h) => h.querySelector('.dc-clock').textContent)); }
+        inside(w, '#details', m, 'the card');
+        // the rows do what the header buttons do
+        $('#dc-changes').click(); await wait(400); if (!shown('#changes')) w.push('the Changes row did not open the Changes panel'); if (shown('#changes')) { $('#ch-close').click(); await wait(300); }
+        $('#dc-term').click(); await wait(500); if (!shown('#term')) w.push('the Terminal row did not open the terminal'); if (shown('#term')) { $('#tm-close').click(); await wait(300); }
+        $('#dc-side').click(); await wait(200); if (!(window.__calls || []).some((x) => x.fn === 'sideMenu' || x.fn === 'sideOpen')) w.push('the Side chat row did not ask for a side chat');
+        // Esc closes, the button opens again, and it is remembered
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(150); if (shown('#details')) w.push('Esc did not close the card'); if (localStorage.getItem('tm.details') !== '0') w.push('the closed state is not remembered');
+        $('#details-btn').click(); await wait(300); if (!shown('#details')) w.push('the button did not open the card again'); if (localStorage.getItem('tm.details') !== '1') w.push('the open state is not remembered');
+        bad('MAIN', w); },
+      'main-details-plain': async () => {
+        emit('changes-count', { key: KEY, repo: true, files: 3, add: 40, del: 9, branch: 'main', detached: false, hasCommits: true, upstream: 'origin/main', ahead: 0, behind: 0, onDefault: true }); await wait(250);
+        $('#details-btn').click(); await wait(400); const w = [];
+        if (!shown('#details')) { w.push('no card'); bad('MAIN', w); return; }
+        for (const id of ['#folder', '#reveal', '#dc-model', '#dc-changes', '#dc-term']) if (!shown(id)) w.push(id + ' is not shown');
+        for (const id of ['#dc-tree', '#dc-helpers']) if (shown(id)) w.push(id + ' is shown in a chat with no worktree and no helpers');
+        const first = [...document.querySelectorAll('#details .dc-group')].find((g) => !g.hidden); if (first && getComputedStyle(first).borderTopWidth !== '0px') w.push('the first group has a top rule');
+        if (!/\+40/.test($('#dc-changes-n').textContent)) w.push('Changes says "' + $('#dc-changes-n').textContent + '"');
+        bad('MAIN', w); },
+      'main-chat': async () => {
+        await wait(400); const w = []; diffFit(w, 'chat');
+        const log = $('#log'); const cs = getComputedStyle(log); const col = log.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        if (Math.abs(col - 736) > 2 && log.clientWidth > 800) w.push('the column is ' + Math.round(col) + ' px, wanted 736');
+        const u = $('#log .msg.user'); const us = getComputedStyle(u); if (us.borderRadius !== '16px' || us.paddingTop !== '12px' || us.paddingLeft !== '14px') w.push('bubble: ' + us.borderRadius + ' ' + us.paddingTop + ' ' + us.paddingLeft);
+        for (const b of document.querySelectorAll('#log .user-wrap')) { const r = b.getBoundingClientRect(); if (r.width > col * 0.8 + 2 && log.clientWidth > 800) w.push('a bubble is wider than 80%'); }
+        for (const need of ['.steps', '.ask-card', '.relay-out', '.queued .q-now', '.sent-img', '.stamp .reply-copy', '.asked', '.fcard', '.who']) if (!$('#log ' + need)) w.push('no ' + need + ' in the chat');
+        if (![...document.querySelectorAll('#log details.steps summary')].some((s) => /plan/i.test(s.textContent))) w.push('no plan fold');
+        const st = getComputedStyle($('#log details.steps')); if (st.fontSize !== '13px') w.push('fold text is ' + st.fontSize);
+        const body = $('#log .body'); if (body && getComputedStyle(body).fontSize !== '14.5px') w.push('body text ' + getComputedStyle(body).fontSize);
+        $('#log').scrollTop = 0; await wait(150); bad('MAIN', w); },
+      'main-welcome': async () => {
+        $('#new').click(); await wait(500); const w = [];
+        if (!shown('#welcome') || shown('#log')) w.push('the new-chat screen is not showing'); const cards = document.querySelectorAll('#seats .seat-card'); if (cards.length < 3) w.push(cards.length + ' seat cards');
+        $('#details-btn').click(); await wait(350); if (!shown('#folder') || $('#folder').disabled) w.push('the folder row is not usable on a new chat'); if (shown('#reveal') || shown('#dc-model')) w.push('a new chat shows a history file or a model');
+        if (shown('#chat-more')) w.push('the chat menu shows on a new chat'); if ($('#title').textContent !== 'New chat') w.push('title "' + $('#title').textContent + '"');
+        headCheck(w, false); inside(w, '#seats', rect('#main'), 'the seats'); bad('MAIN', w); },
+      'main-narrow': async () => {
+        await wait(300); $('#details-btn').click(); await wait(400); const w = []; headCheck(w, false); diffFit(w, 'narrow');
+        if (!shown('#details')) w.push('no card'); else inside(w, '#details', rect('#main'), 'the card');
+        const m = rect('#main'); for (const b of document.querySelectorAll('#log .user-wrap')) { const r = b.getBoundingClientRect(); if (r.right > m.right + 1) w.push('a bubble leaves the window'); }
+        bad('MAIN', w); },
+    });
+    // the phone: the same screens as sheets, targets of 44 px
+    STEPS['phone-main'] = async () => {
+      await clickRow(KEY); await wait(300); const w = []; headCheck(w, true); diffFit(w, 'phone');
+      for (const id of ['#changes-btn', '#term-btn', '#side-chat']) if (!$(id)) w.push(id + ' is gone from the page');
+      if (!$('#crumb-mono .mono')) w.push('no project badge');
+      for (const id of ['#back', '#details-btn', '#chat-more']) if (!shown(id)) w.push(id + ' is not shown');
+      for (const b of document.querySelectorAll('#log .stamp .reply-copy, #log .reply-meta .reply-copy')) { const r = b.getBoundingClientRect(); if (getComputedStyle(b.parentNode).opacity === '0') w.push('Copy is hidden on the phone'); if (r.height < 43.5 || r.width < 43.5) { w.push('a Copy button is ' + Math.round(r.width) + ' x ' + Math.round(r.height)); break; } }
+      const vw = document.documentElement.clientWidth; for (const b of document.querySelectorAll('#log .user-wrap')) if (b.getBoundingClientRect().right > vw + 1) w.push('a bubble leaves the screen');
+      bad('PHONE-MAIN', w); };
+    STEPS['phone-main-details'] = async () => {
+      await clickRow(TEAM); emit('changes-count', { key: TEAM, repo: true, files: 7, add: 12, del: 3, branch: 'main', detached: false, hasCommits: true, upstream: '', ahead: 0, behind: 0, onDefault: true }); await wait(300);
+      const w = []; $('#details-btn').click(); await wait(450); if (!shown('#details')) { w.push('no sheet'); bad('PHONE-MAIN', w); return; }
+      const c = rect('#details'); const vw = document.documentElement.clientWidth; const vh = window.innerHeight;
+      if (Math.abs(c.width - vw) > 1 || Math.abs(c.bottom - vh) > 1) w.push('the sheet is not full width at the bottom: ' + [c.left, c.width, c.bottom].map(Math.round));
+      if (!shown('#details-scrim')) w.push('no scrim');
+      for (const r of document.querySelectorAll('#details button.dc-row')) if (r.getClientRects().length && r.getBoundingClientRect().height < 43.5) w.push('a row is ' + Math.round(r.getBoundingClientRect().height) + ' px: ' + r.textContent.trim().slice(0, 24));
+      for (const id of ['#folder', '#dc-model', '#dc-tree', '#dc-changes', '#dc-term', '#dc-side', '#dc-helpers']) if (!shown(id)) w.push(id + ' is not shown');
+      if (shown('#reveal')) w.push('the history file row shows on the phone (it cannot open a folder here)');
+      if (c.top < 0) w.push('the sheet is taller than the screen');
+      for (const n of document.querySelectorAll('#details .dc-text')) if (n.getBoundingClientRect().right > c.right + 1) w.push('a row runs out of the sheet');
+      // a tap outside closes it; the Changes row closes it and opens the panel
+      $('#details-scrim').click(); await wait(250); if (shown('#details')) w.push('the scrim did not close the sheet');
+      $('#details-btn').click(); await wait(300); $('#dc-changes').click(); await wait(500); if (shown('#details')) w.push('the sheet stayed over the Changes screen'); if (!shown('#changes')) w.push('the Changes row did not open the Changes screen');
+      if (shown('#changes')) { $('#ch-close').click(); await wait(350); } $('#details-btn').click(); await wait(450);
+      bad('PHONE-MAIN', w); };
+  }
 
   // ---------- the terminal (Dec 19, 2026): stand-ins for the hub's calls, and the states ----------
   // Made-up shells in this page only: no process starts. Commands the demo knows: npm test, npm run build (fails), npm run dev (keeps running),

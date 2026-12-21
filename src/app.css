@@ -294,17 +294,8 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 
 /* ---------- main column ---------- */
 #main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
-#top { display: flex; align-items: center; gap: 6px; height: 44px; flex: none; padding: 0 10px 0 10px; }
+/* Dec 21, 2026 (the clean layout): the header, the crumbs, #ran and the folder row are drawn in ui/clean-main.css; their old rules here are gone */
 #shell:not(.noside) #side-toggle { display: none; }
-.crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; padding-left: 4px; }
-.crumb-proj { color: var(--fg-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 38%; flex: none; }
-.crumb-sep { color: var(--fg-3); opacity: .6; flex: none; }
-.crumb-title { color: var(--fg); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.ran { font-size: 11.5px; color: var(--fg-3); white-space: nowrap; flex: none; }
-.folder-btn { height: 28px; padding: 0 8px; color: var(--fg-3); font-size: 12px; max-width: 280px; flex: 0 1 auto; min-width: 0; }
-.folder-btn:disabled { cursor: default; }
-.folder-btn:disabled:hover { background: transparent; color: var(--fg-3); }
-.folder-path { font: 11.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 /* new chat: pick who answers */
 #welcome { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px 24px 5vh; text-align: center; }
@@ -616,7 +607,6 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 #sc-input { flex: 1; min-width: 0; border: 0; outline: none; resize: none; background: transparent; color: var(--fg); font: 14px/1.5 var(--sans); padding: 4px 4px 2px; min-height: 26px; max-height: 30vh; }
 #sc-input::placeholder { color: var(--fg-3); }
 #shell.sc-on .ran { display: none; } /* the chat narrows beside the panel: its title keeps the room */
-#shell.sc-on .folder-btn { max-width: 150px; }
 #side-chat { position: relative; }
 #side-chat.on { color: var(--fg); background: var(--sel); }
 .side-count { position: absolute; top: 1px; right: 0; min-width: 13px; height: 13px; padding: 0 3px; box-sizing: border-box; border-radius: 7px; background: var(--fg-3); color: var(--bg); font: 600 9.5px/13px var(--sans); text-align: center; }
@@ -825,8 +815,6 @@ html.phone .reset-chip.later::before { border-style: dashed; }
   .ag-spin { animation: none !important; border-top-color: var(--eng-claude); border-right-color: var(--eng-claude); }
   .activity .swap { animation: none !important; }
 }
-@media (max-width: 980px) { .ran { display: none; } .folder-btn { max-width: 170px; } }
-@media (max-width: 760px) { .folder-btn { display: none; } }
 
 /* ---------- a picture, inside the app (Nov 26, 2026: it used to open in the Photos app) ---------- */
 /* Fitted with a 32 px margin and never blown up past its own size; a click shows it at actual size (scroll to
@@ -856,7 +844,7 @@ html.phone .phone-only { display: inline-grid !important; }
 html[data-chat="new"] #chat-more { display: none !important; } /* the desktop has it too since Dec 20, 2026 */
 html:not(.phone) #chat-more svg { width: 16px; height: 16px; }
 html.phone #shell { display: block; position: relative; height: calc(100dvh - var(--kb, 0px)); }
-html.phone #resizer, html.phone #side-close, html.phone #side-toggle, html.phone .ran, html.phone #reveal,
+html.phone #resizer, html.phone #side-close, html.phone #side-toggle, html.phone #reveal,
 html.phone #crumb-proj, html.phone .crumb-sep, html.phone kbd { display: none !important; }
 /* the two screens: the chat slides over the list (320 ms, the content-in easing); the one not shown leaves the
    reading order once it is out of sight */
@@ -912,11 +900,8 @@ html.phone .chat.pressing, html.phone .group.pressing, html.phone .acct.pressing
 html.phone .group { height: 44px; padding: 0 12px; margin-top: 8px; border-radius: 12px; font-size: 13px; }
 html.phone #side > #acct-panel, html.phone #browsers-panel { display: none; }
 /* a chat */
-html.phone #top { height: 52px; padding: 0 4px; gap: 2px; }
-html.phone .crumbs { font-size: 16px; padding-left: 2px; gap: 8px; }
-html.phone .crumb-title { font-weight: 600; }
-html.phone .folder-btn { display: none; }
-html.phone[data-chat="new"] .folder-btn { display: inline-flex; max-width: 44vw; height: 44px; border-radius: 12px; }
+/* the phone header: drawn in ui/clean-main.css (Dec 21, 2026) */
+
 html.phone #log { padding: 12px 16px 20px; }
 html.phone #welcome { justify-content: flex-start; padding: 24px 16px; }
 html.phone #dock { padding: 0 8px calc(8px + env(safe-area-inset-bottom)); }
@@ -1123,8 +1108,6 @@ html.phone .ut-act { height: 44px; }
 #shell.ch-on .chg-long, #shell.sc-on .chg-long { display: none; }
 #shell.ch-on .chg-short, #shell.sc-on .chg-short { display: inline; }
 @media (max-width: 1100px) { .chg-long { display: none; } .chg-short { display: inline; } }
-#shell.ch-on .ran { display: none; }
-#shell.ch-on .folder-btn { max-width: 150px; }
 /* Watch this PR: a strip under the header */
 .prw { display: flex; align-items: center; gap: 10px; flex: none; min-height: 30px; padding: 3px 12px 3px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--fg-2); }
 .prw::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--done); }
@@ -1314,7 +1297,6 @@ html.phone .ch-edit .ghost-btn, html.phone .ch-edit .primary { min-height: 44px;
 .term-dot[hidden] { display: none; }
 #shell.tm-on { grid-template-columns: var(--side-col, var(--side-w)) 0 minmax(0, 1fr) 0 clamp(400px, 42vw, 680px); }
 #shell.tm-on .chg-long { display: none; } #shell.tm-on .chg-short { display: inline; }
-#shell.tm-on .ran { display: none; } #shell.tm-on .folder-btn { max-width: 150px; }
 #term { --tc0: #3b3b43; --tc1: #cf222e; --tc2: #1a7f37; --tc3: #8f5f00; --tc4: #1f66e5; --tc5: #a3517f; --tc6: #18766f; --tc7: #6b6b75; --tc8: #55555f; --tc9: #b3191f; --tc10: #116329; --tc11: #7a4f00; --tc12: #0b4fc4; --tc13: #8a3a68; --tc14: #0f5c57; --tc15: #1a1a1e;
   grid-column: 5; grid-row: 1; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); border-left: 1px solid var(--line); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #term { --tc0: #6e7681; --tc1: #f0605a; --tc2: #3fb950; --tc3: #d29922; --tc4: #5aa9e6; --tc5: #d48fb8; --tc6: #67c6c0; --tc7: #c9ccd3; --tc8: #84848f; --tc9: #ff8a84; --tc10: #56d364; --tc11: #e3b341; --tc12: #79c0ff; --tc13: #e6a8d0; --tc14: #7fd8d2; --tc15: #ececf1; } }
