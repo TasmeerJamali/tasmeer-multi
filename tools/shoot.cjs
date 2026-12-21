@@ -69,7 +69,9 @@ for (const s of ['phone-pal-open', 'phone-pal-results', 'phone-pal-none', 'phone
 // memory and learning (Dec 18, 2026, package I): notes, the note cards, learn from a chat, recipes, import, on the desktop and the phone
 for (const s of ['notes', 'notes-empty', 'notes-over', 'notes-test', 'remember-card', 'remember-many', 'remember-test', 'learn-intro', 'learn-working', 'learn-proposal', 'learn-diff', 'learn-error', 'learn-saved', 'learn-test', 'learn-offer', 'recipes-list', 'recipes-empty', 'recipes-many', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'recipe-from-chat', 'recipes-test', 'recipes-new', 'recipes-new-empty', 'import', 'import-test']) STATES.push([s, 1280, 860]);
 // the clean layout, the COMPOSER (Dec 21, 2026; builder clean-composer): its states
-for (const s of []) STATES.push([s, 1280, 860]);
+for (const s of ['comp-idle', 'comp-picker', 'comp-mode', 'comp-low', 'comp-busy', 'comp-full', 'comp-wt', 'comp-dot', 'comp-test']) STATES.push([s, 1280, 860]);
+for (const s of ['comp-narrow', 'comp-full-narrow']) STATES.push([s, 720, 860]);
+for (const s of ['phone-comp', 'phone-comp-picker']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 
 for (const s of ['notes', 'learn-diff', 'recipes-list', 'remember-card']) STATES.push([s, 720, 860]);
 for (const s of ['phone-notes', 'phone-notes-over', 'phone-remember-card', 'phone-remember-many', 'phone-learn-intro', 'phone-learn-proposal', 'phone-learn-diff', 'phone-learn-saved', 'phone-learn-offer', 'phone-recipes-list', 'phone-recipes-long', 'phone-recipe-edit', 'phone-recipe-edit-new', 'phone-recipe-error', 'phone-recipes-new', 'phone-import', 'phone-settings-memory', 'phone-notes-test', 'phone-recipes-test', 'phone-learn-test']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);

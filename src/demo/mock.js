@@ -23,6 +23,7 @@
   Object.assign(PHONE, Object.fromEntries(['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last'].map((k) => [k, 'chat-long'])));
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
+  Object.assign(PHONE, { 'phone-comp': 'chat-long', 'phone-comp-picker': 'chat-long' }); // the composer of the clean layout (Dec 21, 2026)
   Object.assign(PHONE, { 'phone-select': 'chat-long', 'phone-menu-sheet': 'chat-long' }); // our own menu on the phone, several chats at once (Dec 20, 2026)
   Object.assign(PHONE, { 'phone-main': 'main-chat', 'phone-main-details': 'main-details' }); // the clean layout, the HEADER (Dec 21, 2026): the conversation and the details sheet on the phone
   Object.assign(PHONE, { 'phone-side': 'chat-long', 'phone-side-accounts': 'accounts' }); // the clean layout, the SIDEBAR (Dec 21, 2026)
@@ -355,7 +356,7 @@
   }
   if (agentsOn) Object.assign(sessions.find((x) => x.key === agentsOn.key), { agents: agentsOn.n });
   // messages waiting for a chat to be free (yours, and another chat's)
-  const queues = state === 'chat-working' || state === 'now' || state === 'run-think' || state === 'run-agent' ? { 'claude:desk': [
+  const queues = state === 'chat-working' || state === 'comp-busy' || state === 'now' || state === 'run-think' || state === 'run-agent' ? { 'claude:desk': [
     { id: 'q-you', text: 'also add the release date to the page', by: 'you', from: null, at: now - 2 * MIN },
     { id: 'q-chat', text: '[Tasmeer Multi: message from the chat "Onboarding flow, three real users" (claude:g1). To answer it, use send_message to "claude:g1".]\n\nWhen the run is done, say who gets the #3184 nudge.', by: 'chat', from: { key: 'claude:g1', title: 'Onboarding flow, three real users' }, at: now - MIN },
   ] } : {};
@@ -447,12 +448,12 @@
     'antigravity:voice': { accountId: 'g-main', mode: 'full', model: '', effort: '' },
     'dot:dot_tas': { accountId: '', mode: 'full', model: '', effort: '', browsers: false, dot: true }, // the Dot answers itself: nothing to pick
   };
-  if (/^wt-/.test(state)) Object.assign(prefsBy.new, { cwd: HOME + '\\code\\shop-api', worktree: { repo: true, on: false, project: 'shop-api' } }); // a git folder: the "Own worktree" switch shows (Dec 18, 2026)
+  if (/^(wt-|comp-wt)/.test(state)) Object.assign(prefsBy.new, { cwd: HOME + '\\code\\shop-api', worktree: { repo: true, on: false, project: 'shop-api' } }); // a git folder: the "Own worktree" switch shows (Dec 18, 2026)
   const prefsFor = (k, eng) => prefsBy[k] || (prefsBy[k] = { accountId: accounts.find((a) => a.engine === eng && a.main)?.id, mode: 'full', model: '', effort: '' });
 
   // ---------- what the app asks for ----------
   if (state === 'empty') { accounts = []; sessions = []; }
-  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', 'recipes-new': 'new', 'recipes-new-empty': 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice', moved: 'claude:desk', 'moved-limit': 'claude:err', dot: 'dot:dot_tas', 'dot-waiting': 'dot:dot_tas', 'wt-new': 'new', 'wt-setup': 'new', 'wt-gone': 'claude:wt2', 'sched-queue': 'claude:desk', 'cont-offer': 'claude:err', 'cont-on': 'claude:err', 'cont-unknown': 'claude:err', 'cont-test': 'claude:err', 'cont-test-on': 'claude:err' }[state] || 'claude:long';
+  const START = { 'browser-chat': 'claude:web', 'browser-ask': 'claude:web', helpers: 'claude:team', mixed: 'mixed:demo', 'mixed-menu': 'mixed:demo', 'mixed-test': 'mixed:demo', new: 'new', 'recipes-new': 'new', 'recipes-new-empty': 'new', modal: 'new', empty: 'new', 'chat-working': 'claude:desk', 'comp-busy': 'claude:desk', 'run-think': 'claude:desk', 'run-agent': 'claude:desk', agents: 'claude:desk', now: 'claude:desk', relay: 'claude:g1', error: 'claude:err', voice: 'antigravity:voice', moved: 'claude:desk', 'moved-limit': 'claude:err', dot: 'dot:dot_tas', 'dot-waiting': 'dot:dot_tas', 'wt-new': 'new', 'wt-setup': 'new', 'wt-gone': 'claude:wt2', 'sched-queue': 'claude:desk', 'cont-offer': 'claude:err', 'cont-on': 'claude:err', 'cont-unknown': 'claude:err', 'cont-test': 'claude:err', 'cont-test-on': 'claude:err' }[state] || 'claude:long';
   let firstOpen = true; let view = null;
   function open(key) {
     if (firstOpen && key === 'new') key = START;
@@ -1162,8 +1163,8 @@
     'phone-accounts': async () => { $('#phone-accts').click(); },
     'phone-moved': async () => { $('#chats .chat[data-key="claude:desk"]')?.click(); }, // auto-switch (Dec 6, 2026): the note above the reply
     // auto-switch inside the account switcher (Dec 7, 2026): the list open with its panel open
-    autoswitch: async () => { $('.acct-pick .dd-btn').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
-    'phone-autoswitch': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); $('.acct-pick .dd-btn').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
+    autoswitch: async () => { $('#who-pill').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
+    'phone-autoswitch': async () => { $('#chats .chat[data-key="claude:long"]')?.click(); await wait(400); $('#who-pill').click(); await wait(300); if (!$('.as-open[aria-expanded="true"]')) $('.as-open')?.click(); await wait(300); },
     // limit resets (Dec 8, 2026): an account's resets open from its row's chip
     resets: async () => { $('#accounts .reset-chip')?.click(); await wait(500); },
     'phone-resets': async () => {
@@ -1200,7 +1201,7 @@
     // its self-test: a slider, a target and the switch each save what they show; a failure is a console error (the gallery counts them)
     'autoswitch-test': async () => {
       const fails = []; const check = (ok, what) => { if (!ok) fails.push(what); };
-      $('.acct-pick .dd-btn').click(); await wait(300);
+      $('#who-pill').click(); await wait(300);
       check($('.as-sum') && /10% of 5-hour or 2% of week, to work@example\.com/.test($('.as-sum').textContent), 'summary shows the saved rule: ' + ($('.as-sum') || {}).textContent);
       if (!$('.as-open[aria-expanded="true"]')) $('.as-open').click(); await wait(200);
       const range = document.querySelectorAll('.as-row input[type=range]')[0];
@@ -1213,7 +1214,7 @@
       check($('.as-head .switch').getAttribute('aria-checked') === 'false' && /Off/.test($('.as-sum').textContent), 'the switch turns it off');
       const calls = JSON.stringify(window.__autoSwitchCalls || []);
       check(calls === JSON.stringify([{ account: 'c-main', rule: { fiveHour: 25 } }, { account: 'c-main', rule: { to: 'any' } }, { on: false }]), 'saved calls: ' + calls);
-      check(!!$('.dd-pop'), 'the list stayed open while the panel was used');
+      check(!!$('#who-pop:not([hidden])'), 'the list stayed open while the panel was used');
       if (fails.length) console.error('AUTOSWITCH-TEST FAILED: ' + fails.join(' | ')); else console.log('AUTOSWITCH-TEST OK');
     },
     'phone-acctmenu': async () => { $('#phone-accts').click(); await wait(400); window.multi.accountMenu('c-tc'); }, // its switch in an account's menu
@@ -1268,8 +1269,8 @@
     },
     slash: () => typeInto('/un', 10),
     now: () => typeInto('also add the release date to the page', 5), // a reply runs and you type: Send now shows
-    menu: () => $('.acct-pick .dd-btn')?.click(),
-    'mixed-menu': () => $('.acct-pick .dd-btn')?.click(), // a chat Claude and GPT share: both kinds of account to pick from
+    menu: () => $('#who-pill')?.click(),
+    'mixed-menu': () => $('#who-pill')?.click(), // a chat Claude and GPT share: both kinds of account to pick from
     modal: () => $('#add-acct')?.click(),
     voice: () => $('#input')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })),
     attach: async () => {
@@ -2734,6 +2735,183 @@
     if (state === 'unattended-empty') { /* the step above empties the list when it runs */ }
   }
   // ---------- the clean layout, the COMPOSER (Dec 21, 2026): its states go here (builder: clean-composer) ----------
+  {
+    // The composer of the clean layout: one bar, the who-answers pill and its popover. Every state checks itself and logs
+    // "COMP-CHECK FAILED: ..." (the gallery counts that as a problem).
+    const bad = (name, list) => { if (list.length) console.error(name + '-CHECK FAILED: ' + list.join('; ')); };
+    const shown = (sel) => { const n = $(sel); return !!(n && !n.hidden && n.getClientRects().length); };
+    const open = async (key) => { $('#chats .chat[data-key="' + key + '"]')?.click(); await wait(450); };
+    const rect = (sel) => $(sel).getBoundingClientRect();
+    const px = (n) => Math.round(n * 10) / 10;
+    const phoneNow = () => document.documentElement.classList.contains('phone');
+    const pickAccount = async (id) => { const s = $('#acct'); s.value = id; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(350); };
+    const popOpen = async () => { if (!shown('#who-pop')) $('#who-pill').click(); await wait(300); };
+    // the box and its bar, the same in every state: width, radius, the order of the controls, the size of the pill and of send
+    const barCheck = (w, narrow0) => { const narrow = narrow0 || innerWidth < 1100;
+      const c = rect('#composer'); const mainW = rect('#main').width;
+      if (!phoneNow()) {
+        if (!narrow && Math.abs(c.width - 736) > 1.5) w.push('the box is ' + px(c.width) + ' px wide, 736 expected (main is ' + px(mainW) + ')');
+        if (narrow && (c.width > 736.5 || c.width < mainW - 40)) w.push('the narrow box is ' + px(c.width) + ' px in a ' + px(mainW) + ' px column');
+        if (Math.abs((c.left + c.right) / 2 - (rect('#main').left + rect('#main').right) / 2) > 2) w.push('the box is not centred');
+        if (getComputedStyle($('#composer')).borderTopLeftRadius !== '16px') w.push('radius ' + getComputedStyle($('#composer')).borderTopLeftRadius);
+      }
+      const bar = rect('.bar'); if (!phoneNow() && (bar.height < 31.5 || bar.height > (narrow ? 66 : 36))) w.push('the bar is ' + px(bar.height) + ' px tall, 32 expected');
+      const pill = $('#who-pill'); const pr = pill.getBoundingClientRect();
+      if (!shown('#who-pill')) w.push('no who-answers pill'); else {
+        if (!phoneNow() && Math.abs(pr.height - 28) > 0.6) w.push('the pill is ' + px(pr.height) + ' px tall, 28 expected');
+        if (phoneNow() && pr.height < 43.5) w.push('the pill is ' + px(pr.height) + ' px tall on the phone');
+        if (!pill.querySelector('.seat')) w.push('no seat token in the pill'); if (!$('#who-model').textContent.trim()) w.push('no model in the pill');
+        if (!$('#who-eff').hidden && !$('#who-eff').textContent.trim()) w.push('the effort word is empty but shown');
+        if (!pill.querySelector('.who-chev svg')) w.push('no chevron in the pill');
+        if (pill.getAttribute('aria-haspopup') !== 'true') w.push('the pill does not say it opens something');
+      }
+      const go = rect('#go'); const goStyle = getComputedStyle($('#go'));
+      if (!phoneNow() && (Math.abs(go.width - 32) > 0.6 || Math.abs(go.height - 32) > 0.6 || goStyle.borderTopLeftRadius !== '50%')) w.push('send is ' + px(go.width) + 'x' + px(go.height) + ' with radius ' + goStyle.borderTopLeftRadius);
+      if (phoneNow() && (go.width < 43.5 || go.height < 43.5)) w.push('send is ' + px(go.width) + 'x' + px(go.height) + ' on the phone');
+      // the order, left to right: attach, then the pill, the mic (desktop), send
+      const xs = ['#attach-btn', '#who-pill', '#mic', '#go'].filter((s) => shown(s) && !phoneNow() || (phoneNow() && shown(s))).map((s) => [s, rect(s).left]);
+      for (let i = 1; i < xs.length; i++) if (xs[i][1] < xs[i - 1][1] - 0.5) w.push(xs[i][0] + ' sits left of ' + xs[i - 1][0]);
+      // the old row of controls is gone from the bar
+      for (const s of ['.bar .dd-btn', '.bar .acct-pick', '.bar .joined', '.bar #mode', '.bar #chrome', '.bar #speaker', '.bar #usage-line']) { const n = document.querySelector(s); if (n && n.getClientRects().length) w.push(s + ' still shows in the bar'); }
+      if ($('#dock > #usage-line')) w.push('the usage line still sits under the box');
+      // the real controls the code reads are all still in the page
+      for (const s of ['#acct', '#model', '#effort', '#mode', '#chrome', '#speaker', '#usage-line', '#mic', '#attach-btn', '#go', '#go-now', '#input']) if (!$(s)) w.push(s + ' is gone from the page');
+      for (const s of ['#acct', '#model', '#effort', '#mode']) if ($(s) && $(s).tagName !== 'SELECT') w.push(s + ' is not a select');
+      if (rect('#input').left < c.left || rect('#input').right > c.right + 0.5) w.push('the text leaves the box');
+      const b = rect('.bar'); for (const s of ['#who-pill', '#go']) { const r = rect(s); if (shown(s) && (r.right > c.right + 0.5 || r.left < c.left - 0.5)) w.push(s + ' leaves the box'); }
+      if (phoneNow() && c.right > innerWidth + 0.5) w.push('the box leaves the screen');
+    };
+    const popCheck = (w) => {
+      const p = $('#who-pop'); if (p.hidden) { w.push('the popover is not open'); return; }
+      const r = p.getBoundingClientRect(); const c = rect('#composer');
+      if (r.left < -0.5 || r.right > innerWidth + 0.5 || r.top < -0.5 || r.bottom > innerHeight + 0.5) w.push('the popover leaves the screen: ' + [r.left, r.top, r.right, r.bottom].map(px).join(','));
+      if (!phoneNow() && r.bottom > c.top - 2) w.push('the popover covers the box (bottom ' + px(r.bottom) + ', box top ' + px(c.top) + ')');
+      if (!phoneNow() && r.width > 341) w.push('the popover is ' + px(r.width) + ' px wide');
+      if (phoneNow() && (r.bottom < innerHeight - 1 || r.width < innerWidth - 1)) w.push('the sheet is not at the bottom, full width: ' + [r.left, r.bottom, r.width].map(px).join(','));
+      if (getComputedStyle(p).borderTopLeftRadius === '0px' && !phoneNow()) w.push('no radius');
+      const sec = (n) => [...p.querySelectorAll('.who-sec')].find((x) => x.dataset.sec === n);
+      const rows = (n) => (sec(n) ? [...sec(n).querySelectorAll('.who-item')] : []);
+      const acc = rows('Account');
+      if (acc.length < 4) w.push(acc.length + ' accounts in the popover, 4 expected');
+      for (const a of acc) { if (!a.querySelector('.seat')) w.push('an account row has no seat token: ' + a.textContent); if (!a.querySelector('.who-name')?.textContent.trim()) w.push('an account row has no name'); }
+      if (!acc.some((a) => a.querySelector('.who-meta.crit'))) w.push('no account shows as nearly out');
+      if (!acc.some((a) => /not signed in/.test(a.textContent))) w.push('no account shows as failed (not signed in)');
+      if (!acc.some((a) => /\d+% left/.test(a.textContent))) w.push('no account shows its usage left');
+      if (!p.querySelector('.as-open')) w.push('Auto-switch is not reachable in the popover');
+      for (const n of ['Account', 'Model', 'Effort', 'Mode']) { const on = rows(n).filter((x) => x.classList.contains('on')).length; if (!sec(n)) w.push('no ' + n + ' section'); else if (on !== 1) w.push(on + ' rows marked on in ' + n); }
+      if (rows('Model').length < 3) w.push('only ' + rows('Model').length + ' models'); if (rows('Effort').length < 4) w.push('only ' + rows('Effort').length + ' efforts'); if (rows('Mode').length !== 3) w.push(rows('Mode').length + ' modes');
+      if (!phoneNow()) { // on the phone both buttons are .not-here (the host cannot do them), as before
+        if (!shown('#chrome') || !shown('#speaker')) w.push('the browser or read-aloud switch is not shown in the popover');
+        else for (const s of ['#chrome', '#speaker']) { const sr = rect(s); if (sr.right > r.right || sr.left < r.left) w.push(s + ' leaves the popover'); }
+        if (!/Browser in this chat|Claude in Chrome/.test(p.textContent) || !/Read replies aloud/.test(p.textContent)) w.push('the switch words are missing');
+      } else if (shown('#chrome') || shown('#speaker') || p.querySelector('.who-switches') && getComputedStyle(p.querySelector('.who-switches')).display !== 'none') w.push('an empty switches section shows on the phone');
+      if (!shown('#usage-line') || p.querySelectorAll('#usage-line .uitem').length < 2) w.push('the usage numbers are not in the popover');
+      if (p.scrollWidth > p.clientWidth + 1) w.push('the popover scrolls sideways');
+      if (phoneNow()) for (const b of p.querySelectorAll('button')) { if (!b.getClientRects().length) continue; const br = b.getBoundingClientRect(); if (br.height < 43.5 || br.width < 43.5) w.push('a tap target is ' + px(br.width) + 'x' + px(br.height) + ': ' + (b.textContent || b.id).trim().slice(0, 20)); }
+    };
+    Object.assign(STEPS, {
+      'comp-idle': async () => {
+        await pickAccount('c-tc'); const w = []; // an account with room: no amber chip
+        barCheck(w); if (shown('#mode-chip')) w.push('the mode chip shows for the usual mode'); if (shown('#low-chip')) w.push('the amber chip shows with room left'); if (shown('#who-pop')) w.push('the popover is open'); if (shown('#slash')) w.push('the slash menu is open');
+        if (!$('#who-eff').textContent.trim()) w.push('no effort word in the pill'); bad('COMP', w);
+      },
+      'comp-picker': async () => {
+        await pickAccount('c-tc'); $('#who-pill').click(); await wait(350); const w = []; barCheck(w); popCheck(w);
+        if ($('#who-pill').getAttribute('aria-expanded') !== 'true') w.push('aria-expanded is not true'); bad('COMP', w);
+      },
+      'comp-mode': async () => {
+        await pickAccount('c-tc'); const s = $('#mode'); s.value = 'ask'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(350); const w = []; barCheck(w);
+        if (!shown('#mode-chip') || !/Ask only/.test($('#mode-chip').textContent)) w.push('the mode chip says "' + $('#mode-chip').textContent + '"'); if (!$('#mode-chip').querySelector('svg')) w.push('no icon on the mode chip');
+        if (rect('#mode-chip').right > rect('#who-pill').left + 0.5) w.push('the chip is not left of the pill');
+        s.value = 'edit'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(250); if (!/Edit files/.test($('#mode-chip').textContent)) w.push('Edit files says "' + $('#mode-chip').textContent + '"');
+        s.value = 'ask'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(250); bad('COMP', w);
+      },
+      'comp-low': async () => {
+        await pickAccount('c-main'); const w = []; barCheck(w); // 22% of its week is left: amber
+        if (!shown('#low-chip') || !/^22% left$/.test($('#low-chip').textContent) || !$('#low-chip').classList.contains('mid')) w.push('the amber chip says "' + $('#low-chip').textContent + '" (' + $('#low-chip').className + ')');
+        else if (!/#?[0-9a-f]/.test(getComputedStyle($('#low-chip')).color) && !getComputedStyle($('#low-chip')).color) w.push('no colour');
+        if (shown('#low-chip') && rect('#low-chip').right > rect('#who-pill').left + 0.5) w.push('the chip is not left of the pill');
+        await pickAccount('c-team'); if (!$('#low-chip').classList.contains('low') || !/^7% left$/.test($('#low-chip').textContent)) w.push('nearly out says "' + $('#low-chip').textContent + '" (' + $('#low-chip').className + ')');
+        await pickAccount('c-main'); bad('COMP', w);
+      },
+      'comp-busy': async () => { // a reply is running: Stop, a queued message, Send now once words are typed
+        await open('claude:desk'); await wait(250); const w = []; barCheck(w);
+        if (!$('#go').classList.contains('stop')) w.push('send is not Stop while the reply works'); if (shown('#go-now')) w.push('Send now shows with an empty box');
+        if (!/Queued/.test($('#log').textContent)) w.push('no queued message in the chat');
+        await typeInto('also add the release date to the page', 4); await wait(150);
+        if ($('#go').classList.contains('stop')) w.push('send stayed Stop with words typed'); if (!shown('#go-now')) w.push('no Send now'); else {
+          const n = rect('#go-now'); const g = rect('#go'); if (n.right > g.left + 0.5) w.push('Send now is not left of send'); if (Math.abs((n.top + n.bottom) / 2 - (g.top + g.bottom) / 2) > 3) w.push('Send now is not level with send');
+          if (n.left < rect('#who-pill').right - 0.5) w.push('Send now overlaps the pill');
+        }
+        barCheck(w); bad('COMP', w);
+      },
+      'comp-full': async () => { // files, the review chip, the stash, a notice and a long message, all in one box
+        window.__qw.stash['claude:long'] = [['Fix the upload path, then rerun the suite', []], ['Also check the retry logic', []]].map((x, i) => ({ id: 'cf' + i, at: Date.now() - (i + 1) * 17 * 60e3, text: x[0], files: x[1] }));
+        await STEPS['chg-chip'](); if (shown('#changes')) { $('#ch-close').click(); await wait(350); }
+        const s = sessions.find((x) => x.key === 'claude:long'); s.wt = { ...wtOf('calm-otter-1f2e3d'), note: 'This chat works in its own worktree, on the branch tm/calm-otter-1f2e3d. Its changes stay there until you merge them.' }; s.updated = Date.now() - 2 * MIN; emit('sessions', sessions); await wait(300); // a notice above the box
+        const dt = new DataTransfer(); dt.items.add(await picture(1600, 900, 'Screenshot 2026-12-21 021455')); dt.items.add(new File([new Uint8Array(48213)], 'Vendor agreement - Acme Hosting - signed renewal (August).pdf', { type: 'application/pdf' }));
+        $('#main').dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true })); await wait(450);
+        const box = $('#input'); box.value = 'Fix the upload path on Windows, then rerun the whole suite and tell me which tests still fail.\n\nAlso check the retry logic in the mailer, the backoff, and what happens when the server answers 429 twice in a row.\n\nIf anything is flaky, list it with the file and the line, and do not change the tests themselves.\n\nWhen it is all green, write the release note for Friday in three short lines.'; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(300);
+        const w = []; barCheck(w);
+        if (!shown('#attach') || document.querySelectorAll('#attach .file-chip').length !== 2) w.push('the attached files are not both shown'); if (!shown('#review-chip')) w.push('no review chip'); if (!shown('#stash-btn') || !shown('#stashed-btn')) w.push('a stash button is missing'); if (!shown('#notice')) w.push('no notice');
+        if (!shown('#stash-btn') || rect('#stash-btn').top < rect('#input').bottom - 0.5) w.push('the stash buttons are not in the bar'); if (shown('#stash-btn') && rect('#stash-btn').left > rect('#who-pill').left) w.push('Stash is right of the pill');
+        if (rect('#composer').top < 60) w.push('the box grew up to the top: ' + px(rect('#composer').top)); if (box.scrollHeight > innerHeight * 0.4 + 2) w.push('the text is not capped at 40% of the window');
+        for (const s2 of ['#attach', '#reviewbar', '#notice', '#input', '.bar']) { const r = rect(s2); if (r.right > rect('#composer').right + 0.5) w.push(s2 + ' leaves the box'); }
+        bad('COMP', w);
+      },
+      'comp-full-narrow': async () => { await STEPS['comp-full'](); }, // the same box at 720 px: the bar wraps under the left group
+      'comp-wt': async () => { // the "Own worktree" switch of a new chat
+        $('#new').click(); await wait(500); const w = []; barCheck(w);
+        if (!shown('#wt-row') || !shown('#wt-switch')) w.push('no worktree switch'); else { const r = rect('#wt-row'); if (r.right > rect('#composer').right + 0.5) w.push('the row leaves the box'); if (r.bottom > rect('.bar').top + 0.5) w.push('the row is under the bar'); }
+        $('#wt-switch').click(); await wait(250); if ($('#wt-switch').getAttribute('aria-checked') !== 'true') w.push('the switch did not turn on'); bad('COMP', w);
+      },
+      'comp-dot': async () => { // a Dot's box: who you write to, no account or file controls, only Options (read aloud)
+        await open('dot:dot_tas'); const w = []; barCheck([]);
+        if (!shown('#dot-who') || !/TAS/.test($('#dot-who').textContent)) w.push('no Dot name'); if (shown('#attach-btn') || shown('#mode-chip') || shown('#low-chip') || shown('#go-now')) w.push('an account or file control shows in a Dot box');
+        if (!shown('#who-pill') || $('#who-pill').innerText.trim() !== 'Options') w.push('the pill says "' + $('#who-pill').innerText.trim() + '" in a Dot box');
+        if (document.querySelector('#who-model') && $('#who-model').getClientRects().length) w.push('the model shows in a Dot box');
+        $('#who-pill').click(); await wait(300); if (!shown('#speaker') || shown('#chrome')) w.push('a Dot box popover should hold only the read-aloud switch'); if (document.querySelectorAll('#who-lists .who-item').length) w.push('account rows in a Dot box');
+        const p = rect('#who-pop'); if (p.bottom > rect('#composer').top) w.push('the popover covers the box');
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); $('#who-pop').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await wait(100); if (shown('#who-pop')) w.push('Esc did not close it');
+        const dc = ['.acct-pick', '.joined'].filter((s) => $(s) && $(s).getClientRects().length); if (dc.length) w.push(dc.join(', ') + ' shows'); bad('COMP', w);
+      },
+      'comp-narrow': async () => { // 720 px window: the box shrinks, the bar keeps its order, nothing escapes
+        await pickAccount('c-main'); const s = $('#mode'); s.value = 'ask'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(300); const w = []; barCheck(w, true);
+        if (!shown('#mode-chip') || !shown('#low-chip')) w.push('the chips are missing'); const c = rect('#composer'); for (const x of ['#mode-chip', '#low-chip', '#who-pill', '#mic', '#go']) if (shown(x) && rect(x).right > c.right + 0.5) w.push(x + ' leaves the box');
+        $('#who-pill').click(); await wait(350); popCheck(w); bad('COMP', w);
+      },
+      // the keys and the clicks of the picker: every choice drives the real control
+      'comp-test': async () => {
+        const w = []; const calls = () => (window.__calls || []).filter((c) => c.fn === 'setPrefs'); await pickAccount('c-tc');
+        const pill = $('#who-pill'); pill.focus(); pill.click(); await wait(250); if (!shown('#who-pop')) w.push('a click did not open it');
+        if (document.activeElement.closest('#who-pop') == null) w.push('focus did not move into the popover'); const first = document.activeElement;
+        const key = (k, t = $('#who-pop')) => t.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+        key('ArrowDown', document.activeElement); await wait(30); if (document.activeElement === first) w.push('ArrowDown did not move'); key('ArrowUp', document.activeElement); await wait(30); if (document.activeElement !== first) w.push('ArrowUp did not come back');
+        key('End', document.activeElement); await wait(30); if (document.activeElement.closest('.who-sec')?.dataset.sec !== 'Mode' && !document.activeElement.closest('.who-switches, .who-sec')) w.push('End did not reach the last row');
+        key('Escape'); await wait(100); if (shown('#who-pop')) w.push('Esc did not close it'); if (document.activeElement !== pill) w.push('focus did not go back to the pill');
+        // a click outside closes it
+        pill.click(); await wait(250); document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); $('#log').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); await wait(100); if (shown('#who-pop')) w.push('a click outside did not close it');
+        // a pick closes it and drives the real select (and the code reads it)
+        const rowOf = (sec, f) => [...document.querySelectorAll('#who-pop .who-sec')].find((x) => x.dataset.sec === sec)?.querySelectorAll('.who-item') && [...[...document.querySelectorAll('#who-pop .who-sec')].find((x) => x.dataset.sec === sec).querySelectorAll('.who-item')].find(f);
+        pill.click(); await wait(250); rowOf('Model', (r) => /Sonnet/.test(r.textContent))?.click(); await wait(300);
+        if (shown('#who-pop')) w.push('a pick did not close it'); if ($('#model').value !== 'claude-sonnet-5-5') w.push('the model select is "' + $('#model').value + '"'); if (!/Sonnet/.test($('#who-model').textContent)) w.push('the pill says "' + $('#who-model').textContent + '"');
+        if (!calls().some((c) => c.args[1].model === 'claude-sonnet-5-5')) w.push('the model was not saved');
+        pill.click(); await wait(250); rowOf('Effort', (r) => /^Low$/.test(r.textContent.trim()))?.click(); await wait(300); if ($('#effort').value !== 'low') w.push('the effort select is "' + $('#effort').value + '"'); if ($('#who-eff').textContent !== 'Low') w.push('the pill says effort "' + $('#who-eff').textContent + '"');
+        pill.click(); await wait(250); rowOf('Mode', (r) => /Edit files/.test(r.textContent))?.click(); await wait(300); if ($('#mode').value !== 'edit') w.push('the mode select is "' + $('#mode').value + '"'); if (!/Edit files/.test($('#mode-chip').textContent)) w.push('no mode chip after picking Edit files');
+        pill.click(); await wait(250); rowOf('Mode', (r) => /Bypass/.test(r.textContent))?.click(); await wait(300); if (shown('#mode-chip')) w.push('the mode chip stays for the usual mode');
+        pill.click(); await wait(250); rowOf('Account', (r) => /work@/.test(r.textContent) === false && /team@/.test(r.textContent))?.click(); await wait(400); if ($('#acct').value !== 'c-team') w.push('the account select is "' + $('#acct').value + '"'); if (!calls().some((c) => c.args[1].accountId === 'c-team')) w.push('the account was not saved');
+        // the two switches click the real buttons
+        pill.click(); await wait(250); const chromeBefore = $('#chrome').classList.contains('on'); document.querySelector('#who-pop .who-sw[data-sw="chrome"] .who-lab').click(); await wait(200); if ($('#chrome').classList.contains('on') === chromeBefore) w.push('the browser switch row did not toggle');
+        $('#speaker').click(); await wait(150); if (!$('#speaker').classList.contains('on')) w.push('read aloud did not turn on'); $('#speaker').click(); await wait(100);
+        // Esc: the box is where it was; Enter in the text still sends (a typed word enables send)
+        key('Escape'); await wait(100); const box = $('#input'); box.focus(); box.value = 'hello'; box.dispatchEvent(new Event('input', { bubbles: true })); await wait(80); if ($('#go').disabled) w.push('send is off with a word typed');
+        box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); await pickAccount('c-tc'); bad('COMP', w);
+      },
+      // the phone: the same bar; the popover is a sheet; every tap target 44 px
+      'phone-comp': async () => { await wait(350); await open('claude:long'); await pickAccount('c-tc'); const w = []; barCheck(w); if (shown('#who-pop')) w.push('the sheet is open'); for (const s of ['#who-pill', '#go', '#input']) if (rect(s).height < 43.5) w.push(s + ' is ' + px(rect(s).height) + ' px tall'); bad('PHONE-COMP', w); },
+      'phone-comp-picker': async () => { await wait(350); await open('claude:long'); await pickAccount('c-tc'); $('#who-pill').click(); await wait(450); const w = []; barCheck(w); popCheck(w); if (!shown('#who-scrim')) w.push('no scrim behind the sheet'); bad('PHONE-COMP', w); },
+    });
+  }
 
   // ---------- messages when you are away (Dec 18, 2026): Telegram and the phone's push, and the pairing check ----------
   {

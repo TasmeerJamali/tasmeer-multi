@@ -85,7 +85,7 @@ out. A passing rate limit (an API 429) moves nothing, and an account you pick yo
 helpers start on the new account too. It never moves a chat to an account that uses your own API key (that is
 billed per message) and stays put when no other account has room.
 
-**Set it in the account picker.** Open the account picker in the message box: under the accounts, "Auto-switch"
+**Set it in the account picker.** Open the pill in the message box's bar (the account, model and effort; next section): under the accounts, "Auto-switch"
 shows the picked account's rule in one line and opens to it. Two sliders set how much may be left before its
 chats move: of the 5-hour limit (0 to 50%) and of the week (0 to 25%), 2% each until you change them (0 waits until
 the account is out). Below them, where its chats move: an account you pick, or the one with the most room (a pick
@@ -138,6 +138,30 @@ Helpers never get more permission than the chat (read-only when asked), see none
 and save no chats of their own: what they report back stays in Claude's chat.
 
 ![Claude with three GPT helpers at work: one done, one running the avatar test, one editing the banner code](docs/helpers.png)
+
+### The message box: one bar, one pill (Dec 21, 2026)
+
+The message box is 736 px wide, centred, with one bar under the text. At the left: **attach** (the paperclip; paste or
+drop works too) and, once you type, **Stash** and **Stashed (n)**. At the right, in this order: the **mode** as a
+small chip, only when it is not the usual "Bypass (auto)" (a pencil and "Edit files", or a shield and "Ask only"; a
+click opens the pill's popover); an amber chip such as "22% left" when the answering account has 30% or less left
+of its tightest limit (red at 10% or less); the **who-answers pill**; the **mic** (talk to type, or double-click the
+box); and **send** (a round button; the square **Stop** while a reply works; **Send now** beside it when a reply
+runs and you typed something).
+
+The **pill** shows the account's seat token (with its usage ring), the model and the effort word. One click (or
+Enter, Space or the down arrow on it) opens ONE popover above the box, in sections: **Account** (every account with
+its seat token, name and what is left; "Auto-switch near a limit" under the list), **Model**, **Effort**, **Mode**,
+two switches, **Browser in this chat** (or "Claude in Chrome" before any browser is plugged in) and **Read replies
+aloud** (right-click its switch to read the last reply now), and the **Usage** numbers that used to sit under the box (each limit window, when it resets, "checked 3m
+ago"). A pick closes it; so do Esc and a click outside. The arrow keys move through the rows, Enter picks. On the
+phone the popover is a sheet from the bottom with 44 px rows; the browser and read-aloud switches are not on the
+phone, as before. A Dot's box has no account, model or files; its pill says "Options" and holds only Read replies
+aloud.
+
+What moved, for anyone looking for it: the account, model, effort and mode pickers, the globe, the speaker and the
+usage line are all in the pill's popover now. The mic and send stay in the bar. Nothing was taken out: the choices still
+drive the same controls the app reads.
 
 ### Usage for every account
 
@@ -641,7 +665,7 @@ The Browsers panel (the globe in the sidebar's bottom bar) lists every Chrome, E
 Developer mode and Load unpacked in that browser: browsers never let an app install an extension by itself)
 and any Claude or GPT chat can use it: list its tabs, open a page, read it, take a screenshot, click, type,
 press keys, scroll, close a tab. Tabs a chat opens go in a "Tasmeer Multi" tab group. Each browser has a switch
-for whether chats may use it, each chat has its own on/off (the globe), the browser shows its debugging bar
+for whether chats may use it, each chat has its own on/off ("Browser in this chat", a switch in the pill's popover of the message box), the browser shows its debugging bar
 while a chat acts, and the extension's button has Disconnect. You can watch it work: a pointer tagged Claude or
 GPT glides to each spot before it clicks or types, and a chat waits for pages and scrolls the pane it points at.
 
@@ -670,7 +694,7 @@ page nor another program can drive your browser through them. It never types int
 
 ### The rest
 
-Files a run shows you as cards, model and effort pickers per chat, slash commands and skills,
+Files a run shows you as cards, model and effort pickers per chat (in the message box's pill), slash commands and skills,
 attachments by paste or drop, voice typing, read-aloud, and dark and light themes.
 
 ![The light theme](docs/light.png)
@@ -767,7 +791,7 @@ account's limit resets, and ChatGPT (chatgpt.com), for your Dots: to list them, 
 ## Before you rely on it
 
 - **Permissions:** new chats start in **Full access** (Claude Code's `bypassPermissions`) because that
-  is how its author works. Switch to Edit files or Ask only in the message box if you want prompts.
+  is how its author works. Switch to Edit files or Ask only in the pill's popover (Mode) if you want prompts.
 - **Chats messaging chats:** one chat can set another to work, with that chat's permissions. Chats in
   Ask only cannot; a loop of chats messaging each other stops after 6 in a row.
 - **Helpers:** a helper works in the chat's folder with the chat's permissions, so in a Full access chat

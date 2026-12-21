@@ -174,7 +174,7 @@ test('a Dot in the real app: listed, opened with its own message box, a message 
   fake.state.reply = () => [{ text: 'Sure. Your day: gym at 9.', delayMs: 300 }];
   const KEY = 'dot:f3c5a1d2-7b4e-4c1a-9e2f-0a1b2c3d4e5f~4a7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b';
   // (no "||" in a step: the steps reach the app joined by it)
-  const look = "({ msgs: [...document.querySelectorAll('#log .msg')].map((m) => (m.classList.contains('user') ? 'you: ' : 'dot: ') + m.textContent.trim().slice(0, 40)), who: document.querySelector('#dot-who').hidden ? null : document.querySelector('#dot-who').textContent, ph: document.querySelector('#input').placeholder, picks: ['.acct-pick', '.joined', '#attach-btn'].filter((q) => getComputedStyle(document.querySelector(q)).display !== 'none') })";
+  const look = "({ msgs: [...document.querySelectorAll('#log .msg')].map((m) => (m.classList.contains('user') ? 'you: ' : 'dot: ') + m.textContent.trim().slice(0, 40)), who: document.querySelector('#dot-who').hidden ? null : document.querySelector('#dot-who').textContent, ph: document.querySelector('#input').placeholder, picks: ['.acct-pick', '.joined', '#attach-btn', '#mode-chip', '#low-chip', '#who-model'].filter((q) => document.querySelector(q).getClientRects().length > 0) })";
   const steps = [
     "new Promise((r) => setTimeout(() => r([...document.querySelectorAll('#chats .chat')].map((c) => c.dataset.key).filter((k) => k.startsWith('dot:'))), 1500))",
     `window.multi.open('${KEY}').then(() => 'open')`,

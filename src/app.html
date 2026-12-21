@@ -130,41 +130,49 @@
         <div id="attach" class="attach" hidden></div>
         <div id="reviewbar" class="reviewbar" hidden><button type="button" id="review-chip" class="review-chip" aria-haspopup="true" aria-expanded="false"></button></div><!-- review comments from the Changes panel: one chip (Dec 18, 2026) -->
         <div id="reviewlist" class="pop stashed reviewlist" hidden data-fit></div>
-        <div id="stashbar" class="stashbar" hidden><!-- prompt stash (Dec 18, 2026): park the box, bring it back -->
-          <button type="button" id="stash-btn" class="stash-btn" title="Park what is in the box and its files, to bring back later (Ctrl+Shift+S)" hidden>Stash</button>
-          <button type="button" id="stashed-btn" class="stash-btn" aria-haspopup="true" aria-expanded="false" title="Bring a parked message back" hidden>Stashed (0)</button>
-        </div>
         <div id="stashed" class="pop stashed" role="menu" hidden data-fit></div>
         <textarea id="input" rows="1" placeholder="Ask anything, / for skills" spellcheck="true"></textarea>
-        <div class="bar">
+        <div class="bar"><!-- the clean layout (Dec 21, 2026): attach and the Dot's name at the left; the mode chip, the who-answers pill, mic and send at the right -->
           <div class="bar-l">
             <button type="button" id="attach-btn" class="icon-btn" title="Attach files (or paste, or drop them here)"><span data-icon="clip"></span></button>
             <span id="dot-who" class="dot-who" hidden></span>
-            <label class="select acct-pick" title="Who answers next">
-              <span id="acct-seat" class="seat-slot"></span>
-              <select id="acct"></select>
-            </label>
+            <div id="stashbar" class="stashbar" hidden><!-- prompt stash (Dec 18, 2026): park the box, bring it back -->
+              <button type="button" id="stash-btn" class="stash-btn" title="Park what is in the box and its files, to bring back later (Ctrl+Shift+S)" hidden>Stash</button>
+              <button type="button" id="stashed-btn" class="stash-btn" aria-haspopup="true" aria-expanded="false" title="Bring a parked message back" hidden>Stashed (0)</button>
+            </div>
+          </div>
+          <div class="bar-r">
+            <button type="button" id="mode-chip" class="mode-chip" hidden></button>
+            <button type="button" id="low-chip" class="low-chip" hidden></button>
+            <button type="button" id="who-pill" class="who-pill" aria-haspopup="true" aria-expanded="false" aria-controls="who-pop" title="Who answers: account, model, effort and mode for this chat"><span id="acct-seat" class="seat-slot"></span><span id="who-model" class="who-model"></span><span id="who-eff" class="who-eff"></span><span class="who-dotlab">Options</span><span class="who-chev" data-icon="chevronDown" data-size="12"></span></button>
+            <button type="button" id="mic" class="icon-btn" title="Talk to type (or double-click the message box)" aria-label="Talk"><span data-icon="mic"></span></button>
+            <button type="button" id="go-now" class="ghost-btn send-now" hidden>Send now</button>
+            <button id="go" class="send" type="submit" title="Send (Enter)" aria-label="Send"></button>
+          </div>
+        </div>
+        <div id="who-scrim" class="who-scrim" hidden></div>
+        <div id="who-pop" class="pop who-pop" role="dialog" aria-label="Who answers" hidden data-fit><!-- one popover: account, model, effort, mode, the two switches, the usage -->
+          <div id="who-lists" class="who-lists"></div>
+          <div class="who-sec who-switches" aria-label="Switches">
+            <div class="who-sw" data-sw="chrome"><span id="who-lab-chrome" class="who-lab">Browser in this chat</span><button type="button" id="chrome" class="icon-btn toggle who-swbtn" role="switch" aria-label="Claude in Chrome"><span data-icon="globe"></span></button></div>
+            <div class="who-sw" data-sw="speaker"><span class="who-lab">Read replies aloud</span><button type="button" id="speaker" class="icon-btn toggle who-swbtn" role="switch" aria-label="Read replies aloud"></button></div>
+          </div>
+          <div class="who-sec who-usage"><div class="who-h">Usage</div><div id="usage-line" class="usage-line" hidden></div></div>
+          <div class="who-store" hidden><!-- the real selects the code reads; the popover's rows set them and send 'change' -->
+            <label class="select acct-pick" title="Who answers next"><select id="acct"></select></label>
             <div class="joined">
               <label class="select" title="Model for this chat"><select id="model"></select></label>
               <label class="select" title="Effort: how hard the model thinks"><select id="effort"></select></label>
             </div>
-          </div>
-          <div class="bar-r">
             <label class="select" title="What it may do"><select id="mode">
               <option value="full">Bypass (auto)</option>
               <option value="edit">Edit files</option>
               <option value="ask">Ask only</option>
             </select></label>
-            <button type="button" id="chrome" class="icon-btn toggle" aria-label="Claude in Chrome"><span data-icon="globe"></span></button>
-            <button type="button" id="mic" class="icon-btn" title="Talk to type (or double-click the message box)" aria-label="Talk"><span data-icon="mic"></span></button>
-            <button type="button" id="speaker" class="icon-btn toggle" aria-label="Read replies aloud"></button>
-            <button type="button" id="go-now" class="ghost-btn send-now" hidden>Send now</button>
-            <button id="go" class="send" type="submit" title="Send (Enter)" aria-label="Send"></button>
           </div>
         </div>
         <input type="file" id="file-pick" multiple hidden>
       </form>
-      <div id="usage-line" class="usage-line" hidden></div>
     </div>
   </main>
   <div id="sc-resizer" hidden title="Drag to resize the side chat. Double-click to reset."></div>
@@ -371,6 +379,7 @@
 <script src="markdown.js"></script>
 <script src="agents.js"></script>
 <script src="dropdown.js"></script>
+<script src="ui/picker.js"></script><!-- the who-answers pill and its popover (Dec 21, 2026) -->
 <script src="net/multi.js"></script>
 <script src="demo/mock.js"></script>
 <script src="net/ui.js"></script>
