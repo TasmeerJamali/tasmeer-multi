@@ -73,7 +73,9 @@ for (const s of ['comp-idle', 'comp-picker', 'comp-mode', 'comp-low', 'comp-busy
 for (const s of ['comp-narrow', 'comp-full-narrow']) STATES.push([s, 720, 860]);
 for (const s of ['phone-comp', 'phone-comp-picker']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // round 2, the LIST: folder names switch, official logos, the filter's logo (Dec 21, 2026; builder r2-side): its states
-for (const s of []) STATES.push([s, 1280, 860]);
+for (const s of ['list2-names-off', 'list2-names-off-compact', 'list2-names-on', 'list2-filter-claude', 'list2-filter-codex', 'list2-filter-gemini', 'list2-filter-star', 'list2-logos', 'list2-logos-big']) STATES.push([s, 1280, 860]);
+for (const s of ['list2-names-off', 'list2-logos']) STATES.push([s, 720, 860]);
+for (const s of ['phone-list2-names-off', 'phone-list2-filter', 'phone-list2-settings']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // round 2, the MESSAGE BOX: "/" anywhere, each engine's own commands (Dec 21, 2026; builder r2-composer): its states
 for (const s of []) STATES.push([s, 1280, 860]);
 // round 2, SYNC with the CLIs: rewind and deleted messages (Dec 21, 2026; builder r2-sync): its states

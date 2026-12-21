@@ -38,6 +38,17 @@
   // a filter other than All is on: the filter button shows a dot
   const filterOn = (f) => !!f && f !== 'all';
 
-  const api = { stripSplit, place, filterOn, GAP, MARGIN, TOKEN_W, MORE_W, CAP };
+  // Dec 21, 2026, round 2: what the filter button shows. All is the plain filter icon; an engine shows that engine's logo; Starred and
+  // Archived show their own icon. `tip` is the tooltip and the aria-label.
+  const FILTERS = {
+    claude: { engine: 'claude', glyph: null, label: 'Claude chats', tip: 'Filter the chats (showing Claude chats only)' },
+    codex: { engine: 'codex', glyph: null, label: 'Codex chats', tip: 'Filter the chats (showing Codex chats only)' },
+    antigravity: { engine: 'antigravity', glyph: null, label: 'Gemini chats', tip: 'Filter the chats (showing Gemini chats only)' },
+    star: { engine: null, glyph: 'starFill', label: 'Starred chats', tip: 'Filter the chats (showing Starred chats only)' },
+    archived: { engine: null, glyph: 'archive', label: 'Archived chats', tip: 'Filter the chats (showing Archived chats only)' },
+  };
+  const filterView = (f) => (FILTERS[f] ? { on: true, ...FILTERS[f] } : { on: false, engine: null, glyph: null, label: 'All chats', tip: 'Filter the chats' });
+
+  const api = { stripSplit, place, filterOn, filterView, GAP, MARGIN, TOKEN_W, MORE_W, CAP };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TMSideCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

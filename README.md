@@ -31,13 +31,21 @@ The chat list owns the sidebar (the layout follows T3 Code's, MIT; see DESIGN.md
 
 - **Top row** (level with the header): the app name and the hide button (Ctrl+B).
 - **Search row:** the search box (Ctrl+K), then three small buttons: **Filter** (All, Claude, Codex, Gemini, Starred, Archived in a
-  popover; a dot on the button while a filter other than All is on), **New folder**, and **New chat** (Ctrl+N; a dot on it while the
+  popover, each engine row with its logo; while a filter is on, the button shows that filter's logo, Claude's, OpenAI's for Codex or
+  Gemini's, or the star or archive icon, and its tooltip says which filter it is), **New folder**, and **New chat** (Ctrl+N; a dot on it while the
   new chat holds an unsent draft).
 - **The chats as cards.** Line 1: the project's two-letter badge and name, and at the right the status (working bars, a green
   "Done", a "?" when it asks you something, "Limit", "Draft", a star, the archived mark) or the time. Line 2: the title and the
   engine's mark. Line 3 only when there is something to say: the worktree's branch, or helper agents working. Right-click a card for
   everything else (pin, star, rename, folders, delete); Ctrl or Shift and click pick several.
 - **Compact list:** Settings (the gear at the bottom) > Compact list brings back one-line rows, with the same marks. It is remembered.
+- **Folder names:** Settings (the gear) > Folder names, on by default. Off takes the folder line (badge and name) off every card: a card
+  is then the title line (the title, the status or the time, then the engine's logo) and, only when there is one, the branch and
+  helpers line. It works with Compact list too and is remembered. The header still shows the project of the open chat. On the phone:
+  the three dots > Settings > Chat list > Show or Hide folder names.
+- **Engine logos (Dec 21, 2026, round 2):** every engine mark is the official logo, drawn in one place (`src/ui/brand.css`): Claude in
+  its orange, OpenAI (Codex, Dot) in the text colour (black in the light theme, white in the dark one), Gemini in its purple, a chat
+  Claude and GPT share shows both. Source: Simple Icons, CC0-1.0 (the file's header names versions, colours and trademark owners).
 - **Group headers** (Needs you, Pinned, your folders, Chats with Sort by newest, Show more) are 32 px rows with the count and a
   chevron at the right; dragging a chat onto them still works.
 - **The bottom bar:** Settings (gear), Theme, **Browsers** (the globe, with how many are plugged in; opens the Browsers panel above

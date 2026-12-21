@@ -98,9 +98,20 @@
     btn.classList.toggle('empty', !lastAccounts.length);
   }
   if (window.ResizeObserver) new ResizeObserver(() => { if (hooks.fit) hooks.fit(); }).observe($('#acct-strip'));
+  // Dec 21, 2026, round 2: with a filter on, the button shows that filter's logo (Claude's, OpenAI's for Codex, Gemini's) or its icon
+  // (Starred, Archived) in place of the plain filter icon, so the dot is not needed; All shows the plain icon. Name: filterDot, kept.
   const filterDot = (f) => {
-    const on = Core.filterOn(f); const b = $('#filter-btn'); b.querySelector('.s-dot').hidden = !on; b.classList.toggle('has', on);
-    b.title = on ? 'Filter the chats (a filter is on)' : 'Filter the chats';
+    const v = Core.filterView(f); const b = $('#filter-btn'); b.querySelector('.s-dot').hidden = true; b.classList.toggle('has', v.on);
+    let mk = b.querySelector('.f-brand');
+    if (!v.on) { if (mk) mk.remove(); b.classList.remove('has-brand', 'has-glyph'); delete b.dataset.filter; }
+    else if (b.dataset.filter !== f) {
+      if (mk) mk.remove();
+      if (v.engine) { mk = document.createElement('span'); mk.className = 'f-brand emark ' + v.engine; }
+      else { mk = document.createElement('span'); mk.className = 'f-brand f-glyph'; mk.append((window.iconEl || iconEl)(v.glyph, 16)); } // the shared set has the star and the archive box
+      mk.setAttribute('aria-hidden', 'true'); b.append(mk); b.dataset.filter = f;
+      b.classList.toggle('has-brand', !!v.engine); b.classList.toggle('has-glyph', !v.engine);
+    }
+    b.title = v.tip; b.setAttribute('aria-label', v.tip);
   };
   function browsersBtn(visible, count) {
     const b = $('#brow-btn'); b.hidden = !visible; $('#brow-btn .b-count').textContent = count ? String(count) : '';

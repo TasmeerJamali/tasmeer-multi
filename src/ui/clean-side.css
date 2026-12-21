@@ -77,6 +77,15 @@ body > .side-pop:not(.pop-open) { display: none; }
 html.compact-list .chat .done-word { display: none; }
 .chat.drop-before::before, .chat.drop-after::after { left: 0; right: 0; }
 
+/* Folder names off (Settings, Dec 21, 2026, round 2): no project line; the card is the title line (title, status or time, logo) and, only when there is one, the branch / helpers line */
+.chat.no-names { gap: 0; padding-top: 7px; padding-bottom: 7px; }
+.chat.no-names .c2 .right { order: 1; margin-left: 2px; }
+.chat.no-names .c3 { margin-top: 2px; }
+.chat.no-names .pick { top: 50%; margin-top: -7px; }
+html.compact-list .chat.no-names { padding: 0 8px 0 11px; }
+html.compact-list .chat.no-names .c3 { margin-top: 0; }
+html.phone .chat.no-names { min-height: 48px; justify-content: center; }
+
 /* Compact list (Settings): today's one-line rows, drawn from the same elements (the three lines dissolve into one) */
 html.compact-list #chats { gap: 1px; }
 html.compact-list .chat { flex-direction: row; align-items: center; gap: 8px; height: 32px; padding: 0 8px 0 11px; border-radius: 7px; }

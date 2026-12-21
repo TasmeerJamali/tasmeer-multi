@@ -126,12 +126,13 @@ function chatFacts(s, where) {
     'Right-click: pin, star, rename, folders, delete. Drag to move.',
   ].filter(Boolean).join('\n');
   const fresh = done && freshDone[s.key] && performance.now() - freshDone[s.key] < 1700 ? freshDone[s.key] : 0; // the done dot's one-time spring
-  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0]);
+  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0, org.folderNames === false]); // + Folder names off (Dec 21, 2026, round 2)
   return { mt, working, done, draft, tip, sig };
 }
 function chatRow(s, where, facts = chatFacts(s, where)) {
   const { mt, working, done, draft } = facts;
-  const b = el('button', 'chat' + (cur && s.key === cur.key ? ' on' : '') + (working ? ' working' : '') + (done ? ' done' : ''));
+  const noNames = org.folderNames === false; // Dec 21, 2026, round 2: Settings > Folder names off: no project line; the status or time sits at the right of the title
+  const b = el('button', 'chat' + (cur && s.key === cur.key ? ' on' : '') + (working ? ' working' : '') + (done ? ' done' : '') + (noNames ? ' no-names' : ''));
   b.type = 'button'; b.draggable = !isPhone(); b.dataset.key = s.key; b.dataset.where = where;
   // Dec 21, 2026: the clean layout. A card of up to three lines: 1 = project badge, project name and, at the right, the status or the
   // time; 2 = the title and the engine mark; 3 (only when there is something to say) = the worktree branch and the helper agents.
@@ -148,8 +149,10 @@ function chatRow(s, where, facts = chatFacts(s, where)) {
   if (s.asking) { const q = el('span', 'ask-dot', '?'); q.title = 'Waiting for your answer'; right.append(q); }
   else if (working) { const eq = el('span', 'eq'); for (const o of [-200, -500, -800]) eq.append(inPhase(el('i'), 900, o)); right.append(eq); }
   else { if (done) right.append(doneDot(s.key), el('span', 'done-word', 'Done')); right.append(draft ? el('span', 'draft-mark', 'Draft') : el('span', 'when', ago(s.updated))); } // the card says "Done" beside its dot (Dec 21, 2026); the compact list keeps the dot and the time
-  line1.append(window.TMMonogram.el(pj.name, 16), el('span', 'proj', pj.name), right);
-  b.append(line1, line2); if (line3.children.length) b.append(line3);
+  // Dec 21, 2026, round 2: with Folder names off the card is the title line (title, status or time, engine logo) and, only when there is one, the branch / helpers line
+  if (noNames) { line2.append(right, line2.querySelector('.emark')); b.append(line2); } // DOM order: title, status or time, logo
+  else { line1.append(window.TMMonogram.el(pj.name, 16), el('span', 'proj', pj.name), right); b.append(line1, line2); }
+  if (line3.children.length) b.append(line3);
   b.title = facts.tip;
   const pk = el('span', 'pick'); pk.append(iconEl('check', 11)); b.prepend(pk); // its box while chats are picked (Dec 20, 2026)
   b.onmousedown = (e) => { if (!isPhone() && (e.shiftKey || e.ctrlKey || e.metaKey)) e.preventDefault(); }; // picking: no text selection, no drag
@@ -2464,6 +2467,7 @@ $('#phone-more').addEventListener('click', async () => {
   const [info, devices, gh] = await Promise.all([ask('serverInfo'), ask('devices'), ask('ghStatus')]);
   const checkpoints = window.cpUI ? await window.cpUI.settingsSpec().catch(() => null) : null; // how often a copy of the folder is saved (Dec 18, 2026)
   window.tmUI.settings({ server: location.host || (info && info.hostname), rttMs: M.rttMs, build: info && info.build, devices: devices || [], gh, theme: org.theme, checkpoints,
+    folderNames: { on: org.folderNames !== false, set: (on) => M.organise({ kind: 'folder-names', on }) }, // Dec 21, 2026, round 2: the Folder names switch on the phone
     // scheduled messages and unattended runs open their own screens above the sheet; so do messages when you are away (Dec 18, 2026)
     schedules: window.schedUI ? () => window.schedUI.open() : null, unattended: window.schedUI ? () => window.schedUI.openUnattended() : null,
     memory: window.memUI ? [['Notes for every chat', () => window.memUI.openNotes()], ['Recipes', () => window.memUI.openRecipes()], ['Import chat bundle', () => window.memUI.openImport()]] : null, // package I, Dec 18, 2026
