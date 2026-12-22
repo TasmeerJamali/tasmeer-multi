@@ -94,10 +94,16 @@ function defaultEffort(prefs, acct) {
   return own && typeof own[acct.engine] === 'string' ? own[acct.engine] : DEFAULT_EFFORT[acct.engine] || '';
 }
 
-// One quiet line under the models when a newer CLI is out (they are never updated by the app).
-function cliNote(engine, installed, latest) {
-  if (!NAME[engine] || !newer(latest, installed)) return '';
-  return `${NAME[engine]} ${latest} is out, this computer has ${installed}. New models can need it.`;
+// One quiet line under the models about the CLI behind them: a newer one is out, and what the app is doing about it (it updates
+// them by itself, src/cliup.js). st: { to, step } an update at work, { wait, ready, why } it waits, { why } it did not work,
+// { done: { from, to, at } } it went in (said for a day).
+const STEP = { download: 'Getting', test: 'Testing', switch: 'Switching to' };
+function cliNote(engine, installed, latest, st = {}, now = Date.now()) {
+  const n = NAME[engine]; if (!n) return '';
+  if (STEP[st.step]) return `${STEP[st.step]} ${n} ${st.to}...`;
+  if (!newer(latest, installed)) return st.done && st.done.to === installed && now - st.done.at < 24 * 3600 * 1000 ? `${n} was updated to ${st.done.to} by itself (before: ${st.done.from}).` : '';
+  if (st.wait && st.ready) return `${n} ${latest} is ready and goes in by itself later: ${st.why}.`;
+  return `${n} ${latest} is out, this computer has ${installed}. ` + (st.wait ? `It goes in by itself later: ${st.why}.` : st.why ? `It could not be installed: ${st.why}.` : 'New models can need it.');
 }
 
 // ---------- the lists on disk, one per login ----------
@@ -124,7 +130,7 @@ function keep(root, id, answer, now = Date.now()) {
 function due(root, id, { now = Date.now(), version = '' } = {}) {
   const r = official(root, id); const again = asked.get(id);
   if (again) return now - again.at >= Math.min(AGAIN_MS * 2 ** (again.tries - 1), FRESH_MS);
-  return !r || isShort(r.models) || now - r.at > FRESH_MS || !!(version && r.version && version !== r.version);
+  return !r || isShort(r.models) || now - r.at > FRESH_MS || !!(version && r.version && version !== r.version && now - r.at > 10 * 60 * 1000); // (10 minutes: a CLI that says another version than its folder is not asked every minute)
 }
 
 module.exports = { niceId, newer, needUpdate, claudeOptions, defaultLabel, defaultEffort, cliNote, official, keep, due, forget, FRESH_MS, AGAIN_MS };

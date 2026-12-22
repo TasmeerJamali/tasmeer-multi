@@ -903,14 +903,14 @@
       const modes = [['each', 'Before each message'], ['risky', 'Also before risky commands'], ['manual', 'Only when I press "Checkpoint now"'], ['off', 'Off']];
       const cpMode = window.__cp ? window.__cp.mode : 'each';
       return showMenu([
-        { id: '0', label: 'Keep this PC awake while chats work', type: 'checkbox', checked: !!org.keepAwake }, { type: 'separator' },
+        { id: '0', label: 'Keep this PC awake while chats work', type: 'checkbox', checked: !!org.keepAwake }, { id: '0b', label: 'Update Claude Code and Codex by itself', type: 'checkbox', checked: org.autoCli !== false }, { type: 'separator' }, // 0b: src/cliup.js (Dec 22, 2026)
         { id: '1', label: 'Compact list', type: 'checkbox', checked: !!org.compactList },
         { id: '1b', label: 'Folder names', type: 'checkbox', checked: org.folderNames !== false }, { type: 'separator' }, // the clean layout, the SIDEBAR (Dec 21, 2026); Folder names: round 2, the LIST (Dec 21, 2026)
         { id: '2', label: 'Checkpoints', icon: 'flag', sub: modes.map(([v, l], i) => ({ id: '2.' + i, label: l, type: 'radio', checked: cpMode === v })) },
         { id: '3', label: 'Schedules...', icon: 'clock' }, { id: '4', label: 'Unattended runs...', icon: 'shield' }, { id: '5', label: 'Messages when you are away...', icon: 'bell' },
         { type: 'separator' }, { id: '7', label: 'Notes...', icon: 'note' }, { id: '8', label: 'Recipes...', icon: 'bookmark' }, { id: '9', label: 'Import chat bundle...', icon: 'import' },
       ], {
-        '0': () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); },
+        '0': () => { org.keepAwake = !org.keepAwake; emit('org', JSON.parse(JSON.stringify(org))); }, '0b': () => { org.autoCli = org.autoCli === false; },
         '1': () => { org.compactList = !org.compactList; emit('org', JSON.parse(JSON.stringify(org))); },
         '1b': () => { org.folderNames = org.folderNames === false; emit('org', JSON.parse(JSON.stringify(org))); }, // round 2, the LIST (Dec 21, 2026)
         ...Object.fromEntries(modes.map(([v], i) => ['2.' + i, () => window.multi.checkpointMode(v)])),

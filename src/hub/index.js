@@ -36,6 +36,7 @@ const undo = require('../undo'); // the toast's Undo after a chat-list action (D
 const stash = require('../stash'); // parked message-box drafts, kept in prefs (Dec 18, 2026)
 const context = require('../context'); // how full a chat's context is (Dec 18, 2026)
 const { createAwake } = require('../awake'); // keep the PC awake while chats work (Dec 18, 2026)
+const cliup = require('../cliup'); // Claude Code and Codex kept up to date (Dec 22, 2026)
 const { killTreeSync } = require('../kill-tree');
 const { createSearch, redact: redactSecrets } = require('../search'); // search in the full text of every chat (Dec 18, 2026)
 const { createWtChats } = require('../wtchat'); // a worktree for each chat (Dec 18, 2026)
@@ -137,11 +138,13 @@ function refreshModels() { try { seenModels = history.claudeModelsSeen(); } catc
 every(() => { refreshModels(); pushAccounts(); }, 10 * 60 * 1000);
 // What the pickers offer for an account (Dec 22, 2026): its models, the effort a chat with no pick runs on (Max for Claude
 // plans, src/models.js), and one quiet line when a newer Claude Code or Codex is out.
-let cliLatest = {}; // { claude, codex }: the newest published versions, read once a day
+let cliLatest = {}; // { claude, codex }: the newest published versions, read every 3 hours
+const cliState = {}; // kind -> what the updater is doing about it (see "Claude Code and Codex kept up to date" below)
+const installedOf = (a) => (a.byok ? '' : cliup.installed(a.engine) || engine.installedVersion(root(), a)); // the copy on this computer, else what a run said
 function modelsOf(a) {
   const m = engine.accountModels(root(), a, seenModels); const eff = modelLists.defaultEffort(prefs, a);
   if (eff && m.efforts) m.efforts = { ...m.efforts, default: eff };
-  const note = cliLatest[a.engine] ? modelLists.cliNote(a.engine, engine.installedVersion(root(), a), cliLatest[a.engine]) : ''; if (note) m.note = note;
+  const note = cliLatest[a.engine] ? modelLists.cliNote(a.engine, installedOf(a), cliLatest[a.engine], { ...(cliState[a.engine] || {}), done: ((prefs.cli || {})[a.engine] || {}).done }) : ''; if (note && !a.byok) m.note = note;
   return m;
 }
 const effortFor = (p, acct) => p.effort || modelLists.defaultEffort(prefs, acct);
@@ -600,8 +603,8 @@ atStart.push(() => { if (agy.installed()) { agy.init({ dataDir: root() }); agy.r
 
 // Every login's models, from the provider itself (Dec 22, 2026; src/models.js): Claude Code is asked at start, every hour, once a
 // run reports a new version of it, and again a minute later when it could only give its short list (its sign-in had just run out);
-// Antigravity when its list is older than 6 hours; Codex keeps its own list fresh. Once a
-// day the newest published CLI versions are read (npm's public registry, nothing about you is sent), for the picker's quiet line.
+// Antigravity when its list is older than 6 hours; Codex keeps its own list fresh. Every 3
+// hours the newest published CLI versions are read (npm's public registry, nothing about you is sent), for the updater below.
 let listsBusy = false; let latestAt = 0; let latestTried = 0;
 const latestOf = (name) => new Promise((resolve) => {
   const req = require('https').get(`https://registry.npmjs.org/${name.replace('/', '%2F')}/latest`, { timeout: 10000 }, (res) => {
@@ -614,12 +617,13 @@ async function refreshLists(force = false) {
   listsBusy = true; let changed = false;
   try {
     for (const a of prefs.accounts.filter((x) => x.engine === 'claude' && !x.byok)) {
-      if (!engine.isSignedIn(root(), a) || (!force && !modelLists.due(root(), a.id, { version: engine.installedVersion(root(), a) }))) continue;
+      if (!engine.isSignedIn(root(), a) || (!force && !modelLists.due(root(), a.id, { version: installedOf(a) }))) continue;
       if (os.freemem() < 0.8 * 1024 ** 3) break; // as the limit checks do: next time
       if (modelLists.keep(root(), a.id, await engine.probeClaudeModels(root(), a).catch(() => null))) changed = true;
     }
-    if (!fake && Date.now() - latestAt > 24 * 3600 * 1000 && Date.now() - latestTried > 10 * 60 * 1000) { latestTried = Date.now(); // offline: again in 10 minutes
-      const [claude, codex] = await Promise.all([latestOf('@anthropic-ai/claude-code'), latestOf('@openai/codex')]);
+    const given = process.env.TM_CLI_LATEST; // tests: the newest versions, with no network
+    if ((!fake || given) && Date.now() - latestAt > 3 * 3600 * 1000 && Date.now() - latestTried > 10 * 60 * 1000) { latestTried = Date.now(); // offline: again in 10 minutes
+      const { claude, codex } = given ? JSON.parse(given) : Object.fromEntries(await Promise.all(Object.entries(cliup.CLIS).map(async ([k, c]) => [k, await latestOf(c.pkg)])));
       if (claude || codex) { latestAt = Date.now(); cliLatest = { claude, codex }; changed = true; }
     }
   } finally { listsBusy = false; }
@@ -628,6 +632,34 @@ async function refreshLists(force = false) {
 atStart.push(() => setTimeout(() => refreshLists(true), Number(process.env.TM_MODELS_FIRST_MS) || 15000));
 every(() => refreshLists(), modelLists.AGAIN_MS); // looks every minute, asks only what is due
 every(() => { if (agy.installed()) agy.refreshModels().then(() => pushAccounts()).catch(() => {}); }, 6 * 3600 * 1000);
+
+// ---------- Claude Code and Codex kept up to date (Dec 22, 2026; src/cliup.js does one update, safely) ----------
+// Tasmeer: "these type of things should be happening auto updating in our app". On unless switched off in the settings menu; on the
+// desktop only (the phone server's copies belong to its installer). Looked at every minute, one update at a time, in the background.
+// A version that is no good is tried three times, 3 hours apart, then left until the next one. cli-updates.log says what was done.
+let cliBusy = false; const canCliUp = () => hubOpts.where === 'desktop'; const cliRec = (kind) => { prefs.cli = prefs.cli || {}; return (prefs.cli[kind] = prefs.cli[kind] || {}); };
+function cliLog(line) { const f = path.join(root(), 'cli-updates.log'); try { const was = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).slice(-199) : []; fs.writeFileSync(f, [...was, new Date().toISOString() + ' ' + line].join('\n') + '\n'); } catch { /* not writable */ } }
+// does the new Claude Code still answer the way this app talks to it? (its model list; no login, no model called)
+const cliCheck = async (kind, bin, env) => { if (kind !== 'claude' || process.env.TM_CLI_NO_ASK) return ''; const r = await engine.probeClaudeModels(root(), null, 90000, { command: bin.command, env }); return r && r.models && r.models.length ? '' : 'the new one gave no model list'; };
+async function updateClis() {
+  if (cliBusy || stopped || !canCliUp()) return; cliBusy = true; const HOUR = 3600 * 1000;
+  try {
+    for (const kind of Object.keys(cliup.CLIS)) {
+      const to = cliLatest[kind]; const has = cliup.installed(kind); const rec = cliRec(kind); const said = JSON.stringify(cliState[kind] || null); const say = (st) => { if (st) cliState[kind] = st; else delete cliState[kind]; if (JSON.stringify(cliState[kind] || null) !== said || (st && st.step)) pushAccounts(); };
+      if (!to || !has || prefs.autoCli === false || !prefs.accounts.some((a) => a.engine === kind) || !modelLists.newer(to, has)) { say(null); if (has) cliup.sweep(kind); continue; }
+      const t = rec.tries && rec.tries.v === to ? rec.tries : null; if (t && (t.n >= 3 || Date.now() - t.at < 3 * HOUR)) { say({ to, why: t.why }); continue; }
+      const r = await cliup.update(kind, to, { check: cliCheck, onStep: (step) => say({ to, step }) }).catch((e) => ({ why: String((e && e.message) || e).slice(0, 140) })); if (stopped || prefs.autoCli === false) { say(null); continue; } // switched off meanwhile
+      if (r.wait) { say({ to, wait: true, ready: !!r.ready, why: r.why }); continue; }
+      if (!r.ok) { rec.tries = { v: to, n: r.cannot ? 3 : (t ? t.n : 0) + 1, at: Date.now(), why: r.why }; cliLog(`${kind} ${has} stays, ${to} did not go in: ${r.why}`); savePrefs(); say({ to, why: r.why }); continue; }
+      delete rec.tries; if (!r.same) { rec.done = { from: r.from, to: r.to, at: Date.now() }; cliLog(`${kind} ${r.from} -> ${r.to}`); } savePrefs(); delete cliState[kind]; pushAccounts();
+      // the new version can offer new models: every login's list, now
+      if (kind === 'claude') await refreshLists(true); else for (const a of prefs.accounts.filter((x) => x.engine === 'codex' && !x.byok && engine.isSignedIn(root(), x))) await sidechat.appServer([() => ({ method: 'model/list', params: {} })], { env: engine.envFor(root(), a), keepHome: true }).catch(() => null);
+      pushAccounts();
+    }
+  } finally { cliBusy = false; }
+}
+atStart.push(() => { if (canCliUp()) for (const kind of Object.keys(cliup.CLIS)) if (cliup.repair(kind)) cliLog(kind + ': an update was cut off, the old one went back'); });
+every(() => updateClis().catch((e) => cliLog('stopped: ' + ((e && e.message) || e))), envMs('TM_CLI_EVERY_MS', 60 * 1000));
 
 // Slash commands and skills, as Claude Code reports them. Cached, refreshed in the background.
 let commands = [];
@@ -913,6 +945,7 @@ function organiseNow(op) {
   } else if (op.kind === 'default-effort') { if (['claude', 'codex'].includes(op.engine)) { prefs.defaultEffort = { ...(prefs.defaultEffort || {}), [op.engine]: cleanEffort(op.effort) }; pushAccounts(); } // "Make High the default" in the picker (Dec 22, 2026)
   } else if (op.kind === 'folder-names') { prefs.folderNames = !!op.on; // round 2 (Dec 21, 2026): the project name on each card, on unless turned off
   } else if (op.kind === 'keep-awake') { prefs.keepAwake = !!op.on; syncAwake(); // the settings switch (Dec 18, 2026)
+  } else if (op.kind === 'auto-cli') { prefs.autoCli = !!op.on; if (!op.on) cliup.stop(); // the settings switch; an update at work ends, nothing has changed yet (Dec 22, 2026)
   } else if (op.kind === 'sidechat') { if (op.width) prefs.sideChatWidth = Math.max(320, Math.min(1600, Math.round(op.width))); // the side chat panel (Dec 3, 2026)
   } else if (op.kind === 'side') { if (op.width) prefs.sideWidth = Math.max(200, Math.min(640, Math.round(op.width))); if ('hidden' in op) prefs.sideHidden = !!op.hidden;
   } else if (op.kind === 'theme') { prefs.theme = ['dark', 'light', 'system'].includes(op.theme) ? op.theme : 'dark'; host.setTheme(prefs.theme); }
@@ -993,6 +1026,7 @@ const act = {
   export: (key) => exportChat(key),
   // the settings menu
   'keep-awake': () => organise({ kind: 'keep-awake', on: prefs.keepAwake === false }),
+  'auto-cli': () => organise({ kind: 'auto-cli', on: prefs.autoCli === false }), // Claude Code and Codex updated by the app (Dec 22, 2026)
   'compact-list': () => organise({ kind: 'compact-list', on: !prefs.compactList }), // the settings menu's Compact list switch (Dec 21, 2026)
   'folder-names': () => organise({ kind: 'folder-names', on: prefs.folderNames === false }), // the settings menu's Folder names switch (Dec 21, 2026, round 2)
   schedules: () => send('ask', { kind: 'schedules' }),
@@ -1024,7 +1058,9 @@ handle('keybindings-open', () => {
 });
 handle('settings-menu', () => {
   host.menu([
-    ...(canKeepAwake() ? [{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => act['keep-awake']() }, { type: 'separator' }] : []),
+    ...(canKeepAwake() ? [{ label: 'Keep this PC awake while chats work', type: 'checkbox', checked: prefs.keepAwake !== false, click: () => act['keep-awake']() }] : []),
+    ...(canCliUp() ? [{ label: 'Update Claude Code and Codex by itself', type: 'checkbox', checked: prefs.autoCli !== false, click: () => act['auto-cli']() }] : []), // src/cliup.js (Dec 22, 2026)
+    ...(canKeepAwake() || canCliUp() ? [{ type: 'separator' }] : []),
     { label: 'Compact list', type: 'checkbox', checked: !!prefs.compactList, click: () => act['compact-list']() }, // the chat list as one-line rows (Dec 21, 2026)
     { label: 'Folder names', type: 'checkbox', checked: prefs.folderNames !== false, click: () => act['folder-names']() }, // the project name on each chat card; off hides it (Dec 21, 2026, round 2)
     { type: 'separator' },
@@ -2856,7 +2892,7 @@ function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun
 // read, and saving them would write the defaults over the real ones.
 function closing() { if (!started) return; awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', allCommands());

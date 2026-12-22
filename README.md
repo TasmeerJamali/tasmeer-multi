@@ -17,6 +17,8 @@ and the same chat carries on.
   [message box](#the-message-box-one-bar-one-pill). Every button that was there is still there.
 - **Both limits in sight.** The 5-hour and the weekly limit, by name, right under the message box, amber when one runs low.
 - **New models show up by themselves,** read from each provider's own list, and Claude chats start on **Max** effort.
+- **Claude Code and Codex [stay up to date by themselves](#claude-code-and-codex-stay-up-to-date-by-themselves):** the app downloads a
+  new version in the background, tests it, and switches to it without stopping a chat.
 - **Official logos** for Claude, OpenAI and Gemini in the list and the filter, and a switch that hides the
   [folder names](#the-sidebar-a-list-of-cards-and-everything-else-one-click-away).
 - **"/" anywhere in a message,** with Codex's and Gemini's own skills too.
@@ -216,8 +218,28 @@ paid for), and so are helper agents, which keep the login's own setting.
 - **Codex:** the list Codex keeps fresh for your plan. It leaves out models that need a newer Codex.
 - **Gemini:** Antigravity's own list, read again when it is older than 6 hours (its service is started hidden for that, never
   its window).
-Once a day the app reads the newest published versions of Claude Code and Codex (npm's public registry; nothing about you is
-sent). When yours is older, one quiet line under the models says so. The app never updates them itself.
+A new model often needs a newer Claude Code or Codex. The app takes care of that too (next part).
+
+### Claude Code and Codex stay up to date by themselves
+
+The desktop app looks for new versions of Claude Code and Codex every 3 hours (npm's public registry; nothing about you is sent)
+and puts them in by itself. One at a time, in the background, at low priority:
+
+1. npm downloads the new version into a folder of its own beside the one you use. Nothing you use changes.
+2. The new one is tested: it must start, say the right version, know every option this app uses, and (Claude Code) answer the
+   question this app asks it. No login is touched and no model is called.
+3. It takes the old one's place, and is asked once more. If anything is wrong, the old one goes back.
+4. A chat at work keeps running on the old Claude Code until it ends; its next message starts the new one. Codex goes in between
+   two Codex replies. The old copy is deleted once nothing uses it. Then every account's model list is asked again.
+
+One quiet line under the models says what is happening: "Getting Claude Code 2.1.360...", then for a day "Claude Code was updated to
+2.1.360 by itself (before: 2.1.354)", or why it did not go in. A version that is no good is tried three times, then left until the next
+one. The updater waits while the PC has less than about 2 GB of memory or 3 GB of disk free. `cli-updates.log` in the data folder lists
+what was done.
+
+**Off switch:** Settings (the gear at the bottom of the sidebar) > **Update Claude Code and Codex by itself**, on by default. Off, the
+line only says that a newer version is out. It works for copies installed with `npm install -g`, the ones your terminal uses too; a
+native install updates itself. The phone server's copies are updated with the server.
 
 **"/" anywhere.** Type `/` at the start of any word (at the start of the box, after a space or on a
 new line) and the menu opens with what the engine that answers next can do there; keep typing to narrow it, Up and Down
@@ -914,7 +936,8 @@ Antigravity's local service, and to its own browser extension in the browsers yo
 CLIs talk to their vendors as they always do. The app itself talks to two services, each with the sign-in your
 own login already has, read when needed and never shown, copied or saved: Anthropic, to read and use a Claude
 account's limit resets, and ChatGPT (chatgpt.com), for your Dots: to list them, read their messages and send yours.
-Once a day it also asks npm's public registry for the newest version numbers of Claude Code and Codex, with no sign-in and
+Every 3 hours it also asks npm's public registry for the newest version numbers of Claude Code and Codex, and downloads a new one
+from there unless you switched that off, with no sign-in and
 nothing about you. Telegram and phone messages go out only if you set them up.
 
 ## Before you rely on it
