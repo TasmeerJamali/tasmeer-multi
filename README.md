@@ -207,10 +207,12 @@ the default of its config.toml until you set one the same way. An account on you
 paid for), and so are helper agents, which keep the login's own setting.
 
 **New models show up by themselves.** The model lists come from the providers, not from this app:
-- **Claude:** Claude Code's own list for each login, asked at start, every 6 hours, and when a run shows that Claude Code was
+- **Claude:** Claude Code's own list for each login, asked at start, every hour, and when a run shows that Claude Code was
   updated (its `initialize` answer: under a second, no model is called, only the models and the version are kept, in
-  `claude-models.json`). The default says what it really runs ("Opus 5.6"). Older versions are behind one row. A model that
-  needs a newer Claude Code is shown, greyed, with the version it needs.
+  `claude-models.json`). Every name carries its version ("Opus 5.6"), on every account, the default included. When Claude Code
+  cannot reach its online list at that moment (a sign-in that just ran out, no network) it answers with a short one: the app then
+  keeps the full list it has and asks again by itself a minute later. Older versions are behind one row. A model that needs a
+  newer Claude Code is shown, greyed, with the version it needs.
 - **Codex:** the list Codex keeps fresh for your plan. It leaves out models that need a newer Codex.
 - **Gemini:** Antigravity's own list, read again when it is older than 6 hours (its service is started hidden for that, never
   its window).

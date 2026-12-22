@@ -16,6 +16,15 @@ const OFFICIAL = [
   { value: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku 5.5', description: 'Fastest for quick answers' },
   { value: 'claude-sonnet-4-6', resolvedModel: 'claude-sonnet-4-6', displayName: 'Sonnet 4.6', description: 'Most efficient for simpler tasks', overflow: true },
 ];
+// What Claude Code 2.1.354 answers when it cannot reach its online list at that moment (a sign-in that just ran out, no
+// network): the short list built into it. Copied from the real answer of one login of three, asked 15 s after a start (Dec 22, 2026).
+const SHORT = [
+  { value: 'default', resolvedModel: 'claude-opus-5-6', displayName: 'Default (recommended)', description: 'Use the default model (currently Opus 5.6) \u00b7 $4/$20 per Mtok' },
+  { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus', description: 'Opus 5.6 \u00b7 For complex work and everyday tasks \u00b7 $4/$20 per Mtok' },
+  { value: 'fable', resolvedModel: 'claude-fable-5-2', displayName: 'Fable', description: 'Fable 5.2 \u00b7 For your toughest challenges \u00b7 $8/$40 per Mtok' },
+  { value: 'sonnet', resolvedModel: 'claude-sonnet-5-6', displayName: 'Sonnet', description: 'Sonnet 5.6 \u00b7 Most efficient for simpler tasks \u00b7 $2/$10 per Mtok' },
+  { value: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku', description: 'Haiku 5.5 \u00b7 Fastest for quick answers \u00b7 $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts over 100k)' },
+];
 const NEEDS = [
   { value: 'cc-update-required-1', label: 'Opus 5.6 (disabled)', description: 'Update to 2.1.354+ to use Opus 5.6' },
   { value: 'cc-update-required-2', label: 'Sonnet 5.6 (disabled)', description: 'Update to 2.1.354+ to use Sonnet 5.6' },
@@ -48,6 +57,18 @@ test('no list from Claude Code: null, so the picker falls back to what it did be
   assert.equal(M.claudeOptions({}), null);
 });
 
+test('every account says the version, also when Claude Code only gave its short list', () => {
+  const o = M.claudeOptions({ official: SHORT, seen: ['claude-opus-5-6', 'claude-opus-5-5'] });
+  assert.deepEqual(o.map((x) => [x.value, x.label, !!x.old]), [['opus', 'Opus 5.6', false], ['fable', 'Fable 5.2', false], ['sonnet', 'Sonnet 5.6', false], ['haiku', 'Haiku 5.5', false], ['claude-opus-5-5', 'Opus 5.5', true]]);
+  assert.equal(o[0].desc, 'For complex work and everyday tasks', 'no price per token beside a plan, and the name once');
+  assert.equal(M.defaultLabel(SHORT, ''), 'Opus 5.6'); assert.equal(M.defaultLabel(SHORT, 'opus'), 'Opus 5.6'); assert.equal(M.defaultLabel(SHORT, 'opus[1m]'), 'Opus 5.6 (1M context)');
+});
+
+test('a model with a name of its own keeps it', () => {
+  const o = M.claudeOptions({ official: [{ value: 'opusplan', resolvedModel: 'claude-sonnet-5-6', displayName: 'Opus Plan Mode', description: 'Opus to plan, Sonnet to write' }, { value: 'sonnet[1m]', resolvedModel: 'claude-sonnet-5-6[1m]', displayName: 'Sonnet (1M context)', description: '' }, { value: 'house-model', resolvedModel: 'house-model', displayName: 'House model', description: '' }] });
+  assert.deepEqual(o.map((x) => x.label), ['Opus Plan Mode', 'Sonnet 5.6 (1M context)', 'House model']);
+});
+
 test('the default says the model it really runs', () => {
   assert.equal(M.defaultLabel(OFFICIAL, 'opus'), 'Opus 5.6');
   assert.equal(M.defaultLabel(OFFICIAL, 'claude-opus-5-5'), 'Opus 5.5');
@@ -69,7 +90,7 @@ test('one quiet line when a newer CLI is out, nothing otherwise', () => {
   assert.equal(M.cliNote('claude', '2.1.354', '2.1.354'), ''); assert.equal(M.cliNote('claude', '', '2.1.354'), ''); assert.equal(M.cliNote('antigravity', '1.0.0', '2.0.0'), '');
 });
 
-test('the list is kept per login, with no account details, and asked again after 6 hours or a new CLI version', () => {
+test('the list is kept per login, with no account details, and asked again after an hour or a new CLI version', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-models-'));
   try {
     const t = 1e12; const answer = { models: OFFICIAL.map((m) => ({ ...m, supportsEffort: true })), claude_code_version: '2.1.354', account: { email: 'someone@example.com' }, pid: 7 };
@@ -79,9 +100,27 @@ test('the list is kept per login, with no account details, and asked again after
     const r = M.official(root, 'a'); assert.equal(r.version, '2.1.354'); assert.equal(r.models.length, OFFICIAL.length);
     assert.ok(!/example\.com|supportsEffort|"pid"/.test(fs.readFileSync(path.join(root, 'claude-models.json'), 'utf8')), 'only the models and the version are kept');
     assert.equal(M.official(root, 'b'), null);
-    assert.equal(M.due(root, 'a', { now: t + 3600e3 }), false); assert.equal(M.due(root, 'a', { now: t + 7 * 3600e3 }), true);
-    assert.equal(M.due(root, 'a', { now: t + 3600e3, version: '2.1.360' }), true, 'Claude Code was updated');
+    assert.equal(M.due(root, 'a', { now: t + 1800e3 }), false); assert.equal(M.due(root, 'a', { now: t + 3700e3 }), true);
+    assert.equal(M.due(root, 'a', { now: t + 1800e3, version: '2.1.360' }), true, 'Claude Code was updated');
     assert.equal(M.keep(root, 'a', { models: [] }, t), false, 'an empty answer never replaces a list'); assert.equal(M.official(root, 'a').models.length, OFFICIAL.length);
+  } finally { M.forget(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the short list never replaces a full one, and is asked again by itself until the full one comes', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-models-'));
+  try {
+    const MIN = 60e3; const t = 1e12; const full = { models: OFFICIAL, claude_code_version: '2.1.354' }; const short = { models: SHORT, claude_code_version: '2.1.354' };
+    M.forget(); assert.equal(M.keep(root, 'a', full, t), true);
+    assert.equal(M.keep(root, 'a', short, t + 2 * 3600e3), false, 'nothing new to show'); assert.equal(M.official(root, 'a').models.length, OFFICIAL.length, 'the full list stays');
+    assert.equal(M.due(root, 'a', { now: t + 2 * 3600e3 + MIN / 2 }), false); assert.equal(M.due(root, 'a', { now: t + 2 * 3600e3 + MIN }), true, 'asked again a minute later');
+    // a login with no list yet shows the short one meanwhile, and asks at growing distances, never more than an hour apart
+    assert.equal(M.keep(root, 'b', short, t), true); assert.equal(M.official(root, 'b').models.length, SHORT.length);
+    let at = t; for (const wait of [1, 2, 4, 8, 16, 32, 60, 60]) { assert.equal(M.due(root, 'b', { now: at + wait * MIN - 1 }), false, 'before ' + wait + ' min'); at += wait * MIN; assert.equal(M.due(root, 'b', { now: at }), true, 'after ' + wait + ' min'); M.keep(root, 'b', short, at); }
+    assert.equal(M.keep(root, 'b', full, at), true, 'the full list replaces it'); assert.equal(M.due(root, 'b', { now: at + 30 * MIN }), false);
+    // no answer at all (an old Claude Code, a crash) waits the same way instead of starting it every minute
+    M.keep(root, 'c', null, t); assert.equal(M.official(root, 'c'), null); assert.equal(M.due(root, 'c', { now: t + MIN / 2 }), false); assert.equal(M.due(root, 'c', { now: t + MIN }), true);
+    // a short list an earlier version of the app saved as a good one
+    fs.writeFileSync(path.join(root, 'claude-models.json'), JSON.stringify({ d: { at: t, version: '2.1.354', models: SHORT } })); M.forget(); assert.equal(M.due(root, 'd', { now: t + 5000 }), true);
   } finally { M.forget(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 

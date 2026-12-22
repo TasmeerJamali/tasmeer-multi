@@ -85,6 +85,19 @@ test('the picker lists what Claude Code offers this login, new models included, 
   assert.ok(got.rows.some((r) => r[0] === 'claude-sonnet-4-6' && r[2]), 'the older ones stay, marked'); assert.equal(got.leaks, false);
 });
 
+test('an account whose first list came short says its versions at once, and gets the full list by itself', () => {
+  const asked = path.join(os.tmpdir(), 'tm-asked-' + process.pid + '.txt'); fs.rmSync(asked, { force: true });
+  try {
+    const got = inChild(`
+      await until(() => acct('main-claude').models.options.some((o) => o.value === 'sonnet'), 15000, 'the short list'); const first = acct('main-claude').models;
+      await until(() => acct('main-claude').models.options.some((o) => o.label === 'Sonnet 4.6'), 15000, 'the full list'); const then = acct('main-claude').models;
+      return { first: first.options.filter((o) => !o.old).map((o) => o.label), firstDefault: first.defaultLabel, then: then.options.map((o) => o.label), thenDefault: then.defaultLabel };`,
+    { env: { TM_MODELS_EXE: `node "${path.join(FIX, 'fake-claude-models.cjs')}"`, TM_MODELS_FIRST_MS: '200', TM_MODELS_AGAIN_MS: '1500', TM_FAKE_MODELS: 'short-first', TM_FAKE_MODELS_ASKED: asked } });
+    assert.deepEqual(got.first, ['Opus 5.6', 'Sonnet 5.6']); assert.equal(got.firstDefault, 'Opus 5.6');
+    assert.ok(got.then.includes('Opus 5.5') && got.then.includes('Sonnet 4.6'), 'the full list came with no restart'); assert.equal(got.thenDefault, 'Opus 5.6');
+  } finally { fs.rmSync(asked, { force: true }); }
+});
+
 test('a Claude Code that gives no list leaves the picker as it was', () => {
   const got = inChild(`await wait(2500); const m = acct('main-claude').models; return { n: m.options.length, file: fs.existsSync(path.join(DATA, 'claude-models.json')), eff: m.efforts.default };`,
     { env: { TM_MODELS_EXE: `node "${path.join(FIX, 'fake-claude-models.cjs')}"`, TM_FAKE_MODELS: 'none', TM_MODELS_FIRST_MS: '200' } });
