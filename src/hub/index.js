@@ -2100,7 +2100,7 @@ function requeueUnread(key, texts) {
 }
 function finishRun(entry, ev) {
   if (entry.done) return;
-  entry.done = true;
+  entry.done = true; if (reviewHub) reviewHub.onRunEnd(entry.key);
   if (entry.forkLost) ev = { ...ev, error: 'Claude did not make a copy of the chat, so this side chat stopped. Delete it from its menu and open a new one.' };
   // Messages sent into this reply that Claude never read (it was stopped, it failed, its process ended): the engine had
   // Claude Code drop its copy; they go back to the front of the queue and are sent next (Dec 3, 2026).
@@ -2892,7 +2892,7 @@ function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun
 // read, and saving them would write the defaults over the real ones.
 function closing() { if (!started) return; awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; if (reviewHub) reviewHub.stopCounting(); cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', allCommands());
@@ -2933,7 +2933,7 @@ function oneOffReply(key, prompt, { ms = 180000 } = {}) {
 }
 let reviewHub = null;
 function startReviewHub() {
-  reviewHub = createReviewHub({ prefs: () => prefs, save: savePrefs, send, handle, every, sessions: () => sessions, itemsOf: (s) => (s.engine === 'mixed' ? readMixed(s).items : history.readBefore(s.engine, s.file).items), enqueue, usageLog, oneOff: oneOffReply,
+  reviewHub = createReviewHub({ visible: () => !host || !host.isShown || host.isShown(), prefs: () => prefs, save: savePrefs, send, handle, every, sessions: () => sessions, itemsOf: (s) => (s.engine === 'mixed' ? readMixed(s).items : history.readBefore(s.engine, s.file).items), enqueue, usageLog, oneOff: oneOffReply,
     viewKey: () => (view && view.key !== 'new' ? view.key : null), worktreeRecord: (cwd) => wt.recordFor(cwd),
     exactLast: (key, cwd, ts) => (cph ? cph.exactLast(key, cwd, ts) : null), // the exact "Last reply": the copy saved before the last message (Dec 18, 2026)
     notify: (n) => host.notify({ title: n.title, body: n.body, onClick: () => showChat(n.key) }) });

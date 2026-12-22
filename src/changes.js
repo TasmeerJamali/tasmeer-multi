@@ -293,18 +293,40 @@ function normalizeEdited(top, cwd, files) {
 }
 
 // The header badge: how many files the working tree changes (the same files as the Uncommitted view).
+// Asked often for the open chat, so it starts git once or twice, not eight times (Dec 22, 2026): one `git status` gives the branch, its
+// upstream, ahead and behind, and the files; the lines are only asked for when a file git knows has changed; where the project's top
+// folder is and what its main branch is are remembered for a while.
+const topSeen = new Map(); const defSeen = new Map(); const TOP_MS = 60 * 1000; const DEF_MS = 5 * 60 * 1000;
+async function topOf(cwd) { // the project's top folder, '' when there is none
+  const t = topSeen.get(cwd); if (t && Date.now() - t.at < TOP_MS && fs.existsSync(path.join(t.top, '.git'))) return t.top;
+  if (!cwd || !fs.existsSync(cwd)) return ''; const r = await git(['rev-parse', '--show-toplevel'], { cwd, ms: 15000 }); if (r.code !== 0 || !r.out.trim()) return '';
+  const top = path.normalize(r.out.trim()); if (topSeen.size > 200) topSeen.clear(); topSeen.set(cwd, { top, at: Date.now() }); return top;
+}
+async function quickInfo(cwd) { // { info, parts } or null: then the full way (repoInfo) says what is the matter
+  const top = await topOf(cwd); if (!top) return null;
+  const r = await git(['status', '--porcelain=v2', '--branch', '--ahead-behind', '-z', '-uall'], { cwd: top, ms: 20000, maxBytes: 8 * 1024 * 1024 }); if (r.code !== 0 && !r.capped) { topSeen.delete(cwd); return null; }
+  const parts = r.out.split('\0'); if (r.capped) parts.pop(); const head = {}; while (parts.length && parts[0].startsWith('# ')) { const m = /^# (\S+) (.*)$/s.exec(parts.shift()); if (m) head[m[1]] = m[2]; }
+  const ab = /^\+(\d+) -(\d+)$/.exec(head['branch.ab'] || ''); if (!head['branch.oid'] || !head['branch.head'] || (head['branch.upstream'] && !ab)) return null; // an upstream that is gone, no commit yet: the full way
+  let def = defSeen.get(top); if (!def || Date.now() - def.at > DEF_MS) { def = { ...(await defaultBranch(top)), at: Date.now() }; if (defSeen.size > 200) defSeen.clear(); defSeen.set(top, def); }
+  const detached = head['branch.head'] === '(detached)'; const branch = detached ? '' : head['branch.head']; const hasCommits = head['branch.oid'] !== '(initial)';
+  return { parts: parts.filter(Boolean), info: { state: 'ok', top, branch, detached, hasCommits, upstream: ab ? head['branch.upstream'] : '', ahead: ab ? Number(ab[1]) : 0, behind: ab ? Number(ab[2]) : 0, defaultBranch: def.name, onDefault: !!branch && (branch === def.name || branch === 'main' || branch === 'master') } };
+}
 async function countChanges(cwd) {
-  const info = await repoInfo(cwd);
+  const quick = await quickInfo(cwd); const info = quick ? quick.info : await repoInfo(cwd);
   if (info.state !== 'ok') return { repo: false, state: info.state };
-  const r = await git(['status', '--porcelain', '-z', '-uall'], { cwd: info.top, ms: 20000, maxBytes: 4 * 1024 * 1024 });
-  if (r.code !== 0 && !r.capped) return { repo: true, files: 0, error: plain(r.err), ...summary(info) };
-  const parts = r.out.split('\0').filter(Boolean); let n = 0; const untracked = [];
-  for (let i = 0; i < parts.length; i++) { n += 1; if (parts[i].startsWith('?? ')) untracked.push(parts[i].slice(3)); if (/^[RC]/.test(parts[i])) i += 1; } // a rename carries its old name as the next field
+  let n = 0; let known = 0; const untracked = [];
+  if (quick) for (let i = 0; i < quick.parts.length; i++) { const p = quick.parts[i]; n += 1; if (p.startsWith('? ')) untracked.push(p.slice(2)); else known += 1; if (p.startsWith('2 ')) i += 1; } // a rename carries its old name as the next field
+  else {
+    const r = await git(['status', '--porcelain', '-z', '-uall'], { cwd: info.top, ms: 20000, maxBytes: 4 * 1024 * 1024 });
+    if (r.code !== 0 && !r.capped) return { repo: true, files: 0, error: plain(r.err), ...summary(info) };
+    const parts = r.out.split('\0').filter(Boolean);
+    for (let i = 0; i < parts.length; i++) { n += 1; if (parts[i].startsWith('?? ')) untracked.push(parts[i].slice(3)); else known += 1; if (/^[RC]/.test(parts[i])) i += 1; }
+  }
   // The lines too (Dec 21, 2026: the clean layout's header shows +n -n), added up exactly as the Uncommitted view does:
   // git's own count against HEAD (renames found the same way, a binary file adds none), and new files read as the view reads them.
   let add = 0; let del = 0;
-  const ns = await git(['diff', '--numstat', '-M', '-z', info.hasCommits ? 'HEAD' : EMPTY_TREE], { cwd: info.top, ms: 20000, maxBytes: 4 * 1024 * 1024 });
-  if (ns.code === 0 || ns.capped) {
+  const ns = known ? await git(['diff', '--numstat', '-M', '-z', info.hasCommits ? 'HEAD' : EMPTY_TREE], { cwd: info.top, ms: 20000, maxBytes: 4 * 1024 * 1024 }) : null;
+  if (ns && (ns.code === 0 || ns.capped)) {
     const f = ns.out.split('\0');
     for (let i = 0; i < f.length; i++) {
       const m = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(f[i]); if (!m) continue;
@@ -389,4 +411,4 @@ async function diffText(cwd, kind, { base, max = 24000 } = {}) {
   return { text, branch: info.branch };
 }
 
-module.exports = { run, git, repoInfo, defaultBranch, branchBase, parseDiff, limit, view, fileView, normalizeEdited, countChanges, commit, push, diffText, plain, readUntracked, EMPTY_TREE, LIMITS, MISSING };
+module.exports = { topOf, run, git, repoInfo, defaultBranch, branchBase, parseDiff, limit, view, fileView, normalizeEdited, countChanges, commit, push, diffText, plain, readUntracked, EMPTY_TREE, LIMITS, MISSING };
