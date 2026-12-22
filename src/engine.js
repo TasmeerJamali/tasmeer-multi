@@ -779,10 +779,13 @@ const defaultClaudeEffort = (root, acct) => (foreignModel(acct) ? '' : claudeSet
 // { models, claude_code_version, ... } or null.
 // own: { command, env } asks one certain copy of Claude Code, with an empty settings folder instead of a login's (src/cliup.js tries a
 // new version this way before it goes in: does it still answer the way this app talks to it?).
-function probeClaudeModels(root, acct, ms = 45000, own = null) {
+const probeClaudeModels = (root, acct, ms = 45000, own = null) => askClaude(root, acct, { subtype: 'initialize' }, { ms, own, exe: process.env.TM_MODELS_EXE }).then((r) => (r && Array.isArray(r.models) ? r : null));
+// One question to Claude Code over its stream-json mode, answered by Claude Code itself: no model is called, no chat is made, none
+// of the login's tool servers are started. null: no answer, or a Claude Code that does not know the question.
+function askClaude(root, acct, request, { ms = 45000, own = null, exe = '' } = {}) {
   return new Promise((resolve) => {
     if (!own) prepare(root, acct);
-    const child = spawn(own ? own.command : process.env.TM_MODELS_EXE || 'claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config'], { cwd: os.tmpdir(), env: own ? own.env : envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
+    const child = spawn(own ? own.command : exe || 'claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config'], { cwd: os.tmpdir(), env: own ? own.env : envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
     child.stdin.on('error', () => {}); // the CLI is missing or ended at once (EPIPE)
     let buf = ''; let done = false; let timer = null;
     const finish = (v) => { if (done) return; done = true; clearTimeout(timer); if (child.exitCode === null) killTree(child.pid); resolve(v); };
@@ -790,12 +793,12 @@ function probeClaudeModels(root, acct, ms = 45000, own = null) {
       buf += d.toString('utf8'); let i;
       while ((i = buf.indexOf('\n')) >= 0) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.includes('"control_response"')) continue;
-        try { const j = JSON.parse(line); const r = j.response || {}; finish(r.subtype === 'success' && r.response && Array.isArray(r.response.models) ? r.response : null); } catch { /* keep reading */ }
+        try { const j = JSON.parse(line); const r = j.response || {}; finish(r.subtype === 'success' && r.response ? r.response : null); } catch { /* keep reading */ }
       }
     });
     child.on('error', () => finish(null)); child.on('close', () => finish(null));
     timer = setTimeout(() => finish(null), ms);
-    try { child.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'tm-models', request: { subtype: 'initialize' } }) + '\n'); } catch { finish(null); }
+    try { child.stdin.write(JSON.stringify({ type: 'control_request', request_id: 'tm-ask', request }) + '\n'); } catch { finish(null); }
   });
 }
 // The installed versions, with no process started: Claude Code's from the newest thing that told it (a run, or its model
@@ -886,10 +889,27 @@ function parseUsageText(t) {
   if (!windows.length) return null;
   return { at: Date.now(), windows, status: '', extra: /subscription/i.test(t) ? '' : 'not on a subscription', source: 'usage' };
 }
-function probeUsage(root, acct) {
+// The limits in Claude Code's answer to `get_usage`, named as /usage names them. null when it gave none (a sign-in that has to be
+// renewed first, a login without a plan).
+function limitsFrom(r) {
+  const l = (r && r.rate_limits) || {}; const windows = []; const add = (label, used, at) => windows.push({ label, used: Math.round(used), resetsAt: Date.parse(at || '') || 0, resetsText: '', status: '' });
+  for (const x of Array.isArray(l.limits) ? l.limits : []) {
+    const model = x.scope && x.scope.model && x.scope.model.display_name; const label = x.kind === 'session' ? '5-hour' : x.kind === 'weekly_all' ? 'Weekly' : x.group === 'weekly' && model ? 'Week ' + model : '';
+    if (label && typeof x.percent === 'number') add(label, x.percent, x.resets_at);
+  }
+  if (!windows.length) for (const [k, label] of [['five_hour', '5-hour'], ['seven_day', 'Weekly']]) if (l[k] && typeof l[k].utilization === 'number') add(label, l[k].utilization, l[k].resets_at);
+  return windows.length ? { at: Date.now(), windows, status: '', extra: r.subscription_type ? '' : 'not on a subscription', source: 'usage' } : null;
+}
+// An account's limits. Asked with `get_usage` (Dec 22, 2026): half a second. /usage gives the same numbers but adds up the whole local
+// chat history each time (7 to 88 s, about 15 s of CPU), so it is only asked when the light question brings nothing; it also renews a
+// sign-in that ran out.
+async function probeUsage(root, acct) {
+  if (acct.engine !== 'claude' || acct.byok) return null; // a key account has no plan limits; a probe would be a paid call
+  if (!isSignedIn(root, acct)) return { error: 'not signed in' };
+  return limitsFrom(await askClaude(root, acct, { subtype: 'get_usage', skip_behaviors: true }, { ms: 30000 })) || probeUsageText(root, acct);
+}
+function probeUsageText(root, acct) {
   return new Promise((resolve) => {
-    if (acct.engine !== 'claude' || acct.byok) return resolve(null); // a key account has no plan limits; a probe would be a paid call
-    if (!isSignedIn(root, acct)) return resolve({ error: 'not signed in' });
     prepare(root, acct);
     const child = spawn('claude', ['-p', '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--model', 'haiku', '--effort', 'low'], { cwd: HOME, env: envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
     child.stdin.on('error', () => {}); // the CLI is missing or ended at once: writing to it must not crash the app (EPIPE)

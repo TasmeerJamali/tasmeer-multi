@@ -778,7 +778,7 @@ async function refreshUsage(force = false) {
       await (async () => {
       const t0 = Date.now();
       const u = await engine.probeUsage(root(), a);
-      if (u && u.windows) { setUsage(a.id, u); usageLog(label(a) + ' (' + a.id + '): ' + u.windows.map((w) => w.label + ' ' + w.used + '% used, resets ' + (w.resetsText || '?')).join('; ') + ' [' + Math.round((Date.now() - t0) / 1000) + ' s]'); resetsAfterCheck(a); }
+      if (u && u.windows) { setUsage(a.id, u); usageLog(label(a) + ' (' + a.id + '): ' + u.windows.map((w) => w.label + ' ' + w.used + '% used, resets ' + (w.resetsAt ? new Date(w.resetsAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : w.resetsText || '?')).join('; ') + ' [' + Math.round((Date.now() - t0) / 1000) + ' s]'); resetsAfterCheck(a); }
       else {
         usageLog(label(a) + ' (' + a.id + '): FAILED ' + (u && u.error ? u.error : 'no result'));
         if (prefs.usage && prefs.usage[a.id]) { prefs.usage[a.id].failedAt = Date.now(); prefs.usage[a.id].failReason = (u && u.error) || ''; savePrefs(); pushAccounts(); }
