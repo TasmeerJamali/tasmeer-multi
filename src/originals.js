@@ -24,20 +24,25 @@ const roots = () => ({
 });
 
 // ---------- the Claude app's records ----------
+const readRecs = new Map(); // file -> { size, mtime, rec }: a record is read again only when it was written (Dec 22, 2026)
 function claudeRecords(r = roots()) {
-  const out = [];
+  const out = []; const met = new Set();
   const walk = (d, depth) => {
     let ents = []; try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
     for (const e of ents) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) { if (depth < 4) walk(p, depth + 1); } else if (/^local_.*\.json$/.test(e.name)) {
-        try { const rec = JSON.parse(fs.readFileSync(p, 'utf8')); if (rec && rec.cliSessionId) out.push({ file: p, dir: d, rec }); } catch { /* being written */ }
+        try {
+          const st = fs.statSync(p); let c = readRecs.get(p); met.add(p); if (!c || c.size !== st.size || c.mtime !== st.mtimeMs) { c = { size: st.size, mtime: st.mtimeMs, rec: JSON.parse(fs.readFileSync(p, 'utf8')) }; readRecs.set(p, c); }
+          if (c.rec && c.rec.cliSessionId) out.push({ file: p, dir: d, rec: { ...c.rec } });
+        } catch { readRecs.delete(p); /* being written */ }
       }
     }
   };
   if (!r.claudeData) return out;
   let pkgs = []; try { pkgs = fs.readdirSync(r.claudeData, { withFileTypes: true }); } catch { return out; }
   for (const e of pkgs) if (e.isDirectory()) walk(path.join(r.claudeData, e.name, 'claude-code-sessions'), 0);
+  for (const p of readRecs.keys()) if (!met.has(p) && p.startsWith(r.claudeData)) readRecs.delete(p);
   return out;
 }
 function recordFor(cliSessionId, r = roots()) { // the newest record naming this Claude Code session

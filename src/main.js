@@ -68,6 +68,7 @@ const desktopHost = {
   attention({ waiting: q, done: n }) { if (win && !win.isDestroyed()) win.setTitle(q ? `Tasmeer Multi (${q} waiting for you)` : n ? `Tasmeer Multi (${n} done)` : 'Tasmeer Multi'); },
   setTheme: (t) => { nativeTheme.themeSource = t; },
   isLooking: () => !!(win && win.isFocused()),
+  isShown: () => !!(win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()), // on the screen at all (Dec 22, 2026): nothing is counted for a window nobody can see
   signIn: (a) => engine.openSignIn(root(), a), // a console window where you sign in; your password never passes through the app
   restart: () => { app.relaunch(); app.exit(0); },
   // Keep the PC awake while a run or helper agent works (Dec 18, 2026): the hub tells; the server's host has no such method.

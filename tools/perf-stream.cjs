@@ -1,0 +1,19 @@
+// What a reply at work costs the window: the real page (demo data), a reply streamed into it as the hub sends it: a new piece of text every 80 ms for 10 s, a new step now and then, the list sent every 3 s.
+// usage: node tools/perf-stream.cjs <worktree> [prof]
+const path = require('path'); const { pathToFileURL } = require('url'); const root = path.resolve(process.argv[2]); const { chromium } = require(path.join(root, 'node_modules', 'playwright-core')); const SEC = 10;
+(async () => {
+  const b = await chromium.launch({ channel: 'chromium', headless: true }); const p = await (await b.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: 'dark' })).newPage();
+  await p.addInitScript(() => { const H = {}; let real; window.__fire = (n, d) => (H[n] || []).forEach((f) => f(d)); Object.defineProperty(window, 'multi', { configurable: true, get: () => real, set: (v) => { if (v) for (const k of ['onLive', 'onSessions', 'onAppend', 'onAccounts']) { const o = v[k]; if (typeof o === 'function') v[k] = (f) => { (H[k] ||= []).push(f); return o.call(v, f); }; } real = v; } }); });
+  await p.goto(pathToFileURL(path.join(root, 'src', 'app.html')).href + '?demo=chat-long&theme=dark'); await p.waitForFunction(() => window.__demoReady === true, null, { timeout: 30000 }); await p.waitForTimeout(1500);
+  const c = await p.context().newCDPSession(p); await c.send('Performance.enable'); const get = async () => Object.fromEntries((await c.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
+  if (process.argv[3]) { await c.send('Profiler.enable'); await c.send('Profiler.setSamplingInterval', { interval: 400 }); await c.send('Profiler.start'); }
+  const a = await get();
+  const n = await p.evaluate(async (sec) => {
+    const key = (document.querySelector('#chats .chat.sel, #chats .chat.on, #chats .chat[aria-current]') || {}).dataset?.key || 'claude:long'; const words = 'The hub reads the folder once, then only the files that changed. `history.list()` keeps what it knows, and the **window** gets one list. '.split(' '); let text = ''; let steps = 0; let running = []; const t0 = performance.now(); let k = 0; const at = Date.now() - 300000;
+    const said = Array.from({ length: 6 }, (_, i) => ({ text: 'a message sent while it worked ' + i, taken: true, at: at + i * 1000 }));
+    while (performance.now() - t0 < sec * 1000) { k += 1; for (let i = 0; i < 3; i += 1) text += words[(k * 3 + i) % words.length] + ' '; if (k % 9 === 0) text += '\n\n'; if (k % 25 === 0) { steps += 1; text = ''; running = [{ name: 'Bash', detail: 'node tools/check.cjs --step ' + steps, id: 't' + steps, at: Date.now() }]; } else if (k % 25 === 8) running = [];
+      window.__fire('onLive', { key, live: JSON.parse(JSON.stringify({ user: 'go on', text, thinking: '', phase: running.length ? 'tool' : 'writing', prep: '', account: 'main@example.com', engine: 'claude', error: null, suggest: null, startedAt: at, step: { name: 'Bash', detail: 'x', id: 't' + steps, at }, running, sub: null, steps: 112 + steps, subSteps: 0, said, from: null, moved: null })) }); await new Promise((r) => setTimeout(r, 80)); }
+    return [k, key, text.length]; }, SEC);
+  const z = await get(); const d = (k) => (z[k] - a[k]) / SEC; if (process.argv[3]) { const { profile } = await c.send('Profiler.stop'); require('fs').writeFileSync(path.join(require('os').tmpdir(), 'tm-stream.cpuprofile'), JSON.stringify(profile)); }
+  console.log(`${path.basename(root).padEnd(13)} ${n[0]} updates in ${SEC} s to ${n[1]}: ${(d('TaskDuration') * 1000).toFixed(0)} ms of work per second (script ${(d('ScriptDuration') * 1000).toFixed(0)}, style ${(d('RecalcStyleDuration') * 1000).toFixed(0)}, layout ${(d('LayoutDuration') * 1000).toFixed(0)}), ${d('LayoutCount').toFixed(0)} layouts/s, heap ${(z.JSHeapUsedSize / 1048576).toFixed(1)} MB`); await b.close();
+})().catch((e) => { console.error(String(e).slice(0, 400)); process.exit(1); });

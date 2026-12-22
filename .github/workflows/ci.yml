@@ -25,6 +25,11 @@ jobs:
           test/kill-tree.test.cjs
           test/side-core.test.cjs
           test/models.test.cjs
+          test/usage-ask.test.cjs
+          test/motion.test.cjs
+          test/reviewhub-count.test.cjs
+          test/history-quick.test.cjs
+          test/treewatch.test.cjs
           test/cliup.test.cjs
           test/hub-cliup.test.cjs
           test/hub-defaults.test.cjs

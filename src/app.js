@@ -310,7 +310,9 @@ function renderSide() {
   window.SideUI.filterDot(filter); // a filter other than All is on: a dot on the filter button (Dec 21, 2026, the clean layout)
 }
 // Accounts can be tucked away: the heading stays, with one small square per account in its colour.
+let acctsDrawn = ''; // what the panel was last built from: the list is drawn every few seconds, the accounts seldom change (Dec 22, 2026)
 function renderAccounts() {
+  const facts = JSON.stringify([accounts, !!collapsed.__accounts, isPhone(), Math.floor(Date.now() / 60000)]); if (facts === acctsDrawn) return; acctsDrawn = facts; // (its clocks tick by themselves; the minute: a limit whose time came, "ends in 2 days")
   window.SideUI.renderStrip(accounts); // the footer's seat tokens (Dec 21, 2026, the clean layout); the full list is the popover below
   const tucked = !!collapsed.__accounts;
   $('#acct-toggle').classList.toggle('shut', tucked);
@@ -1234,16 +1236,29 @@ function renderTail() { // new messages arrived: redraw only the last block and 
   shownBlocks = blocks.length;
   finishLog(log, stick);
 }
-function renderLive() { const log = $('#log'); if (!cur) return; finishLog(log, atBottom(log)); }
+let liveAt = 0; // when the running reply's box was last built whole
+function renderLive() { const log = $('#log'); if (!cur) return; liveAt = performance.now(); finishLog(log, atBottom(log)); }
+// The words of the running reply, put into the box that is there. Built whole again once a second all the same (its minutes, its agents).
+function renderWords() {
+  const log = $('#log'); const live = cur && lives[cur.key]; if (!live) { renderLive(); return; }
+  const box = log.querySelector(':scope > .msg.assistant.live.live-part'); const body = box && box.querySelector(':scope > .body'); const think = box && box.querySelector(':scope > .activity .act-think');
+  const showsThinking = !live.ask && !(live.running || []).length && live.phase === 'thinking' && !!live.thinking;
+  if (!box || performance.now() - liveAt > 1000 || !!live.text !== !!body || showsThinking !== !!think) { renderLive(); return; }
+  const stick = atBottom(log);
+  if (body && live.text) { body.innerHTML = window.renderMarkdown(live.text); liveTextAt[cur.key] = Date.now(); }
+  if (think) think.textContent = lastWords(live.thinking, 180);
+  if (stick) log.scrollTop = log.scrollHeight;
+}
 // One redraw per frame, doing the most any update asked for (a new message in the file redraws the tail;
 // a live update only the run's box). Before, a live update in the same frame cancelled a tail redraw.
-const need = { tail: false, live: false }; let needFrame = 0;
+const need = { tail: false, live: false, words: false }; let needFrame = 0;
 function redraw(what) {
   need[what] = true;
   if (needFrame) return;
   needFrame = requestAnimationFrame(() => {
-    needFrame = 0; const t = need.tail; const l = need.live; need.tail = false; need.live = false;
-    renderHead(); if (t) renderTail(); else if (l) renderLive(); renderPicker();
+    needFrame = 0; const t = need.tail; const l = need.live; need.tail = false; need.live = false; need.words = false;
+    if (!t && !l) { renderWords(); return; }
+    renderHead(); if (t) renderTail(); else renderLive(); renderPicker();
   });
 }
 // The run's clock and each step's clock tick every second without redrawing anything else.
@@ -1883,12 +1898,18 @@ M.onLive((d) => {
   if (before && before.text && !(d.live && d.live.text) && !savedAlready(d.key, before.text)) { held[d.key] = { text: before.text, at: Date.now() }; setTimeout(() => { if (cur && cur.key === d.key) renderLive(); }, 6100); }
   if (d.live) lives[d.key] = d.live; else delete lives[d.key];
   if (d.live && d.live.text) delete held[d.key];
+  // A reply that streams sends its words 12 times a second. When nothing but the words changed, only they are drawn (Dec 22, 2026): the
+  // list, the accounts, the header and the picker show nothing of them, and were built again each time (a third of a CPU core).
+  if (going(before) && going(d.live) && justWords(before, d.live)) { if (cur && d.key === cur.key) redraw('words'); return; }
   if (cur && (d.key === cur.key || (cur.key === 'new' && d.key === 'new'))) {
     // a run starting or ending moves its steps between its own box and the chat: redraw the tail, quietly
     if (going(before) !== going(d.live)) { liveTextAt[d.key] = Date.now(); redraw('tail'); } else redraw('live');
   }
   renderSide();
 });
+// Everything the hub tells about a run, but for its words (and a text that starts or is over: the box then changes its shape)
+const besidesWords = (l) => JSON.stringify({ ...l, text: !!l.text, thinking: !!l.thinking });
+function justWords(a, b) { return besidesWords(a) === besidesWords(b); }
 // Messages waiting for a chat to be free, as main.js keeps them.
 M.onQueue((d) => {
   if (d.items && d.items.length) queues[d.key] = d.items; else delete queues[d.key];

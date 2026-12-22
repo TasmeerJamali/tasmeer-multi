@@ -291,17 +291,18 @@ async function checkOriginPending() {
   prefs.originPending = r.keep;
   if (changed) { savePrefs(); history.forgetAppChats(); }
 }
-function refreshSessions() {
+let searchedFor = null; let searchedAt = 0; // the list the search index was last told about, and when
+function refreshSessions(quick) { // quick === true: the check every 3 s; anything else: everything is looked at
   let base = [];
-  try { base = history.list(); } catch (e) { console.error('list failed', e); }
+  try { base = history.list({ quick: quick === true }); } catch (e) { console.error('list failed', e); }
   sessions = withMixed([...base, ...agySessions, ...dotSessions]);
-  searchSync(); // Dec 18, 2026: the search index picks up new and changed chat files
+  if (srch && (base !== searchedFor || Date.now() - searchedAt > 2 * 60 * 1000)) { searchedFor = base; searchedAt = Date.now(); searchSync(); } // Dec 18, 2026: the search index picks up new and changed chat files (Dec 22: when the list is the very same one, only every 2 minutes, for a file it could not read)
   checkOriginPending().catch(() => {});
   if (keepListOrder()) pushOrg();
   pushSessions();
   if (!agyBusy && agy.installed()) {
     agyBusy = true;
-    agy.list().then((l) => { if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = withMixed([...base, ...agySessions, ...dotSessions]); agyReady = true; searchSync(); if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
+    agy.list().then((l) => { if (agyReady && JSON.stringify(l) === JSON.stringify(agySessions)) return; if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = withMixed([...base, ...agySessions, ...dotSessions]); agyReady = true; searchSync(); if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
   }
 }
 // ---------- Dot (Dec 11, 2026) ----------
@@ -598,7 +599,7 @@ every(() => {
     if (r.end > view.end) { view.end = r.end; if (r.items.length) send('append', { key: view.key, items: r.items }); refreshContext(view.key); }
   } catch { /* file busy */ }
 }, 800);
-every(refreshSessions, 3000);
+every(() => refreshSessions(true), 3000);
 atStart.push(() => { if (agy.installed()) { agy.init({ dataDir: root() }); agy.refreshModels().then(() => pushAccounts()).catch(() => {}); } }); // init: the saved model list, and a hidden service left idle
 
 // Every login's models, from the provider itself (Dec 22, 2026; src/models.js): Claude Code is asked at start, every hour, once a
@@ -778,7 +779,7 @@ async function refreshUsage(force = false) {
       await (async () => {
       const t0 = Date.now();
       const u = await engine.probeUsage(root(), a);
-      if (u && u.windows) { setUsage(a.id, u); usageLog(label(a) + ' (' + a.id + '): ' + u.windows.map((w) => w.label + ' ' + w.used + '% used, resets ' + (w.resetsText || '?')).join('; ') + ' [' + Math.round((Date.now() - t0) / 1000) + ' s]'); resetsAfterCheck(a); }
+      if (u && u.windows) { setUsage(a.id, u); usageLog(label(a) + ' (' + a.id + '): ' + u.windows.map((w) => w.label + ' ' + w.used + '% used, resets ' + (w.resetsAt ? new Date(w.resetsAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : w.resetsText || '?')).join('; ') + ' [' + Math.round((Date.now() - t0) / 1000) + ' s]'); resetsAfterCheck(a); }
       else {
         usageLog(label(a) + ' (' + a.id + '): FAILED ' + (u && u.error ? u.error : 'no result'));
         if (prefs.usage && prefs.usage[a.id]) { prefs.usage[a.id].failedAt = Date.now(); prefs.usage[a.id].failReason = (u && u.error) || ''; savePrefs(); pushAccounts(); }
@@ -2100,7 +2101,7 @@ function requeueUnread(key, texts) {
 }
 function finishRun(entry, ev) {
   if (entry.done) return;
-  entry.done = true;
+  entry.done = true; if (reviewHub) reviewHub.onRunEnd(entry.key);
   if (entry.forkLost) ev = { ...ev, error: 'Claude did not make a copy of the chat, so this side chat stopped. Delete it from its menu and open a new one.' };
   // Messages sent into this reply that Claude never read (it was stopped, it failed, its process ended): the engine had
   // Claude Code drop its copy; they go back to the front of the queue and are sent next (Dec 3, 2026).
@@ -2892,7 +2893,7 @@ function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun
 // read, and saving them would write the defaults over the real ones.
 function closing() { if (!started) return; awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; if (reviewHub) reviewHub.stopCounting(); history.unfollow(); cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', allCommands());
@@ -2933,7 +2934,7 @@ function oneOffReply(key, prompt, { ms = 180000 } = {}) {
 }
 let reviewHub = null;
 function startReviewHub() {
-  reviewHub = createReviewHub({ prefs: () => prefs, save: savePrefs, send, handle, every, sessions: () => sessions, itemsOf: (s) => (s.engine === 'mixed' ? readMixed(s).items : history.readBefore(s.engine, s.file).items), enqueue, usageLog, oneOff: oneOffReply,
+  reviewHub = createReviewHub({ visible: () => !host || !host.isShown || host.isShown(), prefs: () => prefs, save: savePrefs, send, handle, every, sessions: () => sessions, itemsOf: (s) => (s.engine === 'mixed' ? readMixed(s).items : history.readBefore(s.engine, s.file).items), enqueue, usageLog, oneOff: oneOffReply,
     viewKey: () => (view && view.key !== 'new' ? view.key : null), worktreeRecord: (cwd) => wt.recordFor(cwd),
     exactLast: (key, cwd, ts) => (cph ? cph.exactLast(key, cwd, ts) : null), // the exact "Last reply": the copy saved before the last message (Dec 18, 2026)
     notify: (n) => host.notify({ title: n.title, body: n.body, onClick: () => showChat(n.key) }) });

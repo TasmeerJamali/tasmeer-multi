@@ -13,6 +13,9 @@ const C = require('./changes');
 const GH = require('./gh');
 const review = require('./review');
 const prwatch = require('./prwatch');
+const fs = require('fs');
+const path = require('path');
+const { watchTree } = require('./treewatch');
 
 const EDIT_TOOLS = /^(Edit|Write|MultiEdit|NotebookEdit|apply_patch|str_replace_editor|str_replace_based_edit_tool|create_file|edit_file)$/i;
 // The paths one step names. A Codex "Edit" lists them comma by comma; an apply_patch step holds the patch's own headers.
@@ -69,13 +72,49 @@ function createReviewHub(d) {
     if (r.view === 'uncommitted') push(key, { repo: true, files: r.files.length, add: r.stats.add, del: r.stats.del, ...r.repo }); // the lines too, as countChanges sends them
   }
   function push(key, c) { const sig = JSON.stringify(c); if (counts.get(key) !== sig) { counts.set(key, sig); d.send('changes-count', { key, ...c }); } }
+  // When it is counted (Dec 22, 2026). Before: every 6 s, whatever happened; in a folder with tens of thousands of new files one count
+  // takes 4 to 7 s, so git never stopped and kept a CPU core busy all day. Now the open chat's folder is followed (src/treewatch.js):
+  //   nothing written in it and nothing done in git since the last count: git is not started (but for one count every 2 minutes)
+  //   something changed: at the next look, every 6 s, and a count that takes long waits 15 times as long as it took
+  //   the chat opened, its reply ended, a commit or push from here: at once, as before
+  let follow = null; // { key, cwd, at, took, dirty, again, sig, tree, names }
+  const clock = d.now || Date.now; const onScreen = d.visible || (() => true);
+  function stopCounting() { if (follow && follow.tree) follow.tree.close(); follow = null; }
+  // what git itself writes when the branch, the index, a commit, a fetch or a push changes something
+  function gitFiles(top) {
+    let gd = path.join(top, '.git'); let common = gd;
+    try { if (fs.statSync(gd).isFile()) { const m = /^gitdir:\s*(.+)$/m.exec(fs.readFileSync(gd, 'utf8')); if (m) gd = path.resolve(top, m[1].trim()); common = gd; try { common = path.resolve(gd, fs.readFileSync(path.join(gd, 'commondir'), 'utf8').trim()); } catch { /* not a linked worktree */ } } } catch { return null; }
+    return { gd, common };
+  }
+  function gitSig(f) {
+    if (!f.dirs) { for (let p = f.cwd; ; p = path.dirname(p)) { if (fs.existsSync(path.join(p, '.git'))) return 'a project since: ' + p; if (path.dirname(p) === p) return ''; } } // no project here: only a new .git changes that
+    const list = [path.join(f.dirs.gd, 'HEAD'), path.join(f.dirs.gd, 'index'), path.join(f.dirs.gd, 'logs', 'HEAD'), path.join(f.dirs.common, 'packed-refs'), path.join(f.dirs.common, 'FETCH_HEAD'), path.join(f.dirs.common, 'config'), path.join(f.dirs.common, 'info', 'exclude')];
+    if (f.names) { if (f.names.branch) list.push(path.join(f.dirs.common, 'refs', 'heads', f.names.branch)); if (f.names.upstream) list.push(path.join(f.dirs.common, 'refs', 'remotes', f.names.upstream)); }
+    return list.map((p) => { try { const s = fs.statSync(p); return s.size + ':' + s.mtimeMs; } catch { return '-'; } }).join('|');
+  }
+  function followTree(f, top) { // until the first change: a busy folder then costs nothing more until the next count
+    if (f.tree) f.tree.close(); f.dirty = false;
+    f.tree = watchTree(top, (name) => { if (name != null && /^\.git([\\/]|$)/.test(name)) return; f.dirty = true; if (f.tree) { f.tree.close(); f.tree = null; } });
+    if (!f.tree) f.dirty = true;
+  }
   async function refreshCount(key) {
     key = norm(key); const cwd = key && cwdOf(key);
     if (!cwd) { if (key) push(key, { repo: false, state: 'no-folder' }); return; }
-    try { push(key, await C.countChanges(cwd)); } catch { /* the next check */ }
+    if (key !== norm(d.viewKey())) { try { push(key, await C.countChanges(cwd)); } catch { /* not the open chat: just the number */ } return; }
+    if (!follow || follow.key !== key || follow.cwd !== cwd) { stopCounting(); follow = { key, cwd, at: 0, took: 0, dirty: true, again: false, sig: '', tree: null, names: null, dirs: null }; }
+    const f = follow; f.again = false; const t0 = clock();
+    try {
+      const top = await C.topOf(cwd); if (follow !== f) return; f.dirs = top ? gitFiles(top) : null; if (top) followTree(f, top); else f.dirty = false; // before the count: what changes meanwhile is counted again
+      const sig = gitSig(f); const c = await C.countChanges(cwd); push(key, c); f.sig = sig; const names = { branch: c.branch || '', upstream: c.upstream || '' }; if (JSON.stringify(names) !== JSON.stringify(f.names)) { f.names = names; f.sig = gitSig(f); }
+    } catch { f.dirty = true; /* the next check */ }
+    f.at = clock(); f.took = f.at - t0;
   }
   d.handle('changes-refresh', async (_e, key) => { await refreshCount(key); return true; });
-  d.every(async () => { const k = d.viewKey(); if (!k || counting) return; counting = true; try { await refreshCount(k); } finally { counting = false; } }, 6000);
+  d.every(async () => {
+    const k = norm(d.viewKey()); if (follow && follow.key !== k) stopCounting(); if (!k || counting || !onScreen()) return;
+    const f = follow; if (f && f.at && !f.again) { const age = clock() - f.at; if (age < Math.max(5500, f.took * 15) || (!f.dirty && age < Math.max(2 * 60 * 1000, f.took * 120) && gitSig(f) === f.sig)) return; } // (every 2 minutes all the same, seldomer where it takes long: a program that keeps its file open is told about late)
+    counting = true; try { await refreshCount(k); } finally { counting = false; }
+  }, 6000);
 
   // ---------- review comments ----------
   const pushReview = (key) => d.send('review', { key, items: review.listOf(P(), key).map((c) => ({ id: c.id, file: c.file, line: c.line, side: c.side, text: c.text, comment: c.comment })) });
@@ -196,6 +235,7 @@ function createReviewHub(d) {
   return {
     wrapSend,
     // the window just opened this chat: everything it shows about it
+    stopCounting, onRunEnd(key) { if (follow && follow.key === key) follow.again = true; }, // its reply ended: the lines it changed show at the next look
     onOpen(key) { if (!norm(key)) return; pushReview(key); pushWatch(key); counts.delete(key); refreshCount(key); }, // counts.delete: a phone that just connected has not heard the number yet
     stopAll() { /* watches are timers only: nothing runs between ticks */ },
   };

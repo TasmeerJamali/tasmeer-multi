@@ -6,6 +6,7 @@ const path = require('path');
 const { MAIN } = require('./engine');
 const codexsegs = require('./codexsegs'); // Dec 21, 2026, round 2: a Codex chat that was taken back has a second file (src/codexsegs.js)
 const branch = require('./branch'); // Dec 21, 2026, round 2: only the branch Claude Code continues (src/branch.js)
+const { createChatFiles } = require('./chatfiles'); // which chat files there are (Dec 22, 2026)
 const { stripCatchUp } = require('./mixed'); // a mixed chat's messages carry a catch-up block in front (mixed.js)
 
 const CLAUDE_DIR = path.join(MAIN.claude, 'projects');
@@ -244,29 +245,49 @@ function talkTime(engine, lines) {
   }
   return at;
 }
-function infoFor(engine, file, st) {
-  const head = linesIn(file, 0, Math.min(st.size, HEAD), st.size);
-  const tail = st.size > HEAD ? linesIn(file, Math.max(0, st.size - TAIL), st.size, st.size) : head;
-  let id; let cwd = ''; let title = ''; let first = '';
+// What the first half MB says about a chat: its folder, its first message, a name given there. It never changes while the chat grows,
+// and reading it again was most of the work for a chat at work, so it is kept as long as it is the same file with the same start
+// (Dec 22, 2026). The end of the file is read each time, as before.
+const heads = new Map(); // file -> { id, mark, said }
+function headSays(engine, head) {
+  let cwd = ''; let title = ''; let first = '';
   if (engine === 'claude') {
-    id = path.basename(file, '.jsonl');
     for (const e of head) { if (!cwd && e.cwd) cwd = e.cwd; if (!first && e.type === 'user' && !e.isSidechain && !e.isMeta && !e.isCompactSummary && !e.isVisibleInTranscriptOnly && e.promptSource !== 'system') { const raw = claudeText(e.message?.content); const cmd = commandText(raw); const t = cmd || raw; if ((cmd || !isNoise(t)) && !(Array.isArray(e.message?.content) && e.message.content.some((x) => x.type === 'tool_result')) && cleanTitle(t)) first = cleanTitle(t); } }
-    for (const e of [...head, ...tail]) {
-      if (e.type === 'custom-title' && e.customTitle) title = e.customTitle;
-      else if (e.type === 'agent-name' && e.agentName && !title) title = e.agentName;
-      else if (e.type === 'summary' && e.summary && !title) title = e.summary;
+    title = titleFrom(head, title);
+    return { cwd, title, first };
+  }
+  const meta = head.find((e) => e.type === 'session_meta')?.payload; if (!meta) return { meta: null, first };
+  for (const e of head) {
+    if (e.type === 'response_item' && e.payload?.type === 'message' && e.payload.role === 'user') {
+      const t = codexText(e.payload.content); if (!isNoise(t) && cleanTitle(t)) { first = cleanTitle(t); break; }
     }
+  }
+  return { meta: { id: meta.id, cwd: meta.cwd, parent_thread_id: meta.parent_thread_id, history_base: meta.history_base }, first };
+}
+function titleFrom(lines, title) {
+  for (const e of lines) {
+    if (e.type === 'custom-title' && e.customTitle) title = e.customTitle;
+    else if (e.type === 'agent-name' && e.agentName && !title) title = e.agentName;
+    else if (e.type === 'summary' && e.summary && !title) title = e.summary;
+  }
+  return title;
+}
+function headOf(engine, file, st) { // only for a file longer than HEAD
+  const id = `${st.ino}:${st.birthtimeMs}`; const mark = readRange(file, 0, 4096) + readRange(file, HEAD - 4096, HEAD); const h = heads.get(file); if (h && h.id === id && h.mark === mark) return h.said;
+  const said = headSays(engine, linesIn(file, 0, HEAD, st.size)); if (heads.size > 400) heads.clear(); heads.set(file, { id, mark, said }); return said;
+}
+function infoFor(engine, file, st) {
+  const long = st.size > HEAD; const whole = long ? null : linesIn(file, 0, st.size, st.size);
+  const said = long ? headOf(engine, file, st) : headSays(engine, whole); const tail = long ? linesIn(file, Math.max(0, st.size - TAIL), st.size, st.size) : whole;
+  let id; let cwd = ''; let title = ''; const { first } = said;
+  if (engine === 'claude') {
+    id = path.basename(file, '.jsonl'); cwd = said.cwd; title = titleFrom(tail, said.title);
     if (!first && !title) return null;
   } else {
-    const meta = head.find((e) => e.type === 'session_meta')?.payload;
+    const { meta } = said;
     if (!meta) return null;
     if (meta.parent_thread_id && meta.parent_thread_id !== meta.id) return null; // a helper thread, not a chat
     id = meta.id; cwd = meta.cwd || '';
-    for (const e of head) {
-      if (e.type === 'response_item' && e.payload?.type === 'message' && e.payload.role === 'user') {
-        const t = codexText(e.payload.content); if (!isNoise(t) && cleanTitle(t)) { first = cleanTitle(t); break; }
-      }
-    }
     for (const e of tail) if (e.type === 'event_msg' && /thread_name/.test(e.payload?.type || '') && e.payload.name) title = e.payload.name;
     if (!first && !title && !meta.history_base) return null; // Dec 21, 2026, round 2: the new file of a chat just taken back holds no message yet (src/codexsegs.js)
   }
@@ -307,18 +328,23 @@ function allFiles() {
   for (const f of ax) files.push(['codex', f, MOVED]);
   return files;
 }
-function list() {
-  const out = []; const seen = new Set();
-  for (const [engine, file, flags] of allFiles()) {
+// quick (the check every 3 s): the folders are only searched for chats when the system says one came or went (src/chatfiles.js); every chat
+// file is still asked for its size and time, and when nothing changed the list of the last time is the answer, the very same one.
+let chatFiles = null; let lastList = null; // { list, names, app }
+const finder = () => (chatFiles = chatFiles || createChatFiles([{ dir: CLAUDE_DIR, engine: 'claude', flat: true }, { dir: ARCHIVE_DIR, engine: 'claude', flags: MOVED, flat: true }, { dir: CODEX_DIR, engine: 'codex' }, { dir: CODEX_ARCHIVE_DIR, engine: 'codex', flags: MOVED }]));
+function list({ quick = false } = {}) {
+  const out = []; const seen = new Set(); let news = !quick || !lastList;
+  for (const [file, { engine, flags }] of finder().next({ quick })) {
     let st; try { st = fs.statSync(file); } catch { continue; }
     seen.add(file);
     const c = cache.get(file);
     if (c && c.size === st.size && c.mtime === st.mtimeMs && (!c.info || c.info.v === INFO_VERSION)) { if (c.info) out.push(flags ? { ...c.info, ...flags } : c.info); continue; }
     let info = null; try { info = infoFor(engine, file, st); } catch { /* unreadable */ }
-    cache.set(file, { size: st.size, mtime: st.mtimeMs, info });
+    cache.set(file, { size: st.size, mtime: st.mtimeMs, info }); news = true;
     if (info) out.push(flags ? { ...info, ...flags } : info);
   }
-  for (const k of cache.keys()) if (!seen.has(k)) cache.delete(k);
+  for (const k of cache.keys()) if (!seen.has(k)) { cache.delete(k); heads.delete(k); news = true; }
+  if (!news && lastList.names === codexNames() && lastList.app === appChats()) return lastList.list;
   out.sort((a, b) => b.updated - a.updated);
   foldCodexSegments(out);
   // Codex keeps the names you see in its app in session_index.jsonl (newest line per chat wins).
@@ -340,8 +366,10 @@ function list() {
     final[i] = { ...final[i], ...(r.title ? { title: r.title } : {}), archived: !!(final[i].archived || r.isArchived), starred: !!r.isStarred, record: r.file };
   }
   final.sort((a, b) => b.updated - a.updated);
+  lastList = { list: final, names, app };
   return final;
 }
+function unfollow() { if (chatFiles) chatFiles.close(); }
 // Dec 21, 2026, round 2: a Codex chat taken back (thread/revert) lives in two or more rollout files (src/codexsegs.js). The list
 // shows it once, as its newest file, with the older ones in `segs`; the older files' entries leave the list.
 let segsByFile = new Map(); // newest file -> every file of the chat, oldest first
@@ -479,7 +507,7 @@ function forgetAppChats() { appCache.at = 0; } // after a change written to the 
 const ARCHIVE_DIR = path.join(MAIN.claude, 'archived-sessions');
 
 const CODEX_INDEX = path.join(MAIN.codex, 'session_index.jsonl');
-let namesCache = { mtime: 0, map: {} };
+let namesCache = { mtime: 0, map: {} }; const NO_NAMES = {};
 function codexNames() {
   try {
     const st = fs.statSync(CODEX_INDEX);
@@ -488,7 +516,7 @@ function codexNames() {
     for (const line of fs.readFileSync(CODEX_INDEX, 'utf8').split('\n')) { if (!line) continue; try { const j = JSON.parse(line); if (j.id && j.thread_name) map[j.id] = j.thread_name; } catch { /* skip */ } }
     namesCache = { mtime: st.mtimeMs, map };
     return map;
-  } catch { return {}; }
+  } catch { return NO_NAMES; }
 }
 // Rename the real chat, the same way each tool does it itself, so the new name shows everywhere.
 function rename(engine, id, file, title) {
@@ -535,4 +563,4 @@ function agentLogTimes(file, ids) {
   }
   return out;
 }
-module.exports = { segsOf, readTail, agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, itemsUpTo, findFile, loadCache, saveCache, toolItem, normalize };
+module.exports = { unfollow, segsOf, readTail, agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, itemsUpTo, findFile, loadCache, saveCache, toolItem, normalize };
