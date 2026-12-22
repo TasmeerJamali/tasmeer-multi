@@ -28,10 +28,10 @@ function createChatFiles(roots, { now = Date.now, watch = watchTree } = {}) {
     }
     return all;
   }
-  function follow() { // one watch for each root that is there; false: this system cannot, or none is there yet
+  function follow() { // one watch for each root that is there; false: this system cannot. A watch that only starts now knows nothing of what is in there already: walk once more
     if (!trees) trees = roots.map(() => null);
     roots.forEach((root, i) => {
-      if (trees[i] && trees[i].live()) return; if (!fs.existsSync(root.dir)) { trees[i] = null; return; }
+      if (trees[i] && trees[i].live()) return; if (!fs.existsSync(root.dir)) { trees[i] = null; return; } missed = true;
       trees[i] = watch(root.dir, (name, type) => { if (name == null || told.size > 20000) { missed = true; return; } const p = path.join(root.dir, name); if (type === 'rename' || !told.has(p)) told.set(p, type || 'rename'); });
     });
     return roots.every((root, i) => (trees[i] ? trees[i].live() : !fs.existsSync(root.dir)));
@@ -49,7 +49,7 @@ function createChatFiles(roots, { now = Date.now, watch = watchTree } = {}) {
   function next({ quick = false, writtenAt = () => 0 } = {}) {
     const following = quick && trees && follow();
     if (!following || missed || now() - fullAt >= FULL_MS) {
-      told = new Map(); missed = false; fullAt = now(); if (quick) { if (!follow()) missed = true; } // first the watch, then the walk: nothing falls between
+      told = new Map(); fullAt = now(); missed = quick && !follow(); // first the watch, then the walk: nothing falls between
       files = walk(); return { files, look: null, gone: [] };
     }
     const look = new Set(); const gone = []; const t = told; told = new Map(); for (const [p, type] of t) take(p, type, look, gone);

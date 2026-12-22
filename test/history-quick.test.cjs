@@ -45,6 +45,13 @@ test('after hundreds of random changes the quick list is the full list, every ti
   assert.deepEqual(got.wrong, []); assert.equal(got.rounds, 60); assert.ok(got.most > 25, got.most + ' chats at most'); assert.equal(got.kept, 60, 'and when nothing happened it is the same list object, made once');
 });
 
+test('a whole chat folder that goes and comes back is followed again', () => {
+  const got = inHome(`fs.mkdirSync(path.join(P, 'one')); fs.writeFileSync(path.join(P, 'one', 'a.jsonl'), claudeLine('first')); H.list({ quick: true }); await wait(120); H.list({ quick: true }); const out = [H.list({ quick: true }).length];
+    fs.rmSync(P, { recursive: true, force: true }); await wait(200); out.push(H.list({ quick: true }).length); const c0 = process.cpuUsage(); await wait(500); const c = process.cpuUsage(c0); fs.mkdirSync(path.join(P, 'two'), { recursive: true }); fs.writeFileSync(path.join(P, 'two', 'b.jsonl'), claudeLine('second')); out.push(H.list({ quick: true }).length); await wait(120);
+    fs.writeFileSync(path.join(P, 'two', 'c.jsonl'), claudeLine('third')); await wait(150); out.push(H.list({ quick: true }).length); return { out, busy: (c.user + c.system) / 1000 };`);
+  assert.deepEqual(got.out, [1, 0, 1, 2]); assert.ok(got.busy < 250, got.busy + ' ms of CPU in half a second of nothing');
+});
+
 test('what the app itself does shows at once, without waiting for the system to say so', () => {
   const got = inHome(`fs.mkdirSync(path.join(P, 'one')); const f = path.join(P, 'one', 'a.jsonl'); H.list({ quick: true }); fs.writeFileSync(f, claudeLine('first')); const made = H.list().length; fs.appendFileSync(f, J({ type: 'custom-title', customTitle: 'Named' })); const named = H.list()[0].title; fs.rmSync(f); return { made, named, gone: H.list().length };`);
   assert.deepEqual(got, { made: 1, named: 'Named', gone: 0 });
