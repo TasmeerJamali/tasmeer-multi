@@ -6,13 +6,18 @@
 //           (src/engine.js probeClaudeModels; under a second, no model is called). Each entry has the name to run
 //           ("opus"), the exact model behind it, its name, and `overflow` for the older ones. Kept in claude-models.json
 //           in the app's data folder: the models and the CLI version only, nothing about the account.
+//           It answers at once even when it cannot reach its online list (a sign-in that just ran out, no network): then with a
+//           SHORT list built into it, "Opus" for Opus 5.6 and none of the older ones. Its account part looks the same either way,
+//           so the names tell. Such an answer never replaces a full list, and it is asked again by itself a minute later, then at
+//           growing distances (Dec 22, 2026: one account said "Opus 5.6" and the other just "Opus", and would have for 6 hours).
 //   Codex:  Codex keeps its own list fresh (models_cache.json); the app reads it (src/engine.js accountModels).
 //   Gemini: Antigravity's own list (src/agy.js), asked again when it is older than 6 hours.
 // Nothing here starts a process or installs anything: src/hub/index.js asks, this file keeps and shapes the answers.
 const fs = require('fs');
 const path = require('path');
 
-const FRESH_MS = 6 * 3600 * 1000;
+const FRESH_MS = 3600 * 1000; // a full list is asked again after an hour: a launch shows up the same hour
+const AGAIN_MS = Number(process.env.TM_MODELS_AGAIN_MS) || 60 * 1000; // after a short answer or none: 1 minute, 2, 4... up to an hour
 const NAME = { claude: 'Claude Code', codex: 'Codex' };
 
 // "Opus 5.5" from claude-opus-5-5, "Opus 5.5 (1M context)" from claude-opus-5-5[1m]; '' for anything else
@@ -20,6 +25,17 @@ function niceId(id) {
   const m = String(id || '').match(/^claude-([a-z]+)-(\d{1,2}(?:-\d{1,2})*)(?:-\d{8})?(\[1m\])?$/);
   return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2].split('-').join('.')}${m[3] ? ' (1M context)' : ''}` : '';
 }
+// The name to show for an entry of Claude Code's list, always with its version: the short list says only "Opus", so the exact model
+// behind it gives the rest. An entry with a name of its own ("Opus Plan Mode") keeps it.
+const BIG = / \(1M context\)$/i;
+function nameOf(m) {
+  const own = String(m.displayName || ''); const exact = niceId(m.resolvedModel) || niceId(m.value); if (!exact) return own || m.value;
+  if (own && own.replace(BIG, '').toLowerCase() !== exact.split(' ')[0].toLowerCase()) return own;
+  return exact.replace(BIG, '') + (BIG.test(own) || BIG.test(exact) ? ' (1M context)' : '');
+}
+// its one line of help: without the name again, and without a price per token (these logins are plans)
+const helpOf = (m, name) => String(m.description || '').split(' \u00b7 ').filter((s) => s !== name && !/^\$.*per Mtok/i.test(s)).join(' \u00b7 ') || m.value;
+const isShort = (models) => !(models || []).some((m) => m && m.value !== 'default' && /\d/.test(String(m.displayName || '')));
 const parts = (v) => { const m = String(v || '').match(/^(\d+)\.(\d+)\.(\d+)$/); return m ? m.slice(1).map(Number) : null; };
 // is version a newer than b? (false when either is unknown or a preview)
 function newer(a, b) {
@@ -47,7 +63,7 @@ function needUpdate(cache, installed) {
 function claudeOptions({ official = [], seen = [], cache = [], installed = '' } = {}) {
   const list = (official || []).filter((m) => m && m.value && m.value !== 'default');
   if (!list.length) return null;
-  const row = (m) => ({ value: m.value, label: m.displayName || niceId(m.value) || m.value, desc: m.description || m.value, ...(m.overflow ? { old: true } : {}) });
+  const row = (m) => { const name = nameOf(m); return { value: m.value, label: name, desc: helpOf(m, name), ...(m.overflow ? { old: true } : {}) }; };
   const now = list.filter((m) => !m.overflow).map(row); const old = list.filter((m) => m.overflow).map(row);
   const labels = new Set([...now, ...old].map((o) => o.label)); const ids = new Set(list.flatMap((m) => [m.value, m.resolvedModel]));
   const needs = needUpdate(cache, installed).filter((o) => !labels.has(o.label));
@@ -62,9 +78,9 @@ function claudeOptions({ official = [], seen = [], cache = [], installed = '' } 
 function defaultLabel(official, setting) {
   const list = official || []; if (!list.length) return '';
   const want = String(setting || ''); const big = /\[1m\]$/.test(want); const base = want.replace(/\[1m\]$/, '');
-  if (!base) { const d = list.find((m) => m.value === 'default'); return d ? String(d.description || '').split(' \u00b7 ')[0].trim() || d.displayName || '' : ''; }
+  if (!base) { const d = list.find((m) => m.value === 'default'); return d ? niceId(d.resolvedModel) || String(d.description || '').split(' \u00b7 ')[0].trim() || d.displayName || '' : ''; }
   const hit = list.find((m) => m.value === base) || list.find((m) => m.resolvedModel === base);
-  return hit ? hit.displayName + (big ? ' (1M context)' : '') : niceId(want) || want;
+  return hit ? nameOf(hit).replace(BIG, '') + (big || BIG.test(nameOf(hit)) ? ' (1M context)' : '') : niceId(want) || want;
 }
 
 // The effort of a chat where you picked none (Dec 22, 2026: "make it default on max"). Claude Code never keeps "max" as a
@@ -91,21 +107,24 @@ function all(root) {
   if (!mem || mem.root !== root) { let data = null; try { data = JSON.parse(fs.readFileSync(file(root), 'utf8')); } catch { /* none yet */ } mem = { root, data: data && typeof data === 'object' ? data : {} }; }
   return mem.data;
 }
-const forget = () => { mem = null; };
+const asked = new Map(); // login -> { at, tries }: its last answer was the short list or none, since this start of the app
+const forget = () => { mem = null; asked.clear(); };
 function official(root, id) { const r = all(root)[id]; return r && Array.isArray(r.models) && r.models.length ? r : null; }
-// Keep an answer: true when the window has something new to show.
+// Keep an answer (null: there was none): true when the window has something new to show.
 function keep(root, id, answer, now = Date.now()) {
   const models = ((answer && answer.models) || []).filter((m) => m && m.value).map((m) => ({ value: String(m.value), resolvedModel: String(m.resolvedModel || ''), displayName: String(m.displayName || ''), description: String(m.description || ''), ...(m.overflow ? { overflow: true } : {}) }));
-  if (!models.length) return false;
+  const short = isShort(models); if (short) asked.set(id, { at: now, tries: ((asked.get(id) || {}).tries || 0) + 1 }); else asked.delete(id);
   const version = String((answer && answer.claude_code_version) || ''); const data = all(root); const was = data[id];
+  if (!models.length || (short && was && !isShort(was.models))) return false; // what is there is better
   const changed = !was || was.version !== version || JSON.stringify(was.models) !== JSON.stringify(models);
   data[id] = { at: now, version, models };
   try { fs.mkdirSync(root, { recursive: true }); fs.writeFileSync(file(root) + '.tmp', JSON.stringify(data)); fs.renameSync(file(root) + '.tmp', file(root)); } catch { /* not writable: kept in memory */ }
   return changed;
 }
 function due(root, id, { now = Date.now(), version = '' } = {}) {
-  const r = official(root, id);
-  return !r || now - r.at > FRESH_MS || !!(version && r.version && version !== r.version);
+  const r = official(root, id); const again = asked.get(id);
+  if (again) return now - again.at >= Math.min(AGAIN_MS * 2 ** (again.tries - 1), FRESH_MS);
+  return !r || isShort(r.models) || now - r.at > FRESH_MS || !!(version && r.version && version !== r.version);
 }
 
-module.exports = { niceId, newer, needUpdate, claudeOptions, defaultLabel, defaultEffort, cliNote, official, keep, due, forget, FRESH_MS };
+module.exports = { niceId, newer, needUpdate, claudeOptions, defaultLabel, defaultEffort, cliNote, official, keep, due, forget, FRESH_MS, AGAIN_MS };

@@ -598,10 +598,11 @@ every(() => {
 every(refreshSessions, 3000);
 atStart.push(() => { if (agy.installed()) { agy.init({ dataDir: root() }); agy.refreshModels().then(() => pushAccounts()).catch(() => {}); } }); // init: the saved model list, and a hidden service left idle
 
-// Every login's models, from the provider itself (Dec 22, 2026; src/models.js): Claude Code is asked at start, every 6 hours and
-// once a run reports a new version of it; Antigravity when its list is older than 6 hours; Codex keeps its own list fresh. Once a
+// Every login's models, from the provider itself (Dec 22, 2026; src/models.js): Claude Code is asked at start, every hour, once a
+// run reports a new version of it, and again a minute later when it could only give its short list (its sign-in had just run out);
+// Antigravity when its list is older than 6 hours; Codex keeps its own list fresh. Once a
 // day the newest published CLI versions are read (npm's public registry, nothing about you is sent), for the picker's quiet line.
-let listsBusy = false; let latestAt = 0;
+let listsBusy = false; let latestAt = 0; let latestTried = 0;
 const latestOf = (name) => new Promise((resolve) => {
   const req = require('https').get(`https://registry.npmjs.org/${name.replace('/', '%2F')}/latest`, { timeout: 10000 }, (res) => {
     let b = ''; res.on('data', (d) => { b += d; if (b.length > 200000) req.destroy(); }); res.on('end', () => { try { resolve(String(JSON.parse(b).version || '')); } catch { resolve(''); } });
@@ -615,9 +616,9 @@ async function refreshLists(force = false) {
     for (const a of prefs.accounts.filter((x) => x.engine === 'claude' && !x.byok)) {
       if (!engine.isSignedIn(root(), a) || (!force && !modelLists.due(root(), a.id, { version: engine.installedVersion(root(), a) }))) continue;
       if (os.freemem() < 0.8 * 1024 ** 3) break; // as the limit checks do: next time
-      const r = await engine.probeClaudeModels(root(), a).catch(() => null); if (r && modelLists.keep(root(), a.id, r)) changed = true;
+      if (modelLists.keep(root(), a.id, await engine.probeClaudeModels(root(), a).catch(() => null))) changed = true;
     }
-    if (!fake && Date.now() - latestAt > 24 * 3600 * 1000) {
+    if (!fake && Date.now() - latestAt > 24 * 3600 * 1000 && Date.now() - latestTried > 10 * 60 * 1000) { latestTried = Date.now(); // offline: again in 10 minutes
       const [claude, codex] = await Promise.all([latestOf('@anthropic-ai/claude-code'), latestOf('@openai/codex')]);
       if (claude || codex) { latestAt = Date.now(); cliLatest = { claude, codex }; changed = true; }
     }
@@ -625,7 +626,7 @@ async function refreshLists(force = false) {
   if (changed) pushAccounts();
 }
 atStart.push(() => setTimeout(() => refreshLists(true), Number(process.env.TM_MODELS_FIRST_MS) || 15000));
-every(() => refreshLists(), 10 * 60 * 1000); // asks only what is due
+every(() => refreshLists(), modelLists.AGAIN_MS); // looks every minute, asks only what is due
 every(() => { if (agy.installed()) agy.refreshModels().then(() => pushAccounts()).catch(() => {}); }, 6 * 3600 * 1000);
 
 // Slash commands and skills, as Claude Code reports them. Cached, refreshed in the background.
