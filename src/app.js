@@ -1272,6 +1272,7 @@ setInterval(() => {
 let logStuck = true;
 let anchorFrame = 0;
 $('#log').addEventListener('scroll', () => {
+  if (logWidth && $('#log').clientWidth !== logWidth) return; // the chat got another width and is being laid out again: that is not you scrolling (Dec 22, 2026)
   logStuck = atBottom($('#log'));
   if (anchorFrame) return; // remember the block you are reading, once a frame, for the resize below
   anchorFrame = requestAnimationFrame(() => { anchorFrame = 0; lastAnchor = logStuck ? null : anchorOf($('#log')); });

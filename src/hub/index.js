@@ -291,11 +291,12 @@ async function checkOriginPending() {
   prefs.originPending = r.keep;
   if (changed) { savePrefs(); history.forgetAppChats(); }
 }
+let searchedFor = null; // the list the search index was last told about
 function refreshSessions(quick) { // quick === true: the check every 3 s; anything else: everything is looked at
   let base = [];
   try { base = history.list({ quick: quick === true }); } catch (e) { console.error('list failed', e); }
   sessions = withMixed([...base, ...agySessions, ...dotSessions]);
-  searchSync(); // Dec 18, 2026: the search index picks up new and changed chat files
+  if (srch && base !== searchedFor) { searchedFor = base; searchSync(); } // Dec 18, 2026: the search index picks up new and changed chat files (Dec 22: not asked to look when the list is the very same one)
   checkOriginPending().catch(() => {});
   if (keepListOrder()) pushOrg();
   pushSessions();
