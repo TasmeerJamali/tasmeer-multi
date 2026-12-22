@@ -777,10 +777,12 @@ const defaultClaudeEffort = (root, acct) => (foreignModel(acct) ? '' : claudeSet
 // Claude Code's own list: the answer to the `initialize` request of its stream-json mode (Dec 22, 2026; under a second on
 // 2.1.354). No message is sent, so no model runs and no chat is kept; the MCP servers of the login are not started.
 // { models, claude_code_version, ... } or null.
-function probeClaudeModels(root, acct, ms = 45000) {
+// own: { command, env } asks one certain copy of Claude Code, with an empty settings folder instead of a login's (src/cliup.js tries a
+// new version this way before it goes in: does it still answer the way this app talks to it?).
+function probeClaudeModels(root, acct, ms = 45000, own = null) {
   return new Promise((resolve) => {
-    prepare(root, acct);
-    const child = spawn(process.env.TM_MODELS_EXE || 'claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config'], { cwd: os.tmpdir(), env: envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
+    if (!own) prepare(root, acct);
+    const child = spawn(own ? own.command : process.env.TM_MODELS_EXE || 'claude', ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config'], { cwd: os.tmpdir(), env: own ? own.env : envFor(root, acct), shell: true, windowsHide: true, ...GROUP });
     child.stdin.on('error', () => {}); // the CLI is missing or ended at once (EPIPE)
     let buf = ''; let done = false; let timer = null;
     const finish = (v) => { if (done) return; done = true; clearTimeout(timer); if (child.exitCode === null) killTree(child.pid); resolve(v); };

@@ -90,6 +90,16 @@ test('one quiet line when a newer CLI is out, nothing otherwise', () => {
   assert.equal(M.cliNote('claude', '2.1.354', '2.1.354'), ''); assert.equal(M.cliNote('claude', '', '2.1.354'), ''); assert.equal(M.cliNote('antigravity', '1.0.0', '2.0.0'), '');
 });
 
+test('the quiet line says what the app is doing about it', () => {
+  const now = 1e12; const say = (installed, st) => M.cliNote('claude', installed, '2.1.360', st, now); const out = 'Claude Code 2.1.360 is out, this computer has 2.1.354. ';
+  assert.equal(say('2.1.354', { to: '2.1.360', step: 'download' }), 'Getting Claude Code 2.1.360...'); assert.equal(say('2.1.354', { to: '2.1.360', step: 'test' }), 'Testing Claude Code 2.1.360...'); assert.equal(say('2.1.354', { to: '2.1.360', step: 'switch' }), 'Switching to Claude Code 2.1.360...');
+  assert.equal(say('2.1.354', { wait: true, why: 'the computer is short of memory' }), out + 'It goes in by itself later: the computer is short of memory.');
+  assert.equal(M.cliNote('codex', '0.179.0', '0.180.0', { wait: true, ready: true, why: 'Codex is running' }, now), 'Codex 0.180.0 is ready and goes in by itself later: Codex is running.');
+  assert.equal(say('2.1.354', { why: 'the new one does not start' }), out + 'It could not be installed: the new one does not start.'); assert.equal(say('2.1.354', {}), out + 'New models can need it.');
+  const done = { from: '2.1.354', to: '2.1.360', at: now - 3600e3 }; assert.equal(say('2.1.360', { done }), 'Claude Code was updated to 2.1.360 by itself (before: 2.1.354).');
+  assert.equal(say('2.1.360', { done: { ...done, at: now - 25 * 3600e3 } }), '', 'said for a day'); assert.equal(say('2.1.360', {}), '');
+});
+
 test('the list is kept per login, with no account details, and asked again after an hour or a new CLI version', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-models-'));
   try {
