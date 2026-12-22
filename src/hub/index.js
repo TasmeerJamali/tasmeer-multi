@@ -291,18 +291,18 @@ async function checkOriginPending() {
   prefs.originPending = r.keep;
   if (changed) { savePrefs(); history.forgetAppChats(); }
 }
-let searchedFor = null; // the list the search index was last told about
+let searchedFor = null; let searchedAt = 0; // the list the search index was last told about, and when
 function refreshSessions(quick) { // quick === true: the check every 3 s; anything else: everything is looked at
   let base = [];
   try { base = history.list({ quick: quick === true }); } catch (e) { console.error('list failed', e); }
   sessions = withMixed([...base, ...agySessions, ...dotSessions]);
-  if (srch && base !== searchedFor) { searchedFor = base; searchSync(); } // Dec 18, 2026: the search index picks up new and changed chat files (Dec 22: not asked to look when the list is the very same one)
+  if (srch && (base !== searchedFor || Date.now() - searchedAt > 2 * 60 * 1000)) { searchedFor = base; searchedAt = Date.now(); searchSync(); } // Dec 18, 2026: the search index picks up new and changed chat files (Dec 22: when the list is the very same one, only every 2 minutes, for a file it could not read)
   checkOriginPending().catch(() => {});
   if (keepListOrder()) pushOrg();
   pushSessions();
   if (!agyBusy && agy.installed()) {
     agyBusy = true;
-    agy.list().then((l) => { if (l === agySessions && agyReady) return; if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = withMixed([...base, ...agySessions, ...dotSessions]); agyReady = true; searchSync(); if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
+    agy.list().then((l) => { if (agyReady && JSON.stringify(l) === JSON.stringify(agySessions)) return; if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = withMixed([...base, ...agySessions, ...dotSessions]); agyReady = true; searchSync(); if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
   }
 }
 // ---------- Dot (Dec 11, 2026) ----------
@@ -2893,7 +2893,7 @@ function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun
 // read, and saving them would write the defaults over the real ones.
 function closing() { if (!started) return; awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; if (reviewHub) reviewHub.stopCounting(); history.unfollow(); agy.unfollow(); cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; if (reviewHub) reviewHub.stopCounting(); history.unfollow(); cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', allCommands());

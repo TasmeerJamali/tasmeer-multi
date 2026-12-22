@@ -6,7 +6,7 @@ const path = require('path');
 const { MAIN } = require('./engine');
 const codexsegs = require('./codexsegs'); // Dec 21, 2026, round 2: a Codex chat that was taken back has a second file (src/codexsegs.js)
 const branch = require('./branch'); // Dec 21, 2026, round 2: only the branch Claude Code continues (src/branch.js)
-const { createChatFiles } = require('./chatfiles'); // which files there are and which to look at again (Dec 22, 2026)
+const { createChatFiles } = require('./chatfiles'); // which chat files there are (Dec 22, 2026)
 const { stripCatchUp } = require('./mixed'); // a mixed chat's messages carry a catch-up block in front (mixed.js)
 
 const CLAUDE_DIR = path.join(MAIN.claude, 'projects');
@@ -328,20 +328,17 @@ function allFiles() {
   for (const f of ax) files.push(['codex', f, MOVED]);
   return files;
 }
-// quick (the check every 3 s): only the files the system says changed, and the ones written lately, are looked at (src/chatfiles.js); when
-// nothing did, the list of the last time is the answer. Without it, after anything the app itself did: every file, as always.
+// quick (the check every 3 s): the folders are only searched for chats when the system says one came or went (src/chatfiles.js); every chat
+// file is still asked for its size and time, and when nothing changed the list of the last time is the answer, the very same one.
 let chatFiles = null; let lastList = null; // { list, names, app }
 const finder = () => (chatFiles = chatFiles || createChatFiles([{ dir: CLAUDE_DIR, engine: 'claude', flat: true }, { dir: ARCHIVE_DIR, engine: 'claude', flags: MOVED, flat: true }, { dir: CODEX_DIR, engine: 'codex' }, { dir: CODEX_ARCHIVE_DIR, engine: 'codex', flags: MOVED }]));
 function list({ quick = false } = {}) {
   const out = []; const seen = new Set(); let news = !quick || !lastList;
-  const { files, look, gone } = finder().next({ quick, writtenAt: (f) => { const c = cache.get(f); return c ? c.mtime : 0; } });
-  for (const f of gone) { cache.delete(f); news = true; }
-  for (const [file, { engine, flags }] of files) {
-    const c = cache.get(file); const fresh = c && (!c.info || c.info.v === INFO_VERSION);
-    if (look && !look.has(file) && fresh) { seen.add(file); if (c.info) out.push(flags ? { ...c.info, ...flags } : c.info); continue; }
-    let st; try { st = fs.statSync(file); } catch { if (c) news = true; if (look) { finder().drop(file); cache.delete(file); } continue; }
+  for (const [file, { engine, flags }] of finder().next({ quick })) {
+    let st; try { st = fs.statSync(file); } catch { continue; }
     seen.add(file);
-    if (fresh && c.size === st.size && c.mtime === st.mtimeMs) { if (c.info) out.push(flags ? { ...c.info, ...flags } : c.info); continue; }
+    const c = cache.get(file);
+    if (c && c.size === st.size && c.mtime === st.mtimeMs && (!c.info || c.info.v === INFO_VERSION)) { if (c.info) out.push(flags ? { ...c.info, ...flags } : c.info); continue; }
     let info = null; try { info = infoFor(engine, file, st); } catch { /* unreadable */ }
     cache.set(file, { size: st.size, mtime: st.mtimeMs, info }); news = true;
     if (info) out.push(flags ? { ...info, ...flags } : info);

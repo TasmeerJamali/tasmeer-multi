@@ -19,6 +19,16 @@ function world({ took = 200, repo = true } = {}) {
   return w;
 }
 
+test('what is done in a terminal and writes no file of the project shows at the next look: a first push, a rule for ignored files', async () => {
+  const w = world(); const git = (...a) => execFileSync('git', ['-C', w.dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { windowsHide: true, encoding: 'utf8' }); const far = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-far-'));
+  try {
+    execFileSync('git', ['init', '-q', '--bare', far], { windowsHide: true }); fs.writeFileSync(path.join(w.dir, 'a.txt'), 'x'); git('add', '-A'); git('commit', '-q', '-m', 'one'); git('remote', 'add', 'origin', far); git('switch', '-q', '-c', 'feat');
+    await w.pass(6000); await w.settle(); await w.pass(6000); await w.settle(); if (WATCHES) assert.equal(await w.pass(60000), 0, 'quiet');
+    git('push', '-q', '-u', 'origin', 'feat'); assert.ok(await w.pass(6000) >= 1, 'git push -u: the branch is on the server now'); await w.settle(); await w.pass(6000);
+    fs.mkdirSync(path.join(w.dir, '.git', 'info'), { recursive: true }); fs.appendFileSync(path.join(w.dir, '.git', 'info', 'exclude'), '*.log\n'); assert.ok(await w.pass(6000) >= 1, '.git/info/exclude: other files count now');
+  } finally { w.done(); fs.rmSync(far, { recursive: true, force: true, maxRetries: 3 }); }
+});
+
 test('nothing changed: not counted again; a file written: counted at the next look', { skip: !WATCHES && 'folder trees are only watched on Windows and macOS' }, async () => {
   const w = world();
   try {

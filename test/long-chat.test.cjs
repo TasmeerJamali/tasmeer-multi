@@ -55,6 +55,18 @@ for (const state of ['big-prepend', 'big-stream', 'big-resize']) {
   });
 }
 
+test('reading older messages: another window width, then more lines in the box, leave you where you are', { skip: !RUN && 'needs a real browser: set TM_E2E=1', timeout: 120000 }, async () => {
+  await withPage('long', '', async (p) => {
+    const fromEnd = () => p.evaluate(() => { const l = document.querySelector('#log'); return Math.round(l.scrollHeight - l.scrollTop - l.clientHeight); });
+    for (const width of [1600, 1280, 1000]) { // wide: only the space beside the column changes, the column keeps its 736 px
+      await p.setViewportSize({ width, height: 860 }); await sleep(300); const at = await p.evaluate(() => { const l = document.querySelector('#log'); l.scrollTop = l.scrollHeight; const r = l.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); await sleep(150);
+      await p.mouse.move(...at); await p.mouse.wheel(0, -700); await sleep(400); const up = await fromEnd(); assert.ok(up > 300, width + ' px: scrolled up, ' + up + ' px from the end');
+      await p.click('#input'); for (const w of ['one', 'two', 'three']) { await p.keyboard.type(w); await p.keyboard.press('Shift+Enter'); } await sleep(300); const now = await fromEnd(); assert.ok(now >= up, width + ' px: ' + up + ' px from the end, after typing ' + now);
+      await p.fill('#input', ''); await sleep(150);
+    }
+  });
+});
+
 test('the speed-up leaves what the page keeps alone: find and copy still see a turn far off the screen', { skip: !RUN && 'needs a real browser: set TM_E2E=1', timeout: 240000 }, async () => {
   await withPage('big-open', '', async (p) => {
     const r = await p.evaluate(() => { const blocks = [...document.querySelectorAll('#log > .msg.assistant.blk.cv')]; const far = blocks[3];

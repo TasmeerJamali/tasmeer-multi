@@ -10,7 +10,6 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const https = require('https');
-const { watchTree } = require('./treewatch'); // did Antigravity write anything? (Dec 22, 2026)
 
 const HOME = os.homedir();
 const CONV_DIR = path.join(HOME, '.gemini', 'antigravity', 'conversations');
@@ -31,18 +30,7 @@ function reader(args) {
   });
 }
 let cache = new Map(); // file -> {size, mtime, info}
-// Asked every 3 s: about 100 small looks at files each time. Now only when Antigravity wrote something since (the system says so,
-// src/treewatch.js), and every 2 minutes in case that was missed; else the list of the last time, the very same one (Dec 22, 2026).
-let kept = null; // { at, list, tree, changed }
-const OURS = /^(conversations|annotations|conversation_summaries\.db)(?!.*-shm$)/; // what the list is made of (-shm: touched by mere reading)
 async function list() {
-  if (kept && kept.list && !kept.changed && kept.tree && kept.tree.live() && Date.now() - kept.at < 2 * 60 * 1000) return kept.list;
-  if (kept && kept.tree) kept.tree.close(); const k = { at: Date.now(), list: null, tree: null, changed: false }; kept = k;
-  k.tree = watchTree(AGY_DIR, (name) => { if (name == null || OURS.test(name.replace(/\\/g, '/'))) k.changed = true; }); // before the reading: what comes meanwhile counts as new
-  k.list = await listNow(); return k.list;
-}
-function unfollow() { if (kept && kept.tree) kept.tree.close(); kept = null; }
-async function listNow() {
   if (!fs.existsSync(CONV_DIR)) return [];
   const files = fs.readdirSync(CONV_DIR).filter((f) => f.endsWith('.db')).map((f) => path.join(CONV_DIR, f));
   const stat = (f) => { try { const s = fs.statSync(f); let m = s.mtimeMs; try { m = Math.max(m, fs.statSync(f + '-wal').mtimeMs); } catch { /* no wal */ } return { size: s.size, mtime: m }; } catch { return null; } };
@@ -494,4 +482,4 @@ function nameLastReply(items, code) { // the chat file records which model wrote
   return items;
 }
 
-module.exports = { unfollow, installed, list, items, run, rename, setArchived, annotationArchived, models, defaultModel, refreshModels, modelsFromStatus, loadCatalog, nameLastReply, quota, serviceKey, ensureService, pickService, idleStop, stillOwn, init, quit, CONV_DIR, APP_EXE, LS_EXE };
+module.exports = { installed, list, items, run, rename, setArchived, annotationArchived, models, defaultModel, refreshModels, modelsFromStatus, loadCatalog, nameLastReply, quota, serviceKey, ensureService, pickService, idleStop, stillOwn, init, quit, CONV_DIR, APP_EXE, LS_EXE };

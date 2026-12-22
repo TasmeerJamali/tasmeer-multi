@@ -52,6 +52,14 @@ test('a whole chat folder that goes and comes back is followed again', () => {
   assert.deepEqual(got.out, [1, 0, 1, 2]); assert.ok(got.busy < 250, got.busy + ' ms of CPU in half a second of nothing');
 });
 
+test('a file another program keeps open and writes to shows at the next look', () => { // Windows says nothing about it until it is closed: Codex keeps its chat file open
+  const got = inHome(`
+    const d = path.join(C, '2026', '11', '02'); fs.mkdirSync(d, { recursive: true }); fs.mkdirSync(path.join(P, 'one')); const f = path.join(d, 'rollout-1.jsonl'); const g = path.join(P, 'one', 'old.jsonl'); fs.writeFileSync(f, codexHead('x1') + codexLine('from last month')); fs.writeFileSync(g, claudeLine('from last month too'));
+    const old = new Date(Date.now() - 30 * 86400e3); for (const x of [f, g]) fs.utimesSync(x, old, old); H.list({ quick: true }); await wait(200); H.list({ quick: true }); const out = [];
+    const held = [f, g].map((x) => fs.openSync(x, 'a')); for (let i = 0; i < 4; i += 1) { fs.writeSync(held[0], codexLine('more ' + i)); fs.writeSync(held[1], claudeLine('more ' + i)); await wait(120); const q = H.list({ quick: true }); out.push(same(q, freshList())); } for (const x of held) fs.closeSync(x); return out;`);
+  assert.deepEqual(got, [true, true, true, true]);
+});
+
 test('what the app itself does shows at once, without waiting for the system to say so', () => {
   const got = inHome(`fs.mkdirSync(path.join(P, 'one')); const f = path.join(P, 'one', 'a.jsonl'); H.list({ quick: true }); fs.writeFileSync(f, claudeLine('first')); const made = H.list().length; fs.appendFileSync(f, J({ type: 'custom-title', customTitle: 'Named' })); const named = H.list()[0].title; fs.rmSync(f); return { made, named, gone: H.list().length };`);
   assert.deepEqual(got, { made: 1, named: 'Named', gone: 0 });

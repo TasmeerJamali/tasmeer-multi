@@ -74,7 +74,7 @@ function createReviewHub(d) {
   function push(key, c) { const sig = JSON.stringify(c); if (counts.get(key) !== sig) { counts.set(key, sig); d.send('changes-count', { key, ...c }); } }
   // When it is counted (Dec 22, 2026). Before: every 6 s, whatever happened; in a folder with tens of thousands of new files one count
   // takes 4 to 7 s, so git never stopped and kept a CPU core busy all day. Now the open chat's folder is followed (src/treewatch.js):
-  //   nothing written in it and nothing done in git since the last count: git is not started
+  //   nothing written in it and nothing done in git since the last count: git is not started (but for one count every 2 minutes)
   //   something changed: at the next look, every 6 s, and a count that takes long waits 15 times as long as it took
   //   the chat opened, its reply ended, a commit or push from here: at once, as before
   let follow = null; // { key, cwd, at, took, dirty, again, sig, tree, names }
@@ -88,7 +88,7 @@ function createReviewHub(d) {
   }
   function gitSig(f) {
     if (!f.dirs) { for (let p = f.cwd; ; p = path.dirname(p)) { if (fs.existsSync(path.join(p, '.git'))) return 'a project since: ' + p; if (path.dirname(p) === p) return ''; } } // no project here: only a new .git changes that
-    const list = [path.join(f.dirs.gd, 'HEAD'), path.join(f.dirs.gd, 'index'), path.join(f.dirs.gd, 'logs', 'HEAD'), path.join(f.dirs.common, 'packed-refs'), path.join(f.dirs.common, 'FETCH_HEAD')];
+    const list = [path.join(f.dirs.gd, 'HEAD'), path.join(f.dirs.gd, 'index'), path.join(f.dirs.gd, 'logs', 'HEAD'), path.join(f.dirs.common, 'packed-refs'), path.join(f.dirs.common, 'FETCH_HEAD'), path.join(f.dirs.common, 'config'), path.join(f.dirs.common, 'info', 'exclude')];
     if (f.names) { if (f.names.branch) list.push(path.join(f.dirs.common, 'refs', 'heads', f.names.branch)); if (f.names.upstream) list.push(path.join(f.dirs.common, 'refs', 'remotes', f.names.upstream)); }
     return list.map((p) => { try { const s = fs.statSync(p); return s.size + ':' + s.mtimeMs; } catch { return '-'; } }).join('|');
   }
@@ -112,7 +112,7 @@ function createReviewHub(d) {
   d.handle('changes-refresh', async (_e, key) => { await refreshCount(key); return true; });
   d.every(async () => {
     const k = norm(d.viewKey()); if (follow && follow.key !== k) stopCounting(); if (!k || counting || !onScreen()) return;
-    const f = follow; if (f && f.at && !f.again) { const age = clock() - f.at; if (age < Math.max(5500, f.took * 15) || (!f.dirty && age < 10 * 60 * 1000 && gitSig(f) === f.sig)) return; } // (10 minutes: in case a change was missed)
+    const f = follow; if (f && f.at && !f.again) { const age = clock() - f.at; if (age < Math.max(5500, f.took * 15) || (!f.dirty && age < Math.max(2 * 60 * 1000, f.took * 120) && gitSig(f) === f.sig)) return; } // (every 2 minutes all the same, seldomer where it takes long: a program that keeps its file open is told about late)
     counting = true; try { await refreshCount(k); } finally { counting = false; }
   }, 6000);
 

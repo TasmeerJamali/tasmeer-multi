@@ -936,10 +936,12 @@ What the app does by itself, and how it keeps that small (measured Dec 22, 2026 
 
 - **Limits:** asked with Claude Code's own `get_usage` request: half a second and about 1 s of CPU. `/usage`, used before, also adds up the
   whole local history each time (7 to 88 s, about 15 s of CPU), so it is only the fallback.
-- **The "+12 -3" counter:** git runs once or twice, only when something in the folder changed, and a folder where it takes long is counted
-  seldom (at least 15 times as long a pause as the count took). Never while the window is minimized.
-- **The chat list:** Windows says which chat files changed (`src/treewatch.js`, `src/chatfiles.js`); every 3 s only those are looked at.
-  Everything is walked again every 2 minutes, and at once after anything you do.
+- **The "+12 -3" counter:** git runs once or twice, only when something in the folder or in git changed (and every 2 minutes all the same), and
+  a folder where it takes long is counted seldom (at least 15 times as long a pause as the count took). Never while the window is minimized.
+  While it is followed, Windows does not let a folder above the project be renamed.
+- **The chat list:** Windows says when a chat file comes or goes (`src/treewatch.js`, `src/chatfiles.js`), so the folders are not searched for
+  chats every 3 s. The files themselves are still asked for their size each time, because a program that keeps its file open is told about
+  late. The folders are searched again every 2 minutes, and at once after anything you do.
 - **A streaming reply:** only its words are drawn; the list, the accounts and the header are built again only when they change.
 - **Motion:** the working bars and rings follow the same curves in steps of at most a pixel (30 to 60 a second), not at the screen's own
   120 (`src/ui/motion.css`, written by `tools/motion-steps.cjs`).
