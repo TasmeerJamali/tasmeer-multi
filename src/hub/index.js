@@ -648,7 +648,7 @@ async function updateClis() {
       const to = cliLatest[kind]; const has = cliup.installed(kind); const rec = cliRec(kind); const said = JSON.stringify(cliState[kind] || null); const say = (st) => { if (st) cliState[kind] = st; else delete cliState[kind]; if (JSON.stringify(cliState[kind] || null) !== said || (st && st.step)) pushAccounts(); };
       if (!to || !has || prefs.autoCli === false || !prefs.accounts.some((a) => a.engine === kind) || !modelLists.newer(to, has)) { say(null); if (has) cliup.sweep(kind); continue; }
       const t = rec.tries && rec.tries.v === to ? rec.tries : null; if (t && (t.n >= 3 || Date.now() - t.at < 3 * HOUR)) { say({ to, why: t.why }); continue; }
-      const r = await cliup.update(kind, to, { check: cliCheck, onStep: (step) => say({ to, step }) }); if (stopped || prefs.autoCli === false) { say(null); continue; } // switched off meanwhile
+      const r = await cliup.update(kind, to, { check: cliCheck, onStep: (step) => say({ to, step }) }).catch((e) => ({ why: String((e && e.message) || e).slice(0, 140) })); if (stopped || prefs.autoCli === false) { say(null); continue; } // switched off meanwhile
       if (r.wait) { say({ to, wait: true, ready: !!r.ready, why: r.why }); continue; }
       if (!r.ok) { rec.tries = { v: to, n: r.cannot ? 3 : (t ? t.n : 0) + 1, at: Date.now(), why: r.why }; cliLog(`${kind} ${has} stays, ${to} did not go in: ${r.why}`); savePrefs(); say({ to, why: r.why }); continue; }
       delete rec.tries; if (!r.same) { rec.done = { from: r.from, to: r.to, at: Date.now() }; cliLog(`${kind} ${r.from} -> ${r.to}`); } savePrefs(); delete cliState[kind]; pushAccounts();

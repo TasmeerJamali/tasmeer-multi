@@ -111,7 +111,7 @@ const same = (a, b) => { try { return fs.readFileSync(a).equals(fs.readFileSync(
 async function update(kind, version, { env = process.env, check = async () => '', onStep = () => {}, freeMem = os.freemem, freeDisk = (p) => { const s = fs.statfsSync(p); return s.bavail * s.bsize; } } = {}) {
   const c = CLIS[kind]; if (!c || !VERSION.test(String(version))) return { why: 'not a version this app installs' };
   repair(kind, env); const at = locate(kind, env);
-  if (!at) return { cannot: true, why: `npm did not install this ${c.name}` }; if (!mayChange(at)) return { cannot: true, why: 'this user may not change it' };
+  if (!at) return { cannot: true, why: `npm did not install this ${c.name}` }; if (!mayChange(at)) return { cannot: true, why: 'this user may not change its folder' };
   if (!newer(version, at.version)) { sweep(kind, env); return { ok: true, same: true, from: at.version, to: at.version }; }
   const name = `${kind}-${version}`; const work = path.join(at.base, WORK); const stage = path.join(work, name); const ready = path.join(stage, 'ready'); // the tested copy
   const fresh = path.join(stage, ...(WIN ? [] : ['lib']), 'node_modules', ...c.pkg.split('/')); const drop = (why) => { remove(stage); sweep(kind, env); return { why }; };
@@ -119,7 +119,7 @@ async function update(kind, version, { env = process.env, check = async () => ''
   if (versionIn(ready) !== version) {
     if (freeMem() < MIN_FREE()) return { wait: true, why: 'the computer is short of memory' };
     let disk = Infinity; try { disk = freeDisk(at.base); } catch { /* unknown */ } if (disk < MIN_DISK) return { wait: true, why: 'the disk is nearly full' };
-    sweep(kind, env, name); remove(stage); fs.mkdirSync(stage, { recursive: true }); onStep('download');
+    sweep(kind, env, name); remove(stage); try { fs.mkdirSync(stage, { recursive: true }); } catch { return { cannot: true, why: 'this user may not change its folder' }; } onStep('download');
     // its own cache: npm's shared one would grow by every version
     const got = await run(`${env.TM_NPM_EXE || 'npm'} install -g --prefix ${q(stage)} --cache ${q(path.join(stage, 'cache'))} --no-audit --no-fund --no-update-notifier --loglevel=error ${c.pkg}@${version}`, [], { env: clean, shell: true, timeoutMs: 15 * 60000 });
     remove(path.join(stage, 'cache')); if (got.code !== 0) return drop('npm: ' + npmSaid(got.out));

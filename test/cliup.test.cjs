@@ -74,6 +74,11 @@ test('short of memory or disk: it waits, and downloads nothing', async () => {
   } finally { w.done(); }
 });
 
+test('a folder it cannot write to is said once, not tried for ever', async () => {
+  const w = world();
+  try { fs.writeFileSync(path.join(cliup.locate('claude', w.env).base, '.tasmeer-multi'), 'in the way'); const r = await go(w, 'claude', '2.1.360'); assert.equal(r.cannot, true); assert.match(r.why, /may not change/); assert.equal(w.calls(), 0); assert.equal(w.says('claude'), '2.1.354 (Claude Code)'); } finally { w.done(); }
+});
+
 // a program that really runs from inside the live folder, as a chat's Claude Code does
 function runningIn(dir, seconds) {
   const exe = path.join(dir, 'bin', WIN ? 'runner.exe' : 'runner'); fs.copyFileSync(WIN ? path.join(process.env.SystemRoot, 'System32', 'PING.EXE') : fs.realpathSync('/bin/sleep'), exe); if (!WIN) fs.chmodSync(exe, 0o755);
