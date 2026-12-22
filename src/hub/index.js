@@ -291,9 +291,9 @@ async function checkOriginPending() {
   prefs.originPending = r.keep;
   if (changed) { savePrefs(); history.forgetAppChats(); }
 }
-function refreshSessions() {
+function refreshSessions(quick) { // quick === true: the check every 3 s; anything else: everything is looked at
   let base = [];
-  try { base = history.list(); } catch (e) { console.error('list failed', e); }
+  try { base = history.list({ quick: quick === true }); } catch (e) { console.error('list failed', e); }
   sessions = withMixed([...base, ...agySessions, ...dotSessions]);
   searchSync(); // Dec 18, 2026: the search index picks up new and changed chat files
   checkOriginPending().catch(() => {});
@@ -301,7 +301,7 @@ function refreshSessions() {
   pushSessions();
   if (!agyBusy && agy.installed()) {
     agyBusy = true;
-    agy.list().then((l) => { if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = withMixed([...base, ...agySessions, ...dotSessions]); agyReady = true; searchSync(); if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
+    agy.list().then((l) => { if (l === agySessions && agyReady) return; if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = withMixed([...base, ...agySessions, ...dotSessions]); agyReady = true; searchSync(); if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
   }
 }
 // ---------- Dot (Dec 11, 2026) ----------
@@ -598,7 +598,7 @@ every(() => {
     if (r.end > view.end) { view.end = r.end; if (r.items.length) send('append', { key: view.key, items: r.items }); refreshContext(view.key); }
   } catch { /* file busy */ }
 }, 800);
-every(refreshSessions, 3000);
+every(() => refreshSessions(true), 3000);
 atStart.push(() => { if (agy.installed()) { agy.init({ dataDir: root() }); agy.refreshModels().then(() => pushAccounts()).catch(() => {}); } }); // init: the saved model list, and a hidden service left idle
 
 // Every login's models, from the provider itself (Dec 22, 2026; src/models.js): Claude Code is asked at start, every hour, once a
@@ -2892,7 +2892,7 @@ function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun
 // read, and saving them would write the defaults over the real ones.
 function closing() { if (!started) return; awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; if (reviewHub) reviewHub.stopCounting(); cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; if (reviewHub) reviewHub.stopCounting(); history.unfollow(); agy.unfollow(); cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', allCommands());

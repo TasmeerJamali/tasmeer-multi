@@ -5,12 +5,12 @@
 const fs = require('fs');
 const CAN = process.platform === 'win32' || process.platform === 'darwin';
 
-// onChange(relative path) for each change; onChange(null) when something was missed (too much at once) or the watch ended: look yourself.
+// onChange(relative path, 'rename' | 'change') for each change ('rename': something came, went or got another name); onChange(null) when something was missed (too much at once) or the watch ended: look yourself.
 function watchTree(dir, onChange) {
   if (!CAN) return null;
   let w = null; let closed = false;
   const close = () => { if (closed) return; closed = true; try { w.close(); } catch { /* gone already */ } };
-  try { w = fs.watch(dir, { recursive: true, persistent: false }, (_type, name) => { if (!closed) onChange(name == null ? null : String(name)); }); } catch { return null; }
+  try { w = fs.watch(dir, { recursive: true, persistent: false }, (type, name) => { if (!closed) onChange(name == null ? null : String(name), type); }); } catch { return null; }
   w.on('error', () => { if (closed) return; close(); onChange(null); });
   return { close, live: () => !closed };
 }
