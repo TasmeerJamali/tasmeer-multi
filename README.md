@@ -881,7 +881,8 @@ npm install
 npm start
 ```
 
-`npm run dist` builds a portable, unsigned `.exe` into `dist\` (Windows SmartScreen will warn about it).
+`npm run dist` builds a portable, unsigned `.exe` into `dist\` (Windows SmartScreen will warn about it). It fetches electron-builder
+the first time (about 440 MB, some minutes), so a normal install does not carry it.
 
 To add an account: click the account tokens at the bottom of the sidebar, then **+**, pick Claude Code or Codex, give it a name. A console opens; sign in
 there (your browser handles the password, the app never sees it).
@@ -929,6 +930,20 @@ there (your browser handles the password, the app never sees it).
   for an answer). A message is sent once (one id as its request and idempotency id); the Dot's messages after
   it are its answer, until it has been quiet for 8 s.
 
+### Light on the PC
+
+What the app does by itself, and how it keeps that small (measured Dec 22, 2026 on a 16-core PC with a 120 Hz screen):
+
+- **Limits:** asked with Claude Code's own `get_usage` request: half a second and about 1 s of CPU. `/usage`, used before, also adds up the
+  whole local history each time (7 to 88 s, about 15 s of CPU), so it is only the fallback.
+- **The "+12 -3" counter:** git runs once or twice, only when something in the folder changed, and a folder where it takes long is counted
+  seldom (at least 15 times as long a pause as the count took). Never while the window is minimized.
+- **The chat list:** Windows says which chat files changed (`src/treewatch.js`, `src/chatfiles.js`); every 3 s only those are looked at.
+  Everything is walked again every 2 minutes, and at once after anything you do.
+- **A streaming reply:** only its words are drawn; the list, the accounts and the header are built again only when they change.
+- **Motion:** the working bars and rings follow the same curves in steps of at most a pixel (30 to 60 a second), not at the screen's own
+  120 (`src/ui/motion.css`, written by `tools/motion-steps.cjs`).
+
 ## Privacy
 
 Everything stays on your PC. The search index (`search.db`) is a copy of your chats' words kept on this PC only. The app reads your local history files and talks to the CLIs it starts, to
@@ -972,6 +987,11 @@ no account:
 - `npx electron tools/probe.cjs <state> dark "<js>"` loads one state offscreen and prints what the
   expression returns; the window's own tests run this way (for example `live-test`, with its results
   in `window.__liveResult`).
+- `node tools/pixels.cjs <folder with a copy of the project> <out>` photographs every demo state on a virtual clock (fixed date, timers run as
+  fast as the PC can), so the same code gives the same picture bit for bit; `--compare <out A> <out B>` says which of the 1,440 differ, by how
+  many pixels, and whether any endless motion changed. For any change that must not be seen.
+- `node tools/perf-hub.cjs <project> 30 big` measures what the app's brain costs on your real chat list with nothing touched (strictly read
+  only: writes, program starts and the network are blocked and counted); `node tools/perf-stream.cjs <project>` what a streaming reply costs.
 - `node tools/readme-images.cjs [name ...]` takes the pictures in this README from the demo, at twice the size, each cut
   around the parts it shows.
 
