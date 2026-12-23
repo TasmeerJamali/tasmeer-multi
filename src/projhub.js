@@ -34,7 +34,8 @@ function createProjHub(d) {
   // once ('you' in the panel, 'lead' in its tool call; '' nobody any more); box: these words are still in the panel's box, { before: the kept ones they were added to }; took: the words that went into its first message.
   const going = new Map(); let turn = 0; const rest = new Map(); // rest: a worker whose turn is over while its own helpers still work: { end, answer }
   function begin(t) { halt(t); const g = { n: turn += 1, entry: null, key: '', stopped: false, waits: '', box: null, took: null, work: null }; going.set(t.id, g); return g; }
-  const starting = new Set(); const stops = new Map(); const quiet = new Map(); // a cloud session is being made (it cannot be called back); how often a task was stopped; since when nothing is at work for one that should be
+  const starting = new Set(); const sending = new Set(); // a cloud session is being made, a message is on its way to one: neither can be called back
+  const stops = new Map(); const quiet = new Map(); // how often a task was stopped; since when nothing is at work for one that should be
   function halt(t) { stops.set(t.id, (stops.get(t.id) || 0) + 1); const g = going.get(t.id); if (!g) return false; g.stopped = true; going.delete(t.id); if (g.entry && !g.entry.done) { dropped.add(g.entry); d.stopEntry(g.entry); } return true; }
   const mine = (t, g) => !g.stopped && going.get(t.id) === g;
   const dropped = new WeakSet(); // runs the user stopped here: their end comes a moment later and says nothing new, least of all about a run that has begun since
@@ -48,7 +49,7 @@ function createProjHub(d) {
       const c = rules.counts(p); const byId = new Map(p.tasks.map((t) => [t.id, t.title])); const repo = d.isRepo(p.folder); const l = d.lead(p.leadKey);
       return { id: p.id, name: p.name, goal: p.goal, folder: p.folder, repo, leadKey: p.leadKey, leadEngine: l ? l.acct.engine : '', where: p.where, pc: p.pc, cloud: p.cloud, memory: p.memory, archived: !!p.archivedAt, createdAt: p.createdAt, counts: c, words: rules.words(c),
         tasks: p.tasks.map((t) => { const a = t.accountId ? d.account(t.accountId) : null; return { id: t.id, title: t.title, brief: t.brief, state: t.state, where: t.where, key: t.where === 'cloud' ? '' : t.key, url: t.cloudUrl, accountId: t.accountId, who: a ? d.label(a) : '', engine: a ? a.engine : 'claude', model: t.model, effort: t.effort,
-          copy: t.copy ? { branch: t.copy.branch, path: t.copy.path } : null, steps: t.steps, note: t.note, question: t.question, last: t.last || '', outputs: t.outputs, why: t.state === 'queued' ? why.get(t.id) || '' : '', step: t.state === 'working' ? step.get(t.id) || '' : '', asking: asking.has(t.id), unsent: t.say && t.say.typed && (t.state === 'queued' || t.state === 'waiting') ? t.say.text : '',
+          copy: t.copy ? { branch: t.copy.branch, path: t.copy.path } : null, steps: t.steps, note: t.note, question: t.question, last: t.last || '', outputs: t.outputs, why: t.state === 'queued' ? why.get(t.id) || '' : '', step: t.state === 'working' ? step.get(t.id) || '' : '', asking: asking.has(t.id), unsent: t.say && t.say.typed && !sending.has(t.id) && (t.state === 'queued' || t.state === 'waiting') ? t.say.text : '',
           after: (t.after || []).map((id) => byId.get(id)).filter(Boolean), createdAt: t.createdAt, startedAt: t.startedAt, stateAt: t.stateAt }; }) };
     });
   }
@@ -249,7 +250,8 @@ function createProjHub(d) {
   // ---------- what the user, or the lead for them, does with a task ----------
   async function deliver(p, t, words, by) { // the words go to the worker now
     if (t.where === 'cloud') {
-      const acct = cloudAccount(p, t); if (!acct) return { error: 'A cloud worker needs a Claude account with a plan.' }; const n = stops.get(t.id); const r = await d.cloud.send({ env: d.envFor(acct), id: t.cloudId, text: (by === 'lead' ? fromLead(p, words) : words) + REMIND }); if (r.error) return r;
+      const acct = cloudAccount(p, t); if (!acct) return { error: 'A cloud worker needs a Claude account with a plan.' }; const n = stops.get(t.id); let r;
+      sending.add(t.id); try { r = await d.cloud.send({ env: d.envFor(acct), id: t.cloudId, text: (by === 'lead' ? fromLead(p, words) : words) + REMIND }); } finally { sending.delete(t.id); push(); } if (r.error) return r;
       if (stops.get(t.id) !== n) return { ok: true }; // stopped meanwhile: its session has the words, but the app does not watch it
       step.set(t.id, "Working in Claude's cloud"); readAt.set(t.id, d.now() + 30000); patch(p, t, { state: 'working', question: '' }); return { ok: true };
     }
@@ -266,13 +268,14 @@ function createProjHub(d) {
       if (by === 'lead') return { error: `"${t.title}" waits for the user's answer to this, and only the user can give it, in the panel: ${t.question}` };
       return d.answerAsk(t.key, words) ? { ok: true } : { error: 'Answer it with the buttons above, please.' };
     }
+    if (sending.has(t.id)) return { error: 'The last message is still on its way to the cloud. Try again in a moment.' };
     const id = t.where === 'cloud' ? t.cloudId : t.key; if (starting.has(t.id) || (going.has(t.id) && (t.moving || !id))) return { error: 'It is still starting. Try again in a moment.' };
     if (t.state === 'working') return deliver(p, t, words, by); // straight into what it does
     if (!id && !t.moving) { patch(p, t, { brief: t.brief + `\n\nAdded ${by === 'lead' ? 'by the lead' : 'by the user'}: ${words}`, ...(t.state === 'queued' ? {} : { state: 'queued', note: '' }) }); await within(pump(), QUICK()); return { ok: true }; } // it never began: the words go into its brief
     const waits = t.state === 'queued'; const before = t.say; patch(p, t, { say: joined(p, t.say, words, by, typed), ...(waits ? {} : { first: true, state: 'queued', question: '' }) }); return waits ? { ok: true } : soon(t, by, typed ? { before } : null);
   }
   async function move(p, t, to) {
-    if (to === t.where) return { ok: true }; const works = () => t.state === 'working' || going.has(t.id) || starting.has(t.id) || (!!t.key && t.where === 'pc' && d.busy(t.key));
+    if (to === t.where) return { ok: true }; const works = () => t.state === 'working' || going.has(t.id) || starting.has(t.id) || sending.has(t.id) || (!!t.key && t.where === 'pc' && d.busy(t.key));
     if (t.state === 'queued' && t.moving) { patch(p, t, { ...back(t), state: t.say ? 'queued' : t.was || 'waiting', first: !!t.say }); await within(pump(), QUICK()); return { ok: true }; } // it still waited to go there: it stays where it was
     if (t.state === 'queued' && !t.say && !t.key && !t.cloudId) { patch(p, t, { where: to }); await within(pump(), QUICK()); return { ok: true }; }
     if (works()) return { error: t.where === 'cloud' ? 'It is working in the cloud right now. Wait until its turn is over, then bring it here.' : 'It is working right now. Stop it first, or wait until it is done.' };
@@ -287,9 +290,9 @@ function createProjHub(d) {
     return soon(t, 'you');
   }
   async function act(pid, tid, what, arg) {
-    const p = store.get(pid); const t = p && store.task(pid, tid); if (!t) return { error: 'That task is gone.' }; const works = t.state === 'working' || going.has(t.id) || starting.has(t.id) || (t.where === 'pc' && !!t.key && d.busy(t.key));
+    const p = store.get(pid); const t = p && store.task(pid, tid); if (!t) return { error: 'That task is gone.' }; const works = t.state === 'working' || going.has(t.id) || starting.has(t.id) || sending.has(t.id) || (t.where === 'pc' && !!t.key && d.busy(t.key));
     if (what === 'reply') return write(p, t, arg, 'you', true); if (what === 'verify') return write(p, t, VERIFY, 'you'); if (what === 'move') return move(p, t, arg === 'cloud' ? 'cloud' : 'pc');
-    if (what === 'go-on') { if (!t.say || t.state !== 'waiting' || starting.has(t.id)) return write(p, t, GO_ON, 'you'); patch(p, t, { first: true, state: 'queued', question: '' }); return soon(t, 'you'); } // with words that were not sent yet, it goes on with them
+    if (what === 'go-on') { if (!t.say || t.state !== 'waiting' || starting.has(t.id) || sending.has(t.id)) return write(p, t, GO_ON, 'you'); patch(p, t, { first: true, state: 'queued', question: '' }); return soon(t, 'you'); } // with words that were not sent yet, it goes on with them
     if (what === 'stop') {
       const cloud = t.where === 'cloud'; const begun = going.has(t.id); let say = t.say && t.say.typed ? t.say : null;
       if (!cloud && t.key) for (const x of d.takeQueue(t.key, (m) => !m.schedule && (m.by === 'you' || (m.from && m.from.key === p.leadKey)))) if (x.by === 'you' && !x.moved) say = joined(p, say, x.prompt, 'you', true); // what still waits in its chat would start it again
@@ -327,7 +330,9 @@ function createProjHub(d) {
     if (name === 'project_message_task') { if (n.words >= TALK) return { error: `You wrote ${TALK} messages to workers since the user last wrote. Tell the user where things stand, and go on when they answer.` }; const r = await write(p, t, args.message, 'lead'); if (!r.error) n.words += 1; return r.error ? r : { text: `Sent to the worker of "${t.title}". A message comes to you when it stops.` }; }
     if (name === 'project_update_task') {
       const r = rules.cleanReport({ state: args.state, note: args.note, steps: args.steps }); if (args.state && !['done', 'review', 'waiting'].includes(r.state)) return { error: 'The state can be done, review or waiting.' };
-      if (r.state && (going.has(t.id) || (t.where === 'pc' && t.key && d.busy(t.key)))) return { error: 'It is still working.' }; store.report(p.id, t.id, { ...r, question: '' }); if (args.title) store.patchTask(p.id, t.id, { title: clip(String(args.title).replace(/\s+/g, ' '), 120) }); push(); await pump(); return { text: 'Updated.' };
+      if (r.state && (t.state === 'working' || going.has(t.id) || (t.where === 'pc' && t.key && d.busy(t.key)))) return { error: 'It is still working. A message comes to you when it stops.' };
+      if (r.state && t.say && t.say.typed) return { error: `The user wrote to the worker of "${t.title}", and that message was not sent yet. Leave its state as it is.` }; if (r.state && t.moving) return { error: `The user is moving "${t.title}" to the other place. Leave its state as it is.` };
+      if (r.state) patch(p, t, { say: null, first: false, card: false }); store.report(p.id, t.id, { ...r, question: '' }); if (args.title) store.patchTask(p.id, t.id, { title: clip(String(args.title).replace(/\s+/g, ' '), 120) }); push(); await pump(); return { text: 'Updated.' };
     }
     return { error: 'Unknown tool: ' + name };
   }
@@ -351,7 +356,15 @@ function createProjHub(d) {
     },
     adopt(pid, key) { const p = store.get(pid); if (p && !p.leadKey) { store.setLead(pid, key); d.nameChat(key, p.name); push(); } }, // a new chat that leads a project has its name
     // The app starts: what worked here when it was closed does not work any more; the cloud went on.
-    started() { for (const p of store.list()) for (const t of p.tasks) if (t.state === 'working' && !(t.where === 'cloud' && t.cloudId) && !(t.key && d.busy(t.key))) store.patchTask(p.id, t.id, { state: 'waiting', note: 'The app was closed while it worked. Click "Go on", or write to it.', ...(t.moving ? { where: t.moving, moving: '', teleport: false, handover: '' } : {}) }); else if (t.state === 'waiting' && t.card) store.patchTask(p.id, t.id, { card: false, question: '', note: 'The app was closed while it waited for your answer. Click "Go on", and it asks again.' }); push(); }, // (a move that was cut off: it is still where it was)
+    started() {
+      for (const p of store.list()) for (const t of p.tasks) {
+        const cut = (note) => store.patchTask(p.id, t.id, { state: 'waiting', card: false, question: '', note, ...back(t) }); // (a move that was cut off: it is still where it was)
+        if (t.state === 'working' && t.where === 'cloud' && t.cloudId && !t.moving) { if (t.say) cut(t.say.typed ? 'The app was closed while your message was on its way, so it may have arrived: its own page shows it. "Send it" sends it again.' : 'The app was closed while a message from the lead was on its way. "Go on" sends it again.'); }
+        else if (t.state === 'working' && !(t.key && d.busy(t.key))) cut('The app was closed while it worked. Click "Go on", or write to it.');
+        else if (t.state === 'waiting' && t.card) cut('The app was closed while it waited for your answer. Click "Go on", and it asks again.');
+      }
+      push();
+    },
     again() { lastSent = ''; push(); }, // a phone that reconnects gets the whole picture
     stop() { clearTimeout(timer); for (const g of going.values()) g.stopped = true; going.clear(); d.cloud.stop(); try { store.saveNow(); } catch { /* the last saved state stands */ } } };
 }

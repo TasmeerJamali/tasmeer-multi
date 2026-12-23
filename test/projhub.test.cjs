@@ -298,3 +298,28 @@ test('without its lead chat a project still asks you before its first cloud work
     await start(w, 'Two'); const f = w.started.at(-1); w.hub.workerTool(f, { state: 'waiting', question: 'Which list?' }); await w.end(f); w.hub.started(); assert.equal(w.task(2).question, 'Which list?', 'one that it wrote down is still open');
   } finally { w.done(); }
 });
+
+test('words that are still on their way to the cloud are not offered again, and not sent twice', async () => {
+  const w = world({ quickMs: 20 }); try {
+    await start(w, 'One', { where: 'cloud' }); w.store.patchTask(w.p.id, w.task(0).id, { state: 'review' }); let go; let n = 0; w.d.cloud.send = () => { n += 1; return new Promise((r) => { go = r; }); }; const unsent = () => w.hub.view()[0].tasks[0].unsent;
+    await act(w, 0, 'reply', 'my words'); await act(w, 0, 'stop'); assert.equal(unsent(), '', 'it is being sent'); assert.match((await act(w, 0, 'go-on')).error, /still on its way/); assert.match((await act(w, 0, 'reply', 'x')).error, /still on its way/); assert.equal(n, 1);
+    go({ error: 'no network' }); await tick(20); assert.equal(unsent(), 'my words', 'now it is known that it was not'); assert.equal(w.task(0).state, 'waiting');
+  } finally { w.done(); }
+});
+
+test('the lead cannot call a task done while a message of yours waits for its worker, or while you move it', async () => {
+  const w = world(); try {
+    await idle(w, 'One'); await start(w, 'Two'); await start(w, 'Three'); await act(w, 0, 'reply', 'FIX THE FOOTER'); assert.match((await w.lead('project_update_task', { task: 'One', state: 'done' })).error, /The user/); assert.equal(w.task(0).state, 'queued'); assert.equal((await w.lead('project_update_task', { task: 'One', note: 'Nearly there.' })).text, 'Updated.');
+    await w.end(w.started[1]); await tick(); assert.equal(w.said.at(-1)[1], 'FIX THE FOOTER'); await w.end(w.runs.get('claude:w1')); assert.equal((await w.lead('project_update_task', { task: 'One', state: 'review' })).text, 'Updated.');
+    w.store.update(w.p.id, { cloud: 1 }); await start(w, 'Filler', { where: 'cloud' }); assert.match((await w.lead('project_update_task', { task: 'Filler', state: 'done' })).error, /still working/, 'in the cloud too'); await act(w, 0, 'move', 'cloud'); assert.match((await w.lead('project_update_task', { task: 'One', state: 'done' })).error, /The user/); assert.equal(w.task(0).moving, 'pc');
+  } finally { w.done(); }
+});
+
+test('the app is closed while words, or a move, are on their way to the cloud: the task says so, and nothing says "working" for ever', async () => {
+  const w = world({ quickMs: 20 }); try {
+    await start(w, 'One', { where: 'cloud' }); w.store.patchTask(w.p.id, w.task(0).id, { state: 'review' }); w.d.cloud.send = () => new Promise(() => {}); await act(w, 0, 'reply', 'my words'); w.hub.stop(); w.d.cloud.send = async () => ({ ok: true }); w.hub = createProjHub(w.d); w.hub.started();
+    assert.equal(w.task(0).state, 'waiting'); assert.match(w.task(0).note, /may have arrived/); assert.equal(w.hub.view()[0].tasks[0].unsent, 'my words'); await act(w, 0, 'go-on'); assert.equal(w.task(0).state, 'working'); assert.equal(w.task(0).say, null);
+    await idle(w, 'Two'); w.store.patchTask(w.p.id, w.task(1).id, { cloudId: 'session_old' }); w.d.cloud.start = () => new Promise(() => {}); await act(w, 1, 'move', 'cloud'); assert.equal(w.task(1).state, 'working'); w.hub.stop(); w.hub = createProjHub(w.d); w.hub.started(); assert.deepEqual([w.task(1).state, w.task(1).where, w.task(1).moving], ['waiting', 'pc', '']);
+    w.store.patchTask(w.p.id, w.task(0).id, { state: 'working' }); w.hub.started(); assert.equal(w.task(0).state, 'working', 'one that works in the cloud went on without the app');
+  } finally { w.done(); }
+});
