@@ -143,6 +143,19 @@ test('stop, then go on, while the copy is still being made: one worker, not two;
   } finally { w.done(); }
 });
 
+test('stopped before its chat had a name, then started again: the late name of the first one does not replace the second', async () => {
+  const w = world(); try {
+    const names = []; w.d.keyOf = (e) => new Promise((ok) => { names.push([e, ok]); }); await start(w, 'One'); const id = w.task(0).id; assert.equal(w.task(0).key, ''); await w.handlers['project-task'](w.p.id, id, 'stop'); await tick();
+    await w.handlers['project-task'](w.p.id, id, 'go-on'); await tick(); assert.equal(w.started.length, 2); names[0][1]('claude:first'); await tick(); assert.equal(w.task(0).key, '', 'not the chat that was stopped'); names[1][1]('claude:second'); await tick(); assert.equal(w.task(0).key, 'claude:second');
+    w.started[1].key = 'claude:second'; w.started[1].reply = 'Done.'; await w.end(w.started[1]); assert.equal(w.task(0).state, 'done'); w.hub.named(w.started[0], 'claude:first'); assert.equal(w.task(0).key, 'claude:second', 'however late it comes');
+    await start(w, 'Two'); await w.handlers['project-task'](w.p.id, w.task(1).id, 'stop'); await tick(); names[2][1]('claude:third'); await tick(); assert.equal(w.task(1).key, 'claude:third', 'nothing newer: it is the chat to go on in');
+  } finally { w.done(); }
+});
+
+test('a worker is stopped once, not twice: to the engine a second stop means kill', async () => {
+  const w = world(); try { let stops = 0; await start(w, 'One'); w.d.stopEntry = () => { stops += 1; }; w.d.stopRun = () => { stops += 1; }; await w.handlers['project-task'](w.p.id, w.task(0).id, 'stop'); assert.equal(stops, 1); } finally { w.done(); }
+});
+
 test('stop, then go on at once: the end of the stopped run comes late and changes nothing', async () => {
   const w = world(); try { await start(w, 'One'); const old = w.started[0]; const id = w.task(0).id; w.d.stopRun = () => {}; await w.handlers['project-task'](w.p.id, id, 'stop'); assert.equal(w.task(0).note, 'You stopped it.'); await w.handlers['project-task'](w.p.id, id, 'go-on'); assert.equal(w.task(0).state, 'working'); w.hub.onRunEnd(old, { error: 'Stopped.' }); await tick(); assert.equal(w.task(0).state, 'working'); old.reply = 'It went on after all.'; w.runs.clear(); w.hub.onRunEnd(old, {}); await tick(); assert.equal(w.task(0).note, 'It went on after all.'); } finally { w.done(); }
 });

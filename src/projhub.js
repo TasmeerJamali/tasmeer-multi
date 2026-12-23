@@ -125,8 +125,13 @@ function createProjHub(d) {
     step.set(t.id, 'Starting'); const st = d.startRun('new:' + Math.random().toString(36).slice(2, 10), back ? BACK : briefFor(p, now, acct.engine === 'claude' ? 'claude' : 'plain', cwd), { newChat, from: { key: p.leadKey, title: p.name }, hop: 0, reportBack: false, message: t.title, task: { pid: p.id, tid: t.id }, stay: !!t.accountId });
     if (st.error) return fail(p, t, st.error); g.entry = st.entry; patch(p, t, { accountId: acct.id }); d.keyOf(st.entry).then((key) => { if (key) named(st.entry, key); }); return { ok: true };
   }
-  // The worker's chat got its real name (its history file is there): from now on the task has a chat. It may come late.
-  function named(entry, key) { const w = at(entry); if (!w || !key || w.t.key === key || w.t.where !== 'pc') return; const g = going.get(w.t.id); if (g && g.entry === entry) g.key = key; else if ((w.t.keys || []).includes(key)) return; patch(w.p, w.t, { key, teleport: false, moving: '' }); }
+  // The worker's chat got its real name (its history file is there): from now on the task has a chat. It may come late, even after
+  // that start was stopped and a newer one took its place: then the newer one keeps the task.
+  function named(entry, key) {
+    const w = at(entry); if (!w || !key || w.t.key === key || w.t.where !== 'pc') return; const g = going.get(w.t.id);
+    if (g ? g.entry !== entry : (dropped.has(entry) && w.t.key) || (w.t.keys || []).includes(key)) return;
+    if (g) g.key = key; patch(w.p, w.t, { key, teleport: false, moving: '' });
+  }
   const cloudAccount = (p, t) => { const own = t.accountId && d.account(t.accountId); const lead = d.lead(p.leadKey); return [own, lead && lead.acct, d.account('claude')].find((a) => a && a.engine === 'claude' && !a.byok) || null; };
   const yes = async (message, detail, ok) => (await d.dialog({ type: 'question', buttons: ['No', ok], defaultId: 0, cancelId: 0, noLink: true, message, detail })) === 1;
   function askUser(kind, x) { // what Claude Code asks before a cloud session: only the user answers it
@@ -259,8 +264,9 @@ function createProjHub(d) {
     const p = store.get(pid); const t = p && store.task(pid, tid); if (!t) return { error: 'That task is gone.' }; const works = t.state === 'working' || going.has(t.id) || (t.where === 'pc' && !!t.key && d.busy(t.key));
     if (what === 'reply') return write(p, t, arg, 'you'); if (what === 'go-on') return write(p, t, GO_ON, 'you'); if (what === 'verify') return write(p, t, VERIFY, 'you'); if (what === 'move') return move(p, t, arg === 'cloud' ? 'cloud' : 'pc');
     if (what === 'stop') {
-      const cloud = t.where === 'cloud'; const begun = going.has(t.id); patch(p, t, { state: 'waiting', say: null, first: false, note: cloud && t.cloudId ? 'The app does not watch it any more. Its session may still be at work: its own page can stop it.' : 'You stopped it.', question: '' }); halt(t); rest.delete(t.id); step.delete(t.id); asking.delete(t.id);
-      if (!cloud && t.key && d.busy(t.key)) { const e = d.runOf(t.key); if (e) dropped.add(e); d.stopRun(t.key); } setTimeout(pump, 0); return { ok: true, ...(cloud && t.cloudUrl && !begun ? { url: t.cloudUrl } : {}) };
+      const cloud = t.where === 'cloud'; const begun = going.has(t.id); patch(p, t, { state: 'waiting', say: null, first: false, note: cloud && t.cloudId ? 'The app does not watch it any more. Its session may still be at work: its own page can stop it.' : 'You stopped it.', question: '' }); const inTime = halt(t); rest.delete(t.id); step.delete(t.id); asking.delete(t.id);
+      if (!inTime && !cloud && t.key && d.busy(t.key)) { // (never twice: to the engine a second stop means kill)
+        const e = d.runOf(t.key); if (e) dropped.add(e); d.stopRun(t.key); } setTimeout(pump, 0); return { ok: true, ...(cloud && t.cloudUrl && !begun ? { url: t.cloudUrl } : {}) };
     }
     if (what === 'done' || what === 'reopen') { if (works && t.where === 'pc') return { error: 'It is still working. Stop it first.' }; halt(t); step.delete(t.id); patch(p, t, { state: what === 'done' ? 'done' : 'review', question: '', say: null, first: false }); await within(pump(), QUICK()); return { ok: true }; }
     if (what === 'remove') { if (works) return { error: 'It is still working. Stop it first.' }; store.removeTask(pid, tid); push(); await within(pump(), QUICK()); return { ok: true }; } // its chat, copy and branch stay
