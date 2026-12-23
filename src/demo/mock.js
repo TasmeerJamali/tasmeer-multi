@@ -23,6 +23,7 @@
   Object.assign(PHONE, Object.fromEntries(['phone-cp-btn', 'phone-cp-dialog', 'phone-cp-refused', 'phone-cp-first', 'phone-cp-error', 'phone-cp-strip', 'phone-cp-settings', 'phone-cp-test', 'phone-chg-last'].map((k) => [k, 'chat-long'])));
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
+  Object.assign(PHONE, Object.fromEntries(['tasks', 'task', 'review', 'long', 'context', 'empty', 'new', 'test'].map((k) => ['phone-proj-' + k, 'chat-long']))); // projects (Dec 24, 2026; src/demo/projects.js)
   Object.assign(PHONE, { 'phone-limits': 'chat-long', 'phone-limits-models': 'chat-long' }); // both limits under the box, the live model list (Dec 22, 2026)
   Object.assign(PHONE, { 'phone-slash2': 'chat-long', 'phone-slash2-codex': 'chat-long' }); // the "/" menu on the phone (Dec 21, 2026, round 2)
   Object.assign(PHONE, { 'phone-comp': 'chat-long', 'phone-comp-picker': 'chat-long' }); // the composer of the clean layout (Dec 21, 2026)
@@ -3849,5 +3850,6 @@
     for (const n of ['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test']) STEPS['phone-' + n] = async () => { await wait(350); await STEPS[n](); };
     STEPS['phone-recipes-new'] = async () => { $('#new').click(); await wait(450); await STEPS['recipes-new'](); }; // the phone opens on the list: New chat first
   }
+  if (window.demoProjects) window.demoProjects({ emit, on, STEPS, wait, chats: () => sessions, now, prefsBy }); // projects (Dec 24, 2026): src/demo/projects.js
   window.addEventListener('load', () => setTimeout(async () => { try { await (STEPS[phone || state] || (() => {}))(); } catch (e) { console.error('demo step', e); } window.__demoReady = true; }, 350));
 })();

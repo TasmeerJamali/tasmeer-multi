@@ -23,6 +23,7 @@
     const A = (id, title, words, run, extra) => ({ id, kind: 'action', title, words: words || '', keys: sk(id), run, ...(extra || {}) });
     const out = [
       A('new-chat', 'New chat', 'start create fresh', () => press('#new')),
+      ...(window.TMProjects ? [A('new-project', 'New project', 'start lead workers tasks orchestrate cloud', () => window.TMProjects.openNew()), ...window.TMProjects.list().filter((p) => p.leadKey && !p.archived).map((p) => A('project:' + p.id, 'Tasks of ' + p.name, 'project workers ' + p.words, () => window.TMProjects.show(p.leadKey, '')))] : []),
       A('search', 'Search chats', 'find messages text', () => H.focusSearch()),
       A('settings', 'Open Settings', 'preferences options keep awake', () => press(phone ? '#phone-more' : '#settings-btn')),
       A('schedules', 'Schedules', 'scheduled messages timer later', () => M().act('schedules')),

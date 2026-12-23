@@ -36,6 +36,7 @@
   function openPanel() {
     const k = repoKey(); if (!k) return;
     if (window.TMChanges && window.TMChanges.isOpen()) window.TMChanges.close(); // the same place: one panel at a time
+    if (window.TMProjects && window.TMProjects.isOpen()) window.TMProjects.close();
     if (window.closeSidePanel && document.querySelector('#sidechat:not([hidden])')) window.closeSidePanel(true);
     S.open = true; $('#term').hidden = false; $('#shell').classList.add('tm-on');
     if (phone()) window.showScreen('terminal');

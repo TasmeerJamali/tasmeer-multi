@@ -1090,6 +1090,7 @@ function chatMenu(key) {
   const exportErr = (r) => { if (r && r.error) host.message({ type: 'error', message: 'Could not export it.', detail: r.error }); };
   host.menu([
     { label: 'Open', icon: 'open', click: () => act.open(key) },
+    ...projectItems(s, key), // a project: its tasks, or make this chat the lead of a new one (Dec 24, 2026)
     ...(canSide(s) ? [{ label: 'Side chat', icon: 'sidechat', submenu: keepItems((min) => act.side(key, min)) }] : []), // how long to keep it
     ...(canSide(s) ? [{ label: 'Fork', icon: 'fork', click: () => act.fork(key) }] : []), // a copy in the list, carried on separately (Dec 10, 2026)
     ...(s.cwd && termHub && termHub.available() ? [{ label: 'Terminal', icon: 'terminal', click: () => act.terminal(key) }] : []), // opens the panel; the phone has no header room for a button (Dec 19, 2026)
@@ -2955,6 +2956,12 @@ function startReviewHub() {
 startReviewHub();
 // ---------- projects: a lead chat and its workers, here and in Claude's cloud (Dec 24, 2026; src/projhub.js, src/projects.js, src/cloud.js) ----------
 startProjects();
+function projectItems(s, key) {
+  if (s.engine === 'antigravity' || s.engine === 'dot' || s.engine === 'codex') return []; const f = projHub.facts(key); // the lead is a Claude chat: it needs the project tools
+  if (f.project) return [{ label: 'Tasks of its project', icon: 'tasks', click: () => { showChat(key); send('project-show', { pid: f.project.id }); } }];
+  if (f.worker) { const p = projHub.view().find((x) => x.id === f.worker.pid); return p && p.leadKey ? [{ label: 'Back to its project', icon: 'tasks', click: () => { showChat(p.leadKey); send('project-show', f.worker); } }] : []; }
+  return [{ label: 'Lead a project with it...', icon: 'tasks', click: () => { showChat(key); send('project-show', { create: { leadKey: key, folder: s.cwd, name: titleFor(key) } }); } }];
+}
 function startProjects() {
   const claudeExe = () => { const c = cliup.locate('claude'); const f = c && path.join(c.live, 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude'); return process.env.TM_CLOUD_EXE ? JSON.parse(process.env.TM_CLOUD_EXE) : f && fs.existsSync(f) ? f : 'claude'; }; // (tests: a stand-in)
   const repos = new Map(); const seen = (key) => !!(host && host.isLooking() && (view?.key === key || sideView?.key === key));
