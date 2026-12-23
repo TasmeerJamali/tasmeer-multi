@@ -158,6 +158,7 @@ function mcpConfigFile(bridge) {
   const env = { ELECTRON_RUN_AS_NODE: '1' };
   if (bridge && bridge.port && bridge.token) { env.TM_BRIDGE_PORT = String(bridge.port); env.TM_BRIDGE_TOKEN = String(bridge.token); }
   if (bridge && bridge.browsers) { env.TM_BROWSERS = '1'; env.TM_ENGINE = 'claude'; } // this run may use the plugged-in browsers
+  if (bridge && bridge.project) env.TM_PROJECT = bridge.project; // 'lead' or 'worker' of a project: its tools (Dec 24, 2026)
   const f = bridge && bridge.file ? bridge.file : path.join(__dirname, 'mcp', 'tm-mcp.json');
   const want = JSON.stringify({ mcpServers: { tasmeer_multi: { type: 'stdio', command: process.execPath, args: [MCP_SCRIPT], env } } }, null, 2);
   let have = ''; try { have = fs.readFileSync(f, 'utf8'); } catch { /* first run */ }
@@ -171,7 +172,8 @@ const quoted = (p) => `"${String(p).replace(/"/g, '')}"`; // the run goes throug
 // Claude: pre-allowed, so no approval card stops a browser step in any chat mode (Tasmeer: "full access in
 // every mode"). --allowedTools takes one comma-separated list.
 const BROWSER_ALLOW = BROWSER_TOOL_NAMES.map((n) => 'mcp__tasmeer_multi__' + n).join(',');
-function claudeBrowserArgs(on) { return on ? ['--allowedTools', `"${BROWSER_ALLOW}"`] : []; }
+const PROJECT_TOOLS = require('./mcp/project-tools.cjs'); // a lead's or a worker's own tools need no approval card either: making the project was the yes (Dec 24, 2026)
+function claudeBrowserArgs(on, part = '') { const names = [on && BROWSER_ALLOW, ...(PROJECT_TOOLS[part] || []).map((t) => 'mcp__tasmeer_multi__' + t.name)].filter(Boolean); return names.length ? ['--allowedTools', `"${names.join(',')}"`] : []; }
 // GPT: Codex is handed the app's MCP server on its command line, with only the browser tools and this run's
 // key to the app's bridge. Each value is TOML, where literal strings ('...') keep Windows backslashes as they
 // are; each -c value sits in one double-quoted argument for cmd.exe. A path holding ' " or % would break
@@ -286,8 +288,8 @@ function runOnce(root, { acct, chat, prompt }, on) {
     // Thinking in words, as the Claude app shows it: a headless run gets its thinking with no words unless
     // it asks for summaries (tested Nov 24, 2026, Claude Code 2.1.331: 0 characters without, 229 with).
     if (thinkingDisplayOk) args.push('--thinking-display', 'summarized');
-    args.push('--mcp-config', quoted(mcpConfigFile(chat.bridge)), '--append-system-prompt-file', quoted(notesLib.claudeFile(root, RUN_NOTE, chat.notes))); // the run note, and the shared notes after it when there are some (Dec 18, 2026)
-    args.push(...claudeBrowserArgs(!!(chat.browserTools && chat.bridge)));
+    args.push('--mcp-config', quoted(mcpConfigFile(chat.bridge)), '--append-system-prompt-file', quoted(notesLib.claudeFile(root, RUN_NOTE, chat.notes, chat.project))); // the run note, and the shared notes after it when there are some (Dec 18, 2026)
+    args.push(...claudeBrowserArgs(!!(chat.browserTools && chat.bridge), (chat.bridge && chat.bridge.project) || ''));
     // The "never allow" list of an unattended run (Dec 18, 2026): Claude Code checks deny rules first, in Bypass mode too
     if (chat.unattended) args.push(...unattendedRules.disallowedArgs(chat.never));
     // A chat in a worktree may write next to it (sibling worktrees, the repo): the Claude app lets it, so
@@ -295,6 +297,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     const wt = String(cwd).match(/^(.*?)[\\/]\.(claude|codex|orca)[\\/]worktrees[\\/]/i);
     if (wt && fs.existsSync(wt[1])) args.push('--add-dir', quoted(wt[1]));
     if (chat.sessionId) args.push('--resume', chat.sessionId);
+    else if (/^session_[A-Za-z0-9]{8,80}$/.test(String(chat.teleport || ''))) args.push('--teleport', chat.teleport); // a project's worker comes back from Claude's cloud, with its whole conversation (Dec 24, 2026)
     else if (chat.fork && SAFE_ID.test(String(chat.fork.from || ''))) {
       // A side chat's first message (Dec 3, 2026): a copy of another chat up to one entry of it, under a new id.
       // Claude Code 2.1.331 keeps the other chat's file byte for byte, even while its own reply is running.

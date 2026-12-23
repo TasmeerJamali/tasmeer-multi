@@ -123,7 +123,7 @@ function createProjHub(d) {
   function taskOf(key) { const w = store.byWorker(key); return w && w.task.key === key && w.task.where === 'pc' ? { pid: w.project.id, tid: w.task.id } : null; } // not a chat it had before it moved
   const at = (entry) => { const x = entry && entry.task; const p = x && store.get(x.pid); const t = p && store.task(x.pid, x.tid); return t ? { p, t } : null; };
   function onRunStart(entry) {
-    const lead = entry.project; if (lead && lead.role === 'lead' && !entry.from && !entry.schedule) alone.set(lead.pid, 0); // the user wrote to the lead
+    const lead = entry.project; if (lead && lead.role === 'lead' && !entry.from && !entry.schedule && !entry.woke) alone.set(lead.pid, 0); // the user wrote to the lead
     const w = at(entry); if (!w) return; said.delete(w.t.id); asking.delete(w.t.id); step.delete(w.t.id); patch(w.p, w.t, { state: 'working', question: '' });
   }
   const questionOf = (a) => { const q = a.input && Array.isArray(a.input.questions) && a.input.questions[0]; return a.kind === 'question' && q ? q.question : a.kind === 'plan' ? 'It has a plan and asks for your yes.' : a.kind === 'site' ? `May it open ${a.site}?` : `May it use ${a.tool}${a.detail ? ': ' + clip(a.detail, 300) : '?'}`; };
@@ -220,6 +220,7 @@ function createProjHub(d) {
   const lineOf = (t) => [`- "${t.title}" (${t.id}): ${SAID[t.state]}${t.where === 'cloud' ? ', in the cloud' : ''}`, t.state === 'queued' ? why.get(t.id) : step.get(t.id), t.question && 'asks: ' + t.question, t.note && clip(t.note, 300), ...t.outputs.map((o) => o.url || o.file)].filter(Boolean).join('. ').replace(/\.\. /g, '. ');
   async function leadTool(entry, name, args = {}) {
     const p = entry.project && store.get(entry.project.pid); if (!p) return { error: 'This chat does not lead a project.' };
+    if (!p.leadKey) { const key = await d.keyOf(entry); if (key && !p.leadKey) store.setLead(p.id, key); } // its very first reply: the chat gets its name now
     if (name === 'project_tasks') return { text: p.tasks.length ? p.tasks.map(lineOf).join('\n') : 'No tasks yet.' };
     if (name === 'project_remember') { const r = store.remember(p.id, args.line); push(); return r.error ? r : { text: 'The project remembers it, and every later worker gets it.' }; }
     if ((entry.p && entry.p.mode) === 'ask') return { error: 'This chat is in "Ask only" mode, so it may not set workers to work. Tell the user what you wanted to start instead.' };
@@ -255,7 +256,10 @@ function createProjHub(d) {
 
   return { leadTool, workerTool, leadNote, facts, taskOf, view, push, pump, onRunStart, onAsk, onStep, onRunEnd,
     // the project a chat leads: its role goes to its runs (tools and note)
-    leadOf(key) { const p = store.byLead(key); return p ? { role: 'lead', pid: p.id } : null; },
+    partOf(key, { fresh, projectId, task }) {
+      if (task) return { role: 'worker', ...task }; if (fresh) return projectId && store.get(projectId) ? { role: 'lead', pid: projectId } : null;
+      const w = taskOf(key); if (w) return { role: 'worker', ...w }; const p = store.byLead(key); return p ? { role: 'lead', pid: p.id } : null;
+    },
     adopt(pid, key) { const p = store.get(pid); if (p && !p.leadKey) { store.setLead(pid, key); push(); } },
     // The app starts: what worked here when it was closed does not work any more; the cloud went on.
     started() { for (const p of store.list()) for (const t of p.tasks) if (t.state === 'working' && !(t.where === 'cloud' && t.cloudId) && !(t.key && d.busy(t.key))) store.patchTask(p.id, t.id, { state: 'waiting', note: 'The app was closed while it worked. Click "Go on", or write to it.' }); push(); },

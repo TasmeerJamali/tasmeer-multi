@@ -142,6 +142,7 @@ CHAT_TOOLS.push({
     required: ['text'],
   },
 });
+CHAT_TOOLS.push(...(require('./project-tools.cjs')[String(process.env.TM_PROJECT || '')] || [])); // this chat's part in a project: 'lead' or 'worker' (Dec 24, 2026)
 const LISTED = ONLY_BROWSERS ? [] : [...TOOLS, ...(BRIDGE ? CHAT_TOOLS : [])];
 if (BROWSERS_ON) LISTED.push(...BROWSER_TOOLS);
 const isBrowserTool = (name) => BROWSER_TOOLS.some((t) => t.name === name);

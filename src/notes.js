@@ -47,11 +47,11 @@ function addLine(current, note) {
 }
 
 // ---- Claude: one system file holding the run note and the notes ----
-function claudeFile(dir, runNote, notes) {
+function claudeFile(dir, runNote, notes, extra = '') { // extra: what a project's lead chat is told besides (Dec 24, 2026; src/projhub.js)
   const n = clean(notes).slice(0, NOTES_MAX);
-  if (!n) return runNote;
+  if (!n && !extra) return runNote;
   let base = ''; try { base = fs.readFileSync(runNote, 'utf8'); } catch { /* none */ }
-  const body = base.replace(/\s+$/, '') + '\n\n' + HEAD + '\n' + n + '\n';
+  const body = [base.replace(/\s+$/, ''), extra, n && HEAD + '\n' + n].filter(Boolean).join('\n\n') + '\n';
   const f = path.join(dir, 'runs', 'system-' + crypto.createHash('sha256').update(body).digest('hex').slice(0, 16) + '.txt');
   try { if (fs.readFileSync(f, 'utf8') === body) return f; } catch { /* not yet */ }
   fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body);

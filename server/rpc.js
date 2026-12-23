@@ -31,6 +31,7 @@ const ALLOWED = new Set(['refresh-usage', 'commands', 'init', 'open', 'agent-liv
   'term-open', 'term-new', 'term-buffer', 'term-run', 'term-input', 'term-eof', 'term-stop', 'term-close', 'term-clear', 'term-shell', // the terminal (Dec 19, 2026): the hub refuses every one of them unless the server's own settings allow terminals
   'checkpoints', 'checkpoint-info', 'rewind', 'rewind-redo', 'checkpoint-now', 'checkpoint-mode', // checkpoints and rewind (Dec 18, 2026)
   'review-add', 'review-remove', 'review-clear', 'pr-watch', 'pr-watch-dismiss', // review comments and Watch this PR
+  'projects', 'project-create', 'project-update', 'project-remove', 'project-lead', 'project-remember', 'project-forget', 'project-watch', 'project-task', // projects (Dec 24, 2026): a lead chat and its workers
   'chats-menu', 'delete-chats', 'archive-chats', // several chats at once (Dec 20, 2026)
   'organise', 'undo', 'stash-add', 'stash-pick', 'stash-drop', 'chat-menu', // undo toast, prompt stash (Dec 18, 2026); the keep-awake menu is the desktop's only
   'delete-chat', 'export-chat', 'folder-menu', 'pick-folder', 'send', 'send-now', 'queue-send-now', 'unqueue', 'stop',
