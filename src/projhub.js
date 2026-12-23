@@ -29,11 +29,11 @@ const PRS = /https:\/\/github\.com\/[^\s/)\]"'<>]+\/[^\s/)\]"'<>]+\/pull\/\d+/g;
 function createProjHub(d) {
   const { store } = d; const why = new Map(); const step = new Map(); const said = new Map(); const asking = new Set(); // by task id: why it waits, what it does right now, the state it reported, a question card open
   const QUICK = () => d.quickMs || QUICK_MS; // (tests wait less)
-  // The starts that are under way, by task id: { n, entry, key, stopped, late, work }. A start takes time (a copy of the project, a setup
+  // The starts that are under way, by task id: { n, entry, key, stopped, waits, box, took, work }. A start takes time (a copy of the project, a setup
   // script, the cloud); Stop, or a newer start of the same task, ends the one before it, whatever it was doing. waits: who gets its answer at
-  // once ('you' in the panel, 'lead' in its tool call; '' nobody any more); took: the words that went into its first message.
+  // once ('you' in the panel, 'lead' in its tool call; '' nobody any more); box: these words are still in the panel's box, { before: the kept ones they were added to }; took: the words that went into its first message.
   const going = new Map(); let turn = 0; const rest = new Map(); // rest: a worker whose turn is over while its own helpers still work: { end, answer }
-  function begin(t) { halt(t); const g = { n: turn += 1, entry: null, key: '', stopped: false, waits: '', took: null, work: null }; going.set(t.id, g); return g; }
+  function begin(t) { halt(t); const g = { n: turn += 1, entry: null, key: '', stopped: false, waits: '', box: null, took: null, work: null }; going.set(t.id, g); return g; }
   const starting = new Set(); const stops = new Map(); const quiet = new Map(); // a cloud session is being made (it cannot be called back); how often a task was stopped; since when nothing is at work for one that should be
   function halt(t) { stops.set(t.id, (stops.get(t.id) || 0) + 1); const g = going.get(t.id); if (!g) return false; g.stopped = true; going.delete(t.id); if (g.entry && !g.entry.done) { dropped.add(g.entry); d.stopEntry(g.entry); } return true; }
   const mine = (t, g) => !g.stopped && going.get(t.id) === g;
@@ -101,7 +101,7 @@ function createProjHub(d) {
     if (!old) return { text: words, by, typed: !!typed }; if (old.by === by) return { text: old.text + '\n\n' + words, by, typed: !!(old.typed || typed) };
     return by === 'you' ? { text: fromLead(p, old.text) + '\n\n' + USER + words, by, typed: !!typed } : { text: old.text + '\n\n' + fromLead(p, words), by: 'you', typed: !!old.typed };
   }
-  const adds = (p, s) => (s ? '\n\n' + clip(s.by === 'lead' ? fromLead(p, s.text) : USER + s.text, 12000) : ''); // in the first message at the place a task moves to
+  const adds = (p, s) => (s ? '\n\n' + clip(s.by === 'lead' ? fromLead(p, s.text) : s.text.startsWith('[Tasmeer Multi: ') ? s.text : USER + s.text, 12000) : ''); // in the first message at the place a task moves to
   const back = (t) => (t.moving && !starting.has(t.id) ? { where: t.moving, moving: '', teleport: false, handover: '' } : {}); // a move that has not happened yet is taken back
 
   // ---------- starting ----------
@@ -109,9 +109,9 @@ function createProjHub(d) {
   // places and the memory hold for all of them. What a queued task is to do when its turn comes stands in it: say (words for it), teleport
   // (come back from the cloud), handover (go on in the cloud); with none of them it begins with its brief. moving: where it comes from.
   function fail(p, t, text) {
-    const g = going.get(t.id); const told = g ? g.waits : ''; if (g) g.error = text; going.delete(t.id); step.delete(t.id); asking.delete(t.id); const from = store.task(p.id, t.id) && t.moving; const s = t.say; // a move that did not work: it is still where it was
+    const g = going.get(t.id); const told = g ? g.waits : ''; if (g) g.error = text; going.delete(t.id); step.delete(t.id); asking.delete(t.id); const from = store.task(p.id, t.id) && t.moving; const s = t.say; const keep = !(s && s.typed) ? null : g && g.box ? g.box.before || null : s; // a move that did not work: it is still where it was
     const note = from ? `It could not be brought ${from === 'cloud' ? 'to this PC' : "to Claude's cloud"}: ${text}` : s ? 'The message could not be sent: ' + text : text;
-    const now = patch(p, t, { state: 'waiting', note, say: s && s.typed && told !== 'you' ? s : null, first: false, teleport: false, handover: '', moving: '', ...(from ? { where: from } : {}) }); // (told at once: then the words are still in the box)
+    const now = patch(p, t, { state: 'waiting', note, say: keep, first: false, teleport: false, handover: '', moving: '', ...(from ? { where: from } : {}) });
     if (now) { notify(p, now, (from || s ? '' : 'could not start: ') + clip(note, 160)); if (!told && !from && !(s && s.by === 'you')) tellLead(p, now, ''); } setTimeout(pump, 0); return { error: text }; // the lead hears of it when nobody waited for the answer
   }
   function pump() { // starts what may start now, in every project
@@ -257,8 +257,8 @@ function createProjHub(d) {
     if (by === 'lead') { const r = d.tellChat(t.key, { prompt: fromLead(p, words) + more, by: 'chat', from: { key: p.leadKey, title: p.name }, hop: 0, reportBack: false, message: '' }); return r && r.error ? r : { ok: true }; }
     return d.say(t.key, words + more) === 'refused' ? { error: 'Its chat did not take the message. Open it to see why.' } : { ok: true };
   }
-  async function soon(t, by) { // in the queue; when its turn came at once and it failed at once, that is the answer
-    pump(); const g = going.get(t.id); if (!g) return { ok: true }; g.waits = by; if (!await within(g.work, QUICK())) g.waits = ''; return g.error ? { error: g.error } : { ok: true };
+  async function soon(t, by, box = null) { // in the queue; when its turn came at once and it failed at once, that is the answer
+    pump(); const g = going.get(t.id); if (!g) return { ok: true }; g.waits = by; g.box = box; if (!await within(g.work, QUICK())) { g.waits = ''; g.box = null; } return g.error ? { error: g.error } : { ok: true };
   }
   async function write(p, t, text, by, typed) { // by: 'you' | 'lead'; typed: the user wrote it (not a button)
     const words = String(text || '').trim(); if (!words) return { error: 'Write what it should know.' };
@@ -269,7 +269,7 @@ function createProjHub(d) {
     const id = t.where === 'cloud' ? t.cloudId : t.key; if (starting.has(t.id) || (going.has(t.id) && (t.moving || !id))) return { error: 'It is still starting. Try again in a moment.' };
     if (t.state === 'working') return deliver(p, t, words, by); // straight into what it does
     if (!id && !t.moving) { patch(p, t, { brief: t.brief + `\n\nAdded ${by === 'lead' ? 'by the lead' : 'by the user'}: ${words}`, ...(t.state === 'queued' ? {} : { state: 'queued', note: '' }) }); await within(pump(), QUICK()); return { ok: true }; } // it never began: the words go into its brief
-    const waits = t.state === 'queued'; patch(p, t, { say: joined(p, t.say, words, by, typed), ...(waits ? {} : { first: true, state: 'queued', question: '' }) }); return waits ? { ok: true } : soon(t, by);
+    const waits = t.state === 'queued'; const before = t.say; patch(p, t, { say: joined(p, t.say, words, by, typed), ...(waits ? {} : { first: true, state: 'queued', question: '' }) }); return waits ? { ok: true } : soon(t, by, typed ? { before } : null);
   }
   async function move(p, t, to) {
     if (to === t.where) return { ok: true }; const works = () => t.state === 'working' || going.has(t.id) || starting.has(t.id) || (!!t.key && t.where === 'pc' && d.busy(t.key));
