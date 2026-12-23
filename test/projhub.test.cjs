@@ -26,6 +26,7 @@ function world(over = {}) {
   w.end = async (e, ev = {}) => { e.done = true; w.runs.delete(e.key); w.hub.onRunEnd(e, ev); await tick(); }; w.task = (i) => w.store.get(w.p.id).tasks[i]; w.pass = async (ms) => { w.t += ms; for (const [, f] of w.ticks) await f(); await tick(); };
   w.done = () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); return w;
 }
+const act = (w, i, what, arg) => w.handlers['project-task'](w.p.id, w.task(i).id, what, arg);
 const start = (w, title, more) => w.lead('project_start_task', { title, brief: 'Do ' + title, ...more });
 
 test('the lead starts three tasks: two work at once, the third goes when a place is free', async () => {
@@ -69,6 +70,15 @@ test('an error, a stop and a restart of the app all end in "waiting on you", and
     await start(w, 'One'); await w.end(w.started[0], { error: 'API error 500' }); assert.equal(w.task(0).state, 'waiting'); assert.match(w.task(0).note, /API error 500/);
     await w.handlers['project-task'](w.p.id, w.task(0).id, 'go-on'); assert.equal(w.task(0).state, 'working'); assert.match(w.said[0][1], /Carry on/); await w.handlers['project-task'](w.p.id, w.task(0).id, 'stop'); await tick(); assert.equal(w.task(0).note, 'You stopped it.');
     w.store.patchTask(w.p.id, w.task(0).id, { state: 'working' }); w.runs.clear(); w.hub.started(); assert.equal(w.task(0).state, 'waiting'); assert.match(w.task(0).note, /app was closed/);
+  } finally { w.done(); }
+});
+
+test('what the app itself said about a task ("You stopped it.") goes when it works again; what its worker said stays', async () => {
+  const w = world({ quickMs: 20 }); try {
+    await start(w, 'One'); await act(w, 0, 'stop'); assert.equal(w.task(0).note, 'You stopped it.'); await act(w, 0, 'go-on'); assert.equal(w.task(0).state, 'working'); assert.equal(w.task(0).note, '');
+    const e = w.started.at(-1); w.hub.workerTool(e, { note: 'The list is read.' }); await act(w, 0, 'stop'); await act(w, 0, 'go-on'); w.hub.workerTool(w.started.at(-1), { note: 'Half of it is cut.' }); await w.end(w.started.at(-1)); assert.equal(w.task(0).note, 'Half of it is cut.'); await act(w, 0, 'reply', 'More.'); assert.equal(w.task(0).state, 'working'); assert.equal(w.task(0).note, 'Half of it is cut.');
+    await w.end(w.started.at(-1), { error: 'API error 500' }); assert.match(w.task(0).note, /API error/); await act(w, 0, 'go-on'); assert.equal(w.task(0).note, '');
+    await start(w, 'Two', { where: 'cloud' }); w.store.patchTask(w.p.id, w.task(1).id, { state: 'review' }); await act(w, 1, 'reply', 'x'); await act(w, 1, 'stop'); assert.match(w.task(1).note, /does not watch it/); await act(w, 1, 'go-on'); assert.equal(w.task(1).state, 'working'); assert.equal(w.task(1).note, '');
   } finally { w.done(); }
 });
 
@@ -222,7 +232,6 @@ test('what the list and the window get: the lead with its counts, workers marked
 });
 
 // ---------- found by a second fresh reader (Dec 24, 2026) ----------
-const act = (w, i, what, arg) => w.handlers['project-task'](w.p.id, w.task(i).id, what, arg);
 const idle = async (w, title, more) => { const n = w.started.length; await start(w, title, more); if (w.started[n]) await w.end(w.started[n]); }; // it began, and is done with its first turn
 
 test('its account runs out and the chat goes on with another one: the run that goes on is the worker, and its end counts', async () => {

@@ -4,7 +4,7 @@
 // src/cloud.js, the window's src/ui/projects.js. Kept in projects.json in the app's data folder.
 //   project: { id, name, goal, folder, leadKey, where: 'pc'|'cloud', pc, cloud, memory: [{ id, text }], tasks, createdAt, archivedAt }
 //   task:    { id, title, brief, state, where, key, keys, cloudId, cloudUrl, accountId, model, effort, own, copy, steps: [{ text, done }],
-//              note, question, outputs: [{ kind: 'pr'|'link'|'file', label, url|file }], after: [task ids], createdAt, startedAt, stateAt }
+//              note (app: the app's own words, like "You stopped it."), question, outputs: [{ kind: 'pr'|'link'|'file', label, url|file }], after: [task ids], createdAt, startedAt, stateAt }
 //   states:  queued (waits for a place), working, waiting (on you: a question, or it stopped), review (something to look at), done
 const fs = require('fs');
 const path = require('path');
@@ -150,7 +150,7 @@ function createProjects({ dir, now = Date.now, newId = () => crypto.randomBytes(
   }
   // What a worker reported: only what it said anything about changes.
   function report(id, tid, r) {
-    const p = {}; if (r.note) p.note = r.note; if (r.steps) p.steps = r.steps; if (r.question) p.question = r.question; const now = task(id, tid);
+    const p = {}; if (r.note) { p.note = r.note; p.app = false; } if (r.steps) p.steps = r.steps; if (r.question) p.question = r.question; const now = task(id, tid);
     if (now && r.upTo !== undefined) p.steps = now.steps.map((s, i) => ({ ...s, done: i < r.upTo }));
     if (r.outputs) { const t = task(id, tid); const have = new Map(((t && t.outputs) || []).map((o) => [o.url || o.file, o])); for (const o of r.outputs) have.set(o.url || o.file, { ...have.get(o.url || o.file), ...o }); p.outputs = [...have.values()].slice(-30); }
     if (r.state) p.state = r.state; return patchTask(id, tid, p);
