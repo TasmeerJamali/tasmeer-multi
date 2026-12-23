@@ -56,6 +56,16 @@
     note: '<path d="M3.75 2.75h6l2.5 2.5v8h-8.5z"/><path d="M6 7.5h4M6 10h4"/>', // notes given to every chat
     arrowUp: '<path d="M8 13V3.25M4.25 7L8 3.25 11.75 7"/>',
     arrowDown: '<path d="M8 3v9.75M4.25 9L8 12.75 11.75 9"/>',
+    // projects (Dec 24, 2026): the list of tasks, where one runs, a pull request, and the four states a task can rest in
+    tasks: '<path d="M2.5 4.4l1.2 1.2 2-2.3M8.25 4.5h5.25M2.5 10.9l1.2 1.2 2-2.3M8.25 11h5.25"/>',
+    cloud: '<path d="M4.9 12.5a2.9 2.9 0 0 1-.35-5.78 3.75 3.75 0 0 1 7.2 1.03 2.4 2.4 0 0 1-.4 4.75z"/>',
+    pc: '<rect x="2.25" y="3" width="11.5" height="7.75" rx="1.5"/><path d="M8 10.75v2.5M5.75 13.25h4.5"/>',
+    pr: '<circle cx="4.5" cy="3.9" r="1.5"/><circle cx="4.5" cy="12.1" r="1.5"/><circle cx="11.5" cy="12.1" r="1.5"/><path d="M4.5 5.4v5.2M11.5 10.6V6.4a1.75 1.75 0 0 0-1.75-1.75H7.75M9.4 2.9L7.65 4.65 9.4 6.4"/>',
+    chevronUp: '<path d="M4.5 9.75L8 6.25l3.5 3.5"/>',
+    stWaiting: '<circle cx="8" cy="8" r="5.5"/><path fill="currentColor" stroke="none" d="M8 4.75a3.25 3.25 0 0 1 0 6.5z"/>',
+    stReview: '<circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.25" fill="currentColor" stroke="none"/>',
+    stQueued: '<circle cx="8" cy="8" r="5.5" stroke-dasharray="1.75 1.7"/>',
+    stDone: '<circle cx="8" cy="8" r="6" fill="currentColor" stroke="none"/><path d="M5.5 8.2l1.75 1.75 3.25-3.7" stroke="var(--bg)"/>',
     key: '<circle cx="5.5" cy="10.5" r="2.75"/><path d="M7.5 8.5l5.25-5.25M10.75 5.25l1.5 1.5"/>', // sign in, a key or a model
   };
   const svg = (name, size = 16, cls = '') => `<svg class="ic${cls ? ' ' + cls : ''}" viewBox="0 0 16 16" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;

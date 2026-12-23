@@ -24,6 +24,7 @@
     const out = [
       A('new-chat', 'New chat', 'start create fresh', () => press('#new')),
       A('search', 'Search chats', 'find messages text', () => H.focusSearch()),
+      ...(window.TMProjects ? [A('new-project', 'New project', 'start lead workers tasks orchestrate cloud', () => window.TMProjects.openNew()), ...window.TMProjects.list().filter((p) => p.leadKey && !p.archived).map((p) => A('project:' + p.id, 'Tasks of ' + p.name, 'project workers ' + p.words, () => window.TMProjects.show(p.leadKey, '')))] : []),
       A('settings', 'Open Settings', 'preferences options keep awake', () => press(phone ? '#phone-more' : '#settings-btn')),
       A('schedules', 'Schedules', 'scheduled messages timer later', () => M().act('schedules')),
       A('unattended', 'Unattended runs', 'unattended away never allow', () => M().act('unattended')),

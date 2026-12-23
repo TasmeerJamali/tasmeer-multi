@@ -126,7 +126,7 @@ function chatFacts(s, where) {
     'Right-click: pin, star, rename, folders, delete. Drag to move.',
   ].filter(Boolean).join('\n');
   const fresh = done && freshDone[s.key] && performance.now() - freshDone[s.key] < 1700 ? freshDone[s.key] : 0; // the done dot's one-time spring
-  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0, org.folderNames === false]); // + Folder names off (Dec 21, 2026, round 2)
+  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0, org.folderNames === false, s.project ? [s.project.words, s.project.waits] : 0]); // + Folder names off (Dec 21, 2026, round 2)
   return { mt, working, done, draft, tip, sig };
 }
 function chatRow(s, where, facts = chatFacts(s, where)) {
@@ -142,8 +142,9 @@ function chatRow(s, where, facts = chatFacts(s, where)) {
   line2.append(el('span', 'emark ' + s.engine), el('span', 'tt', titleOf(s)));
   if (s.wt) { const tg = el('span', 'wt-tag' + (s.wt.gone ? ' gone' : '')); tg.append(window.SideUI.iconEl('branch', 12), el('span', 'wt-name', s.wt.branch)); tg.title = s.wt.gone ? `Its worktree folder was removed. Branch ${s.wt.branch} is kept.` : `Own worktree, branch ${s.wt.branch}`; line3.append(tg); } // a chat in its own worktree: its branch (Dec 18, 2026)
   const right = el('span', 'right');
-  if (where === 'needs') right.append(el('span', 'need-why', s.asking ? ({ question: 'Question', plan: 'Plan', permission: 'Permission' }[s.askKind] || 'Question') : 'Limit')); // what it waits for (Dec 18, 2026)
+  if (where === 'needs') right.append(el('span', 'need-why', !s.asking && !s.limited ? 'Task' : s.asking ? ({ question: 'Question', plan: 'Plan', permission: 'Permission' }[s.askKind] || 'Question') : 'Limit')); // what it waits for (Dec 18, 2026)
   if (s.agents > 0) { const ag = el('span', 'ag-mark'); ag.append(el('i', 'ag-pulse'), el('span', null, `${s.agents} agent${s.agents === 1 ? '' : 's'}`)); line3.append(ag); } // helper agents working in the background
+  if (s.project) { const pm = el('span', 'pj-mark' + (s.project.waits ? ' waits' : '')); pm.append(iconEl('tasks', 12), el('span', null, s.project.words)); pm.title = `Leads the project "${s.project.name}": ${s.project.words}`; line3.prepend(pm); } // how its project stands (Dec 24, 2026)
   if (s.archivedFile) { const a = el('span', 'arch'); a.append(iconEl('archive', 13)); right.append(a); }
   if (isStarred(s)) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
   if (s.asking) { const q = el('span', 'ask-dot', '?'); q.title = 'Waiting for your answer'; right.append(q); }
@@ -253,16 +254,17 @@ function renderSide() {
     return bar;
   }));
   const q = query.toLowerCase();
-  const match = (s) => inFilter(s) && (!q || titleOf(s).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
+  const match = (s) => (!s.worker || !!q) && inFilter(s) && (!q || /* a project's workers are in its panel; a search finds them */ titleOf(s).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
   const list = sessions.filter(match);
   const byKey = new Map(list.map((s) => [s.key, s]));
   const placed = new Set();
 
   // Needs you (Dec 18, 2026): chats waiting for an answer (a question, a permission or a plan open) and chats a usage limit
   // stopped, on top with counts. They are listed here and nowhere else until they are answered.
-  const needs = filter === 'archived' ? [] : list.filter((s) => s.asking || s.limited).sort((a, b) => (b.asking ? 1 : 0) - (a.asking ? 1 : 0) || b.updated - a.updated);
+  const waitsOn = (s) => !!(s.asking || (s.project && s.project.waits)); // a question of its own, or a task of its project (Dec 24, 2026)
+  const needs = filter === 'archived' ? [] : list.filter((s) => waitsOn(s) || s.limited).sort((a, b) => (waitsOn(b) ? 1 : 0) - (waitsOn(a) ? 1 : 0) || b.updated - a.updated);
   if (needs.length) {
-    const nAsk = needs.filter((s) => s.asking).length; const nLim = needs.length - nAsk;
+    const nAsk = needs.filter(waitsOn).length; const nLim = needs.length - nAsk;
     const sub = [nAsk ? `${nAsk} waiting for your answer` : '', nLim ? `${nLim} stopped by a usage limit` : ''].filter(Boolean).join(', ');
     add(headFor('__needs', 'Needs you', needs.length, { icon: 'alert', title: sub }));
     if (!collapsed.__needs) { add(kept('needs-sub', sub, () => el('div', 'needs-sub', sub))); for (const s of needs) { add(rowFor(s, 'needs')); const cr = window.schedUI && s.limited && s.cont ? kept('cont:' + s.key, JSON.stringify([s.cont.on, s.cont.at]), () => window.schedUI.contRow(s)) : null; if (cr) add(cr); } } // "Continue at reset" under a limit row (Dec 18, 2026)
@@ -1643,7 +1645,7 @@ if (window.TMPalette) window.TMPalette.init({
     const h = document.querySelector('#chats .group[data-group="__f_' + id + '"]'); if (h) { h.scrollIntoView({ block: 'center' }); h.focus(); }
   },
 });
-$('#log').addEventListener('click', (e) => {
+for (const box of ['#log', '#tasks']) $(box).addEventListener('click', (e) => { // links and Copy, in the chat and in a project's tasks
   const a = e.target.closest('a[data-ext]'); if (a) { e.preventDefault(); M.openExternal(a.getAttribute('href')); return; }
   const c = e.target.closest('.copy');
   if (c) { const code = c.closest('.code').querySelector('code').textContent; navigator.clipboard.writeText(code).then(() => { c.textContent = 'Copied'; setTimeout(() => { c.textContent = 'Copy'; }, 1200); }).catch(() => {}); return; }
@@ -1832,7 +1834,7 @@ M.onSessions((list) => {
   const doneNow = new Set(list.filter((s) => s.done && !(s.running || s.active)).map((s) => s.key));
   if (seenSessions) for (const k of doneNow) if (!wasDone.has(k)) freshDone[k] = performance.now();
   wasDone = doneNow; seenSessions = true;
-  const sig = JSON.stringify(list.map((s) => [s.key, s.title, s.running, s.active, s.done, s.agents || 0, Math.floor((Date.now() - s.updated) / 60000), !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0])); // limited and cont: "Continue at reset" changes the row (Dec 18, 2026)
+  const sig = JSON.stringify(list.map((s) => [s.key, s.title, s.running, s.active, s.done, s.agents || 0, Math.floor((Date.now() - s.updated) / 60000), !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.project ? [s.project.words, s.project.waits] : 0, !!s.worker])); // a project's counts, and a chat that became a worker (Dec 24, 2026); limited and cont: "Continue at reset" changes the row (Dec 18, 2026)
   if (sig === lastSessions) { sessions = list; return; }
   lastSessions = sig; sessions = list;
   if (cur && cur.key !== 'new') { const s = list.find((x) => x.key === cur.key); if (s && titleOf(s) !== cur.title) { cur.title = titleOf(s); renderHead(); } }
@@ -2453,7 +2455,7 @@ function showScreen(name) {
   if (!isPhone()) return;
   const d = document.documentElement.dataset;
   if (d.screen === name) return;
-  if (name === 'chat' || name === 'sidechat' || name === 'changes' || name === 'terminal') history.pushState({ tmScreen: name }, ''); // back returns from it (the Changes panel is a screen too, Dec 18, 2026)
+  if (name === 'chat' || name === 'sidechat' || name === 'changes' || name === 'terminal' || name === 'tasks') history.pushState({ tmScreen: name }, ''); // back returns from it (the Changes panel is a screen too, Dec 18, 2026)
   d.screen = name;
 }
 window.addEventListener('tm-show-chat', () => showScreen('chat')); // a notification's Open on the phone
@@ -2613,6 +2615,7 @@ function renderSideLive(stick) {
 }
 function showSidePanel({ again = false } = {}) {
   if (window.TMChanges && window.TMChanges.isOpen()) window.TMChanges.close(); // the Changes panel has the same place (Dec 18, 2026)
+  if (window.TMProjects && window.TMProjects.isOpen()) window.TMProjects.close(); // and so do a project's tasks (Dec 24, 2026)
   if (window.TMTerm && window.TMTerm.isOpen()) window.TMTerm.close(); // so does the terminal (Dec 19, 2026)
   $('#sidechat').hidden = false; $('#sc-resizer').hidden = false; $('#shell').classList.add('sc-on');
   // the phone shows it as its own screen; one sent again (the phone came back online) does not pull it off its list

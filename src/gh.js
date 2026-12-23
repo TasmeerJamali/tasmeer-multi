@@ -49,6 +49,14 @@ async function prFind(cwd) {
   if (/no pull requests? found/i.test(r.err + r.out)) return { none: true };
   return plain(r);
 }
+// One pull request by its address: { state: 'OPEN' | 'MERGED' | 'CLOSED', draft, checks: 'pass' | 'fail' | 'pending' | '' } or null (Dec 24, 2026: a project's tasks)
+async function prAt(url, cwd) {
+  if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(String(url))) return null;
+  const r = await gh(['pr', 'view', url, '--json', 'state,isDraft,statusCheckRollup'], { cwd, ms: 30000 }); const j = r.code === 0 ? json(r.out) : null; if (!j) return null;
+  const all = (Array.isArray(j.statusCheckRollup) ? j.statusCheckRollup : []).map((c) => String(c.conclusion || c.state || c.status || '').toUpperCase());
+  const checks = !all.length ? '' : all.some((s) => /FAIL|ERROR|TIMED_OUT|CANCELLED|ACTION_REQUIRED/.test(s)) ? 'fail' : all.every((s) => /SUCCESS|NEUTRAL|SKIPPED/.test(s)) ? 'pass' : 'pending';
+  return { state: j.state || 'OPEN', draft: !!j.isDraft, checks };
+}
 // Everything the watch needs in one reading: state, checks (name, bucket, when it ended, link) and comments (issue comments,
 // reviews with words, inline review comments), each with a stable id.
 async function snapshot(cwd, number) {
@@ -76,4 +84,4 @@ async function snapshot(cwd, number) {
   return { number: view.number, url: view.url, state: String(state).toUpperCase(), title: view.title || '', branch: view.headRefName || '',
     checks: checks.map((x) => ({ name: String(x.name || ''), bucket: String(x.bucket || '').toLowerCase(), state: String(x.state || ''), workflow: String(x.workflow || ''), link: x.link || '', at: x.completedAt || '' })), comments };
 }
-module.exports = { gh, prCreate, prFind, snapshot, plain, numOf, MISSING, SIGNED_OUT };
+module.exports = { gh, prCreate, prFind, prAt, snapshot, plain, numOf, MISSING, SIGNED_OUT };

@@ -30,6 +30,10 @@ jobs:
           test/reviewhub-count.test.cjs
           test/history-quick.test.cjs
           test/treewatch.test.cjs
+          test/projects.test.cjs
+          test/projhub.test.cjs
+          test/cloud.test.cjs
+          test/hub-projects.test.cjs
           test/cliup.test.cjs
           test/hub-cliup.test.cjs
           test/hub-defaults.test.cjs

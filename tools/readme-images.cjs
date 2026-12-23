@@ -71,6 +71,7 @@ const PICS = {
   'side-chat-files': { state: 'side-attach', around: ['#sc-attach', '#sc-box', '#sc-mode'], pad: [14, 16, 14, 14] },
   'rewind': { state: 'sync-rewind-dialog', around: ['#cpdlg .dialog'], pad: [20, 20, 20, 20] },
   'changes': { state: 'chg-comment' },
+  'projects': { state: 'proj-tasks' }, 'project-task': { state: 'proj-task' }, 'project-phone': { ...PHONE, state: 'phone-proj-task' },
   'terminal': { state: 'term-run' },
   'palette': { state: 'pal-results', around: ['#palette .pal-box'], pad: [24, 24, 24, 24] },
   'dot': { state: 'dot-waiting' },

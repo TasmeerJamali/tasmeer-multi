@@ -803,6 +803,24 @@ Phone: same bar, the popover becomes a sheet, the limits one short row.
 Popovers and the details card: 160 ms in from opacity 0, 4 px, scale 0.98, out at once (as before). Hover fills 120 ms.
 The sidebar width change keeps its spring. Nothing new loops.
 
+## Projects (Dec 24, 2026)
+
+The brief, in the user's words: "how one app can orchestrate others, not subagents", like the Claude app's Projects as Boris Cherny showed them
+on Dec 23. The picture he posted (a lead chat at the left, one task at the right) set the order of a task's page; the look is ours.
+
+- **Sorted by what you have to do,** not by time: Waiting on you, Ready for review, Working, Queued, Done (folded). Inside a group the newest
+  change first; the queue in the order it will start.
+- **Two colours, each with one meaning:** amber (`--warn`) waits for you, green (`--done`) is ready to look at. Everything else is grey. Red only
+  for a pull request whose checks fail. States differ by shape too: half disc, ring with a dot, the working bars, dotted ring, disc with a tick.
+- **The panel** has the Changes panel's place; width clamp(400px, 42vw, 640px); one panel at a time. A row: 13.5 px/600 title on one line, 12.5 px
+  text on two at most, a 44 x 3 px bar only while steps are left (a full bar says nothing).
+- **A task's page:** 19 px title, a 26 px state pill, the note at 14 px/1.6, then the question in a card of its own, steps, outputs, and folded: its
+  last message and its brief. With four or more steps done all but the last fold into "7 steps done".
+- **The box at the foot** always writes to the worker you look at. Its buttons fit the state: Go on, Verify and Done, Stop. Words you did not send stay
+  with their task. A refused message stays in the box and says why; one that fails later shows in a dashed card, and Send it tries again.
+- **Nothing pulses for attention.** The lead's card turns amber once and moves to "Needs you"; the header button has a 6 px amber dot.
+- **Checked** by 22 desktop and 9 phone states (`?demo=proj-*`), one of which does what a person does, step by step.
+
 ## Open
 
 - Account hues inside each engine family are tuned by eye.

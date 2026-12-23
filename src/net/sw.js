@@ -7,7 +7,7 @@
 const VERSION = new URL(self.location.href).searchParams.get('v') || 'dev';
 const CACHE = 'tm-ui-' + VERSION;
 const FILES = ['/', '/app.css', '/app.js', '/markdown.js', '/agents.js', '/dropdown.js', '/ui/picker.js', '/ui/slash-core.js', '/ui/slash.js', '/ui/slash.css', '/group.js', '/demo/load.js',
-  '/ui/spring.js', '/ui/icons.js', '/ui/token.js', '/ui/reach.js', '/ui/keys.js', '/ui/palette-core.js', '/ui/palette.js', '/ui/clean-shared.css', '/ui/monogram.js', '/ui/details-core.js', '/ui/details.js', '/ui/side-core.js', '/ui/sidebar.js', '/ui/clean-side.css', '/ui/clean-main.css', '/ui/clean-composer.css', '/ui/brand.css', '/ui/motion.css', '/net/multi.js', '/net/ui.js', '/manifest.webmanifest',
+  '/ui/spring.js', '/ui/icons.js', '/ui/token.js', '/ui/reach.js', '/ui/keys.js', '/ui/palette-core.js', '/ui/palette.js', '/ui/clean-shared.css', '/ui/monogram.js', '/ui/details-core.js', '/ui/details.js', '/ui/side-core.js', '/ui/sidebar.js', '/ui/clean-side.css', '/ui/clean-main.css', '/ui/clean-composer.css', '/ui/brand.css', '/ui/motion.css', '/ui/projects.css', '/ui/projects.js', '/net/multi.js', '/net/ui.js', '/manifest.webmanifest',
   '/net/icons/icon-192.png', '/net/icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

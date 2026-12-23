@@ -60,6 +60,18 @@ contextBridge.exposeInMainWorld('multi', {
   reviewClear: (key) => ipcRenderer.invoke('review-clear', key),
   prWatch: (key, on) => ipcRenderer.invoke('pr-watch', key, on),
   prWatchDismiss: (key) => ipcRenderer.invoke('pr-watch-dismiss', key),
+  // Projects (Dec 24, 2026): a lead chat and its workers; the Tasks panel (src/ui/projects.js)
+  projects: () => ipcRenderer.invoke('projects'),
+  projectCreate: (o) => ipcRenderer.invoke('project-create', o),
+  projectUpdate: (id, o) => ipcRenderer.invoke('project-update', id, o),
+  projectRemove: (id) => ipcRenderer.invoke('project-remove', id),
+  projectLead: (id, key) => ipcRenderer.invoke('project-lead', id, key),
+  projectRemember: (id, line) => ipcRenderer.invoke('project-remember', id, line),
+  projectForget: (id, line) => ipcRenderer.invoke('project-forget', id, line),
+  projectWatch: (id) => ipcRenderer.invoke('project-watch', id),
+  projectTask: (id, task, what, arg) => ipcRenderer.invoke('project-task', id, task, what, arg),
+  onProjects: on('projects'),
+  onProjectShow: on('project-show'),
   settingsMenu: () => ipcRenderer.invoke('settings-menu'),
   // Our own right-click menu (Dec 20, 2026): every menu arrives here to be drawn (src/ui/menu.js); the pick goes back.
   // Several chats at once: their menu, and deleting, archiving or moving them together.

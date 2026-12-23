@@ -31,7 +31,7 @@ function createStatic({ srcDir, build }) {
   const files = new Map(); // URL path -> file on disk
   const add = (url, file) => { try { if (fs.statSync(file).isFile()) files.set(url, file); } catch { /* not there (yet) */ } };
   for (const f of TOP) add('/' + f, path.join(srcDir, f));
-  for (const f of ['load.js', 'mock.js']) add('/demo/' + f, path.join(srcDir, 'demo', f)); // the page loads load.js, which asks for the demo itself only with ?demo= (Dec 22, 2026)
+  for (const f of ['load.js', 'mock.js', 'projects.js']) add('/demo/' + f, path.join(srcDir, 'demo', f)); // the page loads load.js, which asks for the demo itself only with ?demo= (Dec 22, 2026)
   const folder = (sub, re) => {
     let names = []; try { names = fs.readdirSync(path.join(srcDir, ...sub)); } catch { return; }
     for (const n of names) if (re.test(n)) add('/' + [...sub, n].join('/'), path.join(srcDir, ...sub, n));

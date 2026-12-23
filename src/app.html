@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="ui/clean-composer.css">
 <link rel="stylesheet" href="ui/brand.css"><!-- the engines' official logos (Dec 21, 2026, round 2): the only place engine marks are drawn -->
 <link rel="stylesheet" href="ui/slash.css"><!-- the "/" menu of every engine (Dec 21, 2026, round 2) -->
+<link rel="stylesheet" href="ui/projects.css"><!-- projects: the Tasks panel beside a lead chat (Dec 24, 2026) -->
 <link rel="stylesheet" href="ui/motion.css"><!-- the endless motions, drawn only when they moved (Dec 22, 2026; tools/motion-steps.cjs writes it) -->
 </head>
 <body>
@@ -88,6 +89,7 @@
         <span id="title" class="crumb-title"></span>
       </nav>
       <span id="ctx" class="ctx" hidden><span id="ctx-text" class="ctx-text"></span><button id="ctx-compact" class="ctx-compact" type="button" hidden>Compact</button></span><!-- how full the chat's context is (Dec 18, 2026) -->
+      <button id="proj-btn" class="chg-btn" type="button" hidden aria-expanded="false"><span data-icon="tasks" data-size="15"></span><span id="proj-long"></span><span id="proj-short"></span></button><!-- the tasks of the project this chat leads; on a worker's chat, back to its project (Dec 24, 2026) -->
       <button id="changes-btn" class="chg-btn" type="button" hidden aria-expanded="false"><span data-icon="changes" data-size="15"></span><span id="changes-long" class="chg-long"></span><span id="changes-short" class="chg-short"></span><span id="changes-diff" class="chg-diff"></span></button><!-- the Changes panel, with how many files changed (Dec 18, 2026); +n -n once known -->
       <button id="term-btn" class="icon-btn term-btn" type="button" hidden aria-expanded="false" title="Terminal: run commands in this chat's folder" aria-label="Terminal"><span data-icon="terminal" data-size="16"></span><span id="term-dot" class="term-dot" hidden></span></button><!-- the terminal panel; the dot shows a command running (Dec 19, 2026) -->
       <button id="side-chat" class="icon-btn" type="button" hidden title="Side chat: a copy of this chat beside it, deleted after the time you pick" aria-label="Side chat"><span data-icon="sidechat" data-size="16"></span><span id="side-count" class="side-count" hidden></span></button>
@@ -120,6 +122,8 @@
       <h1>New chat</h1>
       <p>Pick who answers. You can switch accounts in the middle of a chat.</p>
       <div id="seats" class="seats"></div>
+      <div id="wl-proj" class="wl-proj" hidden data-fit></div>
+      <button id="wl-start" class="wl-start" type="button" title="One lead chat that gives the work to several workers, here and in Claude's cloud"><span data-icon="tasks" data-size="15"></span>Start a project</button>
     </section>
 
     <section id="log" aria-live="polite"></section>
@@ -204,6 +208,23 @@
     </footer>
     <div id="ch-dlg" class="ch-dlg" hidden></div>
   </aside>
+  <aside id="tasks" hidden aria-label="Tasks of this project"><!-- a project's tasks, one worker each (Dec 24, 2026): src/ui/projects.js -->
+    <header id="tk-top" data-fit>
+      <button id="tk-close" class="icon-btn" type="button" title="Close the tasks" aria-label="Close the tasks"><span class="sc-x" data-icon="close" data-size="15"></span><span class="sc-back" data-icon="chevronLeft" data-size="22"></span></button>
+      <div class="sc-titles"><div id="tk-name" class="sc-title"></div><div id="tk-sub" class="sc-parent"></div></div>
+    </header>
+    <div class="ch-views" role="tablist" aria-label="This project">
+      <button id="tk-tab-tasks" type="button" role="tab" class="on">Tasks<span id="tk-count"></span></button>
+      <button id="tk-tab-context" type="button" role="tab">Context</button>
+    </div>
+    <section id="tk-body" class="tk-body" aria-live="polite"></section>
+    <form id="tk-box" data-fit hidden>
+      <p id="tk-msg" class="tk-msg" role="status" hidden></p>
+      <div id="tk-acts" class="tk-acts"></div>
+      <div class="tk-inrow"><textarea id="tk-in" rows="1" spellcheck="true" aria-label="Write to this worker"></textarea><button id="tk-go" class="send" type="submit" aria-label="Send" title="Send (Enter)" disabled><span data-icon="send" data-size="16"></span></button></div>
+      <div id="tk-who" class="tk-who"></div>
+    </form>
+  </aside>
   <aside id="term" hidden aria-label="Terminal"><!-- a terminal for this chat: pipes, not a PTY; up to 4 tabs, history, Stop, Copy and Send to chat (Dec 19, 2026) -->
     <header id="tm-head" data-fit>
       <button id="tm-close" class="icon-btn" type="button" title="Hide the terminal (a running command keeps running)" aria-label="Hide the terminal"><span class="sc-x" data-icon="close" data-size="15"></span><span class="sc-back" data-icon="chevronLeft" data-size="22"></span></button>
@@ -273,6 +294,19 @@
       <button type="button" id="m-cancel" class="ghost-btn">Cancel</button>
       <button type="submit" class="primary" id="m-ok">OK</button>
     </div>
+  </form>
+</div>
+<!-- a new project: a lead chat and its workers (Dec 24, 2026) -->
+<div id="projdlg" hidden>
+  <form id="pj-form" class="dialog" data-fit autocomplete="off">
+    <h2>New project</h2>
+    <p id="pj-help"></p>
+    <label class="k-field"><span>Name</span><input id="pj-name" maxlength="80" placeholder="For example: Faster checkout"></label>
+    <label class="k-field"><span>What do you want to get done?</span><textarea id="pj-goal" rows="2" maxlength="2000" placeholder="One or two sentences. Every worker gets them."></textarea></label>
+    <label class="k-field"><span>Folder</span><input id="pj-folder" list="pj-folders" spellcheck="false"></label><datalist id="pj-folders"></datalist>
+    <div class="k-field"><span>Its workers start</span><div id="pj-where" class="tk-seg" role="group" aria-label="Where its workers start"><button type="button" data-v="pc"><span data-icon="pc" data-size="14"></span>On this PC</button><button type="button" data-v="cloud"><span data-icon="cloud" data-size="14"></span>In Claude's cloud</button></div></div>
+    <p id="pj-msg" role="status" hidden></p>
+    <div class="row end"><button type="button" id="pj-cancel" class="ghost-btn">Cancel</button><button type="submit" class="primary" id="pj-ok">Create</button></div>
   </form>
 </div>
 <!-- an account with your own API key, any model (Dec 5, 2026): the key stays on the computer that runs the agent -->
@@ -389,6 +423,7 @@
 <script src="net/ui.js"></script>
 <script src="group.js"></script>
 <script src="ui/changes.js"></script>
+<script src="ui/projects.js"></script><!-- projects (Dec 24, 2026) -->
 <script src="ui/term-core.js"></script><script src="ui/terminal.js"></script><!-- the terminal (Dec 19, 2026) -->
 <script src="ui/details.js"></script><!-- the details card (Dec 21, 2026) -->
 <script src="ui/checkpoints.js"></script><!-- Rewind to here, the redo strip (Dec 18, 2026) -->

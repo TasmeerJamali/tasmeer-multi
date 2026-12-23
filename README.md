@@ -10,6 +10,12 @@ and the same chat carries on.
 
 ## What's new
 
+**December 24, 2026**
+
+- **[Projects](#projects-one-lead-chat-many-workers).** Talk to one lead chat; it splits the work into tasks and gives each one to a worker: a
+  full chat of its own, on this PC or in Claude's cloud. One panel shows what waits for you, what is ready and what is working, and a
+  worker can change places at any time.
+
 **December 20 to 22, 2026**
 
 - **A clean new layout.** The chat list owns the sidebar, the header is bare, and what used to crowd it sits in one
@@ -172,6 +178,42 @@ Helpers never get more permission than the chat (read-only when asked), see none
 and save no chats of their own: what they report back stays in Claude's chat.
 
 <img src="docs/helpers.png" width="710" alt="Claude with three GPT helpers at work: one done, one running the avatar test, one editing the banner code">
+
+### Projects: one lead chat, many workers
+
+Give a big job to one chat and let it run the others. The **lead** splits what you ask into tasks and gives each task to a **worker**: not
+a hidden helper but a chat of its own, with its own history, that you can open and write to.
+
+<img src="docs/projects.png" width="820" alt="A lead chat with its Tasks panel: two tasks wait for the user, two are ready for review, two are working, two are queued">
+
+- **Start one** with **Start a project** on the new-chat screen, from the command palette, or with **Lead a project with it...** in the
+  right-click menu of any Claude chat. A project has a name, a goal and a folder. Then say what you want done, as to a colleague.
+- **The Tasks panel** beside the lead chat sorts by what you have to do: **Waiting on you**, **Ready for review**, **Working**, **Queued**,
+  **Done**. In the chat list the lead shows the same in one line, and moves to **Needs you** when a worker does. Workers do not fill the list.
+- **One task:** its state, a short note in plain words, the question it has for you, its steps, what it made (pull requests with their
+  checks, files), and a box to write to that worker. **Verify** makes a worker check its own work end to end: run it, try to break it, fix
+  what it finds. When you merge its pull request on GitHub, the task finishes by itself. The app itself never merges anything.
+
+<img src="docs/project-task.png" width="820" alt="One task: waiting on you, its note, the question with a Reply button, eight steps done, three outputs, and a box to write to the worker">
+
+- **Two places, and a switch between them.** *This PC:* the worker has your files, browsers, skills and logins, works in a
+  [worktree](#a-worktree-for-each-chat) of its own, and takes the Claude account with the most room left (or GPT, if you ask the lead for
+  it); when that account runs out, it goes on with another one. *Claude's cloud:* it goes on when the PC is off, on a fresh copy of the project from GitHub. **Go on in Claude's cloud**
+  commits and pushes the worker's branch after your yes and hands its work over; **Bring it to this PC** brings the whole conversation back.
+  **Stop** ends a worker on this PC; a cloud one is no longer watched, and its own page can stop it. What you wrote to a worker is never
+  lost: if it could not be sent, the task shows it, and **Send it** tries again.
+  This uses Claude Code's own `--cloud` and `--teleport`, so it needs a Claude plan with cloud sessions, and your organization may have them
+  switched off.
+- **It watches the PC.** Two workers at once on this PC (one to three, in **Context**), and none is started with less than 1.5 GB of memory
+  free; the others wait their turn and say why. Four at once in the cloud (up to eight).
+- **It remembers.** A rule you state once ("always target main") goes into the project, and every later worker gets it. See, add or remove
+  them in **Context**.
+- **It cannot run away.** On this PC a worker never has more rights than the lead. In the cloud it runs commands without asking, on Claude's
+  machine and a copy of the project, so a lead that is not on Full asks you once per project first. A lead in Ask mode starts nothing, and after
+  twelve tasks without a word from you it stops and asks.
+
+A project uses your plan faster than one chat does: each worker is a full chat, and the lead reads what they report. A cloud worker is looked
+at every few minutes with a tiny run on the smallest model (about 10,000 mostly cached tokens), because Claude Code has no free way to ask.
 
 ### The message box: one bar, one pill
 
@@ -849,10 +891,10 @@ attachments by paste or drop, voice typing, read-aloud, and dark and light theme
 Run the same engine on an always-on Linux computer of your own (a small VPS, a mini PC, or Oracle's free tier),
 and your phone opens it as an app on its home screen. Your Claude Code and Codex accounts, chats and repos keep
 working with your PC off. You can start chats, watch them work, answer their questions, use Send now and Stop,
-and rename, archive or delete. It is private: Tailscale links the phone and the server, nothing is open to the
+follow a [project](#projects-one-lead-chat-many-workers), and rename, archive or delete. It is private: Tailscale links the phone and the server, nothing is open to the
 internet, and each phone is paired with a one-time code.
 
-<img src="docs/phone-list.png" width="260" alt="The phone app: the chat list"> <img src="docs/phone-chat.png" width="260" alt="The phone app: a chat with its message box">
+<img src="docs/phone-list.png" width="260" alt="The phone app: the chat list"> <img src="docs/phone-chat.png" width="260" alt="The phone app: a chat with its message box"> <img src="docs/project-phone.png" width="260" alt="The phone app: one task of a project, with the question it has for you">
 
 A Dot shows there too when a Codex account on the server is signed in with ChatGPT (not tried on a server yet).
 
@@ -989,6 +1031,8 @@ no account:
 - `npx electron tools/probe.cjs <state> dark "<js>"` loads one state offscreen and prints what the
   expression returns; the window's own tests run this way (for example `live-test`, with its results
   in `window.__liveResult`).
+- `node tools/test.cjs [pattern]` runs the test files a few at a time, waits for memory, and leaves nothing behind in Temp;
+  `node tools/demo-check.cjs '<pattern>'` runs the demo screens' own checks in a real browser and lists those that complain.
 - `node tools/pixels.cjs <folder with a copy of the project> <out>` photographs every demo state on a virtual clock (fixed date, timers run as
   fast as the PC can), so the same code gives the same picture bit for bit; `--compare <out A> <out B>` says which of the 1,440 differ, by how
   many pixels, and whether any endless motion changed. For any change that must not be seen.
