@@ -24,7 +24,7 @@ function world(over = {}) {
   w.leadEntry = { key: 'claude:lead', p: { mode: 'full' }, project: { role: 'lead', pid: w.p.id } };
   w.lead = async (name, args) => { const r = await w.hub.leadTool(w.leadEntry, name, args); await tick(); return r; };
   w.end = async (e, ev = {}) => { e.done = true; w.runs.delete(e.key); w.hub.onRunEnd(e, ev); await tick(); }; w.task = (i) => w.store.get(w.p.id).tasks[i]; w.pass = async (ms) => { w.t += ms; for (const [, f] of w.ticks) await f(); await tick(); };
-  w.done = () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); return w;
+  w.done = () => { w.hub.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); setTimeout(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }), 450); }; return w; // (what still runs may save once more, 0.3 s later)
 }
 const act = (w, i, what, arg) => w.handlers['project-task'](w.p.id, w.task(i).id, what, arg);
 const start = (w, title, more) => w.lead('project_start_task', { title, brief: 'Do ' + title, ...more });
