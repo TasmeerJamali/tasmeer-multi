@@ -6,7 +6,7 @@ const opt = (name, or) => (process.argv.find((a) => a.startsWith('--' + name + '
 const R = [path.join(__dirname, '..'), ...(opt('other') ? [path.resolve(opt('other'))] : [])]; const { chromium } = require(path.join(R[0], 'node_modules', 'playwright-core'));
 const statesOf = (root) => { const src = fs.readFileSync(path.join(root, 'tools', 'shoot.cjs'), 'utf8'); return new Function('require', '__dirname', src.slice(0, src.indexOf('const THEMES')) + '\nreturn STATES;')((m) => (m === 'electron' ? { app: {}, BrowserWindow() {}, nativeTheme: {}, ipcMain: { on() {}, handle() {} } } : require(m)), path.join(root, 'tools')); };
 (async () => {
-  const b = await chromium.launch({ channel: 'chromium', headless: true, args: ['--force-device-scale-factor=1', '--disable-gpu'] }); /* nothing is photographed; with the graphics process on, closing took over a minute here */ const jobs = []; const res = {}; const t0 = Date.now(); let n = 0;
+  const b = await chromium.launch({ channel: 'chromium', headless: true, args: ['--force-device-scale-factor=1'] }); const jobs = []; const res = {}; const t0 = Date.now(); let n = 0;
   for (let i = 0; i < ROUNDS; i += 1) for (const root of R) for (const [s, w, h] of statesOf(root)) if (pat === 'all' || new RegExp(pat).test(s)) for (const th of themes === 'both' ? ['dark', 'light'] : [themes]) jobs.push([root, s, w, h, th]);
   const total = jobs.length;
   const one = async ([root, s, w, h, th]) => {
@@ -15,7 +15,8 @@ const statesOf = (root) => { const src = fs.readFileSync(path.join(root, 'tools'
     try { await p.goto(`${pathToFileURL(path.join(root, 'src', 'app.html')).href}?demo=${s}&theme=${th}`); await p.waitForFunction(() => window.__demoReady, null, { timeout: 30000 }).catch(() => errors.push('never became ready')); await p.waitForTimeout(400); } catch (e) { errors.push('tool: ' + String(e).slice(0, 160)); }
     await ctx.close().catch(() => {}); const k = `${s}@${w}x${h}`; const v = path.basename(root); res[k] = res[k] || {}; res[k][v] = res[k][v] || []; res[k][v].push(errors); n += 1; if (n % 100 === 0) console.log(`${n} of ${total}, ${Math.round((Date.now() - t0) / 1000)} s`);
   };
-  await Promise.all(Array.from({ length: LANES }, async () => { while (jobs.length) await one(jobs.shift()); })); await b.close();
+  await Promise.all(Array.from({ length: LANES }, async () => { while (jobs.length) await one(jobs.shift()); }));
+  await Promise.race([b.close(), new Promise((r) => { setTimeout(r, 2000); })]); // its graphics process takes a minute to end (Dec 24, 2026): it does that by itself, the result need not wait
   const names = R.map((r) => path.basename(r)); console.log(`${total} loads in ${Math.round((Date.now() - t0) / 1000)} s`); let clean = 0;
   for (const [k, v] of Object.entries(res)) { const bad = names.map((x) => (v[x] || []).filter((e) => e.length).length); if (!bad.some(Boolean)) { clean += 1; continue; } console.log(k, names.map((x, i) => `${x}: ${bad[i]} of ${(v[x] || []).length} complain`).join(' | '), '|', names.map((x) => (v[x] || []).flat()[0] || '').filter(Boolean).map((x) => x.replace(/\s+/g, ' ').slice(0, 170)).join(' <> ')); }
   console.log(`screens with no complaint in any version: ${clean} of ${Object.keys(res).length}`); process.exit(clean === Object.keys(res).length ? 0 : 1);
