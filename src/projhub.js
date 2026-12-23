@@ -186,7 +186,7 @@ function createProjHub(d) {
   // Its turn is over, here or in the cloud: what it reported, where it stands now, who hears of it, and who goes next.
   function finish(p, t, end, answer) {
     rest.delete(t.id); if (!store.task(p.id, t.id)) return; const found = rules.readReport(answer); const reply = found.text;
-    if (found.report) store.report(p.id, t.id, { ...found.report, state: '' });
+    if (found.report) store.report(p.id, t.id, { ...found.report, state: '', outputs: found.report.outputs && found.report.outputs.filter((o) => t.where !== 'cloud' || o.kind !== 'file') }); // (a file in the cloud cannot be opened here)
     const known = new Set(t.outputs.map((o) => o.url)); const prs = [...new Set(String(answer || '').match(PRS) || [])].filter((u) => !known.has(u)); if (prs.length) store.report(p.id, t.id, { outputs: rules.cleanReport({ outputs: prs }).outputs.map((o) => ({ ...o, named: true })) }); // only mentioned: worth a look, but merging it does not finish this task
     const now = store.task(p.id, t.id); const own = !!(found.report && found.report.note) || (end.reported && now.note); const r = rules.afterRun(now, { ...end, reported: (found.report && found.report.state) || end.reported });
     const question = r.state === 'waiting' ? (found.report && found.report.question) || (end.reported === 'waiting' ? now.question : '') : '';

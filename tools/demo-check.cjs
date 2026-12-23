@@ -6,7 +6,7 @@ const opt = (name, or) => (process.argv.find((a) => a.startsWith('--' + name + '
 const R = [path.join(__dirname, '..'), ...(opt('other') ? [path.resolve(opt('other'))] : [])]; const { chromium } = require(path.join(R[0], 'node_modules', 'playwright-core'));
 const statesOf = (root) => { const src = fs.readFileSync(path.join(root, 'tools', 'shoot.cjs'), 'utf8'); return new Function('require', '__dirname', src.slice(0, src.indexOf('const THEMES')) + '\nreturn STATES;')((m) => (m === 'electron' ? { app: {}, BrowserWindow() {}, nativeTheme: {}, ipcMain: { on() {}, handle() {} } } : require(m)), path.join(root, 'tools')); };
 (async () => {
-  const b = await chromium.launch({ channel: 'chromium', headless: true, args: ['--force-device-scale-factor=1'] }); const jobs = []; const res = {}; const t0 = Date.now(); let n = 0;
+  const b = await chromium.launch({ channel: 'chromium', headless: true, args: ['--force-device-scale-factor=1', '--disable-gpu'] }); /* nothing is photographed; with the graphics process on, closing took over a minute here */ const jobs = []; const res = {}; const t0 = Date.now(); let n = 0;
   for (let i = 0; i < ROUNDS; i += 1) for (const root of R) for (const [s, w, h] of statesOf(root)) if (pat === 'all' || new RegExp(pat).test(s)) for (const th of themes === 'both' ? ['dark', 'light'] : [themes]) jobs.push([root, s, w, h, th]);
   const total = jobs.length;
   const one = async ([root, s, w, h, th]) => {

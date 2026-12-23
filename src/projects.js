@@ -24,7 +24,7 @@ const placeOf = (w) => (w === 'cloud' ? 'cloud' : 'pc');
 const WORDS = { review: /^(ready for )?review$|^(ready|in review)$/, done: /^(done|finished|completed?|resolved)$/, waiting: /^(waiting( on you)?|blocked|needs you|question|stuck)$/, working: /^(working|in progress|running)$/ };
 function stateOf(t) { const s = oneLine(t, 40).toLowerCase().replace(/[_-]+/g, ' '); return Object.keys(WORDS).find((k) => WORDS[k].test(s)) || ''; }
 const PR = /^https:\/\/github\.com\/[^/\s]+\/([^/\s]+)\/pull\/(\d+)/;
-const ABSOLUTE = /^([A-Za-z]:[\\/]|\/|\\\\)/;
+const ABSOLUTE = /^([A-Za-z]:[\\/]|\/(?![\\/]))/; // not \\server\share: opening one sends your Windows login to that server
 function cleanOutput(o) { // a pull request, another page, or a file on this PC; nothing else can be opened from the panel
   const url = typeof o === 'string' ? o : o && o.url; const label = o && typeof o === 'object' ? oneLine(o.label || o.title, 80) : '';
   if (typeof url === 'string' && /^https?:\/\/\S+$/.test(url.trim())) {

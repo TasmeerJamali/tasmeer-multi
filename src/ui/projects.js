@@ -106,7 +106,7 @@
   }
   function outputsView(t) {
     const c = el('div', 'tk-outs'); c.append(el('div', 'tk-outh', t.outputs.length === 1 ? 'Output' : `Outputs ${t.outputs.length}`));
-    for (const o of t.outputs) { const b = button('tk-out', '', () => { if (o.kind === 'file') { if (M.openFile) M.openFile(o.file); } else M.openExternal(o.url); }, o.url || o.file); b.append(ic(o.kind === 'pr' ? 'pr' : o.kind === 'file' ? 'file' : 'globe', 15, o.kind === 'pr' ? 'pr-' + (o.checks === 'fail' ? 'bad' : o.draft ? 'draft' : o.state || 'open') : ''), el('span', 'tk-outn', o.label)); if (o.kind === 'pr') b.append(el('span', 'tk-outs-w', prWord(o))); if (o.kind === 'file' && !M.openFile) b.disabled = true; c.append(b); }
+    for (const o of t.outputs) { const b = button('tk-out', '', () => { if (o.kind === 'file') { if (M.openFile) Promise.resolve(M.openFile(o.file)).then((r) => { if (r === 'not found') msg('That file is not there any more: ' + o.file, true); }); } else M.openExternal(o.url); }, o.url || o.file); b.append(ic(o.kind === 'pr' ? 'pr' : o.kind === 'file' ? 'file' : 'globe', 15, o.kind === 'pr' ? 'pr-' + (o.checks === 'fail' ? 'bad' : o.draft ? 'draft' : o.state || 'open') : ''), el('span', 'tk-outn', o.label)); if (o.kind === 'pr') b.append(el('span', 'tk-outs-w', prWord(o))); if (o.kind === 'file' && !M.openFile) b.disabled = true; c.append(b); }
     return c;
   }
   function menu(p, t, at) {

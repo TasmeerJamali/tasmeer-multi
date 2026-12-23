@@ -197,17 +197,19 @@ a hidden helper but a chat of its own, with its own history, that you can open a
 <img src="docs/project-task.png" width="820" alt="One task: waiting on you, its note, the question with a Reply button, eight steps done, three outputs, and a box to write to the worker">
 
 - **Two places, and a switch between them.** *This PC:* the worker has your files, browsers, skills and logins, works in a
-  [worktree](#a-worktree-for-each-chat) of its own, and takes the Claude account with the most room left (or GPT or Gemini, if you ask the
-  lead for them). *Claude's cloud:* it goes on when the PC is off, on a fresh copy of the project from GitHub. **Go on in Claude's cloud**
+  [worktree](#a-worktree-for-each-chat) of its own, and takes the Claude account with the most room left (or GPT, if you ask the lead for
+  it). *Claude's cloud:* it goes on when the PC is off, on a fresh copy of the project from GitHub. **Go on in Claude's cloud**
   commits and pushes the worker's branch after your yes and hands its work over; **Bring it to this PC** brings the whole conversation back.
+  **Stop** ends a worker on this PC; a cloud one is no longer watched, and its own page can stop it.
   This uses Claude Code's own `--cloud` and `--teleport`, so it needs a Claude plan with cloud sessions, and your organization may have them
   switched off.
 - **It watches the PC.** Two workers at once on this PC (one to three, in **Context**), and none is started with less than 1.5 GB of memory
   free; the others wait their turn and say why. Four at once in the cloud (up to eight).
 - **It remembers.** A rule you state once ("always target main") goes into the project, and every later worker gets it. See, add or remove
   them in **Context**.
-- **It cannot run away:** a worker never has more rights than the lead, a lead in Ask mode starts nothing, and after twelve tasks without a
-  word from you it stops and asks.
+- **It cannot run away.** On this PC a worker never has more rights than the lead. In the cloud it runs commands without asking, on Claude's
+  machine and a copy of the project, so a lead that is not on Full asks you once per project first. A lead in Ask mode starts nothing, and after
+  twelve tasks without a word from you it stops and asks.
 
 A project uses your plan faster than one chat does: each worker is a full chat, and the lead reads what they report. A cloud worker is looked
 at every few minutes with a tiny run on the smallest model (about 10,000 mostly cached tokens), because Claude Code has no free way to ask.
@@ -888,10 +890,10 @@ attachments by paste or drop, voice typing, read-aloud, and dark and light theme
 Run the same engine on an always-on Linux computer of your own (a small VPS, a mini PC, or Oracle's free tier),
 and your phone opens it as an app on its home screen. Your Claude Code and Codex accounts, chats and repos keep
 working with your PC off. You can start chats, watch them work, answer their questions, use Send now and Stop,
-and rename, archive or delete. It is private: Tailscale links the phone and the server, nothing is open to the
+follow a [project](#projects-one-lead-chat-many-workers), and rename, archive or delete. It is private: Tailscale links the phone and the server, nothing is open to the
 internet, and each phone is paired with a one-time code.
 
-<img src="docs/phone-list.png" width="260" alt="The phone app: the chat list"> <img src="docs/phone-chat.png" width="260" alt="The phone app: a chat with its message box">
+<img src="docs/phone-list.png" width="260" alt="The phone app: the chat list"> <img src="docs/phone-chat.png" width="260" alt="The phone app: a chat with its message box"> <img src="docs/project-phone.png" width="260" alt="The phone app: one task of a project, with the question it has for you">
 
 A Dot shows there too when a Codex account on the server is signed in with ChatGPT (not tried on a server yet).
 

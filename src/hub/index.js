@@ -2575,7 +2575,7 @@ function askNotify(key, live) {
 }
 // Files a run showed you (send_user_file): open with their app, or show in their folder. Programs and
 // scripts never open from here, only show in their folder.
-const RISKY = /\.(exe|bat|cmd|com|msi|msix|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|scr|lnk|reg|hta|cpl|jar|appx|appref-ms|url)$/i;
+const RISKY = /\.(exe|bat|cmd|com|msi|msix|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|wsc|sct|scr|scf|lnk|reg|hta|cpl|msc|jar|appx|appref-ms|application|url|sh|bash|py|pyw|pyz|rb|pl|ahk|xll)$/i; // opening one of these runs it: it is shown in its folder instead
 handle('open-file', (_e, p) => { if (typeof p !== 'string' || !path.isAbsolute(p) || !fs.existsSync(p)) return 'not found'; if (RISKY.test(p)) { host.reveal(p); return 'shown'; } return host.openPath(p); });
 handle('reveal-file', (_e, p) => { if (typeof p === 'string' && path.isAbsolute(p) && fs.existsSync(p)) host.reveal(p); });
 

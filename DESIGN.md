@@ -819,7 +819,7 @@ on Dec 23. The picture he posted (a lead chat at the left, one task at the right
 - **The box at the foot** always writes to the worker you look at. Its buttons fit the state: Go on, Verify and Done, Stop. Words you did not send stay
   with their task. A refused message stays in the box and says why.
 - **Nothing pulses for attention.** The lead's card turns amber once and moves to "Needs you"; the header button has a 6 px amber dot.
-- **Checked** by 19 desktop and 7 phone states (`?demo=proj-*`), one of which does what a person does, step by step.
+- **Checked** by 21 desktop and 8 phone states (`?demo=proj-*`), one of which does what a person does, step by step.
 
 ## Open
 
