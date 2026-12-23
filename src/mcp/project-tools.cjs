@@ -1,6 +1,6 @@
 // The tools a chat gets for its part in a project (Dec 24, 2026; src/projhub.js answers them): the lead starts and follows tasks, a worker
 // says where its own task stands. Listed by tm-tools.cjs only for such a chat, so every other chat's list stays as short as it was.
-const STEPS = { type: 'array', maxItems: 40, description: 'The steps of the task, short and in the words of the user: each a text, or [text, true] when it is done.', items: { anyOf: [{ type: 'string' }, { type: 'array' }, { type: 'object' }] } };
+const STEPS = { type: 'array', maxItems: 40, description: 'All steps of the task, in order, each one short and in plain words.', items: { type: 'string' } };
 const lead = [{
   name: 'project_start_task',
   description: "Start a task of this chat's project: a worker gets it, a full chat of its own that the user sees in the Tasks panel. By default it works in a copy of the project of its own (its own branch). When all places are taken it is queued and starts by itself. A message comes to this chat when the worker stops, so end your turn instead of waiting. Start all the tasks you need now, one call each.",
@@ -34,11 +34,11 @@ const lead = [{
 }];
 const worker = [{
   name: 'task_report',
-  description: 'Keep your task up to date for the user, who sees it in a panel: call it when you know your steps, after each step, when only the user can decide something, and at the end. Send only what changed; steps are always the whole list.',
+  description: 'Keep your task up to date for the user, who sees it in a panel: call it when you know your steps, after each step (done_steps), when only the user can decide something, and at the end. Send only what changed; steps are always the whole list.',
   inputSchema: { type: 'object', properties: {
     state: { type: 'string', enum: ['working', 'waiting', 'review', 'done'], description: 'waiting: only the user can decide (write the question). review: finished, and there is something to look at. done: finished, nothing to look at.' },
     note: { type: 'string', description: '2 to 4 plain sentences for the user: where it stands, what came out. No file paths unless they matter.' },
-    steps: STEPS, question: { type: 'string', description: 'With waiting: the one question, with the options and what you would pick.' },
+    steps: STEPS, done_steps: { type: 'integer', minimum: 0, description: 'How many of the steps, from the top, are done now. Send it each time one is done, and all of them at the end.' }, question: { type: 'string', description: 'With waiting: the one question, with the options and what you would pick.' },
     outputs: { type: 'array', maxItems: 20, description: 'What you made: the link of a pull request or page, or { label, file } with the full path of a file on this PC.', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { label: { type: 'string' }, url: { type: 'string' }, file: { type: 'string' } } }] } },
   } },
 }];

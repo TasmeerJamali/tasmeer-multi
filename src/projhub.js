@@ -17,6 +17,8 @@ const GO_ON = 'Carry on from where you stopped.';
 const VERIFY = 'Now check this work end to end, as a user would: build and run it, try the changed part, try to break it (odd or huge input, the same thing twice, stopping halfway), and fix what you find. Then report again, and say what you ran and what it showed.';
 
 const clip = (t, n) => { const s = String(t || '').trim(); return s.length > n ? s.slice(0, n).trimEnd() + ' [...]' : s; };
+const REMIND = '\n\n(Begin your last message with the TASK REPORT line again, so that the user sees where the task stands.)'; // to workers without the task_report tool: in the first real test one forgot it on its second turn
+const plain = (t) => String(t || '').replace(/`{3,}[\s\S]*?(`{3,}|$)/g, ' ').replace(/^\s*[#>|-]+\s*/gm, '').replace(/\n{2,}/g, '\n').trim(); // an answer used as a note: its words, not its code blocks
 const PRS = /https:\/\/github\.com\/[^\s/)\]"'<>]+\/[^\s/)\]"'<>]+\/pull\/\d+/g;
 
 function createProjHub(d) {
@@ -53,19 +55,19 @@ function createProjHub(d) {
       '- Write each brief so that it stands on its own, because a worker sees nothing of this chat: what you want, what done looks like, the facts, files and links it needs, and how it can check its own work. Do not prescribe every step.',
       '- Split the work so that no two workers change the same files. Use "after" when a task needs the result of another. A follow-up in the same area goes to the worker that knows it (project_message_task), not to a new one.',
       `- ${p.pc} ${p.pc === 1 ? 'works' : 'work'} on this PC at a time and ${p.cloud} in the cloud. The app queues the rest, so start all the tasks you need at once.`,
-      `- Where: "pc" when a task needs this PC (the user's browsers, logins, a local database, files that are not on GitHub); "cloud" when the code is on GitHub and nothing here is needed. This project's usual place is ${p.where === 'cloud' ? 'the cloud' : 'this PC'}. The user can move a task to the other place at any time, with a click on it.`,
+      `- Where: "pc" when a task needs this PC (the user's browsers, logins, a local database, files that are not on GitHub); "cloud" when the code is on GitHub and nothing here is needed. This project's usual place is ${p.where === 'cloud' ? 'the cloud' : 'this PC'}.${d.onGitHub(p.folder) ? '' : ' It has no GitHub remote, so what a cloud worker commits cannot reach this PC: for a change in the code use "pc", or have the cloud worker send the text in its answer.'} The user can move a task to the other place at any time, with a click on it.`,
       '- When a worker stops, look at what it made (its pull request, its files) before you believe it. If something is not right, tell the worker. Then tell the user in a few plain sentences what is finished, what they should look at, and the one thing you need from them, if any.',
       '- Bring only real decisions to the user. Never merge a pull request, publish or send anything unless the user said so in this chat.',
       '- When the user states a rule or a decision that should last ("always target main"), save it with project_remember: every later worker gets it.',
       '- Set a task to done with project_update_task once nothing is left to do on it.'].filter(Boolean).join('\n');
   }
-  const REPORT_LINE = '- Begin the last message of every turn with one line, before anything else: TASK REPORT {"state":"review","note":"2 to 4 plain sentences for the user","steps":[["a step",true]],"outputs":["https://links.to/what-you-made"],"question":""}. The state is "review" (there is something to look at), "done", or "waiting" when only the user can decide (then write the question). After that line, say what you did, what you checked and saw, and what is open.';
+  const REPORT_LINE = '- Begin the last message of every turn with one line, before anything else: TASK REPORT {"state":"review","note":"2 to 4 plain sentences for the user","steps":["first step","second step"],"done_steps":2,"outputs":["https://links.to/what-you-made"],"question":""}. The state is "review" (there is something to look at), "done", or "waiting" when only the user can decide (then write the question). After that line, say what you did, what you checked and saw, and what is open.';
   function briefFor(p, t, how, cwd) { // how: 'claude' (has task_report), 'plain' (GPT, Gemini), 'cloud'
     const place = how === 'cloud' ? "You are in Claude's cloud, in a fresh copy of the project." : t.copy ? `You are in ${cwd}, a copy of the project that is yours alone, on the branch ${t.copy.branch}; other workers have their own.` : `You are in ${cwd}.`;
     return [`You are a worker in the project "${p.name}" of Tasmeer Multi. Your task: ${t.title}`, t.brief, p.goal && 'The goal of the whole project: ' + p.goal, memoryOf(p),
       ['How to work:', `- ${place} Work on your own until the task is finished. Commit what you change${how === 'cloud' || t.copy ? '; when the task calls for it, push your branch and open a pull request' : ' only if the task asks for it'}. Never merge one, and publish nothing.`,
         "- Check your own work end to end before you call it finished: run it, look at it, try to break it. If the project has a skill called verify, use it.",
-        how === 'claude' ? '- Keep your task up to date for the user with mcp__tasmeer_multi__task_report: your steps when you know them, each one as it is done, "waiting" with the question when only the user can decide, and at the end "review" (there is something to look at) or "done", with a note of 2 to 4 plain sentences and links to what you made. Your last message goes to the lead of the project: what you did, what you checked and saw, what is open.' : REPORT_LINE].join('\n')].filter(Boolean).join('\n\n');
+        how === 'claude' ? '- Keep your task up to date for the user with mcp__tasmeer_multi__task_report: your steps when you know them, done_steps after each one, "waiting" with the question when only the user can decide, and at the end "review" (there is something to look at) or "done", with a note of 2 to 4 plain sentences and links to what you made. Your last message goes to the lead of the project: what you did, what you checked and saw, what is open.' : REPORT_LINE].join('\n')].filter(Boolean).join('\n\n');
   }
   // One message to the lead for everything that stopped while it was busy.
   function tellLead(p, t, reply) {
@@ -132,7 +134,11 @@ function createProjHub(d) {
     if (!a) { if (!asking.delete(w.t.id)) return; patch(w.p, w.t, { state: 'working', question: '' }); return; }
     const q = questionOf(a); const news = !asking.has(w.t.id) || w.t.question !== q; asking.add(w.t.id); patch(w.p, w.t, { state: 'waiting', question: q }); if (news) notify(w.p, w.t, 'asks: ' + clip(q, 200));
   }
-  function onStep(entry) { const w = at(entry); const s = entry.live && entry.live.step; if (!w || !s) return; const now = clip(`${s.name} ${s.detail || ''}`.replace(/\s+/g, ' '), 140); if (step.get(w.t.id) !== now) { step.set(w.t.id, now); push(); } }
+  function onStep(entry) {
+    const w = at(entry); const s = entry.live && entry.live.step; if (!w || !s || /^mcp__tasmeer_multi__/.test(s.name)) return; // its own reports are not news
+    let what = String(s.detail || '').replace(/^cd\s+("[^"]*"|'[^']*'|\S+)\s*(&&|;)\s*/, ''); const dir = w.t.copy && w.t.copy.path; if (dir) for (const d2 of [dir, dir.replace(/\\/g, '/')]) what = what.split(d2 + '/').join('').split(d2 + '\\').join('').split(d2).join('.'); // not the long path of its copy
+    const now = clip(`${s.name.replace(/^mcp__([^_]+(?:_[^_]+)*)__/, '$1: ')} ${what}`.replace(/\s+/g, ' '), 140); if (step.get(w.t.id) !== now) { step.set(w.t.id, now); push(); }
+  }
   function workerTool(entry, args) {
     const w = at(entry); if (!w) return { error: 'This chat is not a worker of a project.' }; const r = rules.cleanReport(args); if (r.state) said.set(w.t.id, r.state);
     store.report(w.p.id, w.t.id, { ...r, state: '', question: r.state === 'waiting' ? r.question : '' }); push(); // the state changes when its reply ends: until then it is at work
@@ -151,8 +157,9 @@ function createProjHub(d) {
     const prs = [...new Set(String(answer || '').match(PRS) || [])]; if (prs.length) store.report(p.id, t.id, { outputs: rules.cleanReport({ outputs: prs }).outputs });
     const now = store.task(p.id, t.id); const own = !!(found.report && found.report.note) || (end.reported && now.note); const r = rules.afterRun(now, { ...end, reported: (found.report && found.report.state) || end.reported });
     const question = r.state === 'waiting' ? (found.report && found.report.question) || (end.reported === 'waiting' ? now.question : '') : '';
-    said.delete(t.id); step.delete(t.id); const after = patch(p, t, { state: r.state, note: r.note || (own ? now.note : clip(reply, 700)), question, last: clip(reply, 3000) });
-    if (!end.stopped) { notify(p, after, r.state === 'waiting' ? 'waits for you: ' + clip(question || after.note, 180) : `is ${SAID[r.state]}. ${clip(after.note, 140)}`); tellLead(p, after, reply); }
+    said.delete(t.id); step.delete(t.id); const after = patch(p, t, { state: r.state, note: r.note || (own ? now.note : clip(plain(reply), 500) || now.note), steps: rules.settled(now.steps, r.state), question, last: clip(reply, 3000) });
+    if (r.state === 'waiting' && !end.stopped) notify(p, after, 'waits for you: ' + clip(question || after.note, 180)); // one that is finished is the lead's to tell you
+    if (!end.stopped) tellLead(p, after, reply);
     setTimeout(pump, 0);
   }
 
@@ -186,11 +193,12 @@ function createProjHub(d) {
     const words = String(text || '').trim(); if (!words) return { error: 'Write what it should know.' }; const head = by === 'lead' ? `[Tasmeer Multi: message from the lead of your project "${p.name}"]\n\n` : '';
     if (t.state === 'queued' || (!t.key && !t.cloudId)) { patch(p, t, { brief: t.brief + `\n\nAdded ${by === 'lead' ? 'by the lead' : 'by the user'}: ${words}`, ...(t.state === 'queued' ? {} : { state: 'queued', note: '' }) }); await pump(); return { ok: true }; } // it never started: the words go into its brief
     if (t.where === 'cloud') {
-      const r = await d.cloud.send({ env: d.envFor(cloudAccount(p, t)), id: t.cloudId, text: head + words }); if (r.error) return r;
+      const r = await d.cloud.send({ env: d.envFor(cloudAccount(p, t)), id: t.cloudId, text: head + words + REMIND }); if (r.error) return r;
       step.set(t.id, "Working in Claude's cloud"); readAt.set(t.id, d.now() + 30000); patch(p, t, { state: 'working', question: '' }); return { ok: true };
     }
-    if (by === 'lead') { const r = d.tellChat(t.key, { prompt: head + words, by: 'chat', from: { key: p.leadKey, title: p.name }, hop: 0, reportBack: false, message: '' }); return r && r.error ? r : { ok: true }; }
-    return d.say(t.key, words) === 'refused' ? { error: 'Its chat did not take the message. Open it to see why.' } : { ok: true };
+    const acct = t.accountId && d.account(t.accountId); const more = acct && acct.engine !== 'claude' ? REMIND : '';
+    if (by === 'lead') { const r = d.tellChat(t.key, { prompt: head + words + more, by: 'chat', from: { key: p.leadKey, title: p.name }, hop: 0, reportBack: false, message: '' }); return r && r.error ? r : { ok: true }; }
+    return d.say(t.key, words + more) === 'refused' ? { error: 'Its chat did not take the message. Open it to see why.' } : { ok: true };
   }
   async function move(p, t, to) {
     if (to === t.where) return { ok: true }; if (t.state === 'queued') { patch(p, t, { where: to }); await pump(); return { ok: true }; }
@@ -260,7 +268,7 @@ function createProjHub(d) {
       if (task) return { role: 'worker', ...task }; if (fresh) return projectId && store.get(projectId) ? { role: 'lead', pid: projectId } : null;
       const w = taskOf(key); if (w) return { role: 'worker', ...w }; const p = store.byLead(key); return p ? { role: 'lead', pid: p.id } : null;
     },
-    adopt(pid, key) { const p = store.get(pid); if (p && !p.leadKey) { store.setLead(pid, key); push(); } },
+    adopt(pid, key) { const p = store.get(pid); if (p && !p.leadKey) { store.setLead(pid, key); d.nameChat(key, p.name); push(); } }, // a new chat that leads a project has its name
     // The app starts: what worked here when it was closed does not work any more; the cloud went on.
     started() { for (const p of store.list()) for (const t of p.tasks) if (t.state === 'working' && !(t.where === 'cloud' && t.cloudId) && !(t.key && d.busy(t.key))) store.patchTask(p.id, t.id, { state: 'waiting', note: 'The app was closed while it worked. Click "Go on", or write to it.' }); push(); },
     stop() { clearTimeout(timer); d.cloud.stop(); try { store.saveNow(); } catch { /* the last saved state stands */ } } };

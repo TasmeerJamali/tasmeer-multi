@@ -57,6 +57,8 @@ test('a report is cleaned: states it knows, short words, safe links, steps that 
   const r = P.cleanReport({ state: 'Ready for review', note: ' It works.\n\n\n\nReally. ', steps: [['Add', true], { text: 'Test', done: 0 }, 'Ship', '', { text: 'x'.repeat(400), done: true }], outputs: ['https://github.com/a/b/pull/12', { label: 'Notes', url: 'javascript:alert(1)' }, { label: 'Report', file: 'C:\\x\\report.html' }, 7], question: 'Which one?' });
   assert.equal(r.state, 'review'); assert.equal(r.note, 'It works.\n\nReally.'); assert.deepEqual(r.steps.map((s) => s.done), [true, false, false, true]); assert.ok(r.steps[3].text.length <= 200);
   assert.deepEqual(r.outputs, [{ kind: 'pr', label: 'b #12', url: 'https://github.com/a/b/pull/12' }, { kind: 'file', label: 'Report', file: 'C:\\x\\report.html' }]); assert.equal(r.question, 'Which one?');
+  assert.deepEqual(P.cleanReport({ steps: ['a', 'b', 'c'], done_steps: 2 }).steps.map((s) => s.done), [true, true, false]); assert.equal(P.cleanReport({ done_steps: 3 }).upTo, 3); assert.equal('upTo' in P.cleanReport({ steps: ['a'] }), false);
+  assert.deepEqual(P.settled([{ text: 'a', done: false }], 'review'), [{ text: 'a', done: true }]); assert.deepEqual(P.settled([{ text: 'a', done: true }, { text: 'b', done: false }], 'done').map((s) => s.done), [true, false]); assert.equal(P.settled([{ text: 'a', done: false }], 'waiting')[0].done, false);
   assert.equal(P.cleanReport({ state: 'finished' }).state, 'done'); assert.equal(P.cleanReport({ state: 'blocked' }).state, 'waiting'); assert.equal(P.cleanReport({ state: 'whatever' }).state, ''); assert.deepEqual(P.cleanReport(null), { state: '', note: '', steps: null, outputs: null, question: '' });
 });
 

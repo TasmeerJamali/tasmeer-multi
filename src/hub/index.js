@@ -41,7 +41,7 @@ const { killTreeSync } = require('../kill-tree');
 const { createSearch, redact: redactSecrets } = require('../search'); // search in the full text of every chat (Dec 18, 2026)
 const { createWtChats } = require('../wtchat'); // a worktree for each chat (Dec 18, 2026)
 const { createTermHub } = require('../termhub'); // a terminal for each chat, pipes not a PTY (Dec 19, 2026)
-const { createProjects } = require('../projects'); const { createProjHub } = require('../projhub'); const { createCloud } = require('../cloud'); const changesLib = require('../changes'); const ghLib = require('../gh'); // projects: a lead chat and its workers (Dec 24, 2026)
+const { createProjects } = require('../projects'); const { createProjHub } = require('../projhub'); const { createCloud } = require('../cloud'); const changesLib = require('../changes'); const ghLib = require('../gh'); const treesLib = require('../worktrees'); // projects: a lead chat and its workers (Dec 24, 2026)
 const { createReviewHub } = require('../reviewhub'); // the Changes panel, review comments, commit / push / PR, Watch this PR (Dec 18, 2026)
 const { createCheckpointHub } = require('../checkpointhub'); // a copy of the folder before each message, rewind to here, undo (Dec 18, 2026)
 const { createSchedHub } = require('../schedhub'); // scheduled messages, unattended-run safety, continue at reset (Dec 18, 2026)
@@ -2108,6 +2108,7 @@ function requeueUnread(key, texts) {
   (prefs.queue[to] = prefs.queue[to] || []).unshift(...texts.map((t) => ({ id: newId(), at: Date.now(), by: 'you', prompt: t, from: null, hop: 0, reportBack: false, message: '' })));
   savePrefsNow(); pushQueue(to);
 }
+const newsOf = (entry) => String(entry.reply).replace(/[*_`#|]+|\]\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160) || 'There is news in this project.'; // what a project's lead tells you after its workers (Dec 24, 2026)
 function finishRun(entry, ev) {
   if (entry.done) return;
   entry.done = true; if (reviewHub) reviewHub.onRunEnd(entry.key);
@@ -2171,8 +2172,8 @@ function finishRun(entry, ev) {
     const title = titleFor(key);
     // Telegram and push (Dec 18, 2026): the same moment as the desktop notice, with the chat's name in the words
     if (limitHit) notifyAway({ kind: 'limit', key, title, detail: `${label(acct) || 'The account'} reached its usage limit.` });
-    else notifyAway({ kind: 'done', key, title, ...(live.error ? { failed: true, detail: String(live.error).slice(0, 100) } : entry.dot ? { detail: String(entry.reply).replace(/\s+/g, ' ').trim().slice(0, 140) } : entry.from ? { detail: `it did what "${entry.from.title}" asked.` } : {}) });
-    host.notify({ title, body: live.error ? `${label(acct)}: ${live.error.slice(0, 120)}` : entry.dot ? String(entry.reply).replace(/\s+/g, ' ').trim().slice(0, 140) : entry.from ? `${label(acct)} finished what "${entry.from.title}" asked.` : `${label(acct)} finished.`, onClick: () => showChat(entry.key) });
+    else notifyAway({ kind: 'done', key, title, ...(live.error ? { failed: true, detail: String(live.error).slice(0, 100) } : entry.dot ? { detail: String(entry.reply).replace(/\s+/g, ' ').trim().slice(0, 140) } : entry.project && entry.from ? { detail: newsOf(entry) } : entry.from ? { detail: `it did what "${entry.from.title}" asked.` } : {}) });
+    host.notify({ title, body: live.error ? `${label(acct)}: ${live.error.slice(0, 120)}` : entry.dot ? String(entry.reply).replace(/\s+/g, ' ').trim().slice(0, 140) : entry.project && entry.from ? newsOf(entry) : entry.from ? `${label(acct)} finished what "${entry.from.title}" asked.` : `${label(acct)} finished.`, onClick: () => showChat(entry.key) });
   }
   afterRun(entry, ev);
 }
@@ -2973,6 +2974,8 @@ function startProjects() {
     // the account of the same kind with the most of its plan left (the one asked for when nothing is known, or switching is off)
     roomy: (from) => { if (!autoSwitchOn() || !from || from.byok) return from; const room = (a) => autoswitch.roomOf((prefs.usage || {})[a.id]); let best = from; for (const a of prefs.accounts) if (a.engine === from.engine && !a.byok && engine.isSignedIn(root(), a) && room(a) != null && (room(best) == null || room(a) > room(best))) best = a; return best; },
     isRepo: (f) => { const r = repos.get(f); if (r && Date.now() - r.at < 30000) return r.is; const is = !!wt.draftState(f).repo; repos.set(f, { is, at: Date.now() }); return is; },
+    onGitHub: (f) => { try { const top = treesLib.gitTop(f); return !!top && /github\.com[:/]/.test(fs.readFileSync(path.join(treesLib.mainOf(top), '.git', 'config'), 'utf8')); } catch { return false; } },
+    nameChat: (key, name) => { const m = metaOf(key); if (!m.title) { m.title = name; savePrefs(); pushOrg(); } },
     prepareCopy: (folder, title) => wt.prepare(folder, title, { confirm: confirmSetup }),
     changed: async (cwd) => { const c = await changesLib.countChanges(cwd); const r = wt.recordFor(cwd); const g = r && r.base ? await changesLib.git(['rev-list', '--count', r.base + '..HEAD'], { cwd, ms: 15000 }) : null; return ((c && c.files) || 0) + ((g && Number(g.out)) || 0); }, // files not committed, and commits since its branch began
     pushBranch: async (cwd, message) => { const c = await changesLib.countChanges(cwd); if (c && c.files) { const r = await changesLib.commit(cwd, { message }); if (r.error) return r; } return changesLib.push(cwd); },

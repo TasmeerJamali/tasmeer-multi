@@ -35,18 +35,18 @@ function cleanOutput(o) { // a pull request, another page, or a file on this PC;
   if (typeof file === 'string' && ABSOLUTE.test(file.trim())) return { kind: 'file', label: label || file.trim().split(/[\\/]/).pop(), file: file.trim().slice(0, 500) };
   return null;
 }
-function cleanSteps(list) {
-  if (!Array.isArray(list)) return null;
-  return list.slice(0, 60).map((s) => {
+function cleanSteps(list, upTo) { // upTo: how many of them, from the top, are done (the way workers say it: the small models in the first real test never marked single steps)
+  if (!Array.isArray(list)) return null; const n = Number.isFinite(upTo) ? upTo : -1;
+  return list.slice(0, 60).map((s, i) => {
     const text = oneLine(Array.isArray(s) ? s[0] : s && typeof s === 'object' ? s.text || s.title || s.step : s, 200);
-    const done = Array.isArray(s) ? s[1] : s && typeof s === 'object' ? (s.done !== undefined ? s.done : /^(done|completed?)$/i.test(s.status || '')) : false;
+    const done = Array.isArray(s) ? s[1] : s && typeof s === 'object' ? (s.done !== undefined ? s.done : /^(done|completed?)$/i.test(s.status || '')) : i < n;
     return text ? { text, done: !!done } : null;
   }).filter(Boolean).slice(0, 40);
 }
 // { state, note, steps, outputs, question }: '' or null where it said nothing about it (then what was known stays)
 function cleanReport(r) {
-  const x = r && typeof r === 'object' ? r : {};
-  return { state: stateOf(x.state), note: block(x.note, 2000), steps: cleanSteps(x.steps), outputs: Array.isArray(x.outputs) ? x.outputs.map(cleanOutput).filter(Boolean).slice(0, 20) : null, question: block(x.question, 800) };
+  const x = r && typeof r === 'object' ? r : {}; const upTo = x.done_steps === undefined || x.done_steps === null || x.done_steps === '' ? NaN : Math.max(0, Math.round(Number(x.done_steps)));
+  return { state: stateOf(x.state), note: block(x.note, 2000), steps: cleanSteps(x.steps, upTo), ...(Number.isFinite(upTo) && !Array.isArray(x.steps) ? { upTo } : {}), outputs: Array.isArray(x.outputs) ? x.outputs.map(cleanOutput).filter(Boolean).slice(0, 20) : null, question: block(x.question, 800) };
 }
 // Workers without our tools (in the cloud, GPT, Gemini) write their report into the answer: TASK REPORT {json}. They are told to write it
 // first, because the cloud's log cuts a long answer after about 2,000 characters. -> { report or null, text: the answer without it }
@@ -73,6 +73,8 @@ function afterRun(task, end) {
   const toSee = (task.outputs || []).some((o) => o.kind === 'pr') || end.changed > 0;
   return { state: toSee ? 'review' : 'done' };
 }
+// A worker that says it is finished and never said how far it was: its plan is done (else the panel reads "0 of 5" beside a finished task).
+const settled = (steps, state) => ((state === 'review' || state === 'done') && steps.length && !steps.some((s) => s.done) ? steps.map((s) => ({ ...s, done: true })) : steps);
 // Which queued tasks may start now, oldest first, and why the others wait. One that waits for you holds no place.
 function next(p, { freeMb = Infinity } = {}) {
   const busy = { pc: 0, cloud: 0 }; const byId = new Map(p.tasks.map((t) => [t.id, t])); const start = []; const why = {};
@@ -147,7 +149,8 @@ function createProjects({ dir, now = Date.now, newId = () => crypto.randomBytes(
   }
   // What a worker reported: only what it said anything about changes.
   function report(id, tid, r) {
-    const p = {}; if (r.note) p.note = r.note; if (r.steps) p.steps = r.steps; if (r.question) p.question = r.question;
+    const p = {}; if (r.note) p.note = r.note; if (r.steps) p.steps = r.steps; if (r.question) p.question = r.question; const now = task(id, tid);
+    if (now && r.upTo !== undefined) p.steps = now.steps.map((s, i) => ({ ...s, done: i < r.upTo }));
     if (r.outputs) { const t = task(id, tid); const have = new Map(((t && t.outputs) || []).map((o) => [o.url || o.file, o])); for (const o of r.outputs) have.set(o.url || o.file, { ...have.get(o.url || o.file), ...o }); p.outputs = [...have.values()].slice(-30); }
     if (r.state) p.state = r.state; return patchTask(id, tid, p);
   }
@@ -160,4 +163,4 @@ function createProjects({ dir, now = Date.now, newId = () => crypto.randomBytes(
   function forget(id, mid) { const p = get(id); if (!p) return false; const n = p.memory.length; p.memory = p.memory.filter((m) => m.id !== mid); if (p.memory.length !== n) save(); return p.memory.length !== n; }
   return { list: () => load().slice(), get, byLead, byWorker, create, update, setLead, remove, addTask, task, patchTask, report, removeTask, remember, forget, save, saveNow };
 }
-module.exports = { createProjects, cleanReport, readReport, afterRun, next, counts, words, STATES, NEED_MB };
+module.exports = { createProjects, cleanReport, readReport, afterRun, settled, next, counts, words, STATES, NEED_MB };

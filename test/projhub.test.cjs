@@ -17,7 +17,7 @@ function world(over = {}) {
   w.d = { store: w.store, now: () => w.t, send: (c, x) => w.sent.push([c, JSON.parse(JSON.stringify(x === undefined ? null : x))]), handle: (c, f) => { w.handlers[c] = (...a) => f(null, ...a); }, every: (f, ms) => w.ticks.push([ms, f]),
     startRun(key, prompt, opts) { if (w.refuse) return { error: w.refuse }; const entry = { key: key.startsWith('new:') ? 'claude:w' + (n += 1) : key, prompt, opts, acct: accts[opts.newChat ? opts.newChat.accountId : 'main-claude'], live: {}, reply: '', from: opts.from || null }; entry.task = opts.task || null; w.runs.set(entry.key, entry); w.started.push(entry); w.hub.onRunStart(entry); return { entry }; },
     keyOf: async (e) => e.key, tellChat(key, item) { (w.queued[key] = w.queued[key] || []).push(item); return {}; }, waiting: (key) => w.queued[key] || [], touchQueue() {}, busy: (key) => w.runs.has(key), stopRun(key) { const e = w.runs.get(key); if (e) w.end(e, { error: 'Stopped.' }); }, say(key, text) { w.said.push([key, text]); const e = w.d.startRun(key, text, { task: w.hub.taskOf(key) }); return e.error ? 'refused' : 'sent'; },
-    lead: () => ({ acct: main, mode: 'full', model: 'opus', effort: 'max' }), account: (r) => accts[r] || null, roomy: (a) => (a.id === 'main-claude' && w.roomy ? accts.second : a), label: (a) => a.id, prepareCopy: async (f, title) => (w.copyError ? { error: w.copyError } : { path: path.join(dir, 'copy-' + title.replace(/\W+/g, '-')), branch: 'tm/' + title.replace(/\W+/g, '-').toLowerCase() }), isRepo: () => w.repo, changed: async () => w.changed,
+    lead: () => ({ acct: main, mode: 'full', model: 'opus', effort: 'max' }), account: (r) => accts[r] || null, roomy: (a) => (a.id === 'main-claude' && w.roomy ? accts.second : a), label: (a) => a.id, onGitHub: () => w.github !== false, nameChat: (k, name) => { w.named = [k, name]; }, prepareCopy: async (f, title) => (w.copyError ? { error: w.copyError } : { path: path.join(dir, 'copy-' + title.replace(/\W+/g, '-')), branch: 'tm/' + title.replace(/\W+/g, '-').toLowerCase() }), isRepo: () => w.repo, changed: async () => w.changed,
     pushBranch: async (cwd) => (w.pushError ? { error: w.pushError } : { branch: 'tm/x' }), pr: async (url) => w.prs[url] || null, envFor: () => ({}), dialog: async (x) => { w.dialogs.push(x); return w.answer; }, notify: (x) => w.notes.push(x), looking: () => !!w.looking, show() {}, open: (o) => w.opened.push(o), freeMb: () => w.free, log() {},
     cloud: { start: async (o) => { w.cloudCalls.push(['start', o.text]); if (w.ask && !(await o.ask(w.ask, { folder: o.cwd }))) return { error: 'You said no, so no cloud session was started.' }; return w.cloudError ? { error: w.cloudError } : { id: 'session_1', url: 'https://claude.ai/code/session_1', title: 't' }; }, send: async (o) => { w.cloudCalls.push(['send', o.text]); return { ok: true, url: 'u' }; }, read: async () => { w.cloudCalls.push(['read']); return w.raw ? { raw: w.raw } : { error: 'no' }; }, stop() {} }, ...over };
   w.hub = createProjHub(w.d); w.p = w.store.create({ name: 'Site list', goal: 'A shorter list', folder: dir }).project; w.store.setLead(w.p.id, 'claude:lead');
@@ -44,7 +44,7 @@ test('a worker reports: the panel follows, and the lead is told once, in one mes
     w.hub.workerTool(a, { state: 'review', note: 'The list is shorter.', steps: [['Read', true], ['Cut', true]], outputs: ['https://github.com/a/b/pull/7'] }); assert.equal(w.task(0).state, 'working', 'still at work until its reply ends'); a.reply = 'Done, see the PR.'; await w.end(a);
     assert.equal(w.task(0).state, 'review'); assert.equal(w.task(0).outputs[0].kind, 'pr'); b.reply = 'Second one done.'; await w.end(b);
     const q = w.queued['claude:lead']; assert.equal(q.length, 1, 'one message'); assert.match(q[0].prompt, /"One".*ready for review.*The list is shorter\..*pull\/7.*"Two".*done.*Second one done\./s); assert.equal(q[0].hop, 0);
-    assert.ok(w.notes.some((x) => /One/.test(x.body)));
+    assert.deepEqual(w.notes, [], 'the lead tells the user, not each worker'); assert.deepEqual(w.task(0).steps.map((s) => s.done), [true, true]);
   } finally { w.done(); }
 });
 
@@ -53,6 +53,14 @@ test('a question from a worker is "waiting on you", with the words of the questi
     await start(w, 'One'); const e = w.started[0]; e.live.ask = { kind: 'question', input: { questions: [{ question: 'Which list, A or B?' }] } }; w.hub.onAsk(e); assert.equal(w.task(0).state, 'waiting'); assert.equal(w.task(0).question, 'Which list, A or B?'); assert.ok(w.notes.some((x) => /Which list/.test(x.body)));
     e.live.ask = null; w.hub.onAsk(e); assert.equal(w.task(0).state, 'working'); assert.equal(w.task(0).question, '');
     e.live.ask = { kind: 'permission', tool: 'Bash', detail: 'npm test' }; w.hub.onAsk(e); assert.match(w.task(0).question, /May it use Bash: npm test/);
+  } finally { w.done(); }
+});
+
+test('what a worker does right now is said without the long path of its copy, and its own reports are no news; an answer that is only code is no note', async () => {
+  const w = world(); try {
+    await start(w, 'One', { steps: ['a', 'b'] }); const e = w.started[0]; const dir = w.task(0).copy.path; const now = async (name, detail) => { e.live.step = { name, detail }; w.hub.onStep(e); await tick(80); return w.sent.filter(([c]) => c === 'projects').pop()[1][0].tasks[0].step; };
+    assert.equal(await now('Bash', `cd "${dir}" && npm test`), 'Bash npm test'); assert.equal(await now('Edit', path.join(dir, 'src', 'a.js')), 'Edit ' + path.join('src', 'a.js')); assert.equal(await now('mcp__tasmeer_multi__task_report', ''), 'Edit ' + path.join('src', 'a.js')); assert.equal(await now('mcp__claude_ai_Gmail__search', 'x'), 'claude_ai_Gmail: search x');
+    w.hub.workerTool(e, { done_steps: 1 }); assert.deepEqual(w.task(0).steps.map((s) => s.done), [true, false]); e.reply = '```md\n# Title\nlong text\n```\nThat is the whole file.'; await w.end(e); assert.equal(w.task(0).note, 'That is the whole file.');
   } finally { w.done(); }
 });
 
@@ -85,7 +93,7 @@ test('in the cloud: started with the brief, read now and then, its report found,
     const line = (s, x) => `[2026-12-23T20:52:${String(s).padStart(2, '0')}.000000Z] ${x}\n`; w.raw = line(1, 'user: go') + line(2, 'tool_use Bash: {"command":"npm test"}'); await w.pass(4 * 60000); assert.equal(t().state, 'working'); assert.ok(w.cloudCalls.some(([k]) => k === 'read'));
     w.raw += line(5, 'assistant: TASK REPORT {"state":"review","note":"Cut to 12 sites.","steps":[["Cut",true]],"outputs":["https://github.com/a/b/pull/9"]} More words.') + line(6, 'result: success is_error=false turns=1 duration=2s — TASK'); await w.pass(4 * 60000);
     assert.equal(t().state, 'review'); assert.equal(t().note, 'Cut to 12 sites.'); assert.equal(t().outputs[0].url, 'https://github.com/a/b/pull/9'); assert.match(w.queued['claude:lead'][0].prompt, /Cut to 12 sites/);
-    const reads = w.cloudCalls.length; await w.pass(10 * 60000); assert.equal(w.cloudCalls.length, reads, 'a finished one is not read again'); await w.handlers['project-task'](w.p.id, t().id, 'reply', 'One more.'); assert.deepEqual(w.cloudCalls.at(-1), ['send', 'One more.']); assert.equal(t().state, 'working');
+    const reads = w.cloudCalls.length; await w.pass(10 * 60000); assert.equal(w.cloudCalls.length, reads, 'a finished one is not read again'); await w.handlers['project-task'](w.p.id, t().id, 'reply', 'One more.'); assert.match(w.cloudCalls.at(-1)[1], /^One more\.\n\n\(Begin your last message with the TASK REPORT line/); assert.equal(t().state, 'working');
     await w.pass(4 * 60000); assert.equal(t().state, 'working', 'the old end is not taken for the answer to the new message');
   } finally { w.done(); }
 });
@@ -117,6 +125,6 @@ test('what the list and the window get: the lead with its counts, workers marked
   const w = world(); try {
     await start(w, 'One'); w.free = 700; await start(w, 'Two'); await tick(100); assert.deepEqual(w.hub.facts('claude:w1').worker, { pid: w.p.id, tid: w.task(0).id, title: 'One' }); const f = w.hub.facts('claude:lead').project; assert.equal(f.name, 'Site list'); assert.equal(f.words, '1 working, 1 queued'); assert.deepEqual(w.hub.facts('claude:other'), {});
     const v = w.sent.filter(([c]) => c === 'projects').pop()[1][0]; assert.match(v.tasks[1].why, /memory: 0\.7 GB/); assert.equal(v.tasks[0].who, 'main-claude'); w.free = 9000; await w.pass(20000); assert.equal(w.task(1).state, 'working');
-    assert.match(w.hub.leadNote(w.p.id), /Site list.*A shorter list/s); w.store.remember(w.p.id, 'Target main.'); assert.match(w.hub.leadNote(w.p.id), /Target main\./);
+    assert.match(w.hub.leadNote(w.p.id), /Site list.*A shorter list/s); assert.doesNotMatch(w.hub.leadNote(w.p.id), /no GitHub remote/); w.github = false; assert.match(w.hub.leadNote(w.p.id), /no GitHub remote/); w.store.remember(w.p.id, 'Target main.'); assert.match(w.hub.leadNote(w.p.id), /Target main\./);
   } finally { w.done(); }
 });
