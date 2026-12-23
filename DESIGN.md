@@ -817,9 +817,9 @@ on Dec 23. The picture he posted (a lead chat at the left, one task at the right
 - **A task's page:** 19 px title, a 26 px state pill, the note at 14 px/1.6, then the question in a card of its own, steps, outputs, and folded: its
   last message and its brief. With four or more steps done all but the last fold into "7 steps done".
 - **The box at the foot** always writes to the worker you look at. Its buttons fit the state: Go on, Verify and Done, Stop. Words you did not send stay
-  with their task. A refused message stays in the box and says why.
+  with their task. A refused message stays in the box and says why; one that fails later shows in a dashed card, and Send it tries again.
 - **Nothing pulses for attention.** The lead's card turns amber once and moves to "Needs you"; the header button has a 6 px amber dot.
-- **Checked** by 21 desktop and 8 phone states (`?demo=proj-*`), one of which does what a person does, step by step.
+- **Checked** by 22 desktop and 9 phone states (`?demo=proj-*`), one of which does what a person does, step by step.
 
 ## Open
 

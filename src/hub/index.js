@@ -1983,7 +1983,12 @@ function onRunEvent(entry, ev) {
     if (!entry.task) askNotify(entry.key, live); if (!entry.task && !entry.project) sched.watchAsk(entry, ev.id, ev.tool === 'AskUserQuestion' ? 'a question' : ev.tool); return; // unattended: denied after a while (Dec 18, 2026)
   }
   if (ev.kind === 'ask-cancel') { askSlot(entry).claudeDone(ev.id); sched.clearAsk(entry, ev.id); return; }
-  if (ev.kind === 'done') { finishRun(entry, ev); return; }
+  if (ev.kind === 'done') {
+    // A limit in the very first moment (Dec 24, 2026): only a chat with a name can move to another account, and a chat that another chat started gets
+    // its name when its file is there, half a second later. Its end waits for that; if no name comes, it ends as it is.
+    if (entry.naming && ev.error && engine.looksLikeLimit(ev.error)) { entry.waiters.push(() => finishRun(entry, entry.halted ? { ...ev, error: 'Stopped.' } : ev)); return; }
+    finishRun(entry, ev); return;
+  }
   if (ev.kind === 'handback') { // Claude Code never took these (the engine withdrew them): they go after this reply
     const back = (ev.untaken || []).filter((t) => typeof t === 'string' && t.trim());
     live.said = (live.said || []).filter((m) => m.taken || !back.includes(m.text));
@@ -2028,13 +2033,13 @@ function adoptNewChat(entry, id) {
   if (temp === 'new') prefs.lastAccount[eng] = entry.acct.id;
   if (p.title) { metaOf(want).title = String(p.title).slice(0, 120); pushOrg(); }
   savePrefs();
-  let tries = 0;
+  let tries = 0; entry.naming = true;
   const find = setInterval(() => {
     tries += 1;
     refreshSessions();
     const found = sessions.find((x) => x.key === want);
     if (!found && tries <= 40) return;
-    clearInterval(find);
+    clearInterval(find); entry.naming = false;
     if (!found) { for (const w of entry.waiters.splice(0)) w(null); return; }
     renamed.set(temp, found.key);
     if (cph && entry.cpTag) cph.adopt(entry.cpTag, found.key); // the first message's checkpoint belongs to the chat now
@@ -2969,7 +2974,9 @@ function startProjects() {
     const dirs = [...(c ? [path.join(c.live, 'bin')] : []), ...String(process.env.PATH || '').split(path.delimiter), path.join(os.homedir(), '.local', 'bin')]; return dirs.filter((x) => path.isAbsolute(x)).map((x) => path.join(x, name)).find((x) => fs.existsSync(x)) || path.join(os.homedir(), '.local', 'bin', name); }; // always a full path: a bare name would first be looked for in the project's own folder
   const repos = new Map(); const seen = (key) => !!(host && host.isLooking() && (view?.key === key || sideView?.key === key));
   projHub = createProjHub({ store: createProjects({ dir: root }), cloud: createCloud({ exe: claudeExe, log: usageLog }), send, handle, every, now: Date.now, log: usageLog, onChange: () => pushSessions(),
-    startRun, tellChat: enqueue, waiting: queueOf, touchQueue: (k) => { savePrefs(); pushQueue(k); }, busy: (k) => !!k && (runs.has(k) || P.agentsOf(k) > 0), /* its own helper agents count: it is not finished while they work (a server it left running does not) */ stopEntry: (e) => { if (e && e.handle) e.handle.stop(); }, runOf: (k) => runs.get(k),
+    startRun, tellChat: enqueue, waiting: queueOf, touchQueue: (k) => { savePrefs(); pushQueue(k); },
+    takeQueue: (k, which) => { const q = queueOf(k); const out = q.filter(which); if (out.length) { prefs.queue[k] = q.filter((x) => !which(x)); savePrefs(); pushQueue(k); pushSessions(); } return out; },
+    busy: (k) => !!k && (runs.has(k) || P.agentsOf(k) > 0), /* its own helper agents count: it is not finished while they work (a server it left running does not) */ stopEntry: (e) => { if (e && e.handle) { e.halted = true; e.handle.stop(); } }, runOf: (k) => runs.get(k),
     stopRun: (k) => { const r = runs.get(k); if (r && r.handle) r.handle.stop(); else { const h = procs.get(k); if (h && h.alive && h.alive()) h.stop(); } }, leadHere: (k) => !!k && sessions.some((s) => s.key === k),
     // your words in the panel while a question card is open there: they are the answer (a card with one question; every other card has its buttons)
     answerAsk: (k, text) => { const r = runs.get(k); const a = r && r.live && r.live.ask; const qs = a && a.kind === 'question' && a.input && Array.isArray(a.input.questions) ? a.input.questions : []; return qs.length === 1 && handlers.answer(null, k, a.id, { decision: 'allow', answers: { [qs[0].question]: text } }) !== false; },

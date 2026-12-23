@@ -19,7 +19,7 @@ const FAKE = path.join(__dirname, 'fixtures', 'fake-claude.cjs');
 const HOOK = path.join(__dirname, 'helpers', 'desktop-host-hook.cjs').replace(/\\/g, '/');
 
 // runs the app with these page steps (one every 2.5 s) and returns everything it printed
-async function runApp(steps, extraEnv = {}, setup = null) { // setup(home): files the made-up home starts with
+async function runApp(steps, extraEnv = {}, setup = null, { ms, during } = {}) { // setup(home): files the made-up home starts with; ms: how long it may take; during(): runs beside it
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-smoke-'));
   const home = path.join(tmp, 'home'); const data = path.join(tmp, 'data');
   for (const d of [home, data, path.join(home, 'AppData', 'Roaming'), path.join(home, 'AppData', 'Local')]) fs.mkdirSync(d, { recursive: true });
@@ -36,7 +36,7 @@ async function runApp(steps, extraEnv = {}, setup = null) { // setup(home): file
   const child = spawn(electron, ['.'], { cwd: ROOT, env, windowsHide: true });
   let out = '';
   const how = await new Promise((resolve) => {
-    const t = setTimeout(() => resolve('timeout'), 10000 + steps.length * 3000);
+    const t = setTimeout(() => resolve('timeout'), ms || 10000 + steps.length * 3000); if (during) during().catch((e) => { out += '\nDURING ' + (e && e.stack); });
     const take = (d) => { out += d; if (out.includes(`STEP ${steps.length - 1} `)) { clearTimeout(t); setTimeout(() => resolve('done'), 300); } };
     child.stdout.on('data', take); child.stderr.on('data', take);
   });
@@ -69,6 +69,34 @@ test('the desktop app opens a chat, sends through the fake Claude, shows the ans
     assert.equal(run.step(4), '"light"');
     assert.deepEqual(run.lines.filter((l) => l.startsWith('RENDERER-ERROR')), []);
   } finally { await run.cleanup(); }
+});
+
+// Projects in the real window (Dec 24, 2026): the dialog, the message box, the panel and a question card, through the app's real preload. The
+// fake Claude calls no tools, so the test calls the lead's tool the way Claude Code would, on the app's own local bridge.
+test('a project in the real window: made in the dialog, its lead starts two workers, the question of one is answered in the panel', { skip: !process.env.TM_E2E && 'set TM_E2E=1 (starts the real app)', timeout: 120000 }, async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-smoke-shop-')); fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n'); const argvFile = path.join(repo, '..', path.basename(repo) + '-argv.jsonl'); const said = [];
+  const git = (...a) => new Promise((ok) => { execFile('git', ['-C', repo, '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], () => ok()); }); await git('init', '-q', '-b', 'main'); await git('add', '-A'); await git('commit', '-q', '-m', 'one');
+  const page = `(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const $ = (s) => document.querySelector(s); const seen = (s) => { const e = $(s); return !!(e && e.getClientRects().length); }; const text = (s) => ($(s) ? $(s).innerText : '').replace(/\\s+/g, ' ').trim(); const out = {};
+    const until = async (f, what) => { for (let i = 0; i < 250; i += 1) { const v = f(); if (v) return v; await wait(100); } throw new Error('timed out: ' + what + ' | ' + text('#tasks').slice(0, 300)); }; const row = (t) => [...document.querySelectorAll('.tk-row')].find((x) => x.querySelector('.tk-title').textContent === t);
+    try {
+      $('#new').click(); await until(() => seen('#wl-start'), 'Start a project'); $('#wl-start').click(); await until(() => seen('#pj-name'), 'the dialog'); $('#pj-name').value = 'Shop'; $('#pj-folder').value = ${JSON.stringify(repo)}; $('#pj-form').requestSubmit();
+      await until(() => /will lead Shop/.test(text('#wl-proj')), 'the new chat says what it will be'); const box = $('#input'); box.value = '[STEP] Hello lead'; box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      await until(() => seen('#proj-btn'), 'the button in the header'); if (!seen('#tasks')) $('#proj-btn').click(); await until(() => row('Two') && /Waiting on you/.test(text('#tasks')), 'the question'); out.head = text('#tk-name'); out.list = document.querySelectorAll('#chats .chat').length;
+      row('Two').click(); await until(() => seen('#tk-body .ask-card'), 'the question card'); out.asks = text('#tk-body .ask-text'); [...document.querySelectorAll('#tk-body .ask-opt')].find((x) => /Blue/.test(x.textContent)).click();
+      await until(() => /PICKED Blue/.test(text('#tk-body')), 'its answer'); $('.tk-back').click(); await until(() => /All done/.test(text('#tk-sub')), 'both done'); out.groups = [...document.querySelectorAll('.tk-group')].map((x) => x.textContent); out.chats = [...document.querySelectorAll('#chats .chat')].map((x) => x.textContent).filter((x) => /One|Two/.test(x)).length;
+    } catch (e) { out.error = String(e.message); } return out;
+  })()`;
+  const during = async () => { // the lead's part: two tasks
+    const argvs = () => { try { return fs.readFileSync(argvFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } }; let lead = null; for (let i = 0; i < 400 && !lead; i += 1) { lead = argvs().find((a) => Array.isArray(a.argv) && a.argv.join(' ').includes('project_start_task')); if (!lead) await new Promise((r) => setTimeout(r, 100)); } if (!lead) { said.push('no lead'); return; }
+    const env = JSON.parse(fs.readFileSync(lead.argv[lead.argv.indexOf('--mcp-config') + 1].replace(/"/g, ''), 'utf8')).mcpServers.tasmeer_multi.env;
+    for (const args of [{ title: 'One', brief: 'First.' }, { title: 'Two', brief: '[ASK]' }]) said.push(await new Promise((ok) => { const q = require('node:http').request({ host: '127.0.0.1', port: Number(env.TM_BRIDGE_PORT), path: '/tool', method: 'POST', headers: { 'content-type': 'application/json' } }, (r) => { let d = ''; r.on('data', (c) => { d += c; }); r.on('end', () => ok(d)); }); q.on('error', (e) => ok(String(e))); q.end(JSON.stringify({ token: env.TM_BRIDGE_TOKEN, tool: 'project_start_task', args })); }));
+  };
+  const run = await runApp([page], { TM_FAKE_ARGV_FILE: argvFile, TM_FAKE_STEP_MS: '6000', TM_FREE_MB: '9000', CLAUDE_MULTI_TEST_CONFIRM: '1' }, null, { ms: 100000, during });
+  try {
+    assert.equal(run.how, 'done', run.out.slice(-2000)); const got = JSON.parse(run.step(0)); assert.equal(got.error, undefined, got.error + '\n' + said.join('\n') + '\n' + run.out.slice(-1500));
+    assert.equal(said.length, 2); assert.match(said[0], /Started/); assert.equal(got.head, 'Shop'); assert.equal(got.asks, 'Pick one'); assert.deepEqual(got.groups, ['Done2']); assert.equal(got.chats, 0, 'the workers are in the panel, not in the list'); assert.deepEqual(run.lines.filter((l) => l.startsWith('RENDERER-ERROR')), []);
+  } finally { await run.cleanup(); for (const f of [repo, argvFile]) try { fs.rmSync(f, { recursive: true, force: true }); } catch { /* git's files are read-only: the suite's own Temp folder goes as a whole */ } }
 });
 
 test('the desktop menus, export, delete and the finished notification work through the host', { skip: !process.env.TM_E2E && 'set TM_E2E=1 (starts the real app)', timeout: 90000 }, async () => {

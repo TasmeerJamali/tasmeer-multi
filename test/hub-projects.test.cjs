@@ -12,9 +12,9 @@ function clean(dir) { // git's own files are read-only, and a program that just 
   const all = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) all(p); else try { fs.chmodSync(p, 0o666); } catch { /* gone */ } } };
   for (let i = 0; i < 12; i += 1) { try { all(dir); fs.rmSync(dir, { recursive: true, force: true }); return; } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250); } }
 }
-function inChild(body, extra = {}) {
+function inChild(body, extra = {}, { prefs = {}, second = false } = {}) { // second: a second Claude login, called c-two
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-hubproj-')); const home = path.join(tmp, 'home'); const data = path.join(tmp, 'data'); const repo = path.join(tmp, 'shop');
-  fs.cpSync(path.join(__dirname, 'fixtures', 'home'), home, { recursive: true }); fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(repo); fs.writeFileSync(path.join(data, 'prefs.json'), JSON.stringify({ unreadFix1: true, bypassDefaulted: true, mixedChats: false }));
+  fs.cpSync(path.join(__dirname, 'fixtures', 'home'), home, { recursive: true }); fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(repo); fs.writeFileSync(path.join(data, 'prefs.json'), JSON.stringify({ unreadFix1: true, bypassDefaulted: true, mixedChats: false, ...prefs })); if (second) { fs.mkdirSync(path.join(data, 'accounts', 'claude', 'c-two'), { recursive: true }); fs.writeFileSync(path.join(data, 'accounts', 'claude', 'c-two', '.credentials.json'), '{}'); }
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{}'); fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n'); const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { windowsHide: true, stdio: 'ignore' }); git('init', '-q', '-b', 'main'); git('add', '-A'); git('commit', '-q', '-m', 'one');
   const argvFile = path.join(tmp, 'argv.jsonl');
   const script = `
@@ -54,6 +54,13 @@ test('a worker reports as it goes, is stopped and goes on from the panel, and al
     await hub.handlers['project-task'](null, made.id, id, 'stop'); await until(() => task('One').state === 'waiting', 'the stop'); await until(() => { const l = ev('live').filter((x) => x.key === task('One').key).pop(); return l && !l.live; }, 'the end of its run'); const stopped = task('One').note; const go = await hub.handlers['project-task'](null, made.id, id, 'go-on'); await until(() => task('One').state === 'done', 'going on'); const after = task('One');
     hub.shutdown(); await wait(300); const again = require(${JSON.stringify(path.join(SRC, 'projects.js'))}).createProjects({ dir: () => DATA }).list(); return { part: we.TM_PROJECT, said, no, mid: [mid.state, mid.steps, mid.step], stopped, go, after: [after.state, after.note], again: [again[0].name, again[0].leadKey === LEAD, again[0].tasks[0].title, again[0].tasks[0].state] };`);
   assert.equal(r.part, 'worker'); assert.ok(r.said.text); assert.match(r.no.error, /does not lead/); assert.deepEqual(r.mid.slice(0, 2), ['working', [{ text: 'Read', done: true }, { text: 'Cut', done: false }]]); assert.match(r.mid[2], /^Bash/); assert.equal(r.stopped, 'You stopped it.'); assert.deepEqual(r.go, { ok: true }); assert.match(r.after[1], /Carry on/); assert.deepEqual(r.again, ['Shop', true, 'One', 'done']);
+});
+
+test('the account of a worker runs out: its chat goes on with another one, and the task ends as it should', () => {
+  const win = (label, used) => ({ label, used, resetsAt: Date.now() + 7200e3, resetsText: '' }); const use = (a, b) => ({ at: Date.now() - 30e3, windows: [win('5-hour', a), win('Weekly', b)], status: '', extra: '' });
+  const r = inChild(`${BEGIN} const said = await start('One', '[LIMIT] do it'); await until(() => task('One').state && task('One').state !== 'working', 'its end'); await until(() => ev('live').some((x) => x.key === LEAD && x.live && JSON.stringify(x.live.user || '').includes('news from the workers')), 'the lead to get the news');
+    return { said, state: task('One').state, note: task('One').note, acct: task('One').accountId, runs: argvs().filter((a) => a.argv.join(' ').includes('task_report')).length };`, { TM_FAKE_LIMIT_FOR: 'c-two' }, { second: true, prefs: { accounts: [{ id: 'main-claude', engine: 'claude', name: 'Claude', main: true }, { id: 'main-codex', engine: 'codex', name: 'Codex', main: true }, { id: 'c-two', engine: 'claude', name: 'Claude two' }], usage: { 'main-claude': use(10, 40), 'c-two': use(5, 5) } } });
+  assert.match(r.said.text, /Started "One"/); assert.equal(r.runs, 2, 'started on the one with the most room, then on the other'); assert.deepEqual([r.state, r.acct], ['done', 'main-claude'], r.note); assert.match(r.note, /ANSWER/);
 });
 
 test('a new project from the message box: its first chat becomes the lead', () => {
