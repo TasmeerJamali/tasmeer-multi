@@ -1645,7 +1645,7 @@ if (window.TMPalette) window.TMPalette.init({
     const h = document.querySelector('#chats .group[data-group="__f_' + id + '"]'); if (h) { h.scrollIntoView({ block: 'center' }); h.focus(); }
   },
 });
-$('#log').addEventListener('click', (e) => {
+for (const box of ['#log', '#tasks']) $(box).addEventListener('click', (e) => { // links and Copy, in the chat and in a project's tasks
   const a = e.target.closest('a[data-ext]'); if (a) { e.preventDefault(); M.openExternal(a.getAttribute('href')); return; }
   const c = e.target.closest('.copy');
   if (c) { const code = c.closest('.code').querySelector('code').textContent; navigator.clipboard.writeText(code).then(() => { c.textContent = 'Copied'; setTimeout(() => { c.textContent = 'Copy'; }, 1200); }).catch(() => {}); return; }

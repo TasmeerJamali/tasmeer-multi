@@ -16,7 +16,7 @@ function world(over = {}) {
   w.store = createProjects({ dir: () => dir, now: () => (w.t += 10), newId: () => 'i' + (id += 1) });
   w.d = { store: w.store, now: () => w.t, send: (c, x) => w.sent.push([c, JSON.parse(JSON.stringify(x === undefined ? null : x))]), handle: (c, f) => { w.handlers[c] = (...a) => f(null, ...a); }, every: (f, ms) => w.ticks.push([ms, f]),
     startRun(key, prompt, opts) { if (w.refuse) return { error: w.refuse }; const entry = { key: key.startsWith('new:') ? 'claude:w' + (n += 1) : key, prompt, opts, acct: accts[opts.newChat ? opts.newChat.accountId : 'main-claude'], live: {}, reply: '', from: opts.from || null }; entry.task = opts.task || null; w.runs.set(entry.key, entry); w.started.push(entry); w.hub.onRunStart(entry); return { entry }; },
-    keyOf: async (e) => e.key, tellChat(key, item) { (w.queued[key] = w.queued[key] || []).push(item); return {}; }, waiting: (key) => w.queued[key] || [], touchQueue() {}, busy: (key) => w.runs.has(key), stopRun(key) { const e = w.runs.get(key); if (e) w.end(e, { error: 'Stopped.' }); }, say(key, text) { w.said.push([key, text]); const e = w.d.startRun(key, text, { task: w.hub.taskOf(key) }); return e.error ? 'refused' : 'sent'; },
+    keyOf: async (e) => e.key, tellChat(key, item) { (w.queued[key] = w.queued[key] || []).push(item); return {}; }, waiting: (key) => w.queued[key] || [], touchQueue() {}, busy: (key) => w.runs.has(key) || (w.helpers && /^claude:w/.test(key)), stopEntry: (e) => w.end(e, { error: 'Stopped.' }), runOf: (k) => w.runs.get(k), leadHere: () => true, answerAsk: () => false, stopRun(key) { const e = w.runs.get(key); if (e) w.end(e, { error: 'Stopped.' }); }, say(key, text) { w.said.push([key, text]); const e = w.d.startRun(key, text, { task: w.hub.taskOf(key) }); return e.error ? 'refused' : 'sent'; },
     lead: () => ({ acct: main, mode: 'full', model: 'opus', effort: 'max' }), account: (r) => accts[r] || null, roomy: (a) => (a.id === 'main-claude' && w.roomy ? accts.second : a), label: (a) => a.id, onGitHub: () => w.github !== false, nameChat: (k, name) => { w.named = [k, name]; }, prepareCopy: async (f, title) => (w.copyError ? { error: w.copyError } : { path: path.join(dir, 'copy-' + title.replace(/\W+/g, '-')), branch: 'tm/' + title.replace(/\W+/g, '-').toLowerCase() }), isRepo: () => w.repo, changed: async () => w.changed,
     pushBranch: async (cwd) => (w.pushError ? { error: w.pushError } : { branch: 'tm/x' }), pr: async (url) => w.prs[url] || null, envFor: () => ({}), dialog: async (x) => { w.dialogs.push(x); return w.answer; }, notify: (x) => w.notes.push(x), looking: () => !!w.looking, show() {}, open: (o) => w.opened.push(o), freeMb: () => w.free, log() {},
     cloud: { start: async (o) => { w.cloudCalls.push(['start', o.text]); if (w.ask && !(await o.ask(w.ask, { folder: o.cwd }))) return { error: 'You said no, so no cloud session was started.' }; return w.cloudError ? { error: w.cloudError } : { id: 'session_1', url: 'https://claude.ai/code/session_1', title: 't' }; }, send: async (o) => { w.cloudCalls.push(['send', o.text]); return { ok: true, url: 'u' }; }, read: async () => { w.cloudCalls.push(['read']); return w.raw ? { raw: w.raw } : { error: 'no' }; }, stop() {} }, ...over };
@@ -112,6 +112,85 @@ test('moving a worker: to the cloud its branch is pushed after a yes; back here 
     assert.equal(w.task(0).where, 'cloud'); assert.equal(w.task(0).state, 'working'); assert.match(w.cloudCalls[0][1], /Half way\./); assert.match(w.cloudCalls[0][1], /Do One/);
     w.store.patchTask(w.p.id, id, { state: 'review' }); assert.ok((await move('pc')).ok); await tick(); const e = w.started.at(-1); assert.equal(e.opts.newChat.teleport, 'session_1'); assert.equal(w.task(0).where, 'pc'); assert.equal(w.task(0).key, e.key); assert.equal(w.task(0).keys.length, 2);
   } finally { w.done(); }
+});
+
+test('stopped in its first moments: the copy it got is kept for later, and a run that has no name yet is stopped too', async () => {
+  let ready; const w = world(); try {
+    const make = w.d.prepareCopy; w.d.prepareCopy = (f, t) => new Promise((r) => { ready = () => r(make(f, t)); }); const going = w.hub.leadTool(w.leadEntry, 'project_start_task', { title: 'One', brief: 'x' }); await tick(); await w.handlers['project-task'](w.p.id, w.task(0).id, 'stop'); ready(); await going; await tick();
+    assert.equal(w.task(0).state, 'waiting'); assert.equal(w.started.length, 0); assert.match(w.task(0).copy.path, /copy-One/, 'not left behind unknown'); w.d.prepareCopy = make; await w.handlers['project-task'](w.p.id, w.task(0).id, 'go-on'); await tick(); assert.equal(w.started.length, 1); assert.match(w.started[0].opts.newChat.cwd, /copy-One/); await w.end(w.started[0]);
+    let name; w.d.keyOf = () => new Promise((r) => { name = r; }); w.d.stopEntry = (e) => { w.stopped = e; w.end(e, { error: 'Stopped.' }); }; const second = w.hub.leadTool(w.leadEntry, 'project_start_task', { title: 'Two', brief: 'x' }); await tick(); await w.handlers['project-task'](w.p.id, w.task(1).id, 'stop'); assert.ok(w.stopped && w.stopped.opts.newChat.title === 'Two'); name('claude:w9'); await second; await tick(); assert.equal(w.task(1).state, 'waiting'); assert.equal(w.task(1).note, 'You stopped it.');
+  } finally { w.done(); }
+});
+
+test('a cloud worker that cannot be brought here stays in the cloud, and says why', async () => {
+  const w = world(); try {
+    await start(w, 'One', { where: 'cloud' }); const id = w.task(0).id; w.store.patchTask(w.p.id, id, { state: 'review' }); w.d.keyOf = async () => null; await w.handlers['project-task'](w.p.id, id, 'move', 'pc'); await tick(); const e = w.started[0]; assert.equal(e.opts.newChat.teleport, 'session_1'); await w.end(e, { error: 'Your working tree has changes.' });
+    assert.equal(w.task(0).where, 'cloud'); assert.equal(w.task(0).state, 'waiting'); assert.match(w.task(0).note, /could not be brought.*working tree has changes/); assert.equal(w.queued['claude:lead'], undefined, 'nothing the lead could do'); await w.handlers['project-task'](w.p.id, id, 'reply', 'Go on there.'); assert.equal(w.cloudCalls.at(-1)[0], 'send');
+  } finally { w.done(); }
+});
+
+// ---------- what a fresh reader found (Dec 24, 2026): each of these was wrong before ----------
+test('a start that takes long: the lead gets an answer in time, and hears of it if it fails later', async () => {
+  let ready; const w = world({ quickMs: 40 }); try {
+    w.d.prepareCopy = () => new Promise((r) => { ready = r; }); const r = await w.hub.leadTool(w.leadEntry, 'project_start_task', { title: 'One', brief: 'x' }); assert.match(r.text, /"One".*being set up/); assert.equal(w.queued['claude:lead'], undefined); ready({ error: 'The setup script failed.' }); await tick(20); assert.equal(w.task(0).state, 'waiting'); assert.match(w.queued['claude:lead'][0].prompt, /"One".*setup script failed/s);
+  } finally { w.done(); }
+});
+
+test('stop, then go on, while the copy is still being made: one worker, not two; a cloud session that arrives after the stop is not lost', async () => {
+  let ready = []; const w = world({ quickMs: 20 }); try {
+    const make = w.d.prepareCopy; w.d.prepareCopy = (f, t) => new Promise((r) => { ready.push(() => r(make(f, t))); }); await start(w, 'One'); await w.handlers['project-task'](w.p.id, w.task(0).id, 'stop'); const again = w.handlers['project-task'](w.p.id, w.task(0).id, 'go-on'); for (let i = 0; i < 5; i += 1) { for (const f of ready.splice(0)) f(); await tick(20); } await again; assert.equal(w.started.length, 1); w.d.prepareCopy = make;
+    let go; const real = w.d.cloud.start; w.d.cloud.start = (o) => new Promise((r) => { go = () => r(real(o)); }); await start(w, 'Two', { where: 'cloud' }); await w.handlers['project-task'](w.p.id, w.task(1).id, 'stop'); go(); await tick(20); assert.equal(w.task(1).state, 'waiting'); assert.equal(w.task(1).cloudId, 'session_1', 'its page can still be opened'); await w.handlers['project-task'](w.p.id, w.task(1).id, 'reply', 'Go on.'); assert.equal(w.cloudCalls.at(-1)[0], 'send');
+  } finally { w.done(); }
+});
+
+test('stop, then go on at once: the end of the stopped run comes late and changes nothing', async () => {
+  const w = world(); try { await start(w, 'One'); const old = w.started[0]; const id = w.task(0).id; w.d.stopRun = () => {}; await w.handlers['project-task'](w.p.id, id, 'stop'); assert.equal(w.task(0).note, 'You stopped it.'); await w.handlers['project-task'](w.p.id, id, 'go-on'); assert.equal(w.task(0).state, 'working'); w.hub.onRunEnd(old, { error: 'Stopped.' }); await tick(); assert.equal(w.task(0).state, 'working'); old.reply = 'It went on after all.'; w.runs.clear(); w.hub.onRunEnd(old, {}); await tick(); assert.equal(w.task(0).note, 'It went on after all.'); } finally { w.done(); }
+});
+
+test('a question card is answered by the user only: the lead is told so, words typed in the panel are the answer', async () => {
+  const w = world(); try {
+    await start(w, 'One'); const e = w.started[0]; const id = w.task(0).id; e.live.ask = { kind: 'question', id: 'a1', input: { questions: [{ question: 'A or B?' }] } }; w.hub.onAsk(e); const r = await w.lead('project_message_task', { task: id, message: 'Take A.' }); assert.match(r.error, /only the user/i); assert.equal(w.queued['claude:w1'], undefined);
+    assert.match((await w.handlers['project-task'](w.p.id, id, 'remove')).error, /working/); w.d.answerAsk = (k, t) => { w.answered = [k, t]; return true; }; assert.ok((await w.handlers['project-task'](w.p.id, id, 'reply', 'B please')).ok); assert.deepEqual(w.answered, ['claude:w1', 'B please']); assert.equal(w.said.length, 0);
+  } finally { w.done(); }
+});
+
+test('a pull request that is only mentioned does not finish a task', async () => {
+  const w = world(); try { await start(w, 'One'); const e = w.started[0]; e.reply = 'I followed https://github.com/o/lib/pull/12; my change is committed here.'; await w.end(e); assert.equal(w.task(0).state, 'review'); w.prs['https://github.com/o/lib/pull/12'] = { state: 'MERGED' }; await w.pass(5 * 60000); assert.equal(w.task(0).state, 'review'); } finally { w.done(); }
+});
+
+test('a cloud worker that cannot be read any more does not hang: it says so in the end, and the user can let go of it at any time', async () => {
+  const w = world(); try {
+    await start(w, 'One', { where: 'cloud' }); await start(w, 'Two', { where: 'cloud' }); const [a, b] = w.store.get(w.p.id).tasks; assert.ok((await w.handlers['project-task'](w.p.id, b.id, 'done')).ok); assert.equal(w.store.task(w.p.id, b.id).state, 'done'); for (let i = 0; i < 12; i += 1) await w.pass(4 * 60000); assert.equal(w.store.task(w.p.id, a.id).state, 'waiting'); assert.match(w.store.task(w.p.id, a.id).note, /could not be read/);
+  } finally { w.done(); }
+});
+
+test('a follow-up waits for a place and for memory like a start does, and goes before new tasks; the places on this PC count for all projects', async () => {
+  const w = world(); try {
+    await start(w, 'One'); await w.end(w.started[0]); await start(w, 'Two'); await start(w, 'Three'); await start(w, 'Four'); await w.handlers['project-task'](w.p.id, w.task(0).id, 'reply', 'One more thing.'); assert.equal(w.task(0).state, 'queued'); assert.equal(w.said.length, 0); await w.end(w.started[1]); assert.deepEqual(w.said, [['claude:w1', 'One more thing.']]); assert.equal(w.task(3).state, 'queued');
+    const other = w.store.create({ name: 'Other', folder: w.dir }).project; w.store.setLead(other.id, 'claude:lead2'); const r = await w.hub.leadTool({ key: 'claude:lead2', p: { mode: 'full' }, project: { role: 'lead', pid: other.id } }, 'project_start_task', { title: 'Theirs', brief: 'x' }); assert.match(r.text, /queued/);
+  } finally { w.done(); }
+});
+
+test('a worker whose helpers still work is not finished; if nothing comes after them, the app says so itself', async () => {
+  const w = world(); try { await start(w, 'One'); const e = w.started[0]; e.reply = 'Started a helper.'; w.helpers = true; w.runs.delete(e.key); w.hub.onRunEnd(e, {}); await tick(); assert.equal(w.task(0).state, 'working'); await w.pass(15000); assert.equal(w.task(0).state, 'working'); w.helpers = false; await w.pass(15000); assert.equal(w.task(0).state, 'done'); assert.equal(w.queued['claude:lead'].length, 1); } finally { w.done(); }
+});
+
+test('a lot of news is not cut off: the rest goes in a next message; a lead that only writes to workers is stopped too', async () => {
+  const w = world(); try {
+    w.store.update(w.p.id, { cloud: 8 }); w.d.cloud.read = async (o) => ({ raw: '[2026-12-23T20:52:05.000000Z] assistant: ' + 'word '.repeat(700) + '\n[2026-12-23T20:52:06.000000Z] result: success is_error=false turns=1' }); for (let i = 0; i < 8; i += 1) await start(w, 'T' + i, { where: 'cloud' }); await w.pass(4 * 60000); const all = w.queued['claude:lead']; assert.ok(all.length > 1); for (let i = 0; i < 8; i += 1) assert.ok(all.some((q) => q.prompt.includes('"T' + i + '"')), 'T' + i);
+    let r; for (let i = 0; i < 25; i += 1) r = await w.lead('project_message_task', { task: 'T0', message: 'again' }); assert.match(r.error, /24/);
+  } finally { w.done(); }
+});
+
+test('a chat that gets its name late is still known; a project whose lead is gone shows its workers again and takes another lead; no Gemini workers; a wrong "after" is said', async () => {
+  const w = world(); try {
+    w.d.keyOf = async () => null; await start(w, 'One'); assert.equal(w.task(0).key, ''); const e = w.started[0]; w.hub.named(e, 'claude:late'); assert.equal(w.task(0).key, 'claude:late'); assert.ok(w.hub.facts('claude:late').worker); w.d.leadHere = () => false; assert.deepEqual(w.hub.facts('claude:late'), {}); assert.ok((await w.handlers['project-lead'](w.p.id, 'claude:new')).ok);
+    w.leadEntry.key = 'claude:new'; w.d.account = (x) => (x === 'gemini' ? { id: 'g', engine: 'antigravity' } : null); assert.match((await start(w, 'G', { account: 'gemini' })).error, /Gemini/); assert.match((await start(w, 'H', { after: ['nope'] })).error, /"nope"/);
+  } finally { w.done(); }
+});
+
+test('a lead that is not in Full mode asks the user once before its first cloud worker', async () => {
+  const w = world(); try { w.d.lead = () => ({ acct: { id: 'main-claude', engine: 'claude' }, mode: 'edit', model: '', effort: '' }); w.answer = 0; await start(w, 'A', { where: 'cloud' }); assert.match(w.dialogs[0].message, /cloud/i); assert.match(w.dialogs[0].detail, /without asking/); assert.equal(w.task(0).state, 'waiting'); assert.equal(w.cloudCalls.length, 0); w.answer = 1; await start(w, 'B', { where: 'cloud' }); await start(w, 'C', { where: 'cloud' }); assert.equal(w.dialogs.length, 2); assert.equal(w.cloudCalls.length, 2); } finally { w.done(); }
 });
 
 test('a merged pull request finishes its task by itself', async () => {

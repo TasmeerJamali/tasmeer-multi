@@ -76,13 +76,14 @@ function afterRun(task, end) {
 // A worker that says it is finished and never said how far it was: its plan is done (else the panel reads "0 of 5" beside a finished task).
 const settled = (steps, state) => ((state === 'review' || state === 'done') && steps.length && !steps.some((s) => s.done) ? steps.map((s) => ({ ...s, done: true })) : steps);
 // Which queued tasks may start now, oldest first, and why the others wait. One that waits for you holds no place.
-function next(p, { freeMb = Infinity } = {}) {
+// busyPc: how many work on this PC in all projects together. Words to one that rests, and moves, go before tasks that never began (first).
+function next(p, { freeMb = Infinity, busyPc } = {}) {
   const busy = { pc: 0, cloud: 0 }; const byId = new Map(p.tasks.map((t) => [t.id, t])); const start = []; const why = {};
   for (const t of p.tasks) if (t.state === 'working') busy[placeOf(t.where)] += 1;
-  let free = freeMb;
-  for (const t of p.tasks) {
+  let free = freeMb; if (busyPc !== undefined) busy.pc = busyPc;
+  for (const t of [...p.tasks.filter((x) => x.first), ...p.tasks.filter((x) => !x.first)]) {
     if (t.state !== 'queued') continue; const place = placeOf(t.where); const max = place === 'cloud' ? p.cloud : p.pc;
-    const first = (t.after || []).map((id) => byId.get(id)).find((x) => x && x.state !== 'done');
+    const first = t.first ? null : (t.after || []).map((id) => byId.get(id)).find((x) => x && x.state !== 'done');
     if (first) { why[t.id] = `Starts after "${first.title}".`; continue; }
     if (busy[place] >= max) { why[t.id] = `Waits for a free place: ${max} ${max === 1 ? 'works' : 'work'} ${place === 'cloud' ? 'in the cloud' : 'on this PC'} at a time.`; continue; }
     if (place === 'pc' && free < NEED_MB) { why[t.id] = `Waits for memory: ${(freeMb / 1000).toFixed(1)} GB is free on this PC, a worker needs about ${(NEED_MB / 1000).toFixed(1)} GB.`; continue; }
@@ -122,7 +123,7 @@ function createProjects({ dir, now = Date.now, newId = () => crypto.randomBytes(
     const p = get(id); if (!p) return { error: 'That project is gone.' }; const x = patch || {};
     if ('name' in x) { const name = oneLine(x.name, 80); if (!name) return { error: 'Give the project a name.' }; p.name = name; }
     if ('goal' in x) p.goal = block(x.goal, 2000); if ('where' in x) p.where = placeOf(x.where); if ('pc' in x) p.pc = within(x.pc, 1, 3, p.pc); if ('cloud' in x) p.cloud = within(x.cloud, 1, 8, p.cloud);
-    if ('archived' in x) p.archivedAt = x.archived ? now() : 0; save(); return { project: p };
+    if ('cloudOk' in x) p.cloudOk = !!x.cloudOk; if ('archived' in x) p.archivedAt = x.archived ? now() : 0; save(); return { project: p };
   }
   function setLead(id, key) {
     const p = get(id); if (!p) return { error: 'That project is gone.' }; const other = byLead(key); const w = byWorker(key);
@@ -133,7 +134,7 @@ function createProjects({ dir, now = Date.now, newId = () => crypto.randomBytes(
 
   function addTask(id, input) {
     const p = get(id); if (!p) return { error: 'That project is gone.' }; const i = input || {};
-    const title = oneLine(i.title, 120); if (!title) return { error: 'Give the task a short title.' }; const brief = block(i.brief, 24000); if (!brief) return { error: 'Write the brief: what the worker should do, on its own.' };
+    const title = oneLine(i.title, 120); if (!title) return { error: 'Give the task a short title.' }; const brief = block(i.brief, 16000); if (!brief) return { error: 'Write the brief: what the worker should do, on its own.' };
     if (p.tasks.length >= MAX_TASKS) return { error: `This project already has ${MAX_TASKS} tasks. Remove some that are done first.` };
     const known = new Set(p.tasks.map((t) => t.id)); const t0 = now();
     const task = { id: newId(), title, brief, state: 'queued', where: placeOf(i.where || p.where), key: '', keys: [], cloudId: '', cloudUrl: '', accountId: String(i.accountId || ''), model: oneLine(i.model, 80), effort: oneLine(i.effort, 12), own: i.own !== false, copy: null,

@@ -832,7 +832,7 @@ handle('set-prefs', (_e, key, patch) => {
     if ('accountId' in patch && getAcct(patch.accountId)) { if (freshPicks(getAcct(prefs.draft.accountId), getAcct(patch.accountId))) { prefs.draft.model = ''; prefs.draft.effort = ''; } prefs.draft.accountId = patch.accountId; view = { key: 'new', engine: getAcct(patch.accountId).engine }; }
     if ('mode' in patch) prefs.draft.mode = patch.mode;
     if ('cwd' in patch) prefs.draft.cwd = patch.cwd;
-    if ('projectId' in patch) { if (patch.projectId) prefs.draft.projectId = String(patch.projectId).slice(0, 40); else delete prefs.draft.projectId; } // the next new chat leads this project (Dec 24, 2026)
+    if ('projectId' in patch) { if (patch.projectId) { prefs.draft.projectId = String(patch.projectId).slice(0, 40); const a = getAcct(prefs.draft.accountId); if (!a || a.engine !== 'claude') { const c = getAcct(prefs.lastAccount.claude) || getAcct('main-claude'); if (c) { prefs.draft.accountId = c.id; prefs.draft.model = ''; prefs.draft.effort = ''; } } /* only Claude gets the tools a lead needs */ } else delete prefs.draft.projectId; } // the next new chat leads this project (Dec 24, 2026)
     if ('effort' in patch) prefs.draft.effort = cleanEffort(patch.effort);
     if ('model' in patch) prefs.draft.model = byok.cleanModel(patch.model); // it goes on a shell command line: a plain name only
     if ('browsers' in patch) prefs.draft.browsers = !!patch.browsers; // this chat's globe: the browser tools on or off
@@ -2039,7 +2039,7 @@ function adoptNewChat(entry, id) {
     renamed.set(temp, found.key);
     if (cph && entry.cpTag) cph.adopt(entry.cpTag, found.key); // the first message's checkpoint belongs to the chat now
     if (runs.get(temp) === entry) runs.delete(temp);
-    entry.key = found.key; if (entry.project) projHub.adopt(entry.project.pid, found.key);
+    entry.key = found.key; if (entry.project) projHub.adopt(entry.project.pid, found.key); if (entry.task) projHub.named(entry, found.key);
     if (!entry.done) runs.set(found.key, entry);
     P.adopt(temp, found.key); send('agent-live', { key: temp, tasks: [] }); // the window forgets what it kept under the temporary key
     const woke = entry.proc && entry.proc.entry; // a turn the process started by itself before the chat had its name
@@ -2915,7 +2915,7 @@ function resync(key) {
   for (const k of Object.keys(prefs.queue || {})) if (queueOf(k).length) pushQueue(k);
   for (const k of runs.keys()) pushLive(k);
   if (key === 'new' || (key && sessions.some((s) => s.key === key))) openChat(key);
-  pushSides(true);
+  pushSides(true); projHub.again();
   if (sideView) { // the side panel comes back only to a device on its own chat
     const sm = sideOf(sideView.key);
     if (sm && sm.side.parent === key) openSide(sideView.key, { again: true }); else sideView = null;
@@ -2961,13 +2961,19 @@ function projectItems(s, key) {
   if (s.engine === 'antigravity' || s.engine === 'dot' || s.engine === 'codex') return []; const f = projHub.facts(key); // the lead is a Claude chat: it needs the project tools
   if (f.project) return [{ label: 'Tasks of its project', icon: 'tasks', click: () => { showChat(key); send('project-show', { pid: f.project.id }); } }];
   if (f.worker) { const p = projHub.view().find((x) => x.id === f.worker.pid); return p && p.leadKey ? [{ label: 'Back to its project', icon: 'tasks', click: () => { showChat(p.leadKey); send('project-show', f.worker); } }] : []; }
-  return [{ label: 'Lead a project with it...', icon: 'tasks', click: () => { showChat(key); send('project-show', { create: { leadKey: key, folder: s.cwd, name: titleFor(key) } }); } }];
+  const lost = projHub.view().filter((x) => !sessions.some((y) => y.key === x.leadKey)); // its lead chat was deleted: this one can take over
+  return [...lost.map((x) => ({ label: `Lead "${x.name}" with it`, icon: 'tasks', click: () => { handlers['project-lead'](null, x.id, key); showChat(key); send('project-show', { pid: x.id }); } })), { label: 'Lead a project with it...', icon: 'tasks', click: () => { showChat(key); send('project-show', { create: { leadKey: key, folder: s.cwd, name: titleFor(key) } }); } }];
 }
 function startProjects() {
-  const claudeExe = () => { const c = cliup.locate('claude'); const f = c && path.join(c.live, 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude'); return process.env.TM_CLOUD_EXE ? JSON.parse(process.env.TM_CLOUD_EXE) : f && fs.existsSync(f) ? f : 'claude'; }; // (tests: a stand-in)
+  const claudeExe = () => { const c = cliup.locate('claude'); const name = process.platform === 'win32' ? 'claude.exe' : 'claude'; if (process.env.TM_CLOUD_EXE) return JSON.parse(process.env.TM_CLOUD_EXE); // (tests: a stand-in)
+    const dirs = [...(c ? [path.join(c.live, 'bin')] : []), ...String(process.env.PATH || '').split(path.delimiter), path.join(os.homedir(), '.local', 'bin')]; return dirs.filter((x) => path.isAbsolute(x)).map((x) => path.join(x, name)).find((x) => fs.existsSync(x)) || path.join(os.homedir(), '.local', 'bin', name); }; // always a full path: a bare name would first be looked for in the project's own folder
   const repos = new Map(); const seen = (key) => !!(host && host.isLooking() && (view?.key === key || sideView?.key === key));
   projHub = createProjHub({ store: createProjects({ dir: root }), cloud: createCloud({ exe: claudeExe, log: usageLog }), send, handle, every, now: Date.now, log: usageLog, onChange: () => pushSessions(),
-    startRun, tellChat: enqueue, waiting: queueOf, touchQueue: (k) => { savePrefs(); pushQueue(k); }, busy: (k) => runs.has(k), stopRun: (k) => { const r = runs.get(k); if (r && r.handle) r.handle.stop(); }, say: (k, text) => handlers.send(null, k, text),
+    startRun, tellChat: enqueue, waiting: queueOf, touchQueue: (k) => { savePrefs(); pushQueue(k); }, busy: (k) => !!k && (runs.has(k) || P.agentsOf(k) > 0), /* its own helper agents count: it is not finished while they work (a server it left running does not) */ stopEntry: (e) => { if (e && e.handle) e.handle.stop(); }, runOf: (k) => runs.get(k),
+    stopRun: (k) => { const r = runs.get(k); if (r && r.handle) r.handle.stop(); else { const h = procs.get(k); if (h && h.alive && h.alive()) h.stop(); } }, leadHere: (k) => !!k && sessions.some((s) => s.key === k),
+    // your words in the panel while a question card is open there: they are the answer (a card with one question; every other card has its buttons)
+    answerAsk: (k, text) => { const r = runs.get(k); const a = r && r.live && r.live.ask; const qs = a && a.kind === 'question' && a.input && Array.isArray(a.input.questions) ? a.input.questions : []; return qs.length === 1 && handlers.answer(null, k, a.id, { decision: 'allow', answers: { [qs[0].question]: text } }) !== false; },
+    say: (k, text) => handlers.send(null, k, text),
     keyOf: (entry) => (/^new(:|$)/.test(entry.key) ? new Promise((ok) => { entry.waiters.push(ok); setTimeout(() => ok(null), 25000); }) : Promise.resolve(entry.key)),
     lead: (key) => { const s = key && sessions.find((x) => x.key === key); if (!s) return null; const p = chatPrefs(key, s.engine); const acct = getAcct(p.accountId); return acct ? { acct, mode: p.mode, model: p.model, effort: effortFor(p, acct) } : null; },
     account: (ref) => getAcct(ref) || findAccount(ref), label, envFor: (acct) => engine.envFor(root(), acct),
