@@ -198,9 +198,10 @@ a hidden helper but a chat of its own, with its own history, that you can open a
 
 - **Two places, and a switch between them.** *This PC:* the worker has your files, browsers, skills and logins, works in a
   [worktree](#a-worktree-for-each-chat) of its own, and takes the Claude account with the most room left (or GPT, if you ask the lead for
-  it). *Claude's cloud:* it goes on when the PC is off, on a fresh copy of the project from GitHub. **Go on in Claude's cloud**
+  it); when that account runs out, it goes on with another one. *Claude's cloud:* it goes on when the PC is off, on a fresh copy of the project from GitHub. **Go on in Claude's cloud**
   commits and pushes the worker's branch after your yes and hands its work over; **Bring it to this PC** brings the whole conversation back.
-  **Stop** ends a worker on this PC; a cloud one is no longer watched, and its own page can stop it.
+  **Stop** ends a worker on this PC; a cloud one is no longer watched, and its own page can stop it. What you wrote to a worker is never
+  lost: if it could not be sent, the task shows it, and **Send it** tries again.
   This uses Claude Code's own `--cloud` and `--teleport`, so it needs a Claude plan with cloud sessions, and your organization may have them
   switched off.
 - **It watches the PC.** Two workers at once on this PC (one to three, in **Context**), and none is started with less than 1.5 GB of memory
