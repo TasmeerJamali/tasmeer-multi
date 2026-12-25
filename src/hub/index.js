@@ -239,9 +239,10 @@ function withMixed(list) {
     const lastTurn = m.turns.length ? m.turns[m.turns.length - 1].at : 0;
     const updated = Math.max(m.created || 0, lastTurn, ...parts.map((x) => x.updated || 0));
     rows.push({ key: 'mixed:' + m.id, engine: 'mixed', id: m.id, file: mixed.fileOf(m.id), cwd: m.cwd, title: m.title || 'New chat', updated, mtime: updated,
-      engines: [...new Set(m.turns.filter((t) => !t.pending || runs.has('mixed:' + m.id)).map((t) => t.engine))], parts: parts.map((x) => ({ engine: x.engine, file: x.file, key: x.key, id: x.id })) });
+      engines: [...new Set(m.turns.filter((t) => !t.pending || runs.has('mixed:' + m.id)).map((t) => t.engine))], parts: parts.map((x) => ({ engine: x.engine, file: x.file, key: x.key, id: x.id, ...(x.packed ? { packed: x.packed } : {}) })) });
   }
-  return [...list.filter((x) => !hidden.has(x.key)), ...rows].sort((a, b) => b.updated - a.updated);
+  const strange = (x) => x.packed && x.started && !prefs.chat[x.key] && !prefs.meta[x.key]; // a packed chat some other program started: it was never yours (Dec 26, 2026)
+  return [...list.filter((x) => !hidden.has(x.key) && !strange(x)), ...rows].sort((a, b) => b.updated - a.updated);
 }
 // A mixed chat's items, from each engine's own file, in time order. Every reply knows who wrote it
 // (engine, account, model), so the window can say so above it.
@@ -541,24 +542,25 @@ function openChat(key) { openChatBase(key); pushStash(key); refreshContext(key, 
 // ---------- the GPT chats, in step with ChatGPT (Dec 26, 2026; src/codexlist.js, src/packed.js) ----------
 let codexList = null; let packedChats = null;
 function startCodexSync() {
-  codexList = createCodexList({ dir: engine.MAIN.codex, file: path.join(root(), 'codex-list.json'), ask: (steps) => sidechat.appServer(steps), log: usageLog });
+  codexList = createCodexList({ dir: engine.MAIN.codex, file: path.join(root(), 'codex-list.json'), ask: (steps) => sidechat.appServer(steps), log: usageLog,
+    others: () => history.list({ quick: true }).filter((s) => s.engine === 'codex' && s.shown && !s.archivedFile && !s.packed).map((s) => s.id) });
   packedChats = createPacked({ dir: path.join(root(), 'unpacked'), nodeExe: () => process.env.TM_NODE || (process.versions.electron ? 'node' : process.execPath) });
   history.setCodex({ known: codexList.known(), copyOf: packedChats.copyOf }); setTimeout(() => syncCodex(), envMs('TM_CODEX_LIST_MS', 1500)).unref?.();
 }
 // Ask Codex when its own files changed: at the start, when you come back to the window, and once a minute while it is in sight.
 function syncCodex(o) { if (codexList) codexList.look(o).then((is) => { if (!is || stopped) return; history.setCodex({ known: codexList.known() }); refreshSessions(); }).catch((e) => usageLog('Codex chat list FAILED: ' + (e && e.stack || e))); }
 every(() => syncCodex({ minMs: !host || !host.isShown || host.isShown() ? 60000 : 5 * 60000 }), 15000);
-const packedAway = (s) => !!(s && s.packed && !fs.existsSync(s.file));
-async function readable(s) { // the chat's file, unpacked if need be; throws in plain words
-  if (!packedAway(s)) return s.file; const r = await packedChats.open(s.packed); if (r.error) throw new Error(r.error); refreshSessions(); return r.file;
+const packedAway = (x) => !!(x && x.packed && !x.packed.every((z) => packedChats.copyOf(z)));
+async function unpackAway(list) { // chats, or parts of a shared one; throws in plain words. -> true when something was unpacked
+  const away = list.filter(packedAway); for (const x of away) { const r = await packedChats.openAll(x.packed); if (r.error) throw new Error(r.error); } if (away.length) refreshSessions(); return away.length > 0;
 }
+const withFiles = async (s) => ((await unpackAway([s, ...(s.parts || [])])) ? sessions.find((x) => x.key === s.key) || s : s); // the chat as it is once every file of it can be read
 function openChatBase(key) {
   if (isMixed(key)) {
     const s = sessions.find((x) => x.key === key); const m = mixedOf(key); if (!s || !m) return;
-    const r = readMixed(s);
-    view = { key, engine: 'mixed', files: r.files };
-    send('view', { key, engine: 'mixed', cwd: m.cwd, title: prefs.meta[key]?.title || s.title, items: r.items, more: false });
-    pushPrefsFor(key, 'mixed'); pushLive(key); pushQueue(key);
+    const show = (x, why) => { const r = readMixed(x); view = { key, engine: 'mixed', files: r.files }; send('view', { key, engine: 'mixed', cwd: m.cwd, title: prefs.meta[key]?.title || x.title, items: why ? [{ role: 'note', text: why }, ...r.items] : r.items, more: false }); };
+    pushPrefsFor(key, 'mixed'); pushLive(key); pushQueue(key); if (!s.parts.some(packedAway)) { show(s); return; }
+    view = { key, engine: 'mixed', files: [] }; withFiles(s).then((x) => { if (view?.key === key) show(x); }, (e) => { if (view?.key === key) show(s, 'What GPT wrote in this chat is missing here. ' + e.message); }); // its GPT part was packed by Codex
     return;
   }
   if (key === 'new') {
@@ -583,7 +585,7 @@ function openChatBase(key) {
   }
   if (packedAway(s)) { // Codex has packed this older chat: unpack it into a copy of ours first, then open it as any other (Dec 26, 2026)
     view = { key, engine: s.engine, id: s.id }; pushPrefsFor(key, s.engine); pushLive(key); pushQueue(key);
-    readable(s).then(() => { if (view?.key === key) openChatBase(key); }, (e) => { if (view?.key === key) send('view', { key, engine: s.engine, cwd: s.cwd, title: prefs.meta[key]?.title || s.title, items: [], more: false, error: e.message }); });
+    withFiles(s).then(() => { if (view?.key === key) openChatBase(key); }, (e) => { if (view?.key === key) send('view', { key, engine: s.engine, cwd: s.cwd, title: prefs.meta[key]?.title || s.title, items: [], more: false, error: e.message }); });
     return;
   }
   let r;
@@ -1139,7 +1141,7 @@ function chatMenu(key) {
     ] },
     { label: 'Copy chat id', icon: 'copy', copy: s.id },
     ...(s.engine === 'dot' ? [] : host.caps.files ? [ // Explorer actions: only where the files are on the screen's own machine
-      { label: 'Show history file', icon: 'file', click: () => host.reveal(s.packed || s.file) },
+      { label: 'Show history file', icon: 'file', click: () => host.reveal(s.packed ? s.packed[s.packed.length - 1] : s.file) },
       { label: 'Open folder it runs in', icon: 'folder', enabled: !!s.cwd && fs.existsSync(s.cwd), click: () => host.openPath(s.cwd) },
     ] : []),
     ...wt.menuItems(s, { files: !!host.caps.files, onShow: () => host.openPath(s.cwd), onRemove: () => removeWorktree(key) }), // a chat in its own worktree (Dec 18, 2026)
@@ -1282,12 +1284,14 @@ async function claudeLeftovers(file, id) {
   for (const d of ['session-env', 'file-history']) { const p = path.join(base, d, id); try { if (fs.existsSync(p) && !fs.lstatSync(p).isSymbolicLink()) await fs.promises.rm(p, { recursive: true, force: true }); } catch { /* in use: left */ } }
 }
 async function eraseChat(s) {
+  const copies = (x) => { if (x.packed && packedChats) packedChats.forget(x.packed); }; // our unpacked copies of a chat Codex had packed
   try {
     if (s.engine === 'mixed') {
       for (const x of s.parts || []) {
         // a GPT part: Codex deletes its own thread (files and its records) first, as for a chat of its own; the file goes here only if it could not
         const cx = x.engine === 'codex' ? await originals.deleteCodex(x.id).catch(() => ({ error: 'failed' })) : null;
-        if (!cx || cx.error) for (const f of history.segsOf(x.file) || [x.file]) await fs.promises.rm(f, { force: true });
+        if (!cx || cx.error) for (const f of [...(history.segsOf(x.file) || [x.file]), ...(x.packed || [])]) await fs.promises.rm(f, { force: true });
+        copies(x);
         const side = x.engine === 'claude' ? path.join(path.dirname(x.file), x.id) : null;
         if (side && fs.existsSync(side) && !fs.lstatSync(side).isSymbolicLink()) await fs.promises.rm(side, { recursive: true, force: true });
         if (x.engine === 'claude') { originals.deleteClaudeRecords(x.id); await claudeLeftovers(x.file, x.id); }
@@ -1297,7 +1301,8 @@ async function eraseChat(s) {
     }
     const cx = s.engine === 'codex' ? await originals.deleteCodex(s.id) : null;
     // deleted in the background: a multi-GB chat file must not freeze the window; a taken-back Codex chat has more than one file
-    if (!cx || cx.error) for (const f of s.segs || [s.file]) await fs.promises.rm(f, { force: true });
+    if (!cx || cx.error) for (const f of [...(s.segs || [s.file]), ...(s.packed || [])]) await fs.promises.rm(f, { force: true });
+    copies(s);
     if (s.engine === 'claude') { originals.deleteClaudeRecords(s.id); await claudeLeftovers(s.file, s.id); } // and the Claude app's record of it
     if (s.engine === 'antigravity') for (const x of ['-wal', '-shm']) await fs.promises.rm(s.file + x, { force: true });
     const side = s.engine === 'claude' ? path.join(path.dirname(s.file), s.id) : null;
@@ -1333,7 +1338,7 @@ async function exportChat(key) {
   const name = prefs.meta[key]?.title || s.title;
   const safe = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 80).trim() || 'chat';
   let items;
-  try { items = s.engine === 'dot' ? await dotItems(s) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : await history.readAll(s.engine, await readable(s)); }
+  try { const f = await withFiles(s); items = s.engine === 'dot' ? await dotItems(s) : s.engine === 'mixed' ? readMixed(f).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : await history.readAll(s.engine, f.file); }
   catch (e) { host.message({ type: 'error', message: 'Could not export it.', detail: e.message }); return; }
   const lines = [`# ${name}`, '', s.engine === 'dot' ? `Chat with ${name}, a Dot in ChatGPT` : `${s.engine === 'codex' ? 'Codex' : 'Claude Code'} chat in ${s.cwd}`, ''];
   for (const it of items) {
@@ -1357,7 +1362,7 @@ handle('pick-folder', async () => {
   const picked = await host.pickFolder(prefs.draft.cwd);
   if (picked) { prefs.draft.cwd = picked; savePrefs(); if (view?.key === 'new') openChat('new'); }
 });
-handle('reveal', (_e, key) => { const s = sessions.find((x) => x.key === key); if (s && s.engine !== 'dot') host.reveal((s.parts && s.parts[0] && s.parts[0].file) || s.packed || s.file); });
+handle('reveal', (_e, key) => { const s = sessions.find((x) => x.key === key); if (s && s.engine !== 'dot') host.reveal((s.parts && s.parts[0] && s.parts[0].file) || (s.packed ? s.packed[s.packed.length - 1] : s.file)); });
 
 // ---------- side chats (Dec 3, 2026) ----------
 // A temporary copy of the open chat, shown beside it, that you talk to while the chat keeps working, deleted when
@@ -1434,9 +1439,11 @@ function readSide(m) {
   return { items: byTime(items), files };
 }
 // again: sent again to a device that came back (the phone does not leave its list for it)
-function openSide(key, { again = false } = {}) {
+function openSide(key, { again = false, tried = false } = {}) {
   const m = key ? sideOf(key) : null;
   if (!m || m.side.deleting) { const was = sideView; sideView = null; if (key || was) send('side-view', null); return; }
+  const from = m.forkOf && m.forkOf.codex && m.forkOf.codex.from; const need = sessions.flatMap((x) => [...(x.key === key ? [] : [x]), ...(x.parts || [])].filter((p) => p.packed && (x.key === key || p.id === from))); // it, or the chat it was copied from, was packed by Codex
+  if (!tried && need.some(packedAway)) { sideView = { key, files: [], own: '' }; unpackAway(need).catch((e) => usageLog('side chat: ' + e.message)).then(() => { if (sideView && sideView.key === key) openSide(key, { again, tried: true }); }); return; }
   const r = readSide(m);
   sideView = { key, files: r.files, own: Object.keys(m.sessions).sort().join(',') };
   send('side-view', { key, parent: m.side.parent, parentTitle: m.side.parentTitle, engine: 'mixed', cwd: m.cwd, title: m.title, items: r.items, expiresAt: m.side.expiresAt, ...(again ? { again: true } : {}) });
@@ -2348,8 +2355,8 @@ function listChatsText(entry, args) {
 }
 async function readChatText(args) {
   const r = resolveChat(args.chat); if (r.error) throw new Error(r.error);
-  const s = r.s; const n = Math.max(1, Math.min(60, Number(args.last) || 12));
-  const items = s.engine === 'dot' ? await dotItems(s, 3) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : history.readBefore(s.engine, await readable(s)).items;
+  const s = await withFiles(r.s); const n = Math.max(1, Math.min(60, Number(args.last) || 12));
+  const items = s.engine === 'dot' ? await dotItems(s, 3) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : history.readBefore(s.engine, s.file).items;
   const blocks = []; let steps = [];
   const flush = () => { if (steps.length) { blocks.push({ text: `[${steps.length} step${steps.length === 1 ? '' : 's'}: ${[...new Set(steps)].slice(0, 8).join(', ')}]` }); steps = []; } };
   for (const it of items) {
@@ -2855,10 +2862,11 @@ function searchFiles() { // the chat files the index reads: the chat's key as th
   const out = [];
   for (const s of sessions) {
     if (isSideKey(s.key) || !s.file) continue;
-    if (s.packed) out.push({ key: s.key, engine: s.engine, file: s.packed.replace(/\.zst$/, ''), packed: s.packed }); // by its own name, whether we have a copy of it or not
+    const packed = (x) => { for (const z of x.packed) out.push({ key: s.key, engine: x.engine, file: z.slice(0, -4), packed: z }); }; // by their own names, whether we have a copy or not
+    if (s.packed) packed(s);
     else if (s.engine === 'claude' || s.engine === 'codex') out.push({ key: s.key, engine: s.engine, file: s.file });
     else if (s.engine === 'antigravity' && !s.legacyPb && /\.db$/.test(s.file)) out.push({ key: s.key, engine: 'antigravity', file: s.file });
-    else if (s.engine === 'mixed') for (const p of s.parts || []) if (p.file && (p.engine === 'claude' || p.engine === 'codex')) out.push({ key: s.key, engine: p.engine, file: p.file }); // a mixed chat, through its parts
+    else if (s.engine === 'mixed') for (const p of s.parts || []) if (p.packed) packed(p); else if (p.file && (p.engine === 'claude' || p.engine === 'codex')) out.push({ key: s.key, engine: p.engine, file: p.file }); // a mixed chat, through its parts
   }
   return out;
 }
@@ -2909,7 +2917,8 @@ const mem = createMemHub({
   claudeDir: () => engine.MAIN.claude, codexDir: () => engine.MAIN.codex, refreshSessions: () => refreshSessions(),
   showChat: (k) => showChat(k), openNew: () => { openChat('new'); send('select', 'new'); }, startRun: (k, p, o) => startRun(k, p, o), newId: () => newId(),
   readChatText: (a) => readChatText(a), oneOff: (k, p, o) => oneOffReply(k, p, o),
-  itemsAll: async (s) => (s.engine === 'dot' ? dotItems(s) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : history.readAll(s.engine, await readable(s))),
+  withFiles: (s) => withFiles(s),
+  itemsAll: async (c) => { const s = await withFiles(c); return s.engine === 'dot' ? dotItems(s) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : history.readAll(s.engine, s.file); },
 });
 
 // ---------- the hub: what each shell (the desktop window, the server) starts and calls ----------

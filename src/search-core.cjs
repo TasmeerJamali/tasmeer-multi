@@ -161,7 +161,9 @@ function openCore(dbFile, opts = {}) {
     const out = [];
     for (const f of files) {
       const row = q.file.get(f.file); const there = stat(f.file, f.engine);
-      if (!there && f.packed) { if (row) { if (row.key !== f.key) q.setKey.run(f.key, row.fid); } else { const z = stat(f.packed); if (z) out.push({ ...f, st: z }); } continue; } // packed by Codex: what was read before stays, else it is read once
+      if (!there && f.packed) { // packed by Codex: what was read before stays, else it is read once, to its end (its row has no time until then)
+        if (row && row.key !== f.key) q.setKey.run(f.key, row.fid); const z = row && row.mtime > 0 ? null : stat(f.packed); if (z) out.push({ ...f, st: z }); continue;
+      }
       const st = there; if (!st) continue;
       if (!row) { out.push({ ...f, st }); continue; }
       if (row.key !== f.key) q.setKey.run(f.key, row.fid); // the chat got a new key (it joined a mixed chat): the same messages
@@ -283,7 +285,7 @@ function openCore(dbFile, opts = {}) {
       if (o.stop && o.stop()) break;
       try {
         const from = f.packed && !fs.existsSync(f.file) ? await unpacked(f.packed) : ''; if (from === null) { done += 1; continue; }
-        let r; try { r = f.engine === 'antigravity' ? await indexItems(f, f.st, o) : await indexFile(from ? { ...f, from } : f, f.st, o); } finally { if (from) fs.rmSync(from, { force: true }); }
+        let r; try { r = f.engine === 'antigravity' ? await indexItems(f, f.st, o) : await indexFile(from ? { ...f, from } : f, from ? { ...f.st, mtime: -1 } : f.st, o); if (from) db.prepare('UPDATE files SET mtime = ? WHERE path = ?').run(f.st.mtime, f.file); } finally { if (from) fs.rmSync(from, { force: true }); }
         out.rows += r.rows; out.bytes += r.bytes;
       } catch (e) { if (o.onError) o.onError(f, e); }
       done += 1; if (o.onProgress) o.onProgress(done, total, firstBuild);

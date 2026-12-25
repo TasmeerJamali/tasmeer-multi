@@ -348,14 +348,16 @@ function allFiles() {
 }
 // quick (the check every 3 s): the folders are only searched for chats when the system says one came or went (src/chatfiles.js); every chat
 // file is still asked for its size and time, and when nothing changed the list of the last time is the answer, the very same one.
-let chatFiles = null; let lastList = null; // { list, names, app, known, packed }
+let chatFiles = null; let lastList = null; // { list, names, app, known, packed, zst }
 // What Codex itself says about its chats (src/codexlist.js) and where our copy of a packed one is (src/packed.js); the hub gives both.
 let codexOwn = { known: null, copyOf: () => null };
 function setCodex(o) { codexOwn = { ...codexOwn, ...o }; }
-const finder = () => (chatFiles = chatFiles || createChatFiles([{ dir: CLAUDE_DIR, engine: 'claude', flat: true }, { dir: ARCHIVE_DIR, engine: 'claude', flags: MOVED, flat: true }, { dir: CODEX_DIR, engine: 'codex' }, { dir: CODEX_ARCHIVE_DIR, engine: 'codex', flags: MOVED }]));
+const finder = () => (chatFiles = chatFiles || createChatFiles([{ dir: CLAUDE_DIR, engine: 'claude', flat: true }, { dir: ARCHIVE_DIR, engine: 'claude', flags: MOVED, flat: true }, { dir: CODEX_DIR, engine: 'codex', packed: true }, { dir: CODEX_ARCHIVE_DIR, engine: 'codex', flags: MOVED, packed: true }]));
+const threadOf = (f) => (/-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:_[0-9a-f-]+)?\.jsonl(?:\.zst)?$/.exec(f) || [])[1] || ''; // the chat's id in a Codex file's name
 function list({ quick = false } = {}) {
-  const out = []; const seen = new Set(); let news = !quick || !lastList;
+  const out = []; const seen = new Set(); let news = !quick || !lastList; const zst = [];
   for (const [file, { engine, flags }] of finder().next({ quick })) {
+    if (file.endsWith('.zst')) { zst.push(file); continue; }
     let st; try { st = fs.statSync(file); } catch { continue; }
     seen.add(file);
     const c = cache.get(file); // (an older reader's "not a chat" does not count either: it was remembered for good)
@@ -365,25 +367,26 @@ function list({ quick = false } = {}) {
     if (info) out.push(flags ? { ...info, ...flags } : info);
   }
   for (const k of cache.keys()) if (!seen.has(k)) { cache.delete(k); heads.delete(k); news = true; }
-  if (!news && lastList.names === codexNames() && lastList.app === appChats() && lastList.known === codexOwn.known && lastList.packed.every(([z, copy]) => codexOwn.copyOf(z) === copy)) return lastList.list;
+  if (!news && lastList.names === codexNames() && lastList.app === appChats() && lastList.known === codexOwn.known && lastList.zst === zst.join('|') && lastList.packed.every(([z, copy]) => codexOwn.copyOf(z) === copy)) return lastList.list;
   out.sort((a, b) => b.updated - a.updated);
   foldCodexSegments(out);
   // Codex keeps the names you see in its app in session_index.jsonl (newest line per chat wins).
   const names = codexNames();
   const seenKey = new Set(); const final = []; const cx = codexOwn.known ? codexOwn.known.threads : null; const packed = [];
-  // One of ChatGPT's chats that its own list does not have was archived there (or is a leftover file of one). Not believed when the list lacks
-  // many of them: then Codex is building its index again, and nothing may go from sight.
-  const theirs = out.filter((s) => s.shown && !s.archived); const sure = !!cx && theirs.filter((s) => cx.has(s.id)).length >= theirs.length * 0.7;
   for (const s of out) {
     if (seenKey.has(s.key)) continue; // one chat can have an older copy of its file; keep the newest
     seenKey.add(s.key); if (s.engine !== 'codex') { final.push(s); continue; }
     const k = cx && cx.get(s.id); const name = names[s.id] || (k && k.name); if (s.quiet && !name && !k) continue;
-    const gone = sure && !k && s.shown && !s.archived && s.mtime < codexOwn.known.at; const later = k && k.at > s.updated; // later: words you spoke are not always in the file
+    const gone = !!k && !!k.archived && !s.archived && s.mtime < codexOwn.known.at; const later = k && k.at > s.updated; // later: words you spoke are not always in the file
     final.push(name || gone || later ? { ...s, ...(name ? { title: name } : {}), ...(later ? { updated: k.at } : {}), ...(gone ? { archived: true } : {}) } : s);
   }
-  if (cx) for (const k of cx.values()) { // a chat Codex has packed: there is no .jsonl to read, only its .zst
-    if (!k.path || seenKey.has('codex:' + k.id)) continue; const z = k.path + '.zst'; let st; try { st = fs.statSync(z); } catch { continue; }
-    const copy = codexOwn.copyOf(z); packed.push([z, copy]); final.push({ key: 'codex:' + k.id, engine: 'codex', id: k.id, file: copy || k.path, packed: z, cwd: k.cwd, title: clip(names[k.id] || k.name || cleanTitle(k.preview) || 'An older chat', 90), updated: k.at || st.mtimeMs, mtime: st.mtimeMs, size: st.size, v: INFO_VERSION });
+  // The chats Codex has packed: there is no .jsonl to read, only .zst files (more than one when the chat was taken back). What is in the list
+  // about them comes from Codex; `file` is our copy once there is one (src/packed.js).
+  const byThread = new Map(); if (cx) for (const z of zst) { const id = threadOf(z); if (id) byThread.set(id, [...(byThread.get(id) || []), z]); }
+  if (cx) for (const k of cx.values()) {
+    if (seenKey.has('codex:' + k.id)) continue; const z = (byThread.get(k.id) || []).sort((a, b) => (path.basename(a) < path.basename(b) ? -1 : 1)); const newest = z[z.length - 1]; let st; try { st = fs.statSync(newest); } catch { continue; }
+    const copies = z.map((x) => codexOwn.copyOf(x)); z.forEach((x, i) => packed.push([x, copies[i]])); const all = copies.every(Boolean); const file = all ? copies[copies.length - 1] : newest.slice(0, -4); if (all && copies.length > 1) segsByFile.set(file, copies);
+    final.push({ key: 'codex:' + k.id, engine: 'codex', id: k.id, file, packed: z, cwd: k.cwd, title: clip(names[k.id] || k.name || cleanTitle(k.preview) || 'An older chat', 90), updated: k.at || st.mtimeMs, mtime: st.mtimeMs, size: st.size, v: INFO_VERSION, ...(k.archived ? { archived: true, archivedFile: true } : {}), ...(k.started ? { started: true } : {}) });
   }
   // The Claude desktop app keeps its own record of the chats it lists: the name, archived or not, starred or not.
   // That record is the original for those (a change made here is written there, originals.js), so it is shown as is.
@@ -396,7 +399,7 @@ function list({ quick = false } = {}) {
     final[i] = { ...final[i], ...(r.title ? { title: r.title } : {}), archived: !!(final[i].archived || r.isArchived), starred: !!r.isStarred, record: r.file };
   }
   final.sort((a, b) => b.updated - a.updated);
-  lastList = { list: final, names, app, known: codexOwn.known, packed };
+  lastList = { list: final, names, app, known: codexOwn.known, packed, zst: zst.join('|') };
   return final;
 }
 function unfollow() { if (chatFiles) chatFiles.close(); }

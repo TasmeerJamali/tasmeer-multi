@@ -9,16 +9,16 @@ const path = require('path');
 const { watchTree } = require('./treewatch');
 
 const FULL_MS = 2 * 60 * 1000;
-const isChat = (n) => n.endsWith('.jsonl');
+const isChat = (n, root) => n.endsWith('.jsonl') || (!!root.packed && n.endsWith('.jsonl.zst')); // packed: Codex packs chats nobody used for a while (Dec 26, 2026)
 
-// roots: [{ dir, engine, flags, flat }]   flat: <folder>/<chat>.jsonl only (Claude: deeper files are its helpers' logs); else at any depth (Codex)
+// roots: [{ dir, engine, flags, flat, packed }]   flat: <folder>/<chat>.jsonl only (Claude: deeper files are its helpers' logs); else at any depth (Codex)
 function createChatFiles(roots, { now = Date.now, watch = watchTree } = {}) {
   let files = new Map(); // path -> root, in the order of a walk
   let trees = null; let missed = true; let fullAt = 0; let told = new Set(); // the paths where something came or went
 
   function under(root, dir, out) { // the chats inside a folder of this root
     let ents = []; try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    for (const d of ents) { const p = path.join(dir, d.name); if (d.isDirectory()) { if (!root.flat) under(root, p, out); } else if (isChat(d.name)) out.push(p); }
+    for (const d of ents) { const p = path.join(dir, d.name); if (d.isDirectory()) { if (!root.flat) under(root, p, out); } else if (isChat(d.name, root)) out.push(p); }
   }
   function walk() {
     const all = new Map();
@@ -39,7 +39,7 @@ function createChatFiles(roots, { now = Date.now, watch = watchTree } = {}) {
   }
   function take(p) { // something came, went or got another name there: a chat, or a folder with all that is in it
     const root = roots.find((r) => p.startsWith(r.dir + path.sep)); if (!root) return; const depth = path.relative(root.dir, p).split(path.sep).length;
-    if (isChat(p) && (!root.flat || depth === 2)) { if (!fs.existsSync(p)) files.delete(p); else if (!files.has(p)) files.set(p, root); return; }
+    if (isChat(p, root) && (!root.flat || depth === 2)) { if (!fs.existsSync(p)) files.delete(p); else if (!files.has(p)) files.set(p, root); return; }
     if (root.flat && depth !== 1) return;
     let there = false; try { there = fs.lstatSync(p).isDirectory(); } catch { /* gone */ } const inside = []; if (there) under(root, p, inside);
     const keep = new Set(inside); for (const f of files.keys()) if (f.startsWith(p + path.sep) && !keep.has(f)) files.delete(f); for (const f of inside) if (!files.has(f)) files.set(f, root);
