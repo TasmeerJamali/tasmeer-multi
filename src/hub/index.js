@@ -241,8 +241,7 @@ function withMixed(list) {
     rows.push({ key: 'mixed:' + m.id, engine: 'mixed', id: m.id, file: mixed.fileOf(m.id), cwd: m.cwd, title: m.title || 'New chat', updated, mtime: updated,
       engines: [...new Set(m.turns.filter((t) => !t.pending || runs.has('mixed:' + m.id)).map((t) => t.engine))], parts: parts.map((x) => ({ engine: x.engine, file: x.file, key: x.key, id: x.id, ...(x.packed ? { packed: x.packed } : {}) })) });
   }
-  const strange = (x) => x.packed && x.started && !prefs.chat[x.key] && !prefs.meta[x.key]; // a packed chat some other program started: it was never yours (Dec 26, 2026)
-  return [...list.filter((x) => !hidden.has(x.key) && !strange(x)), ...rows].sort((a, b) => b.updated - a.updated);
+  return [...list.filter((x) => !hidden.has(x.key)), ...rows].sort((a, b) => b.updated - a.updated);
 }
 // A mixed chat's items, from each engine's own file, in time order. Every reply knows who wrote it
 // (engine, account, model), so the window can say so above it.
@@ -1284,7 +1283,7 @@ async function claudeLeftovers(file, id) {
   for (const d of ['session-env', 'file-history']) { const p = path.join(base, d, id); try { if (fs.existsSync(p) && !fs.lstatSync(p).isSymbolicLink()) await fs.promises.rm(p, { recursive: true, force: true }); } catch { /* in use: left */ } }
 }
 async function eraseChat(s) {
-  const copies = (x) => { if (x.packed && packedChats) packedChats.forget(x.packed); }; // our unpacked copies of a chat Codex had packed
+  const copies = (x) => { if (x.engine === 'codex' && packedChats) packedChats.forget(x.id); }; // our unpacked copies of a chat Codex had packed
   try {
     if (s.engine === 'mixed') {
       for (const x of s.parts || []) {
@@ -1443,7 +1442,7 @@ function openSide(key, { again = false, tried = false } = {}) {
   const m = key ? sideOf(key) : null;
   if (!m || m.side.deleting) { const was = sideView; sideView = null; if (key || was) send('side-view', null); return; }
   const from = m.forkOf && m.forkOf.codex && m.forkOf.codex.from; const need = sessions.flatMap((x) => [...(x.key === key ? [] : [x]), ...(x.parts || [])].filter((p) => p.packed && (x.key === key || p.id === from))); // it, or the chat it was copied from, was packed by Codex
-  if (!tried && need.some(packedAway)) { sideView = { key, files: [], own: '' }; unpackAway(need).catch((e) => usageLog('side chat: ' + e.message)).then(() => { if (sideView && sideView.key === key) openSide(key, { again, tried: true }); }); return; }
+  if (!tried && need.some(packedAway)) { sideView = { key, files: [], waits: true }; unpackAway(need).catch((e) => usageLog('side chat: ' + e.message)).then(() => { if (sideView && sideView.key === key) openSide(key, { again, tried: true }); }); return; }
   const r = readSide(m);
   sideView = { key, files: r.files, own: Object.keys(m.sessions).sort().join(',') };
   send('side-view', { key, parent: m.side.parent, parentTitle: m.side.parentTitle, engine: 'mixed', cwd: m.cwd, title: m.title, items: r.items, expiresAt: m.side.expiresAt, ...(again ? { again: true } : {}) });
@@ -1452,7 +1451,7 @@ function openSide(key, { again = false, tried = false } = {}) {
 // Followed like a mixed chat. When it gets a session of its own (its first message), or that session's file joins
 // the list, the whole view goes again: that file starts with the copied history.
 every(() => {
-  const v = sideView; if (!v) return;
+  const v = sideView; if (!v || v.waits) return; // waits: its files are being unpacked
   const m = sideOf(v.key); if (!m) { sideView = null; return; }
   if (Object.keys(m.sessions).sort().join(',') !== v.own) { openSide(v.key); return; }
   const s = sessions.find((x) => x.key === v.key);

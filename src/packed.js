@@ -36,8 +36,8 @@ function createPacked({ dir, nodeExe, keep = 3, free = freeOn }) {
   }
   // all the files of one chat, oldest first -> { file } the newest one's copy, or { error }
   async function openAll(list) { let r = { error: 'This older chat has no file any more.' }; for (const z of list) { r = await open(z); if (r.error) return r; } return r; }
-  // the chat is deleted: its copies go too, also when its packed files are gone already
-  function forget(list) { const names = (list || []).map((z) => path.basename(z).replace(/\.jsonl\.zst$/, '') + '-'); for (const f of there()) if (names.some((n) => path.basename(f).startsWith(n))) drop(f); }
+  // the chat with this id is deleted: its copies go too, also when Codex has unpacked it since, or its packed files are gone already
+  function forget(id) { for (const f of there()) if (id && chatOf(f) === id) drop(f); }
   return { open, openAll, copyOf, forget };
 }
 module.exports = { createPacked };

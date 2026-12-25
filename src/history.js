@@ -373,19 +373,19 @@ function list({ quick = false } = {}) {
   // Codex keeps the names you see in its app in session_index.jsonl (newest line per chat wins).
   const names = codexNames();
   const seenKey = new Set(); const final = []; const cx = codexOwn.known ? codexOwn.known.threads : null; const packed = [];
+  const byThread = new Map(); for (const z of [...zst].sort((a, b) => (path.basename(a) < path.basename(b) ? -1 : 1))) { const id = seen.has(z.slice(0, -4)) ? '' : threadOf(z); if (id) byThread.set(id, [...(byThread.get(id) || []), z]); } // a chat's packed files, oldest first; not one Codex has unpacked again beside it
   for (const s of out) {
     if (seenKey.has(s.key)) continue; // one chat can have an older copy of its file; keep the newest
     seenKey.add(s.key); if (s.engine !== 'codex') { final.push(s); continue; }
     const k = cx && cx.get(s.id); const name = names[s.id] || (k && k.name); if (s.quiet && !name && !k) continue;
     const gone = !!k && !!k.archived && !s.archived && s.mtime < codexOwn.known.at; const later = k && k.at > s.updated; // later: words you spoke are not always in the file
-    final.push(name || gone || later ? { ...s, ...(name ? { title: name } : {}), ...(later ? { updated: k.at } : {}), ...(gone ? { archived: true } : {}) } : s);
+    const z = byThread.get(s.id); const whole = z ? pieces(segsByFile.get(s.file) || [s.file], z, packed) : ''; // only a part of it is packed
+    final.push(name || gone || later || z ? { ...s, ...(name ? { title: name } : {}), ...(later ? { updated: k.at } : {}), ...(gone ? { archived: true } : {}), ...(z ? { packed: z, segs: segsByFile.get(s.file) || [s.file], file: whole || s.file } : {}) } : s);
   }
-  // The chats Codex has packed: there is no .jsonl to read, only .zst files (more than one when the chat was taken back). What is in the list
-  // about them comes from Codex; `file` is our copy once there is one (src/packed.js).
-  const byThread = new Map(); if (cx) for (const z of zst) { const id = threadOf(z); if (id) byThread.set(id, [...(byThread.get(id) || []), z]); }
+  // The chats Codex has packed: there is no .jsonl to read, only .zst files. What is in the list about them comes from Codex.
   if (cx) for (const k of cx.values()) {
-    if (seenKey.has('codex:' + k.id)) continue; const z = (byThread.get(k.id) || []).sort((a, b) => (path.basename(a) < path.basename(b) ? -1 : 1)); const newest = z[z.length - 1]; let st; try { st = fs.statSync(newest); } catch { continue; }
-    const copies = z.map((x) => codexOwn.copyOf(x)); z.forEach((x, i) => packed.push([x, copies[i]])); const all = copies.every(Boolean); const file = all ? copies[copies.length - 1] : newest.slice(0, -4); if (all && copies.length > 1) segsByFile.set(file, copies);
+    const z = seenKey.has('codex:' + k.id) ? null : byThread.get(k.id); if (!z) continue; let st; try { st = fs.statSync(z[z.length - 1]); } catch { continue; }
+    const file = pieces([], z, packed) || z[z.length - 1].slice(0, -4);
     final.push({ key: 'codex:' + k.id, engine: 'codex', id: k.id, file, packed: z, cwd: k.cwd, title: clip(names[k.id] || k.name || cleanTitle(k.preview) || 'An older chat', 90), updated: k.at || st.mtimeMs, mtime: st.mtimeMs, size: st.size, v: INFO_VERSION, ...(k.archived ? { archived: true, archivedFile: true } : {}), ...(k.started ? { started: true } : {}) });
   }
   // The Claude desktop app keeps its own record of the chats it lists: the name, archived or not, starred or not.
@@ -401,6 +401,12 @@ function list({ quick = false } = {}) {
   final.sort((a, b) => b.updated - a.updated);
   lastList = { list: final, names, app, known: codexOwn.known, packed, zst: zst.join('|') };
   return final;
+}
+// A chat that was taken back has more than one file, and Codex may have packed some or all of them. When there is a copy of ours of every packed
+// one (src/packed.js), the chat is read from all its files together: -> the newest one, else ''. packed: what the quick look compares.
+function pieces(plain, zs, packed) {
+  const all = [...plain.map((f) => [f, f]), ...zs.map((z) => { const copy = codexOwn.copyOf(z); packed.push([z, copy]); return [z.slice(0, -4), copy]; })].sort((a, b) => (path.basename(a[0]) < path.basename(b[0]) ? -1 : 1));
+  if (all.some((x) => !x[1])) return ''; const files = all.map((x) => x[1]); const newest = files[files.length - 1]; if (files.length > 1) segsByFile.set(newest, files); return newest;
 }
 function unfollow() { if (chatFiles) chatFiles.close(); }
 // Dec 21, 2026, round 2: a Codex chat taken back (thread/revert) lives in two or more rollout files (src/codexsegs.js). The list

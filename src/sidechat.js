@@ -84,7 +84,7 @@ function appServer(steps, { spawnFn = spawn, env = process.env, timeoutMs = 3000
     const timer = setTimeout(() => { if (result === null) result = { error: 'Codex did not answer in time' }; try { killTree(child.pid); } catch { /* gone */ } settle(); }, timeoutMs);
     const next = () => {
       if (i >= steps.length) { end(answers[answers.length - 1] || {}); return; }
-      const step = steps[i](answers);
+      let step; try { step = steps[i](answers); } catch (e) { end({ error: String((e && e.message) || e) }); return; } // an answer the step cannot use ends the talk, not the app
       if (step.done) { end(step.done); return; } soft = !!step.soft;
       send({ method: step.method, id: 10 + i, params: step.params });
     };
