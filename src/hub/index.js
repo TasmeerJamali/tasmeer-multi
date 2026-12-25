@@ -778,7 +778,7 @@ async function refreshCodex(force = false) {
         continue;
       }
       codexNextAt = Date.now() + 3 * 60000;
-      const newest = cx.length === 1 ? sessions.find((s) => s.engine === 'codex') : null;
+      const newest = cx.length === 1 ? sessions.find((s) => s.engine === 'codex' && !s.packed) : null;
       const f = newest ? engine.codexUsage(newest.file) : null;
       if (f && f.windows && f.windows.length && (!have || f.at > (have.at || 0))) setUsage(a.id, f); // only ever newer than what is shown
       else if (have) { have.failedAt = Date.now(); have.failReason = (q && q.error) || 'Codex did not answer'; pushAccounts(); }
@@ -2928,7 +2928,7 @@ function start() { // what the desktop did once Electron was ready, before its w
   if (hubOpts.browsers) startBrowsers();
   for (const f of atStart.splice(0)) f();
 }
-function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); syncCodex({ minMs: 5000 }); } // back at the window: fresh numbers, and ChatGPT's chats as they are now
+function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); syncCodex({ minMs: 15000 }); } // back at the window: fresh numbers, and ChatGPT's chats as they are now
 // The window is closing: stop the runs politely and save. Only after start(): before it the settings were never
 // read, and saving them would write the defaults over the real ones.
 function closing() { if (!started) return; awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }

@@ -10,6 +10,12 @@ and the same chat carries on.
 
 ## What's new
 
+**December 26, 2026**
+
+- **Your GPT chats are [the ones ChatGPT shows](#staying-in-step-with-the-clis),** with the same names and times. Some were missing: a chat that
+  another ChatGPT chat had started, one you spoke instead of typed, and older chats that Codex had packed away. A chat you archive in ChatGPT is
+  archived here too, and just opening a chat there no longer makes it look new here.
+
 **December 24, 2026**
 
 - **[Projects](#projects-one-lead-chat-many-workers).** Talk to one lead chat; it splits the work into tasks and gives each one to a worker: a
@@ -595,6 +601,13 @@ Measured on this PC with throwaway chats (Claude Code 2.1.331, Codex 0.155.0):
 - **Codex.** `thread/resume` then `thread/revert { threadId, beforeTurnId }` on `codex app-server` (`src/codexrewind.js`). It leaves the old rollout file alone and
   starts a second one for the thread whose first line says `history_base: { end_ordinal_exclusive, ... }`; `src/codexsegs.js` composes the chat from them
   (the old file up to that ordinal, then the new one), which is what `codex exec resume` knows. `thread/rollback` is not used (deprecated, and refused for these chats).
+- **Codex and ChatGPT, the list.** The words and times come from the chat files, and the rest from Codex itself: `thread/list` on `codex app-server` is the very
+  list ChatGPT shows, read from Codex's index alone (0.2 s, a quarter second of CPU, no chat is opened; measured on 0.180.0). `src/codexlist.js` asks at
+  the start, when you come back to the window, and at most once a minute after that, each time only if Codex's own files changed. From it come names, the
+  chats you archived there, and **packed chats**: Codex turns a chat nobody used for a while into `.jsonl.zst`. Opening one here unpacks it into a copy in
+  the app's data folder (`src/packed.js`; the last three are kept, Codex's file is not touched). That needs Node.js 22.15 or newer; without it the
+  chat is listed and says so. Without Codex the list is what the files say. A GPT chat you *start* here is not in ChatGPT's own list: Codex marks it as
+  started by a program (`exec`), and ChatGPT leaves those out.
 - **Gemini / Antigravity.** Chats are Antigravity's own SQLite files; the app re-reads them when they change. There is no rewind here: Files only.
 - **Deleting a chat** removes the history file, its side folder, the Claude app's record and now Claude Code's `session-env` / `file-history` folders; a Codex chat
   is deleted by Codex itself (all its files); a chat Claude and GPT share does that for each part. **Archive** is app-only for a chat Claude and GPT share
