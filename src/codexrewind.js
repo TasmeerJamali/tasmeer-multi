@@ -16,8 +16,8 @@ function turnsOf(lines) {
   for (const e of lines) {
     const p = e.payload || {};
     if (e.type === 'event_msg' && p.type === 'task_started' && p.turn_id) { cur = { id: p.turn_id, at: Date.parse(e.timestamp || '') || 0, text: '' }; out.push(cur); }
-    else if (cur && !cur.text && e.type === 'response_item' && p.type === 'message' && p.role === 'user') {
-      const t = (Array.isArray(p.content) ? p.content.map((c) => c.text || '').join('') : '');
+    else if (cur && !cur.text && e.type === 'response_item' && ((p.type === 'message' && p.role === 'user') || p.type === 'function_call_output')) {
+      const said = require('./history').codexSays(p); const t = said ? said.text : Array.isArray(p.content) ? p.content.map((c) => c.text || '').join('') : ''; // the words as the window shows them
       if (t && !isNoise(t)) cur.text = t;
     }
   }
