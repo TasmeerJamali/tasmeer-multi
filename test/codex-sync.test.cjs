@@ -169,6 +169,7 @@ test('a chat Claude and GPT share keeps what GPT wrote when Codex packs that par
 test('a packed chat goes into a bundle without being opened first; deleted, nothing of it stays, also when Codex could not delete it', skip, () => {
   const { r } = inHub({ chats: [{ ...OLD, packed: true }, chat(2, meta(2), say(1, 'user', 'Another'))], threads: () => [thread(1), thread(2)], env: { FAKE_CODEX_DELETE_ERROR: 'busy' } }, `await listed(K(1)); const b = await hub.handlers['chat-export-bundle'](null, K(1)); const had = copies(); const z = path.join(CX, ${JSON.stringify(OLD.name + '.zst')}); const was = fs.existsSync(z); await hub.handlers['delete-chat'](null, K(1)); await until(() => !(last('sessions') || []).some((x) => x.key === K(1)), 'gone from the list'); await until(() => !fs.existsSync(z), 'its file gone'); return { ok: b.ok, bundle: /marzipan/.test(last('(saved)')), had, was, left: copies() };`);
   assert.deepEqual(r, { ok: true, bundle: true, had: 1, was: true, left: 0 });
+  const fine = inHub({ chats: [{ ...OLD, packed: true }, chat(2, meta(2), say(1, 'user', 'Another'))], threads: () => [thread(1), thread(2)] }, `await listed(K(1)); await opened(K(1)); const had = copies(); await hub.handlers['delete-chat'](null, K(1)); await until(() => copies() === 0, 'our copy gone'); return had;`); assert.equal(fine.r, 1, 'and when Codex deleted it, our copy goes too');
 });
 
 test('search: a packed chat that was being read when the app closed is read to its end the next time, and then never again', skip, async () => {
