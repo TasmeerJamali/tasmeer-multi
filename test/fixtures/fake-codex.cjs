@@ -5,6 +5,7 @@
 //   thread/fork        -> { thread: { id: FAKE_CODEX_FORK_ID or 'fork-1' } }, or an error when FAKE_CODEX_FORK_ERROR is set
 //                         (Dec 10, 2026, forks) with FAKE_CODEX_FORK_DIR set, it also writes the copy's chat file there, as Codex
 //                         does: a session_meta line and the first message, so the copy joins the chat list
+//   thread/list        -> { data: FAKE_CODEX_THREADS (JSON), nextCursor: null } (Dec 26, 2026)
 //   thread/unsubscribe -> { status: 'unsubscribed' }; thread/delete and the rest -> {}
 const fs = require('fs');
 // `codex exec --json ... -` (Dec 5, 2026, key accounts): writes { argv, env } to TM_FAKE_ARGV_FILE (the variables a key
@@ -56,6 +57,7 @@ process.stdin.on('data', (d) => {
         answer(m.id, { thread: { id } });
       }
     }
+    else if (m.method === 'thread/list') answer(m.id, { data: JSON.parse(process.env.FAKE_CODEX_THREADS || '[]'), nextCursor: null });
     else if (m.method === 'thread/unsubscribe') answer(m.id, { status: 'unsubscribed' });
     // limit resets (Dec 8, 2026), as Codex 0.155 answers them: FAKE_CODEX_RESETS = the rateLimitResetCredits block
     // (JSON); a consume answers FAKE_CODEX_CONSUME (default "reset") and is logged with its params like every call

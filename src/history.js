@@ -278,7 +278,7 @@ function headSays(engine, head) {
     const t = said.caughtUp ? codexText(e.payload.content) : said.text; if (cleanTitle(t)) { first = cleanTitle(t); break; }
   }
   const helper = (meta.source && typeof meta.source === 'object') || (meta.parent_thread_id && meta.parent_thread_id !== meta.id); // started by a chat for itself, not a chat of yours
-  return { meta: { id: meta.id, cwd: meta.cwd, helper: !!helper, history_base: meta.history_base }, first };
+  return { meta: { id: meta.id, cwd: meta.cwd, helper: !!helper, shown: meta.source === 'vscode' || meta.source === 'cli', history_base: meta.history_base }, first }; // shown: the kind ChatGPT lists
 }
 function titleFrom(lines, title) {
   for (const e of lines) {
@@ -295,7 +295,7 @@ function headOf(engine, file, st) { // only for a file longer than HEAD
 function infoFor(engine, file, st) {
   const long = st.size > HEAD; const whole = long ? null : linesIn(file, 0, st.size, st.size);
   const said = long ? headOf(engine, file, st) : headSays(engine, whole); const tail = long ? linesIn(file, Math.max(0, st.size - TAIL), st.size, st.size) : whole;
-  let id; let cwd = ''; let title = ''; let quiet = false; const { first } = said;
+  let id; let cwd = ''; let title = ''; let quiet = false; let shown = false; const { first } = said;
   if (engine === 'claude') {
     id = path.basename(file, '.jsonl'); cwd = said.cwd; title = titleFrom(tail, said.title);
     if (!first && !title) return null;
@@ -303,7 +303,7 @@ function infoFor(engine, file, st) {
     const { meta } = said;
     if (!meta) return null;
     if (meta.helper) return null;
-    id = meta.id; cwd = meta.cwd || '';
+    id = meta.id; cwd = meta.cwd || ''; shown = meta.shown;
     for (const e of tail) if (e.type === 'event_msg' && /thread_name/.test(e.payload?.type || '') && e.payload.name) title = e.payload.name;
     // Nothing said in it (yet): listed only when it has a name, or Codex lists it. Not so a long one whose first message is longer than what is
     // read here, and the new file of a chat just taken back, which holds no message yet (src/codexsegs.js).
@@ -312,7 +312,7 @@ function infoFor(engine, file, st) {
   // the last real message in the tail; the file's time only when the tail holds none (one line bigger
   // than the tail, which is a message being written right now)
   const updated = talkTime(engine, tail) || st.mtimeMs;
-  return { key: `${engine}:${id}`, engine, id, file, cwd, title: clip(title || first, 90), updated: Math.min(updated, st.mtimeMs), mtime: st.mtimeMs, size: st.size, v: INFO_VERSION, ...(quiet ? { quiet } : {}) };
+  return { key: `${engine}:${id}`, engine, id, file, cwd, title: clip(title || first, 90), updated: Math.min(updated, st.mtimeMs), mtime: st.mtimeMs, size: st.size, v: INFO_VERSION, ...(quiet ? { quiet } : {}), ...(shown ? { shown } : {}) };
 }
 
 function walkCodex(dir, out) {
@@ -348,7 +348,10 @@ function allFiles() {
 }
 // quick (the check every 3 s): the folders are only searched for chats when the system says one came or went (src/chatfiles.js); every chat
 // file is still asked for its size and time, and when nothing changed the list of the last time is the answer, the very same one.
-let chatFiles = null; let lastList = null; // { list, names, app }
+let chatFiles = null; let lastList = null; // { list, names, app, known, packed }
+// What Codex itself says about its chats (src/codexlist.js) and where our copy of a packed one is (src/packed.js); the hub gives both.
+let codexOwn = { known: null, copyOf: () => null };
+function setCodex(o) { codexOwn = { ...codexOwn, ...o }; }
 const finder = () => (chatFiles = chatFiles || createChatFiles([{ dir: CLAUDE_DIR, engine: 'claude', flat: true }, { dir: ARCHIVE_DIR, engine: 'claude', flags: MOVED, flat: true }, { dir: CODEX_DIR, engine: 'codex' }, { dir: CODEX_ARCHIVE_DIR, engine: 'codex', flags: MOVED }]));
 function list({ quick = false } = {}) {
   const out = []; const seen = new Set(); let news = !quick || !lastList;
@@ -362,17 +365,25 @@ function list({ quick = false } = {}) {
     if (info) out.push(flags ? { ...info, ...flags } : info);
   }
   for (const k of cache.keys()) if (!seen.has(k)) { cache.delete(k); heads.delete(k); news = true; }
-  if (!news && lastList.names === codexNames() && lastList.app === appChats()) return lastList.list;
+  if (!news && lastList.names === codexNames() && lastList.app === appChats() && lastList.known === codexOwn.known && lastList.packed.every(([z, copy]) => codexOwn.copyOf(z) === copy)) return lastList.list;
   out.sort((a, b) => b.updated - a.updated);
   foldCodexSegments(out);
   // Codex keeps the names you see in its app in session_index.jsonl (newest line per chat wins).
   const names = codexNames();
-  const seenKey = new Set(); const final = [];
+  const seenKey = new Set(); const final = []; const cx = codexOwn.known ? codexOwn.known.threads : null; const packed = [];
+  // One of ChatGPT's chats that its own list does not have was archived there (or is a leftover file of one). Not believed when the list lacks
+  // many of them: then Codex is building its index again, and nothing may go from sight.
+  const theirs = out.filter((s) => s.shown && !s.archived); const sure = !!cx && theirs.filter((s) => cx.has(s.id)).length >= theirs.length * 0.7;
   for (const s of out) {
     if (seenKey.has(s.key)) continue; // one chat can have an older copy of its file; keep the newest
-    if (s.quiet && !names[s.id]) continue;
-    seenKey.add(s.key);
-    final.push(s.engine === 'codex' && names[s.id] ? { ...s, title: names[s.id] } : s);
+    seenKey.add(s.key); if (s.engine !== 'codex') { final.push(s); continue; }
+    const k = cx && cx.get(s.id); const name = names[s.id] || (k && k.name); if (s.quiet && !name && !k) continue;
+    const gone = sure && !k && s.shown && !s.archived && s.mtime < codexOwn.known.at; const later = k && k.at > s.updated; // later: words you spoke are not always in the file
+    final.push(name || gone || later ? { ...s, ...(name ? { title: name } : {}), ...(later ? { updated: k.at } : {}), ...(gone ? { archived: true } : {}) } : s);
+  }
+  if (cx) for (const k of cx.values()) { // a chat Codex has packed: there is no .jsonl to read, only its .zst
+    if (!k.path || seenKey.has('codex:' + k.id)) continue; const z = k.path + '.zst'; let st; try { st = fs.statSync(z); } catch { continue; }
+    const copy = codexOwn.copyOf(z); packed.push([z, copy]); final.push({ key: 'codex:' + k.id, engine: 'codex', id: k.id, file: copy || k.path, packed: z, cwd: k.cwd, title: clip(names[k.id] || k.name || cleanTitle(k.preview) || 'An older chat', 90), updated: k.at || st.mtimeMs, mtime: st.mtimeMs, size: st.size, v: INFO_VERSION });
   }
   // The Claude desktop app keeps its own record of the chats it lists: the name, archived or not, starred or not.
   // That record is the original for those (a change made here is written there, originals.js), so it is shown as is.
@@ -385,7 +396,7 @@ function list({ quick = false } = {}) {
     final[i] = { ...final[i], ...(r.title ? { title: r.title } : {}), archived: !!(final[i].archived || r.isArchived), starred: !!r.isStarred, record: r.file };
   }
   final.sort((a, b) => b.updated - a.updated);
-  lastList = { list: final, names, app };
+  lastList = { list: final, names, app, known: codexOwn.known, packed };
   return final;
 }
 function unfollow() { if (chatFiles) chatFiles.close(); }
@@ -582,4 +593,4 @@ function agentLogTimes(file, ids) {
   }
   return out;
 }
-module.exports = { codexSays, unfollow, segsOf, readTail, agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, itemsUpTo, findFile, loadCache, saveCache, toolItem, normalize };
+module.exports = { codexSays, setCodex, unfollow, segsOf, readTail, agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, itemsUpTo, findFile, loadCache, saveCache, toolItem, normalize };

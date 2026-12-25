@@ -67,3 +67,68 @@ test('an old "this is not a chat" in the saved index is looked at again', () => 
     const g = f.replace(${JSON.stringify(ID(1))}, ${JSON.stringify(ID(9))}); fs.writeFileSync(g, fs.readFileSync(f, 'utf8').replace(/agent_created_thread"/, 'subagent","parent_thread_id":"p"')); H.list(); H.saveCache(idx); const saved = JSON.parse(fs.readFileSync(idx, 'utf8')); return [first, saved[g].info, saved[g].v === saved[f].info.v];`);
   assert.deepEqual(got, [1, null, true]);
 });
+
+// ---------- what Codex itself says, and chats it has packed ----------
+const { createCodexList } = require('../src/codexlist.js'); const { createPacked } = require('../src/packed.js');
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'tm-cxlist-')); const drop = (d) => fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 });
+const thread = (n, more = {}) => ({ id: ID(n), name: 'Chat ' + n, preview: 'hello', cwd: 'C:\\code\\app' + n, path: 'C:\\x\\rollout-' + ID(n) + '.jsonl', updatedAt: Date.parse(AT(400)) / 1000, recencyAt: Date.parse(AT(20 + n)) / 1000, ...more });
+const answers = (...pages) => { const asked = []; const ask = async (steps) => { const got = []; for (const s of steps) { const x = s(got); if (x.done) return x.done; asked.push(x); const p = pages[got.length]; if (p.error) return p; got.push(p); } return got[got.length - 1]; }; return { ask, asked }; };
+
+test('Codex is asked for its open chats, all pages of them; the answer is kept for the next start; an error changes nothing', async () => {
+  const d = tmp(); try {
+    fs.writeFileSync(path.join(d, 'state_5.sqlite'), 'x'); const file = path.join(d, 'codex-list.json'); let t = 1e12; const a = answers({ data: [thread(1), thread(2, { name: null, cwd: '\\\\?\\C:\\code\\two', path: '\\\\?\\C:\\x\\two.jsonl' })], nextCursor: 'c2' }, { data: [thread(3)], nextCursor: null });
+    const l = createCodexList({ dir: d, file, ask: a.ask, now: () => t }); assert.equal(l.known(), null); await l.look(); assert.deepEqual(a.asked.map((x) => [x.method, x.params.cursor || '', x.params.useStateDbOnly]), [['thread/list', '', true], ['thread/list', 'c2', true]]);
+    assert.deepEqual([...l.known().threads.values()].map((x) => [x.id.slice(-1), x.name, x.cwd, new Date(x.at).toISOString().slice(11, 16)]), [['1', 'Chat 1', 'C:\\code\\app1', '10:21'], ['2', '', 'C:\\code\\two', '10:22'], ['3', 'Chat 3', 'C:\\code\\app3', '10:23']]); assert.equal(l.known().threads.get(ID(2)).path, 'C:\\x\\two.jsonl');
+    const again = createCodexList({ dir: d, file, ask: async () => ({ error: 'Codex did not answer in time' }), now: () => t }); assert.equal(again.known().threads.size, 3, 'from the last time'); await again.look(); assert.equal(again.known().threads.size, 3);
+  } finally { drop(d); }
+});
+
+test('Codex is asked again only when its own files changed, not too often, and never because of our own question', async () => {
+  const d = tmp(); try {
+    const db = path.join(d, 'state_5.sqlite'); fs.writeFileSync(db, 'x'); let t = 1e12; let n = 0; const l = createCodexList({ dir: d, file: path.join(d, 'l.json'), now: () => t, ask: async () => { n += 1; fs.appendFileSync(db, 'our question touches it'); return { pages: [{ data: [thread(1)] }] }; } });
+    await l.look(); assert.equal(n, 1, 'once at the start'); t += 3600e3; await l.look(); assert.equal(n, 1, 'nothing happened since'); fs.appendFileSync(db, 'ChatGPT wrote'); await l.look(); assert.equal(n, 2); fs.appendFileSync(db, 'ChatGPT wrote'); t += 5000; await l.look(); assert.equal(n, 2, 'five seconds later: not yet'); t += 6000; await l.look({ minMs: 10000 }); assert.equal(n, 3, 'you came back to the window');
+    const none = createCodexList({ dir: path.join(d, 'nothing'), file: path.join(d, 'm.json'), now: () => t, ask: async () => { n += 100; return {}; } }); await none.look(); assert.equal(n, 3, 'no Codex on this computer: never asked');
+  } finally { drop(d); }
+});
+
+test('packed chats are in the list, dated and named by Codex; unpacked ones are read as ever', () => {
+  const p = chat(1, meta(1), say(1, 'user', 'An older chat'), say(2, 'assistant', 'Yes.')); const files = [{ ...p, packed: true }, chat(2, meta(2), say(1, 'user', 'A newer one'), say(30, 'assistant', 'Hi.'))]; const PATH = `path.join(CX, ${JSON.stringify(p.name)})`;
+  assert.deepEqual(inHome(files, 'return short(H.list());'), [[2, 'A newer one', '12-25T10:30']], 'without Codex: only what can be read');
+  const all = inHome(files, `const k = new Map([[${JSON.stringify(ID(1))}, { id: ${JSON.stringify(ID(1))}, name: 'Find funded roles', cwd: 'C:/code/app1', path: ${PATH}, at: Date.parse(${JSON.stringify(AT(20))}) }], [${JSON.stringify(ID(3))}, { id: ${JSON.stringify(ID(3))}, name: 'Its file is gone', cwd: 'C:/x', path: path.join(CX, 'sessions', 'gone.jsonl'), at: 1 }], [${JSON.stringify(ID(2))}, { id: ${JSON.stringify(ID(2))}, name: '', cwd: '', path: '', at: Date.parse(${JSON.stringify(AT(45))}) }]]); let copy = null; const known = { at: Date.now(), threads: k };
+    H.setCodex({ known, copyOf: () => copy }); const one = H.list(); const first = short(one); const same = H.list({ quick: true }) === H.list({ quick: true }); const s = one.find((x) => x.packed); const where = [s.cwd, s.packed === ${PATH} + '.zst', s.file === ${PATH}];
+    copy = path.join(HOME, 'copy.jsonl'); fs.writeFileSync(copy, require('zlib').zstdDecompressSync(fs.readFileSync(s.packed))); const words = H.readBefore('codex', H.list().find((x) => x.packed).file).items.map((i) => i.text); fs.writeFileSync(${PATH}, fs.readFileSync(copy)); return { first, same, where, words, back: short(H.list()) };`);
+  assert.deepEqual(all, { first: [[2, 'A newer one', '12-25T10:45'], [1, 'Find funded roles', '12-25T10:20', 'packed']], same: true, where: ['C:/code/app1', true, true], words: ['An older chat', 'Yes.'], back: [[2, 'A newer one', '12-25T10:45'], [1, 'Find funded roles', '12-25T10:20']] });
+});
+
+test('a chat you archived in ChatGPT is archived here too; one Codex cannot know yet, or an answer that looks incomplete, hides nothing', () => {
+  const c = (n) => chat(n, meta(n, n === 5 ? { source: 'exec' } : {}), say(n, 'user', 'Chat ' + n)); const files = [1, 2, 3, 4, 5].map(c); const k = (...ns) => `H.setCodex({ known: { at: Date.now() + 120000, threads: new Map(${JSON.stringify(ns.map((n) => [ID(n), { id: ID(n), name: 'Chat ' + n, cwd: '', path: '', at: 0 }]))}) }, copyOf: () => null });`;
+  const got = inHome(files, `${k(1, 2, 3)} const a = short(H.list()).filter((x) => x[3]).map((x) => x[0]); ${k(1)} const b = short(H.list()).filter((x) => x[3]).length; ${k(1, 2, 3)} const f = path.join(CX, ${JSON.stringify(c(4).name)}); const now = new Date(Date.now() + 3600e3); fs.utimesSync(f, now, now); return [a, b, short(H.list()).filter((x) => x[3]).length];`);
+  assert.deepEqual(got, [[4], 0, 0], 'only the archived one (5 was started by this app, which ChatGPT does not list); one of five known: not believed; written to since: not archived');
+});
+
+test('a packed chat is unpacked into a copy of ours, once, and only a few copies are kept', { skip: !zlib.zstdCompressSync && 'this Node cannot pack' }, async () => {
+  const d = tmp(); try {
+    const dir = path.join(d, 'unpacked'); const p = createPacked({ dir, nodeExe: () => process.execPath, keep: 2 }); const zst = (n) => { const f = path.join(d, `rollout-2026-12-25T10-00-00-${ID(n)}.jsonl.zst`); fs.writeFileSync(f, zlib.zstdCompressSync(Buffer.from('{"n":' + n + '}\n'.repeat(1)))); return f; };
+    const a = zst(1); assert.equal(p.copyOf(a), null); const [r, twice] = await Promise.all([p.open(a), p.open(a)]); assert.equal(r.file, twice.file); assert.equal(fs.readFileSync(r.file, 'utf8'), '{"n":1}\n'); assert.equal(p.copyOf(a), r.file); assert.ok(fs.existsSync(a), 'the packed file is not touched');
+    for (const n of [2, 3]) { await new Promise((ok) => { setTimeout(ok, 20); }); assert.ok((await p.open(zst(n))).file); } assert.equal(fs.readdirSync(dir).length, 2); assert.equal(p.copyOf(a), null, 'the one used longest ago went');
+    fs.writeFileSync(a, 'not packed at all'); assert.match((await p.open(a)).error, /could not be unpacked/); assert.ok(fs.readdirSync(dir).every((f) => f.endsWith('.jsonl'))); assert.match((await createPacked({ dir, nodeExe: () => path.join(d, 'no-node') }).open(zst(4))).error, /Node\.js/); assert.match((await createPacked({ dir, nodeExe: () => process.execPath, free: () => 1000 }).open(zst(4))).error, /room/);
+  } finally { drop(d); }
+});
+
+// ---------- in the real hub, with a stand-in Codex ----------
+test('the app asks Codex at the start: its list is ChatGPT\'s, and a packed chat opens, is exported, and is found by its words', { skip: !zlib.zstdCompressSync && 'this Node cannot pack' }, () => {
+  const old = chat(1, meta(1), say(1, 'user', 'Find me funded roles abroad'), say(2, 'assistant', 'Here are three marzipan grants.')); const made = chat(2, meta(2, { thread_source: 'agent_created_thread' }), RULES, DELEGATED, say(30, 'assistant', 'Working on it.')); const gone = chat(3, meta(3), say(1, 'user', 'Archived over there')); const more = [4, 5].map((n) => chat(n, meta(n), say(n, 'user', 'Chat ' + n)));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-cxhub-')); const cx = path.join(home, '.codex'); const data = path.join(home, 'data'); fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(path.join(home, '.claude', 'projects'), { recursive: true }); const at = new Date(AT(500));
+  for (const c of [{ ...old, packed: true }, made, gone, ...more]) { const f = path.join(cx, c.name + (c.packed ? '.zst' : '')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, c.packed ? zlib.zstdCompressSync(Buffer.from(c.text)) : c.text); fs.utimesSync(f, at, at); } fs.writeFileSync(path.join(cx, 'state_5.sqlite'), 'x'); fs.writeFileSync(path.join(data, 'prefs.json'), JSON.stringify({ mixedChats: false }));
+  const threads = [{ ...thread(2), name: 'Production build' }, { ...thread(1), name: 'Funded roles', path: path.join(cx, old.name) }, thread(4), thread(5)]; const log = path.join(home, 'calls.jsonl');
+  const script = `const { createAppHub } = require(${JSON.stringify(path.join(SRC, 'hub', 'index.js'))}); const fs = require('fs'); const rec = []; const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const until = async (f, what) => { for (let i = 0; i < 400; i += 1) { const v = await f(); if (v) return v; await wait(40); } throw new Error('timed out: ' + what + ' ' + JSON.stringify(rec.filter(([c]) => c === 'sessions').pop() || '').slice(0, 900)); };
+    const host = { emit: (c, d) => rec.push([c, d === undefined ? null : JSON.parse(JSON.stringify(d))]), menu() {}, message: async (o) => { rec.push(['(message)', o]); return { response: 0 }; }, saveText: async (n, t) => rec.push(['(saved)', n + '\\n' + t]), pickFolder: async () => null, openExternal() {}, openPath() {}, reveal() {}, notify() {}, attention() {}, setTheme() {}, isLooking: () => false, signIn() {}, restart() {}, clipboard: null, caps: { files: false } };
+    const last = (c) => (rec.filter(([x]) => x === c).pop() || [])[1]; const KEY = 'codex:' + ${JSON.stringify(ID(1))}; const hub = createAppHub({ root: ${JSON.stringify(data)}, host, opts: { where: 'desktop', browsers: false } }); hub.start(); (async () => { await hub.handlers.init();
+      const l = await until(() => { const s = last('sessions') || []; return s.some((x) => x.key === KEY) && s; }, 'the packed chat in the list'); hub.handlers.open(null, KEY); const v = await until(() => { const x = last('view'); return x && x.key === KEY && x; }, 'the chat opened'); await hub.handlers['export-chat'](null, KEY);
+      const found = await until(async () => { const r = await hub.handlers['search-chats'](null, 'marzipan'); return r.ok && r.results.length && r.results.map((x) => x.key); }, 'the search'); return { l: l.map((x) => [x.key.slice(-1), x.title, !!x.archived || !!x.archivedFile]), items: v.items.map((i) => i.text), error: v.error || '', saved: last('(saved)'), found, calls: fs.readFileSync(${JSON.stringify(log)}, 'utf8').split('\\n').filter((x) => x.includes('thread/list')).length }; })().then((r) => r, (e) => ({ threw: String(e && e.stack || e) })).then(async (r) => { hub.shutdown(); await wait(400); process.stdout.write(JSON.stringify(r), () => process.exit(0)); });`;
+  const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'none'), APPDATA: path.join(home, 'roaming'), TM_CODEX_EXE: `node "${path.join(__dirname, 'fixtures', 'fake-codex.cjs')}"`, FAKE_CODEX_THREADS: JSON.stringify(threads), TM_FAKE_ARGV_FILE: log, TM_CODEX_LIST_MS: '50' }; delete env.CODEX_HOME;
+  try {
+    const r = JSON.parse(execFileSync(process.execPath, ['--no-warnings', '-e', script], { env, encoding: 'utf8', windowsHide: true, timeout: 60000 })); assert.equal(r.threw, undefined, r.threw);
+    assert.deepEqual(r.l.filter((x) => !x[2]).map((x) => x.slice(0, 2)).sort(), [['1', 'Funded roles'], ['2', 'Production build'], ['4', 'Chat 4'], ['5', 'Chat 5']]); assert.equal(r.error, ''); assert.deepEqual(r.items, ['Find me funded roles abroad', 'Here are three marzipan grants.']); assert.match(r.saved, /^Funded roles\.md[\s\S]*marzipan/); assert.deepEqual(r.found, ['codex:' + ID(1)]); assert.equal(r.calls, 1, 'one question to Codex');
+  } finally { for (let i = 0; i < 20; i += 1) { try { fs.rmSync(home, { recursive: true, force: true }); break; } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250); } } } // (the search's own process still holds the folder for a moment)
+});

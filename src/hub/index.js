@@ -13,6 +13,8 @@ const byok = require('../byok'); // key accounts: the person's own API key, any 
 const autoswitch = require('../autoswitch'); // a chat moves to another account of its kind near a limit (Dec 6, 2026)
 const resets = require('../resets'); // limit resets an account holds, seen and used from here (Dec 8, 2026)
 const history = require('../history');
+const { createCodexList } = require('../codexlist'); // the chats ChatGPT shows, from Codex itself (Dec 26, 2026)
+const { createPacked } = require('../packed'); // chats Codex has packed (.jsonl.zst), Dec 26, 2026
 const branchLib = require('../branch'); // Dec 21, 2026, round 2: the branch of a Claude chat that Claude Code continues
 const rewindLib = require('../rewind');
 const codexRewind = require('../codexrewind'); // Dec 21, 2026, round 2: take a Codex chat back with the app-server (thread/revert) // Dec 21, 2026, round 2: rewind a Claude chat in place
@@ -536,6 +538,20 @@ function refreshContext(key, force) { // at most every 1.5 s per chat (a run wri
 // the entry a Claude chat continues from (null for other engines or an unreadable file)
 function claudeLeaf(engineName, file) { if (engineName !== 'claude') return null; try { const v = branchLib.view(file); return v ? v.leaf : null; } catch { return null; } }
 function openChat(key) { openChatBase(key); pushStash(key); refreshContext(key, true); if (reviewHub) reviewHub.onOpen(key); if (termHub) termHub.onOpen(key); } // reviewHub: the Changes panel's comments, watch and badge (Dec 18, 2026)
+// ---------- the GPT chats, in step with ChatGPT (Dec 26, 2026; src/codexlist.js, src/packed.js) ----------
+let codexList = null; let packedChats = null;
+function startCodexSync() {
+  codexList = createCodexList({ dir: engine.MAIN.codex, file: path.join(root(), 'codex-list.json'), ask: (steps) => sidechat.appServer(steps), log: usageLog });
+  packedChats = createPacked({ dir: path.join(root(), 'unpacked'), nodeExe: () => process.env.TM_NODE || (process.versions.electron ? 'node' : process.execPath) });
+  history.setCodex({ known: codexList.known(), copyOf: packedChats.copyOf }); setTimeout(() => syncCodex(), envMs('TM_CODEX_LIST_MS', 1500)).unref?.();
+}
+// Ask Codex when its own files changed: at the start, when you come back to the window, and once a minute while it is in sight.
+function syncCodex(o) { if (codexList) codexList.look(o).then((is) => { if (!is || stopped) return; history.setCodex({ known: codexList.known() }); refreshSessions(); }).catch((e) => usageLog('Codex chat list FAILED: ' + (e && e.stack || e))); }
+every(() => syncCodex({ minMs: !host || !host.isShown || host.isShown() ? 60000 : 5 * 60000 }), 15000);
+const packedAway = (s) => !!(s && s.packed && !fs.existsSync(s.file));
+async function readable(s) { // the chat's file, unpacked if need be; throws in plain words
+  if (!packedAway(s)) return s.file; const r = await packedChats.open(s.packed); if (r.error) throw new Error(r.error); refreshSessions(); return r.file;
+}
 function openChatBase(key) {
   if (isMixed(key)) {
     const s = sessions.find((x) => x.key === key); const m = mixedOf(key); if (!s || !m) return;
@@ -563,6 +579,11 @@ function openChatBase(key) {
       view.count = r.items.length;
       send('view', { key, engine: s.engine, cwd: s.cwd, title: prefs.meta[key]?.title || s.title, items: r.items, more: false, error: r.error });
     });
+    return;
+  }
+  if (packedAway(s)) { // Codex has packed this older chat: unpack it into a copy of ours first, then open it as any other (Dec 26, 2026)
+    view = { key, engine: s.engine, id: s.id }; pushPrefsFor(key, s.engine); pushLive(key); pushQueue(key);
+    readable(s).then(() => { if (view?.key === key) openChatBase(key); }, (e) => { if (view?.key === key) send('view', { key, engine: s.engine, cwd: s.cwd, title: prefs.meta[key]?.title || s.title, items: [], more: false, error: e.message }); });
     return;
   }
   let r;
@@ -1118,7 +1139,7 @@ function chatMenu(key) {
     ] },
     { label: 'Copy chat id', icon: 'copy', copy: s.id },
     ...(s.engine === 'dot' ? [] : host.caps.files ? [ // Explorer actions: only where the files are on the screen's own machine
-      { label: 'Show history file', icon: 'file', click: () => host.reveal(s.file) },
+      { label: 'Show history file', icon: 'file', click: () => host.reveal(s.packed || s.file) },
       { label: 'Open folder it runs in', icon: 'folder', enabled: !!s.cwd && fs.existsSync(s.cwd), click: () => host.openPath(s.cwd) },
     ] : []),
     ...wt.menuItems(s, { files: !!host.caps.files, onShow: () => host.openPath(s.cwd), onRemove: () => removeWorktree(key) }), // a chat in its own worktree (Dec 18, 2026)
@@ -1312,7 +1333,7 @@ async function exportChat(key) {
   const name = prefs.meta[key]?.title || s.title;
   const safe = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 80).trim() || 'chat';
   let items;
-  try { items = s.engine === 'dot' ? await dotItems(s) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : await history.readAll(s.engine, s.file); }
+  try { items = s.engine === 'dot' ? await dotItems(s) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : await history.readAll(s.engine, await readable(s)); }
   catch (e) { host.message({ type: 'error', message: 'Could not export it.', detail: e.message }); return; }
   const lines = [`# ${name}`, '', s.engine === 'dot' ? `Chat with ${name}, a Dot in ChatGPT` : `${s.engine === 'codex' ? 'Codex' : 'Claude Code'} chat in ${s.cwd}`, ''];
   for (const it of items) {
@@ -1336,7 +1357,7 @@ handle('pick-folder', async () => {
   const picked = await host.pickFolder(prefs.draft.cwd);
   if (picked) { prefs.draft.cwd = picked; savePrefs(); if (view?.key === 'new') openChat('new'); }
 });
-handle('reveal', (_e, key) => { const s = sessions.find((x) => x.key === key); if (s && s.engine !== 'dot') host.reveal((s.parts && s.parts[0] && s.parts[0].file) || s.file); });
+handle('reveal', (_e, key) => { const s = sessions.find((x) => x.key === key); if (s && s.engine !== 'dot') host.reveal((s.parts && s.parts[0] && s.parts[0].file) || s.packed || s.file); });
 
 // ---------- side chats (Dec 3, 2026) ----------
 // A temporary copy of the open chat, shown beside it, that you talk to while the chat keeps working, deleted when
@@ -2328,7 +2349,7 @@ function listChatsText(entry, args) {
 async function readChatText(args) {
   const r = resolveChat(args.chat); if (r.error) throw new Error(r.error);
   const s = r.s; const n = Math.max(1, Math.min(60, Number(args.last) || 12));
-  const items = s.engine === 'dot' ? await dotItems(s, 3) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : history.readBefore(s.engine, s.file).items;
+  const items = s.engine === 'dot' ? await dotItems(s, 3) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : history.readBefore(s.engine, await readable(s)).items;
   const blocks = []; let steps = [];
   const flush = () => { if (steps.length) { blocks.push({ text: `[${steps.length} step${steps.length === 1 ? '' : 's'}: ${[...new Set(steps)].slice(0, 8).join(', ')}]` }); steps = []; } };
   for (const it of items) {
@@ -2834,7 +2855,8 @@ function searchFiles() { // the chat files the index reads: the chat's key as th
   const out = [];
   for (const s of sessions) {
     if (isSideKey(s.key) || !s.file) continue;
-    if (s.engine === 'claude' || s.engine === 'codex') out.push({ key: s.key, engine: s.engine, file: s.file });
+    if (s.packed) out.push({ key: s.key, engine: s.engine, file: s.packed.replace(/\.zst$/, ''), packed: s.packed }); // by its own name, whether we have a copy of it or not
+    else if (s.engine === 'claude' || s.engine === 'codex') out.push({ key: s.key, engine: s.engine, file: s.file });
     else if (s.engine === 'antigravity' && !s.legacyPb && /\.db$/.test(s.file)) out.push({ key: s.key, engine: 'antigravity', file: s.file });
     else if (s.engine === 'mixed') for (const p of s.parts || []) if (p.file && (p.engine === 'claude' || p.engine === 'codex')) out.push({ key: s.key, engine: p.engine, file: p.file }); // a mixed chat, through its parts
   }
@@ -2887,7 +2909,7 @@ const mem = createMemHub({
   claudeDir: () => engine.MAIN.claude, codexDir: () => engine.MAIN.codex, refreshSessions: () => refreshSessions(),
   showChat: (k) => showChat(k), openNew: () => { openChat('new'); send('select', 'new'); }, startRun: (k, p, o) => startRun(k, p, o), newId: () => newId(),
   readChatText: (a) => readChatText(a), oneOff: (k, p, o) => oneOffReply(k, p, o),
-  itemsAll: async (s) => (s.engine === 'dot' ? dotItems(s) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : history.readAll(s.engine, s.file)),
+  itemsAll: async (s) => (s.engine === 'dot' ? dotItems(s) : s.engine === 'mixed' ? readMixed(s).items : s.engine === 'antigravity' ? (await agy.items(s.file)).items : history.readAll(s.engine, await readable(s))),
 });
 
 // ---------- the hub: what each shell (the desktop window, the server) starts and calls ----------
@@ -2896,7 +2918,7 @@ function start() { // what the desktop did once Electron was ready, before its w
   started = true;
   searchStart();
   loadPrefs();
-  history.loadCache(path.join(root(), 'index-cache.json'));
+  history.loadCache(path.join(root(), 'index-cache.json')); startCodexSync();
   mixed.init(root());
   for (const m of mixed.all()) for (const t of m.turns) if (t.pending) { t.pending = false; if (!t.error) t.error = 'cut off when the app closed'; } // a run the app never saw end
   for (const a of prefs.accounts) if (!a.main) { try { engine.prepare(root(), a); } catch (e) { console.error(e); } }
@@ -2906,7 +2928,7 @@ function start() { // what the desktop did once Electron was ready, before its w
   if (hubOpts.browsers) startBrowsers();
   for (const f of atStart.splice(0)) f();
 }
-function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); } // back at the window: fresh numbers
+function focused() { if (view) markRead(view.key); if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); syncCodex({ minMs: 5000 }); } // back at the window: fresh numbers, and ChatGPT's chats as they are now
 // The window is closing: stop the runs politely and save. Only after start(): before it the settings were never
 // read, and saving them would write the defaults over the real ones.
 function closing() { if (!started) return; awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runs.values()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
