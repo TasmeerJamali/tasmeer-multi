@@ -606,8 +606,8 @@ Measured on this PC with throwaway chats (Claude Code 2.1.331, Codex 0.155.0):
   the start, when you come back to the window, and at most once a minute after that, each time only if Codex's own files changed. From it come names, the
   chats you archived there, and **packed chats**: Codex turns a chat nobody used for a while into `.jsonl.zst`. Opening one here unpacks it into a copy in
   the app's data folder (`src/packed.js`; the last three are kept, Codex's file is not touched). That needs Node.js 22.15 or newer; without it the
-  chat is listed and says so. Without Codex the list is what the files say. A GPT chat you *start* here is not in ChatGPT's own list: Codex marks it as
-  started by a program (`exec`), and ChatGPT leaves those out.
+  chat is listed and says so. Without Codex the list is what the files say. A message to a packed chat works too: Codex unpacks
+  the chat itself. The other way round there is a gap: a GPT chat you *start* here is marked as started by a program (`exec`), and `thread/list` leaves those out.
 - **Gemini / Antigravity.** Chats are Antigravity's own SQLite files; the app re-reads them when they change. There is no rewind here: Files only.
 - **Deleting a chat** removes the history file, its side folder, the Claude app's record and now Claude Code's `session-env` / `file-history` folders; a Codex chat
   is deleted by Codex itself (all its files); a chat Claude and GPT share does that for each part. **Archive** is app-only for a chat Claude and GPT share
