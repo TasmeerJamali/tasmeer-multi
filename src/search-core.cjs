@@ -160,8 +160,11 @@ function openCore(dbFile, opts = {}) {
   function pending(files) {
     const out = [];
     for (const f of files) {
-      const st = stat(f.file, f.engine); if (!st) continue;
-      const row = q.file.get(f.file);
+      const row = q.file.get(f.file); const there = stat(f.file, f.engine);
+      if (!there && f.packed) { // packed by Codex: what was read before stays, else it is read once, to its end (its row has no time until then)
+        if (row && row.key !== f.key) q.setKey.run(f.key, row.fid); const z = row && row.mtime > 0 ? null : stat(f.packed); if (z) out.push({ ...f, st: z }); continue;
+      }
+      const st = there; if (!st) continue;
       if (!row) { out.push({ ...f, st }); continue; }
       if (row.key !== f.key) q.setKey.run(f.key, row.fid); // the chat got a new key (it joined a mixed chat): the same messages
       if (row.size === st.size && row.engine === f.engine) { if (row.mtime !== st.mtime) db.prepare('UPDATE files SET mtime = ? WHERE fid = ?').run(st.mtime, row.fid); continue; }
@@ -174,7 +177,7 @@ function openCore(dbFile, opts = {}) {
   async function indexFile(f, st, o = {}) {
     const stats = { bytes: 0, rows: 0, restarted: false };
     let fh = null;
-    try { fh = await fs.promises.open(f.file, 'r'); } catch { return stats; }
+    try { fh = await fs.promises.open(f.from || f.file, 'r'); } catch { return stats; }
     try {
       const size = (await fh.stat()).size; st = { size, mtime: st.mtime };
       // the file's beginning: its first 512 bytes (or what there was) as 'length:hash'; a file only grows at the end, so the
@@ -262,6 +265,12 @@ function openCore(dbFile, opts = {}) {
     return stats;
   }
 
+  // A chat Codex has packed (.jsonl.zst, Dec 26, 2026), unpacked beside the index for as long as it is read. null: this Node cannot, or it is too big
+  async function unpacked(zst) {
+    const zlib = require('zlib'); if (!zlib.createZstdDecompress || fs.statSync(zst).size > 60e6) return null; const to = dbFile + '.unpacked-' + process.pid;
+    try { await require('stream/promises').pipeline(fs.createReadStream(zst), zlib.createZstdDecompress(), fs.createWriteStream(to)); return to; } catch { try { fs.rmSync(to, { force: true }); } catch { /* none */ } return null; }
+  }
+
   // One pass over the chats: files that vanished are dropped, changed ones read, newest first (so the chats you
   // used lately can be searched first). o.onProgress(done, total, firstBuild), o.tick(), o.normalize, o.agyItems.
   async function sync(files, o = {}) {
@@ -275,7 +284,8 @@ function openCore(dbFile, opts = {}) {
     for (const f of todo) {
       if (o.stop && o.stop()) break;
       try {
-        const r = f.engine === 'antigravity' ? await indexItems(f, f.st, o) : await indexFile(f, f.st, o);
+        const from = f.packed && !fs.existsSync(f.file) ? await unpacked(f.packed) : ''; if (from === null) { done += 1; continue; }
+        let r; try { r = f.engine === 'antigravity' ? await indexItems(f, f.st, o) : await indexFile(from ? { ...f, from } : f, from ? { ...f.st, mtime: -1 } : f.st, o); if (from) db.prepare('UPDATE files SET mtime = ? WHERE path = ?').run(f.st.mtime, f.file); } finally { if (from) fs.rmSync(from, { force: true }); }
         out.rows += r.rows; out.bytes += r.bytes;
       } catch (e) { if (o.onError) o.onError(f, e); }
       done += 1; if (o.onProgress) o.onProgress(done, total, firstBuild);

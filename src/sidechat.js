@@ -77,15 +77,15 @@ function appServer(steps, { spawnFn = spawn, env = process.env, timeoutMs = 3000
     const e = { ...env }; if (!keepHome) delete e.CODEX_HOME; // the chats this app lists are in ~/.codex
     const exe = e.TM_CODEX_EXE || 'codex'; // tests: a made-up app-server (test/fixtures/fake-codex.cjs)
     const child = spawnFn(exe + ' app-server', { shell: true, windowsHide: true, ...GROUP, env: e, stdio: ['pipe', 'pipe', 'pipe'] });
-    let buf = ''; let result = null; let i = 0; let settled = false; const answers = [];
+    let buf = ''; let result = null; let i = 0; let settled = false; const answers = []; let soft = false; // soft: this step may be refused, the talk goes on
     const send = (m) => { try { child.stdin.write(JSON.stringify(m) + '\n'); } catch { /* closed */ } };
     const end = (r) => { if (result === null) result = r; try { child.stdin.end(); } catch { /* closed */ } };
     const settle = () => { if (settled) return; settled = true; clearTimeout(timer); resolve(result || { error: 'Codex stopped before answering' }); };
     const timer = setTimeout(() => { if (result === null) result = { error: 'Codex did not answer in time' }; try { killTree(child.pid); } catch { /* gone */ } settle(); }, timeoutMs);
     const next = () => {
       if (i >= steps.length) { end(answers[answers.length - 1] || {}); return; }
-      const step = steps[i](answers);
-      if (step.done) { end(step.done); return; }
+      let step; try { step = steps[i](answers); } catch (e) { end({ error: String((e && e.message) || e) }); return; } // an answer the step cannot use ends the talk, not the app
+      if (step.done) { end(step.done); return; } soft = !!step.soft;
       send({ method: step.method, id: 10 + i, params: step.params });
     };
     if (child.stdin && child.stdin.on) child.stdin.on('error', () => {}); // Codex missing or gone at once: no unhandled EPIPE
@@ -101,8 +101,8 @@ function appServer(steps, { spawnFn = spawn, env = process.env, timeoutMs = 3000
           if (m.error) { end({ error: String(m.error.message || 'Codex refused to start') }); return; }
           send({ method: 'initialized' }); next();
         } else if (m.id === 10 + i) {
-          if (m.error) { end({ error: String(m.error.message || 'Codex refused') }); return; }
-          answers.push(m.result || {}); i += 1; next();
+          if (m.error && !soft) { end({ error: String(m.error.message || 'Codex refused') }); return; }
+          answers.push(m.error ? { error: String(m.error.message || 'Codex refused') } : m.result || {}); i += 1; next();
         }
       }
     });

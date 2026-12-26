@@ -49,6 +49,23 @@ function codexText(content) {
   if (!Array.isArray(content)) return typeof content === 'string' ? content : '';
   return content.map((c) => c.text || '').join('');
 }
+// What a person, or another chat, said in a line of a Codex chat, apart from what the program itself puts there. Looked up in real files of
+// Codex 0.180.0 (Dec 26, 2026): words you speak come as <realtime_delegation><input>, your answer to one of its questions as JSON in
+// <send_user_message_question_reply>, and the task of a chat that another chat started as <codex_delegation><input> in a tool's output.
+// The tags made all three look like the program's own notes: they were not shown, and a chat with nothing else was not even listed.
+const inTag = (t, tag) => { const a = t.indexOf(`<${tag}>`); const b = tag === 'input' && t.includes('<transcript_delta>') ? t.indexOf(`</${tag}>`, a) : t.lastIndexOf(`</${tag}>`); return a < 0 || b < a ? '' : t.slice(a + tag.length + 2, b).trim(); };
+function codexSays(p) {
+  if (p.type === 'function_call_output') { const t = typeof p.output === 'string' ? p.output : ''; const task = /^\s*<codex_delegation>/.test(t) ? inTag(t, 'input') : ''; return task ? { text: task, via: 'another ChatGPT chat' } : null; }
+  if (p.type !== 'message' || p.role !== 'user') return null; const raw = codexText(p.content);
+  if (/^\s*<realtime_delegation>/.test(raw)) { const t = inTag(raw, 'input'); return t ? { text: t, via: 'a voice chat' } : null; }
+  if (/^\s*<send_user_message_question_reply>/.test(raw)) {
+    let l = []; try { l = JSON.parse(inTag(raw, 'send_user_message_question_reply')); } catch { /* another shape: left out */ }
+    const t = (Array.isArray(l) ? l : []).filter((x) => x && x.answer).map((x) => (x.question ? '> ' + String(x.question).trim().replace(/\n/g, '\n> ') + '\n\n' : '') + String(x.answer).trim()).join('\n\n'); return t ? { text: t } : null;
+  }
+  const cu = stripCatchUp(raw); return cu && !isNoise(cu.text) ? { text: cu.text, ...(cu.caughtUp ? { caughtUp: true } : {}) } : null;
+}
+// Talk, for the time a chat shows: not the settings ChatGPT writes into a chat whenever you open it (they made old chats look new).
+const codexTalk = (e) => e.type === 'response_item' || (e.type === 'event_msg' && !/^thread_/.test((e.payload && e.payload.type) || ''));
 function clip(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '...' : s; }
 // run_agent's tasks on its step line: "3 tasks: fix the upload test | fix the avatar test | ..."
 const tasksDetail = (tasks) => `${tasks.length} task${tasks.length === 1 ? '' : 's'}: ` + tasks.map((t) => String((typeof t === 'string' ? t : t && t.task) || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' | ');
@@ -212,11 +229,10 @@ function normalize(engine, e) {
     const p = e.payload || {};
     if (e.type === 'turn_context' && p.model) { out.push({ role: 'model', model: p.model, effort: p.effort || p.reasoning_effort || '' }); return out; }
     if (e.type !== 'response_item') return out;
-    if (p.type === 'message') {
-      const t = codexText(p.content);
-      const cu = p.role === 'user' ? stripCatchUp(t) : null;
-      if (cu && !isNoise(cu.text)) out.push({ role: 'user', text: cu.text, ts, ...(cu.caughtUp ? { caughtUp: true } : {}) });
-      else if (p.role === 'assistant' && t.trim()) out.push({ role: 'assistant', text: t, ts });
+    if (p.type === 'message' || p.type === 'function_call_output') {
+      const said = codexSays(p); const t = p.role === 'assistant' ? codexText(p.content) : '';
+      if (said) out.push({ role: 'user', text: said.text, ts, ...(said.via ? { via: said.via } : {}), ...(said.caughtUp ? { caughtUp: true } : {}) });
+      else if (t.trim()) out.push({ role: 'assistant', text: t, ts });
     } else if (p.type === 'function_call' || p.type === 'custom_tool_call' || p.type === 'local_shell_call') {
       out.push({ role: 'tool', name: p.name || 'shell', detail: toolDetail(p.arguments ?? p.input ?? p.action), ts });
     } else if (p.type === 'web_search_call') {
@@ -231,7 +247,7 @@ function normalize(engine, e) {
 
 // ---------- the list ----------
 let cache = new Map(); // file -> {size, mtime, info}
-const INFO_VERSION = 3; // 2: `updated` is the last real message, not the file's modified time; 3: slash commands name chats
+const INFO_VERSION = 4; // 2: `updated` is the last real message, not the file's modified time; 3: slash commands name chats; 4: Codex chats by what they are, not by how they begin (Dec 26, 2026)
 // When the last real message was written. The file's modified time is not it: the Claude desktop app
 // appends bookkeeping lines (cost-state, artifact-comment-monitor, last-prompt) to many chats at once,
 // which made old chats read "2m" and jump to the top of the list (seen Nov 24, 2026).
@@ -240,7 +256,7 @@ function talkTime(engine, lines) {
   for (const e of lines) {
     let t = 0;
     if (engine === 'claude' && (e.type === 'user' || e.type === 'assistant') && !e.isMeta) t = Date.parse(e.timestamp || '') || 0;
-    else if (engine === 'codex' && (e.type === 'response_item' || e.type === 'event_msg')) t = Date.parse(e.timestamp || '') || 0;
+    else if (engine === 'codex' && codexTalk(e)) t = Date.parse(e.timestamp || '') || 0;
     if (t > at) at = t;
   }
   return at;
@@ -258,11 +274,11 @@ function headSays(engine, head) {
   }
   const meta = head.find((e) => e.type === 'session_meta')?.payload; if (!meta) return { meta: null, first };
   for (const e of head) {
-    if (e.type === 'response_item' && e.payload?.type === 'message' && e.payload.role === 'user') {
-      const t = codexText(e.payload.content); if (!isNoise(t) && cleanTitle(t)) { first = cleanTitle(t); break; }
-    }
+    if (e.type !== 'response_item' || !e.payload) continue; const said = codexSays(e.payload); if (!said) continue;
+    const t = said.caughtUp ? codexText(e.payload.content) : said.text; if (cleanTitle(t)) { first = cleanTitle(t); break; }
   }
-  return { meta: { id: meta.id, cwd: meta.cwd, parent_thread_id: meta.parent_thread_id, history_base: meta.history_base }, first };
+  const helper = (meta.source && typeof meta.source === 'object') || (meta.parent_thread_id && meta.parent_thread_id !== meta.id); // started by a chat for itself, not a chat of yours
+  return { meta: { id: meta.id, cwd: meta.cwd, helper: !!helper, shown: meta.source === 'vscode' || meta.source === 'cli', history_base: meta.history_base }, first }; // shown: the kind ChatGPT lists
 }
 function titleFrom(lines, title) {
   for (const e of lines) {
@@ -279,22 +295,24 @@ function headOf(engine, file, st) { // only for a file longer than HEAD
 function infoFor(engine, file, st) {
   const long = st.size > HEAD; const whole = long ? null : linesIn(file, 0, st.size, st.size);
   const said = long ? headOf(engine, file, st) : headSays(engine, whole); const tail = long ? linesIn(file, Math.max(0, st.size - TAIL), st.size, st.size) : whole;
-  let id; let cwd = ''; let title = ''; const { first } = said;
+  let id; let cwd = ''; let title = ''; let quiet = false; let shown = false; const { first } = said;
   if (engine === 'claude') {
     id = path.basename(file, '.jsonl'); cwd = said.cwd; title = titleFrom(tail, said.title);
     if (!first && !title) return null;
   } else {
     const { meta } = said;
     if (!meta) return null;
-    if (meta.parent_thread_id && meta.parent_thread_id !== meta.id) return null; // a helper thread, not a chat
-    id = meta.id; cwd = meta.cwd || '';
+    if (meta.helper) return null;
+    id = meta.id; cwd = meta.cwd || ''; shown = meta.shown;
     for (const e of tail) if (e.type === 'event_msg' && /thread_name/.test(e.payload?.type || '') && e.payload.name) title = e.payload.name;
-    if (!first && !title && !meta.history_base) return null; // Dec 21, 2026, round 2: the new file of a chat just taken back holds no message yet (src/codexsegs.js)
+    // Nothing said in it (yet): listed only when it has a name, or Codex lists it. Not so a long one whose first message is longer than what is
+    // read here, and the new file of a chat just taken back, which holds no message yet (src/codexsegs.js).
+    quiet = !first && !title && !meta.history_base && !long; if (!first && !title) title = 'Chat in ' + (cwd.split(/[\\/]/).filter(Boolean).pop() || 'Codex');
   }
   // the last real message in the tail; the file's time only when the tail holds none (one line bigger
   // than the tail, which is a message being written right now)
   const updated = talkTime(engine, tail) || st.mtimeMs;
-  return { key: `${engine}:${id}`, engine, id, file, cwd, title: clip(title || first, 90), updated: Math.min(updated, st.mtimeMs), mtime: st.mtimeMs, size: st.size, v: INFO_VERSION };
+  return { key: `${engine}:${id}`, engine, id, file, cwd, title: clip(title || first, 90), updated: Math.min(updated, st.mtimeMs), mtime: st.mtimeMs, size: st.size, v: INFO_VERSION, ...(quiet ? { quiet } : {}), ...(shown ? { shown } : {}) };
 }
 
 function walkCodex(dir, out) {
@@ -330,30 +348,45 @@ function allFiles() {
 }
 // quick (the check every 3 s): the folders are only searched for chats when the system says one came or went (src/chatfiles.js); every chat
 // file is still asked for its size and time, and when nothing changed the list of the last time is the answer, the very same one.
-let chatFiles = null; let lastList = null; // { list, names, app }
-const finder = () => (chatFiles = chatFiles || createChatFiles([{ dir: CLAUDE_DIR, engine: 'claude', flat: true }, { dir: ARCHIVE_DIR, engine: 'claude', flags: MOVED, flat: true }, { dir: CODEX_DIR, engine: 'codex' }, { dir: CODEX_ARCHIVE_DIR, engine: 'codex', flags: MOVED }]));
+let chatFiles = null; let lastList = null; // { list, names, app, known, packed, zst }
+// What Codex itself says about its chats (src/codexlist.js) and where our copy of a packed one is (src/packed.js); the hub gives both.
+let codexOwn = { known: null, copyOf: () => null };
+function setCodex(o) { codexOwn = { ...codexOwn, ...o }; }
+const finder = () => (chatFiles = chatFiles || createChatFiles([{ dir: CLAUDE_DIR, engine: 'claude', flat: true }, { dir: ARCHIVE_DIR, engine: 'claude', flags: MOVED, flat: true }, { dir: CODEX_DIR, engine: 'codex', packed: true }, { dir: CODEX_ARCHIVE_DIR, engine: 'codex', flags: MOVED, packed: true }]));
+const threadOf = (f) => (/-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:_[0-9a-f-]+)?\.jsonl(?:\.zst)?$/.exec(f) || [])[1] || ''; // the chat's id in a Codex file's name
 function list({ quick = false } = {}) {
-  const out = []; const seen = new Set(); let news = !quick || !lastList;
+  const out = []; const seen = new Set(); let news = !quick || !lastList; const zst = [];
   for (const [file, { engine, flags }] of finder().next({ quick })) {
+    if (file.endsWith('.zst')) { zst.push(file); continue; }
     let st; try { st = fs.statSync(file); } catch { continue; }
     seen.add(file);
-    const c = cache.get(file);
-    if (c && c.size === st.size && c.mtime === st.mtimeMs && (!c.info || c.info.v === INFO_VERSION)) { if (c.info) out.push(flags ? { ...c.info, ...flags } : c.info); continue; }
+    const c = cache.get(file); // (an older reader's "not a chat" does not count either: it was remembered for good)
+    if (c && c.size === st.size && c.mtime === st.mtimeMs && (c.info ? c.info.v : c.v) === INFO_VERSION) { if (c.info) out.push(flags ? { ...c.info, ...flags } : c.info); continue; }
     let info = null; try { info = infoFor(engine, file, st); } catch { /* unreadable */ }
-    cache.set(file, { size: st.size, mtime: st.mtimeMs, info }); news = true;
+    cache.set(file, { size: st.size, mtime: st.mtimeMs, info, ...(info ? {} : { v: INFO_VERSION }) }); news = true;
     if (info) out.push(flags ? { ...info, ...flags } : info);
   }
   for (const k of cache.keys()) if (!seen.has(k)) { cache.delete(k); heads.delete(k); news = true; }
-  if (!news && lastList.names === codexNames() && lastList.app === appChats()) return lastList.list;
+  if (!news && lastList.names === codexNames() && lastList.app === appChats() && lastList.known === codexOwn.known && lastList.zst === zst.join('|') && lastList.packed.every(([z, copy]) => codexOwn.copyOf(z) === copy)) return lastList.list;
   out.sort((a, b) => b.updated - a.updated);
   foldCodexSegments(out);
   // Codex keeps the names you see in its app in session_index.jsonl (newest line per chat wins).
   const names = codexNames();
-  const seenKey = new Set(); const final = [];
+  const seenKey = new Set(); const final = []; const cx = codexOwn.known ? codexOwn.known.threads : null; const packed = [];
+  const byThread = new Map(); for (const z of [...zst].sort((a, b) => (path.basename(a) < path.basename(b) ? -1 : 1))) { const id = seen.has(z.slice(0, -4)) ? '' : threadOf(z); if (id) byThread.set(id, [...(byThread.get(id) || []), z]); } // a chat's packed files, oldest first; not one Codex has unpacked again beside it
   for (const s of out) {
     if (seenKey.has(s.key)) continue; // one chat can have an older copy of its file; keep the newest
-    seenKey.add(s.key);
-    final.push(s.engine === 'codex' && names[s.id] ? { ...s, title: names[s.id] } : s);
+    seenKey.add(s.key); if (s.engine !== 'codex') { final.push(s); continue; }
+    const k = cx && cx.get(s.id); const name = names[s.id] || (k && k.name); if (s.quiet && !name && !k) continue;
+    const gone = !!k && !!k.archived && !s.archived && s.mtime < codexOwn.known.at; const later = k && k.at > s.updated; // later: words you spoke are not always in the file
+    const z = byThread.get(s.id); const whole = z ? pieces(segsByFile.get(s.file) || [s.file], z, packed) : ''; // only a part of it is packed
+    final.push(name || gone || later || z ? { ...s, ...(name ? { title: name } : {}), ...(later ? { updated: k.at } : {}), ...(gone ? { archived: true } : {}), ...(z ? { packed: z, segs: segsByFile.get(s.file) || [s.file], file: whole || s.file } : {}) } : s);
+  }
+  // The chats Codex has packed: there is no .jsonl to read, only .zst files. What is in the list about them comes from Codex.
+  if (cx) for (const k of cx.values()) {
+    const z = seenKey.has('codex:' + k.id) ? null : byThread.get(k.id); if (!z) continue; let st; try { st = fs.statSync(z[z.length - 1]); } catch { continue; }
+    const file = pieces([], z, packed) || z[z.length - 1].slice(0, -4);
+    final.push({ key: 'codex:' + k.id, engine: 'codex', id: k.id, file, packed: z, cwd: k.cwd, title: clip(names[k.id] || k.name || cleanTitle(k.preview) || 'An older chat', 90), updated: k.at || st.mtimeMs, mtime: st.mtimeMs, size: st.size, v: INFO_VERSION, ...(k.archived ? { archived: true, archivedFile: true } : {}), ...(k.started ? { started: true } : {}) });
   }
   // The Claude desktop app keeps its own record of the chats it lists: the name, archived or not, starred or not.
   // That record is the original for those (a change made here is written there, originals.js), so it is shown as is.
@@ -366,8 +399,14 @@ function list({ quick = false } = {}) {
     final[i] = { ...final[i], ...(r.title ? { title: r.title } : {}), archived: !!(final[i].archived || r.isArchived), starred: !!r.isStarred, record: r.file };
   }
   final.sort((a, b) => b.updated - a.updated);
-  lastList = { list: final, names, app };
+  lastList = { list: final, names, app, known: codexOwn.known, packed, zst: zst.join('|') };
   return final;
+}
+// A chat that was taken back has more than one file, and Codex may have packed some or all of them. When there is a copy of ours of every packed
+// one (src/packed.js), the chat is read from all its files together: -> the newest one, else ''. packed: what the quick look compares.
+function pieces(plain, zs, packed) {
+  const all = [...plain.map((f) => [f, f]), ...zs.map((z) => { const copy = codexOwn.copyOf(z); packed.push([z, copy]); return [z.slice(0, -4), copy]; })].sort((a, b) => (path.basename(a[0]) < path.basename(b[0]) ? -1 : 1));
+  if (all.some((x) => !x[1])) return ''; const files = all.map((x) => x[1]); const newest = files[files.length - 1]; if (files.length > 1) segsByFile.set(newest, files); return newest;
 }
 function unfollow() { if (chatFiles) chatFiles.close(); }
 // Dec 21, 2026, round 2: a Codex chat taken back (thread/revert) lives in two or more rollout files (src/codexsegs.js). The list
@@ -545,7 +584,7 @@ function lastTalk(engine, file, mtime) {
     for (const e of linesIn(file, Math.max(0, size - 128 * 1024), size, size)) {
       let t = 0;
       if (engine === 'claude' && (e.type === 'user' || e.type === 'assistant') && !e.isMeta) t = Date.parse(e.timestamp || '') || 0;
-      if (engine === 'codex' && (e.type === 'response_item' || e.type === 'event_msg')) t = Date.parse(e.timestamp || '') || 0;
+      if (engine === 'codex' && codexTalk(e)) t = Date.parse(e.timestamp || '') || 0;
       if (t > at) at = t;
     }
   } catch { /* busy */ }
@@ -563,4 +602,4 @@ function agentLogTimes(file, ids) {
   }
   return out;
 }
-module.exports = { unfollow, segsOf, readTail, agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, itemsUpTo, findFile, loadCache, saveCache, toolItem, normalize };
+module.exports = { codexSays, setCodex, unfollow, segsOf, readTail, agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, itemsUpTo, findFile, loadCache, saveCache, toolItem, normalize };

@@ -105,7 +105,8 @@ function createMemHub(d) {
   const find = (key) => d.sessions().find((x) => x.key === String(key));
   async function exportBundle(key) {
     const s = find(key); if (!s) return { error: 'That chat is not in the list any more.' };
-    const r = B.exportBundle({ engine: s.engine, file: s.file, cwd: s.cwd, title: d.titleFor(s.key), id: s.id });
+    let file = s.file; try { file = (await d.withFiles(s)).file; } catch (e) { return { error: e.message }; } // (a chat Codex has packed is unpacked first)
+    const r = B.exportBundle({ engine: s.engine, file, cwd: s.cwd, title: d.titleFor(s.key), id: s.id });
     if (r.error) return r;
     await d.host.saveText(safeName(d.titleFor(s.key)) + '.chat.json', r.text);
     return { ok: true };
