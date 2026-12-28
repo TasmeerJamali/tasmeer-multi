@@ -527,7 +527,7 @@ handle('stash-drop', (_e, key, id) => { key = stashKey(key); if (!key) return fa
 const ctxByKey = new Map(); const ctxSent = new Map(); const ctxReadAt = new Map();
 function contextOut(key) {
   const c = ctxByKey.get(key) || null;
-  return { key, engine: c ? c.engine : '', tokens: c ? c.tokens : 0, window: c ? c.window : 0, chip: c ? context.chip(c, c.engine, c.engine === 'claude') : null };
+  return { key, engine: c ? c.engine : '', tokens: c ? c.tokens : 0, window: c ? c.window : 0, chip: c && !(cloudHub && cloudHub.away(key)) ? context.chip(c, c.engine, c.engine === 'claude') : null };
 }
 function setContext(key, c) {
   if (c) ctxByKey.set(key, c); else ctxByKey.delete(key);
@@ -1659,7 +1659,7 @@ function promptOf(text, files) { // your words, plus the paths of anything you a
 }
 handle('send', (_e, key, text, files) => {
   if (isDotKey(key)) return dotSend(key, text, files); // a Dot: it goes at once, every time
-  const there = key === 'new' ? prefs.draft.place === 'cloud' && !prefs.draft.projectId && !runs.has('new') && cloudHub.state('new').can : cloudHub.away(key); if (there && refusedThere(files)) return 'refused';
+  const there = key === 'new' ? cloudHub.state('new').place === 'cloud' && !prefs.draft.projectId && !runs.has('new') && cloudHub.state('new').can : cloudHub.away(key); if (there && refusedThere(files)) return 'refused';
   const prompt = there ? promptThere(text, files) : promptOf(text, files);
   if (!prompt) return;
   if (key === 'new' && there) { // a new chat that begins in Claude's cloud (Dec 29, 2026); the next new one is on this PC again, unless you say so
@@ -2983,7 +2983,7 @@ function start() { // what the desktop did once Electron was ready, before its w
 function focused() { if (view) { markRead(view.key); cloudHub.opened(view.key); } if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); syncCodex({ minMs: 15000 }); } // back at the window: fresh numbers, and ChatGPT's chats as they are now
 // The window is closing: stop the runs politely and save. Only after start(): before it the settings were never
 // read, and saving them would write the defaults over the real ones.
-function closing() { if (!started) return; awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runsHere()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
+function closing() { if (!started) return; cloudHub.closing(); awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runsHere()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
 function shutdown() { if (stopped) return; stopped = true; if (projHub) projHub.stop(); if (reviewHub) reviewHub.stopCounting(); history.unfollow(); cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
@@ -3041,6 +3041,7 @@ function projectItems(s, key) {
   if (f.project) return [{ label: 'Tasks of its project', icon: 'tasks', click: () => { showChat(key); send('project-show', { pid: f.project.id }); } }];
   if (f.worker) { const p = projHub.view().find((x) => x.id === f.worker.pid); return p && p.leadKey ? [{ label: 'Back to its project', icon: 'tasks', click: () => { showChat(p.leadKey); send('project-show', f.worker); } }] : []; }
   const lost = projHub.view().filter((x) => !sessions.some((y) => y.key === x.leadKey)); // its lead chat was deleted: this one can take over
+  if (cloudHub.away(key)) return []; // its workers would need it on this PC
   return [...lost.map((x) => ({ label: `Lead "${x.name}" with it`, icon: 'tasks', click: () => { handlers['project-lead'](null, x.id, key); showChat(key); send('project-show', { pid: x.id }); } })), { label: 'Lead a project with it...', icon: 'tasks', click: () => { showChat(key); send('project-show', { create: { leadKey: key, folder: s.cwd, name: titleFor(key) } }); } }];
 }
 function startProjects() {
@@ -3084,6 +3085,7 @@ function startCloudHub() {
   const store = cloudChat.createStore({ dir: root }); const partFiles = (s) => (s.engine === 'mixed' ? (s.parts || []).map((x) => x.file) : [s.file]).filter(Boolean);
   cloudHub = createCloudHub({ store, cloud: cloudCli, copy: cloudCopy, runs, send, handle, every, now: Date.now, log: usageLog, root, lookMs: Number(process.env.TM_CLOUD_LOOK_MS) || 0, skip: () => (process.env.TM_COPY_SKIP === 'none' ? [] : [os.tmpdir(), root()]), // (tests work in the temp folder)
     account: getAcct, claude: claudePlan, label, signedIn: (a) => engine.isSignedIn(root(), a), envFor: (a) => engine.envFor(root(), a), prefsOf: (key) => (key === 'new' ? prefs.draft : chatPrefs(key, engineOf(key))), setAccount: (key, id) => handlers['set-prefs'](null, key, { accountId: id }), draft: () => prefs.draft, setDraft: (x) => { Object.assign(prefs.draft, x); savePrefs(); pushPrefsFor('new'); },
+    always: (on) => { if (on !== undefined) { if (on) prefs.cloudNew = true; else delete prefs.cloudNew; savePrefs(); } return !!prefs.cloudNew; }, side: isSideKey, helpers: (key) => P.agentsOf(key), elsewhere: (key) => busyElsewhere(sessions.find((x) => x.key === key)),
     session: (key) => sessions.find((x) => x.key === key), part: (key) => { const p = projHub.partOf(key, {}); return p ? p.role : ''; }, filesOf: (key) => { const s = sessions.find((x) => x.key === key); return s ? partFiles(s) : []; }, folderOf: (key) => (sessions.find((x) => x.key === key) || {}).cwd || '', titleOf: (key) => titleFor(key),
     modelOf: (p, a) => (a && a.engine === 'claude' && !a.byok ? byok.cleanModel(p.model) : ''), effortOf: (p, a) => effortFor(p, a) || '', isLimit: (t) => engine.looksLikeLimit(t), date: usDate, redact: redactSecrets, askMany,
     rulesOf: (a) => { const read = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return ''; } }; return [read(path.join(engine.accountDir(root(), a), 'CLAUDE.md')) || read(path.join(os.homedir(), '.claude', 'CLAUDE.md')), mem.textForRun()].filter(Boolean).join('\n\n'); }, // what Claude Code and this app tell every chat on this PC
@@ -3101,6 +3103,7 @@ function startCloudHub() {
 let termHub = null;
 termHub = createTermHub({ handle, send, sessions: () => sessions, where: () => hubOpts.where, dataDir: () => root(), envFor: (cwd) => wt.envFor(cwd),
   pref: (k) => prefs[k], setPref: (k, v) => { prefs[k] = v; savePrefs(); } });
+for (const n of ['project-create', 'project-lead']) { const was = handlers[n]; handlers[n] = (e, a, b) => (cloudHub.away(n === 'project-lead' ? String(b || '') : String((a && a.leadKey) || '')) ? { error: "This chat is in Claude's cloud. Bring it back to this PC first: the lead of a project works here." } : was(e, a, b)); }
 { const del = handlers['delete-chat']; handlers['delete-chat'] = async (...a) => { const r = await del(...a); const k = String(a[1] || ''); if (k && !sessions.some((x) => x.key === k)) termHub.closeChat(k); return r; }; } // a deleted chat's terminals end with it
 // ---------- checkpoints and rewind (Dec 18, 2026; src/checkpointhub.js, src/checkpoints.js) ----------
 let cph = null;

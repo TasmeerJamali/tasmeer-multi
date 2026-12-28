@@ -14,7 +14,7 @@ const path = require('path');
 const K = require('./cloudchat');
 const { packScript, readPack } = require('./cloudcopy');
 
-const FIRST = 7000; const OPEN = 12000; const SHOWN = 40000; const AWAY = 90000; // how often a working chat is read: soon after a message, open in the window, else, and with the window away (each reading is a run of 3 seconds)
+const FIRST = 7000; const SOON = 3500; const OPEN = 12000; const SHOWN = 40000; const AWAY = 90000; // how often a working chat is read: soon after a message, open in the window, else, and with the window away (each reading is a run of 3 seconds)
 const CALM = 25000; // ... and when several looks in a row brought nothing new
 const IDLE = [60000, 2 * 60000, 5 * 60000, 10 * 60000]; const IDLE_OPEN = 40; const IDLE_AWAY = 3; // a session can go on by itself (its own helper ends), and you can write to it on your phone: some looks after a reply, more while its chat is open
 const MISSES = 12; const NUDGE = 60000; const STOP_MS = 120000; const PACK_MS = 6 * 60000; const TEXT_MAX = 100 * 1024;
@@ -23,7 +23,7 @@ const PLACES = { pc: 1, cloud: 1 }; const plural = (n, one) => `${n} ${one}${n =
 function createCloudHub(d) {
   const { store, cloud, copy, runs } = d; const LOOK = d.lookMs || 0; // (tests look all the time)
   const due = new Map(); const seen = new Map(); const idle = new Map(); const calm = new Map(); const misses = new Map(); const nudge = new Map(); const held = new Set(); // by chat: when to look next, the last look, looks since it rests, looks in a row that brought nothing, looks that failed, when to ask again for its first word; chats on their way back
-  const step = (entry, words) => { if (entry.done) return; entry.live.phase = 'setup'; entry.live.setup = words; d.pushLive(entry.key); }; const soon = (key, ms = FIRST) => due.set(key, d.now() + (LOOK ? Math.min(LOOK, ms) : ms));
+  let shut = false; const step = (entry, words) => { if (entry.done) return; entry.live.phase = 'setup'; entry.live.setup = words; d.pushLive(entry.key); }; const soon = (key, ms = FIRST) => due.set(key, d.now() + (LOOK ? Math.min(LOOK, ms) : ms));
   const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const ended = async (entry, ms) => { const t0 = d.now(); while (!entry.done && d.now() - t0 < ms) await wait(50); return entry.done; };
   const change = (key, x) => { const r = Object.assign(store.rec(key), x); store.put(key, r); return r; }; const env = (id) => { const a = d.account(id); return a && d.signedIn(a) ? d.envFor(a) : null; };
   const where = (key) => (store.has(key) ? store.rec(key).place : 'pc'); const away = (key) => where(key) === 'cloud';
@@ -32,11 +32,11 @@ function createCloudHub(d) {
   const plan = (a) => (a && a.engine === 'claude' && !a.byok ? a : null);
   function accountOf(key) { const p = d.prefsOf(key); return plan(d.account(p.accountId)) || d.claude(); } // GPT or a key account answers it now: in the cloud it is one of your Claude plans
   function cannot(key) { // '' when it can go there; 'no' when the switch has nothing to say; else why
-    if (key === 'new') return d.claude() ? '' : 'no'; const s = d.session(key); if (!s || (s.engine !== 'claude' && s.engine !== 'mixed')) return 'no'; const part = d.part(key); if (part === 'worker') return 'no';
+    if (key === 'new') return d.claude() ? '' : 'no'; const s = d.session(key); if (!s || (s.engine !== 'claude' && s.engine !== 'mixed') || d.side(key)) return 'no'; const part = d.part(key); if (part === 'worker') return 'no';
     if (part === 'lead') return "This chat leads a project: its workers need it on this PC. They can work in Claude's cloud: use the switch at the foot of a task."; return accountOf(key) ? '' : "Claude's cloud needs a Claude account with a plan. Add one under Accounts.";
   }
   function state(key) { // what the switch shows; it goes to the window with the chat's other settings
-    if (key === 'new') { const x = d.draft(); return { can: !cannot(key), why: '', place: x.place === 'cloud' ? 'cloud' : 'pc', project: x.cloudProject, url: '', busy: '' }; }
+    if (key === 'new') { const x = d.draft(); return { can: !cannot(key), why: '', always: d.always(), place: (x.place || (d.always() ? 'cloud' : 'pc')) === 'cloud' ? 'cloud' : 'pc', project: x.cloudProject, url: '', busy: '' }; }
     const why = cannot(key); const r = store.rec(key); return { can: !why, why: why === 'no' ? '' : why, place: r.place, project: r.project ? r.project.top : undefined, url: r.place === 'cloud' ? r.url : '', busy: held.has(key) ? 'back' : '' };
   }
 
@@ -47,15 +47,15 @@ function createCloudHub(d) {
     const why = cannot(key); if (why) return { error: why === 'no' ? 'This chat cannot go to the cloud.' : why }; const r = key === 'new' ? { project: d.draft().cloudProject === undefined ? null : { top: d.draft().cloudProject } } : store.rec(key); const tops = guesses(key); if (r.project && r.project.top && !tops.includes(r.project.top)) tops.unshift(r.project.top);
     let mine = folder ? await sized(folder).catch(() => null) : null; const note = folder && !mine ? 'That folder is not a git project, so its files cannot go along. In a terminal, "git init" and a first commit make it one.' : mine && mine.tooBig ? `${mine.name} is too big to go along: ${mine.mb} MB, and Claude's cloud takes ${copy.MAX_MB}.` : ''; if (mine && !tops.includes(mine.top)) tops.unshift(mine.top);
     const projects = (await Promise.all(tops.map((t) => sized(t).catch(() => null)))).filter(Boolean); const fits = projects.find((p) => !p.tooBig); const run = runs.get(key); const a = accountOf(key);
-    return { ...(folder ? { picked: mine && !mine.tooBig ? mine.top : undefined, note } : {}), place: key === 'new' ? state(key).place : r.place, projects, project: r.project ? r.project.top : fits ? fits.top : '', account: a ? { id: a.id, label: d.label(a) } : null, working: run && !run.done ? (run.cloud ? 'cloud' : 'pc') : '', url: r.url || '', since: r.since || 0, steps: r.steps || 0, freeMb: Math.round(d.freeMb()), totalMb: Math.round(d.totalMb()) };
+    return { ...(folder ? { picked: mine && !mine.tooBig ? mine.top : undefined, note } : {}), place: key === 'new' ? state(key).place : r.place, projects, project: r.project ? r.project.top : fits ? fits.top : '', account: a ? { id: a.id, label: d.label(a) } : null, working: run && !run.done ? (run.cloud ? 'cloud' : 'pc') : d.helpers(key) > 0 ? 'pc' : '', url: r.url || '', since: r.since || 0, steps: r.steps || 0, freeMb: Math.round(d.freeMb()), totalMb: Math.round(d.totalMb()) };
   }
 
   // ---------- to the cloud ----------
-  async function go(key, { project } = {}) {
-    if (key === 'new') { d.setDraft({ place: 'cloud', ...(project !== undefined ? { cloudProject: String(project || '') } : {}) }); return { ok: true }; }
-    const why = cannot(key); if (why) return { error: why === 'no' ? 'This chat cannot go to the cloud.' : why }; if (held.has(key)) return { error: 'It is on its way back to this PC. Wait a moment.' }; if (away(key)) return { ok: true }; const a = accountOf(key); if (!d.signedIn(a)) return { error: `${d.label(a)} is not signed in. Sign in first (right-click it under Accounts).` };
+  async function go(key, { project, always } = {}) {
+    if (key === 'new') { if (always !== undefined) d.always(!!always); d.setDraft({ place: 'cloud', ...(project !== undefined ? { cloudProject: String(project || '') } : {}) }); return { ok: true }; }
+    const why = cannot(key); if (why) return { error: why === 'no' ? 'This chat cannot go to the cloud.' : why }; if (d.elsewhere(key)) return { error: 'Another app (a terminal or the Claude app) is answering in this chat right now. Wait until it is done there, then move it.' }; if (held.has(key)) return { error: 'It is on its way back to this PC. Wait a moment.' }; if (away(key)) return { ok: true }; const a = accountOf(key); if (!d.signedIn(a)) return { error: `${d.label(a)} is not signed in. Sign in first (right-click it under Accounts).` };
     change(key, { place: 'cloud', project: project === undefined ? null : { top: String(project || '') }, since: d.now(), id: '', url: '', files: null, steps: 0 }); if (d.prefsOf(key).accountId !== a.id) d.setAccount(key, a.id);
-    const run = runs.get(key); const busy = run && !run.cloud && !run.done; if (busy) { if (run.handle) run.handle.stop(); await ended(run, 10000); if (!run.done) { change(key, { place: 'pc' }); d.pushPrefs(key); return { error: 'Its reply here could not be stopped. Press Stop, then try again.' }; } }
+    const run = runs.get(key); const replies = !!(run && !run.cloud && !run.done); const busy = replies || d.helpers(key) > 0; if (replies) { if (run.handle) run.handle.stop(); await ended(run, 10000); if (!run.done) { change(key, { place: 'pc' }); d.pushPrefs(key); return { error: 'Its reply here could not be stopped. Press Stop, then try again.' }; } }
     d.endHere(key); d.log(`cloud: chat ${key} goes there${busy ? ', in the middle of a reply' : ''}`); d.pushPrefs(key); d.pushSessions(); if (busy && !runs.has(key)) start(key, K.CARRY_TEXT, { own: true }); return { ok: true, carries: !!busy };
   }
   // A message for a chat that is there: a run for the window at once; the session gets the words, or is made first.
@@ -63,7 +63,7 @@ function createCloudHub(d) {
     const entry = { live, key, acct, p: d.prefsOf(key), cwd: '', from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: [], cloud: true, schedule: opts.schedule || null, unattended: !!(opts.unattended || opts.from || opts.schedule) }; entry.handle = { stop: () => stop(entry), say: (text) => say(entry, text), alive: () => !entry.done }; return entry; };
   function start(key, prompt, opts = {}) {
     const acct = accountOf(key); const entry = acct ? fresh(key, prompt, acct, opts) : null; if (!entry) return { error: "Claude's cloud needs a Claude account with a plan." };
-    runs.set(key, entry); d.pushLive(key); d.pushSessions(); entry.work = deliver(entry, prompt, opts).catch((e) => ({ error: 'It could not be sent: ' + String((e && e.message) || e) })).then((r) => { if (r && r.error && !entry.done) { if (!opts.own && !opts.waits) d.giveBack(key, prompt); d.finishRun(entry, { error: r.error, detail: r.detail || '' }); } return r; }); return { entry };
+    runs.set(key, entry); if (!opts.own) change(key, { pending: prompt }); d.pushLive(key); d.pushSessions(); entry.work = deliver(entry, prompt, opts).catch((e) => ({ error: 'It could not be sent: ' + String((e && e.message) || e) })).then((r) => { if (shut) return r; if (store.has(key)) change(key, { pending: '' }); if (r && r.error && !entry.done) { if (!opts.own && !opts.waits) d.giveBack(key, prompt); d.finishRun(entry, { error: r.error, detail: r.detail || '' }); } return r; }); return { entry };
   }
   async function deliver(entry, prompt, opts) {
     const key = entry.key; let r = store.rec(key); const e = env(entry.acct.id); if (!e) return { error: `${d.label(entry.acct)} is not signed in. Sign in, then send it again.` };
@@ -80,11 +80,11 @@ function createCloudHub(d) {
     for (const top of picked ? [picked.top].filter(Boolean) : guesses(key)) { const x = await copy.make(top, path.join(d.root(), 'cloud', 'copies', copy.folderFor(top)), { ref: copy.refFor(key) }); if (!x.error) { m = x; break; } why = x.error; if (picked) return { error: `${why} Click "Claude's cloud" in the message box to send another project, or only the conversation.` }; }
     if (m) { const l = await copy.look(m.top); m.name = l.name; } else { m = await copy.empty(path.join(d.root(), 'cloud', 'copies', 'no-project')); if (m.error) return { error: 'The cloud session could not be prepared: ' + m.error }; } if (entry.done) return { error: 'Stopped.' };
     step(entry, "Starting in Claude's cloud..."); const talk = d.talkOf(key); const h = K.handover({ ...talk, rules: d.rulesOf(entry.acct), prompt, project: m.top ? m : null, mode: entry.p.mode, date: d.date, redact: d.redact }); const model = d.modelOf(entry.p, entry.acct); const effort = d.effortOf(entry.p, entry.acct);
-    const s = await cloud.start({ env: e, cwd: m.dir, text: h.start, name: d.titleOf(key), model, effort, upload: m.upload, ask: async () => true }); // (the two questions are about the app's own copy, and the button in the panel was your yes to them)
+    const s = await cloud.start({ env: e, cwd: m.dir, text: h.start, name: d.titleOf(key), model, effort, upload: m.upload, ms: 90000 + (m.mb || 0) * 3000, ask: async () => true }); // (the two questions are about the app's own copy, and the button in the panel was your yes to them)
     if (s.error) return s; const { dir, upload, ...state0 } = m; change(key, { id: s.id, url: s.url, accountId: entry.acct.id, start: state0, last: '', sent: [], ready: !!h.more, got: false, packing: false, steps: 0, model, effort, files: null, reply: '', asks: '' }); d.pushPrefs(key);
     if (h.more) { let q = await cloud.send({ env: e, id: s.id, text: h.more }); if (q.error) { await wait(1500); q = await cloud.send({ env: e, id: s.id, text: h.more }); } if (q.error) { change(key, { id: '', url: '' }); return q; } }
     d.note(key, `${talk.items.length || talk.summary ? 'Moved to' : 'Started in'} Claude's cloud${m.top ? ` with the project ${m.name}${m.branch ? ` (${m.branch})` : ''}${m.changed ? ` and its ${plural(m.changed, 'changed file')}` : ''}` : ', without a project'}.${opts.own ? ' It carries on there from where it was.' : ''}`);
-    begun(entry, prompt, opts); return { ok: true };
+    begun(entry, prompt, opts); if (!entry.done) step(entry, 'Its machine in the cloud is starting...'); return { ok: true };
   }
   async function settle(entry, r, e) { // another model or effort was picked for the chat: the session takes them as Claude Code does, by a command
     const model = d.modelOf(entry.p, entry.acct); const effort = d.effortOf(entry.p, entry.acct); for (const [name, want] of [['model', model], ['effort', effort]]) if (want && want !== (r[name] || '') && /^[\w.[\]-]+$/.test(want)) { const c = `/${name} ${want}`; const x = store.rec(entry.key); x.own = [...(x.own || []), c].slice(-6); store.put(entry.key, x); const s = await cloud.send({ env: e, id: r.id, text: c }); if (!s.error) change(entry.key, { [name]: want }); }
@@ -95,7 +95,7 @@ function createCloudHub(d) {
   }
   function say(entry, text, quiet) { // a message while it works: the session reads it after the step it is on
     if (entry.done || !entry.began) return null; const key = entry.key; const id = 'c' + d.now() + Math.random().toString(36).slice(2, 6); const e = env(store.rec(key).accountId); if (!e) return null; if (quiet) entry.live.said = [...entry.live.said, { id, text, at: d.now(), taken: false }]; expecting(key, text);
-    cloud.send({ env: e, id: store.rec(key).id, text }).then((s) => { const m = entry.live.said.find((x) => x.id === id); if (m) entry.live.said = entry.live.said.filter((x) => x !== m); if (s.error) d.giveBack(key, text); else { d.append(key, [store.say(key, text)]); soon(key); } if (!entry.done) d.pushLive(key); }); return id;
+    entry.line = (entry.line || Promise.resolve()).then(() => cloud.send({ env: e, id: store.rec(key).id, text })).then((s) => { const m = entry.live.said.find((x) => x.id === id); if (m) entry.live.said = entry.live.said.filter((x) => x !== m); if (s.error) d.giveBack(key, text); else { d.append(key, [store.say(key, text)]); soon(key); } if (!entry.done) d.pushLive(key); }); return id;
   }
   const stopThere = (key) => { const r = store.rec(key); const e = env(r.accountId); return e && r.id ? cloud.send({ env: e, id: r.id, text: K.STOP_TEXT }) : Promise.resolve({ error: 'no session' }); };
   function stop(entry) { // the first time it is asked to stop; the second time the app stops waiting for that
@@ -118,7 +118,7 @@ function createCloudHub(d) {
     const { got, entry } = x; if (!entry || entry.done) return; const live = entry.live; live.steps += got.steps; entry.reply = got.reply;
     if (got.end === 'end' || got.end === 'failed') { over(entry, got); return; } if (entry.stopped) { d.pushLive(key); return; }
     if (got.asks) { live.phase = 'setup'; live.setup = 'It asks you something, and only its page on claude.ai can take the answer. Click the cloud in the message box to open it.'; if (!entry.asked) { entry.asked = true; d.notify(key, 'asks: ' + got.asks.slice(0, 160)); } d.pushLive(key); return; }
-    entry.asked = false; live.setup = ''; if (got.step) live.step = got.step; const last = got.items[got.items.length - 1]; live.running = last && last.role === 'tool' ? [{ name: last.name, detail: last.detail, id: '' }] : got.items.length ? [] : live.running; live.phase = live.running.length ? 'tool' : 'thinking'; d.pushLive(key);
+    entry.asked = false; if (!got.items.length) { d.pushLive(key); return; } live.setup = ''; if (got.step) live.step = got.step; const last = got.items[got.items.length - 1]; live.running = last.role === 'tool' ? [{ name: last.name, detail: last.detail, id: last.id || '' }] : []; live.phase = live.running.length ? 'tool' : 'thinking'; d.pushLive(key);
   }
   function over(entry, got) {
     const key = entry.key; change(key, { working: 0, at: d.now() }); idle.set(key, 0); due.set(key, d.now() + (LOOK ? LOOK * 4 : IDLE[0])); const words = got.reply.trim(); const bad = got.end === 'failed' && !entry.stopped;
@@ -132,8 +132,8 @@ function createCloudHub(d) {
         const r = store.rec(key); if (r.place !== 'cloud' || !r.id || held.has(key) || d.now() < (due.get(key) || 0) || !d.session(key)) continue; const open = d.open(key); const e = runs.get(key); const works = !!r.working || !!(e && e.cloud && !e.done);
         if (e && e.cloud && !e.began) continue; const n = idle.get(key); if (!works && !(n < (open ? IDLE_OPEN : IDLE_AWAY))) { due.set(key, d.now() + AWAY); continue; } // nothing is expected from it
         const x = await look(key); if (x) shown(key, x); if (x && x.more) { due.set(key, 0); continue; } if (!works && x && x.got.items.length) { if (x.got.end) d.news(key); else resume(key); idle.set(key, 0); } // it went on by itself, or you wrote to it elsewhere
-        if (works && nudge.has(key) && d.now() >= nudge.get(key)) { nudge.delete(key); const env0 = env(r.accountId); if (env0) { await cloud.send({ env: env0, id: r.id, text: K.CARRY_TEXT }); } }
-        if (!works) idle.set(key, n + 1); due.set(key, d.now() + (LOOK || (works ? (open ? ((calm.get(key) || 0) > 4 ? CALM : OPEN) : d.shown() ? SHOWN : AWAY) : IDLE[Math.min(n + 1, IDLE.length - 1)])));
+        if (works && nudge.has(key) && d.now() >= nudge.get(key)) { nudge.delete(key); const env0 = env(r.accountId); if (env0) { await cloud.send({ env: env0, id: r.id, text: K.BEGIN_TEXT }); } }
+        if (!works) idle.set(key, n + 1); const spoke = works && x && x.got.items.length && x.got.items[x.got.items.length - 1].role === 'assistant'; due.set(key, d.now() + (LOOK || (spoke ? SOON : works ? (open ? ((calm.get(key) || 0) > 4 ? CALM : OPEN) : d.shown() ? SHOWN : AWAY) : IDLE[Math.min(n + 1, IDLE.length - 1)])));
       }
     } finally { busy = false; }
   }
@@ -144,12 +144,12 @@ function createCloudHub(d) {
   // ---------- back to this PC ----------
   // The files its session changed. -> null (no project, or it did nothing), { written, removed, both, keep }, or { error }.
   async function fetchFiles(entry) {
-    const key = entry.key; const r = store.rec(key); if (!r.id || !r.start || !r.steps) return null; const e = env(r.accountId); if (!e) return { error: `${d.label(d.account(r.accountId) || { name: 'Its account' })} is not signed in.` };
-    step(entry, 'Asking the cloud for the files it changed...'); await look(key); const s = await cloud.send({ env: e, id: r.id, text: K.packText(packScript(r.start.head)) }); if (s.error) return { error: s.error }; change(key, { packing: true }); // (should the app end now, what comes of this is not shown: cloudchat.js take)
+    const key = entry.key; let r = store.rec(key); if (!r.id || !r.start) return null; const e = env(r.accountId); if (!e) return { error: `${d.label(d.account(r.accountId) || { name: 'Its account' })} is not signed in.` };
+    step(entry, 'Asking the cloud for the files it changed...'); await look(key); r = store.rec(key); if (!r.steps) return null; const s = await cloud.send({ env: e, id: r.id, text: K.packText(packScript(r.start.head)) }); if (s.error) return { error: s.error }; change(key, { packing: true }); // (should the app end now, what comes of this is not shown: cloudchat.js take)
     let rows = []; const t0 = d.now(); let last = store.rec(key).last; let pack = { missing: true }; while (d.now() - t0 < PACK_MS && !entry.done) {
       await wait(LOOK || 3000); const p = await cloud.page({ env: e, id: r.id, after: last, limit: 8 }); if (p.error) { if (d.now() - t0 > 60000) { pack = { error: p.error }; break; } continue; } if (p.last) last = p.last; rows = [...rows, ...p.rows]; const n = store.rec(key); n.last = last; store.put(key, n); pack = readPack(rows); if (!pack.missing) break; if (p.more) continue; if (rows.some((y) => y.who === 'end' || y.who === 'failed') && !p.rows.length) break;
     }
-    change(key, { packing: false }); if (entry.done) return { error: 'You stopped it.' }; if (pack.tooMuch) return { error: `They are too much to come back this way (${pack.tooMuch} KB packed). Ask it to push its branch to GitHub, or open it on claude.ai.` }; if (pack.missing) return { error: 'The cloud did not hand them over. Try again in a moment.' }; if (pack.error) return pack;
+    change(key, { packing: false }); if (entry.done) return { error: 'You stopped it.' }; if (pack.tooMuch) return { error: `They are too much to come back this way (${pack.tooMuch} KB packed). Ask it to push its branch to GitHub, or open it on claude.ai.` }; const limit = rows.find((y) => y.who === 'assistant' && d.isLimit(y.text)); if (pack.missing) return { error: limit ? `Its account is out of usage, so it cannot hand them over yet: ${limit.text.trim().slice(0, 200)}` : 'The cloud did not hand them over. Try again in a moment.' }; if (pack.error) return pack;
     step(entry, 'Writing the files here...'); const keep = path.join(d.root(), 'cloud', 'kept', copy.refFor(key).split('/').pop()); if (!r.start.top) { return copy.unpack(path.join(d.root(), 'cloud', 'copies', 'no-project'), pack, d.outFolder(key)); }
     if (!fs.existsSync(r.start.top)) return { error: `The project's folder is gone: ${r.start.top}.` }; await d.checkpoint(key, r.start.top); const b = await copy.bringIn(r.start.top, r.start, pack, { keep }); if (b.error) return b; return { ...b, keep, top: r.start.top };
   }
@@ -185,6 +185,6 @@ function createCloudHub(d) {
   return { away, state, start, back, go, info, newsFor, told, forget, store, items: (key, after) => (store.has(key) ? store.items(key, after) : []), at: (key) => (store.has(key) ? store.rec(key).at || 0 : 0), fileOf: (key) => (store.has(key) ? store.fileOf(key) : ''),
     // opened: you look at it, so the app does too; adopt: a new chat that begins there
     opened(key) { if (!away(key)) return; const next = Math.max(d.now(), (seen.get(key) || 0) + (LOOK || 15000)); if (!store.rec(key).working) idle.set(key, 0); if (!(due.get(key) < next)) due.set(key, next); }, adopt(key, o) { change(key, { place: 'cloud', project: o.project === undefined ? null : { top: o.project }, since: d.now() }); },
-    again() { sent = ''; memory(); }, started() { for (const key of store.keys()) { const r = store.rec(key); if (r.place === 'cloud' && r.id && r.working && d.session(key)) resume(key); } }, tick };
+    again() { sent = ''; memory(); }, closing() { shut = true; }, started() { copy.prune(path.join(d.root(), 'cloud', 'copies')); for (const key of store.keys()) { const r = store.rec(key); if (r.pending) { change(key, { pending: '' }); if (d.session(key)) { d.giveBack(key, r.pending); d.note(key, 'The app was closed while your message was on its way to the cloud. It waits beside the message box ("Stashed").'); } } if (r.place === 'cloud' && r.id && r.working && d.session(key)) resume(key); } }, tick };
 }
 module.exports = { createCloudHub, PLACES };

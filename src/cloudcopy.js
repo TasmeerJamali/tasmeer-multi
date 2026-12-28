@@ -85,7 +85,7 @@ const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB,
   else await must(dir, ['checkout-index', '-f', '-u', '-a'], { ms: 180000 });
   if (url) await must(dir, ['remote', 'add', 'origin', url]);
   const changed = diff.length >> 1; const there = !changed && history && /github\.com[:/]/i.test(url) ? await maybe(top, ['ls-remote', 'origin', 'refs/heads/' + branch], { ms: 10000 }) : '';
-  return { dir, top, branch, head, tree: s.tree, changed, left: s.skipped || 0, history, upload: !there.startsWith(head), ...(ref ? { ref } : {}) };
+  return { dir, top, branch, head, tree: s.tree, changed, left: s.skipped || 0, history, mb: Math.ceil(size), upload: !there.startsWith(head), ...(ref ? { ref } : {}) };
 });
 
 // A chat that has no project: Claude Code starts a cloud session only from a git project, so it gets one with a single page in it.
@@ -93,6 +93,8 @@ const empty = (dir) => said(async () => {
   if (!fs.existsSync(path.join(dir, '.git'))) { fs.mkdirSync(dir, { recursive: true }); await must(dir, ['init', '-q', '--template=']); await must(dir, ['symbolic-ref', 'HEAD', 'refs/heads/main']); fs.writeFileSync(path.join(dir, 'README.md'), 'This chat was moved here from a PC without a project. Nothing of the PC is in this folder.\n'); await must(dir, ['add', 'README.md']); await must(dir, ['commit', '-q', '--no-gpg-sign', '-m', 'Start'], { env: IDENT }); }
   return { dir, top: '', branch: 'main', head: await text(dir, ['rev-parse', 'HEAD']), tree: await text(dir, ['rev-parse', 'HEAD^{tree}']), changed: 0, left: 0, history: true, upload: true };
 });
+// Copies nobody started from for a month: a folder of the app's own, a few files each.
+function prune(dir, days = 30) { let l = []; try { l = fs.readdirSync(dir); } catch { return 0; } let n = 0; for (const x of l) { const p = path.join(dir, x); try { if (Date.now() - fs.statSync(path.join(p, '.git', 'HEAD')).mtimeMs > days * 86400000) { wipe(p); n += 1; } } catch { /* in use, or not one of ours */ } } return n; }
 const drop = async (m) => { if (m && m.ref && m.top && fs.existsSync(m.top)) await run(m.top, ['update-ref', '-d', m.ref]); }; // the state it left with is not needed any more
 
 // ---------- back ----------
@@ -137,4 +139,4 @@ const unpack = (repo, pack, folder) => said(async () => {
     const l = names(await must(repo, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--diff-filter=AM', pack.base, pack.final])); if (l.length) { fs.mkdirSync(folder, { recursive: true }); await must(repo, ['checkout-index', '-f', '-z', '--stdin', '--prefix=' + folder.replace(/\\/g, '/') + '/'], { env, input: zero(l) }); } return { written: l.map((b) => b.toString('utf8')), removed: [], both: [], folder: l.length ? folder : '' }; });
 });
 
-module.exports = { size, folderFor, refFor, unpack, look, make, empty, drop, packScript, readPack, bringIn, wipe, noPassword, repoName, MAX_MB, MAX_PARTS };
+module.exports = { prune, size, folderFor, refFor, unpack, look, make, empty, drop, packScript, readPack, bringIn, wipe, noPassword, repoName, MAX_MB, MAX_PARTS };

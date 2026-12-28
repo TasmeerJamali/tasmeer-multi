@@ -39,6 +39,7 @@ else if (args[0] === '-p') stdin((text) => { // a message
 });
 else { // a new session: `claude [--model x] [--effort y] [-n name] --cloud text`
   const flag = args.find((a) => a === '--cloud' || a.startsWith('--cloud=')); const text = flag === '--cloud' ? of('--cloud') : flag.slice(8); const id = 'session_01Fake' + crypto.randomBytes(5).toString('hex'); note({ start: id, text, model: of('--model'), effort: of('--effort'), name: of('-n'), upload: process.env.CCR_FORCE_BUNDLE || '', cwd: process.cwd() });
+  if (process.env.FAKE_CLOUD_SLOW) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_CLOUD_SLOW)); // a big upload
   if (fails.includes('start')) { process.stdout.write('Error: Not logged in. Please run /login to sign in.\r\n'); setTimeout(() => process.exit(1), 50); }
   else {
     const vm = path.join(DIR, 'vm-' + id); execFileSync('git', ['clone', '-q', '--no-local', '-c', 'core.autocrlf=false', process.cwd(), vm], { windowsHide: true, stdio: 'pipe' }); const d = execFileSync('git', ['diff', '--binary', 'HEAD'], { cwd: process.cwd(), windowsHide: true, maxBuffer: 1e8 }); if (d.length) execFileSync('git', ['apply', '--whitespace=nowarn', '-'], { cwd: vm, input: d, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });

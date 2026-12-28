@@ -79,6 +79,18 @@ describe('any chat to the cloud and back', { concurrency: 3, skip }, () => {
     assert.ok(r.more.n > 40000); assert.match(r.more.end, /Go on, please \[ASK\]$/); assert.deepEqual(r.asked, []); assert.ok(r.q && /claude\.ai/.test(r.q.setup || ''), JSON.stringify(r.q));
   });
 
+  test('the app is closed while the message is still on its way: the words wait beside the box', async (t) => {
+    const w = world(); t.after(() => clean(w.tmp)); await inHub(w, `call('open', KEY); await call('place-cloud', KEY, {}); call('send', KEY, 'Do not lose this'); await until(() => live() && /Starting in/.test(live().setup), 'the start'); hub.closing(); hub.shutdown(); return { kill: true };`, { FAKE_CLOUD_SLOW: '20000' });
+    const two = await inHub(w, `call('open', KEY); await until(() => shown().some((x) => /Stashed/.test(x)), 'the note'); const s = ev('stash').filter((x) => x.key === KEY).pop(); const back = await call('stash-pick', KEY, s.items[0].id, '', []); return { back, place: place().place, live: live(), sent: await call('send', KEY, 'Again') };`); assert.equal(two.back.text, 'Do not lose this'); assert.deepEqual([two.place, two.live, two.sent], ['cloud', null, 'sent']);
+  });
+
+  test('helpers at work here are said and stopped; two quick messages keep their order; a chat there leads no project; every new chat there', async (t) => {
+    const w = world(); t.after(() => clean(w.tmp)); const r = await inHub(w, `call('open', KEY); call('send', KEY, '[BG] start one'); await until(() => listed().agents > 0 && !live(), 'a helper between turns', 20000); const info = await call('place-info', KEY); const went = await call('place-cloud', KEY, {}); await until(() => shown().some((x) => /carried on/.test(x)), 'it carries on there'); await done(); const helpers = listed().agents;
+      await call('send', KEY, 'Work [WORK 2500]'); await until(() => live() && live().steps, 'a step'); await Promise.all([call('send', KEY, 'second'), call('send', KEY, 'third')]); await until(() => calls().filter((c) => c.sent).length >= 3, 'both'); const order = calls().filter((c) => c.sent).map((c) => c.text).slice(-2); const lead = await call('project-create', { name: 'X', folder: REPO, leadKey: KEY }); await until(() => shown().filter((x) => /CLOUD\\(/.test(x)).length >= 4, 'all answers'); await done();
+      call('open', 'new'); await call('set-prefs', 'new', { cwd: REPO }); await call('place-cloud', 'new', { always: true }); await call('send', 'new', 'One'); call('open', 'new'); const always = place('new'); await call('place-cloud', 'new', { always: false }); await call('place-pc', 'new', {}); return { working: info.working, went, helpers, order, lead, always, off: place('new').place };`, { TM_FAKE_HELPER_MS: '60000', TM_BG_GRACE_MS: '60000' });
+    assert.deepEqual([r.working, r.went.carries, r.helpers], ['pc', true, 0]); assert.deepEqual(r.order, ['second', 'third']); assert.match(r.lead.error, /Bring it back to this PC first/); assert.deepEqual([r.always.place, r.always.always, r.off], ['cloud', true, 'pc']);
+  });
+
   test('files that changed here too are left alone and said; a project that is too big stays here', async (t) => {
     const w = world(); t.after(() => clean(w.tmp)); const r = await inHub(w, `call('open', KEY); await call('place-cloud', KEY, {}); await call('send', KEY, 'Do it [CHANGE]'); await done(); fs.writeFileSync(path.join(REPO, 'a.txt'), 'changed here meanwhile\\n'); const back = await call('place-pc', KEY, {}); return { back, a: fs.readFileSync(path.join(REPO, 'a.txt'), 'utf8'), n: fs.existsSync(path.join(REPO, 'made', 'new.txt')), last: shown().pop() };`);
     assert.equal(r.back.ok, true); assert.deepEqual([r.a, r.n], ['changed here meanwhile\n', true]); assert.match(r.last, /changed here too|merge/i);

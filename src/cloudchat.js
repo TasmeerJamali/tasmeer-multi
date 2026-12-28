@@ -72,6 +72,7 @@ ${script}
 
 Change nothing. Then answer with the one word done.`;
 const STOP_TEXT = '[Tasmeer Multi: the user pressed Stop. Stop what you are doing now and start nothing new. End your turn with one line that says where things stand.]';
+const BEGIN_TEXT = '[Tasmeer Multi: the whole chat is here now. Begin with what the user wants: it stands at the end of the message with the conversation.]';
 const CARRY_TEXT = '[Tasmeer Multi: the user moved this chat while you were in the middle of a reply. Carry on from where you stopped; look first at what is already done.]';
 
 // ---------- back to this PC ----------
@@ -88,8 +89,8 @@ function catchUp({ items = [], files = null, date = (ms) => new Date(ms).toISOSt
 
 // ---------- what a session wrote ----------
 const keyOf = (t) => { const s = String(t || '').replace(/\\/g, ''); return (s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') || s.trim()).slice(0, 200); }; // the reader changes tags and a long text is cut: compared by its first letters
-const HAND = keyOf(TAG); const PACK = keyOf(packText('')).slice(0, 120); const APP = new Set([STOP_TEXT, CARRY_TEXT].map(keyOf));
-const fresh = () => ({ place: 'pc', project: null, accountId: '', id: '', url: '', start: null, last: '', working: 0, sent: [], own: [], quiet: false, ready: false, packing: false, clock: 0, reply: '', asks: '', told: {}, upTo: 0, at: 0, files: null });
+const HAND = keyOf(TAG); const PACK = keyOf(packText('')).slice(0, 120); const APP = new Set([STOP_TEXT, CARRY_TEXT, BEGIN_TEXT].map(keyOf));
+const fresh = () => ({ place: 'pc', project: null, accountId: '', id: '', url: '', start: null, last: '', working: 0, sent: [], own: [], quiet: false, ready: false, packing: false, clock: 0, reply: '', asks: '', told: {}, at: 0, files: null, pending: '' });
 const expect = (rec, text) => { rec.sent = [...rec.sent, keyOf(text)].slice(-20); };
 function inputOf(r) { try { const j = JSON.parse(r.text); if (j && typeof j === 'object') return j; } catch { /* a cut row */ } return { description: (/"(?:command|file_path|path|pattern|query|url|prompt|description)":"((?:[^"\\]|\\.)*)/.exec(r.text) || [])[1] || r.text }; }
 // -> { items, end, step, steps, reply, asks, cut, rows }. end: '' (it works) | 'end' | 'failed' | 'packed' (the app's own request is done; rows
@@ -162,4 +163,4 @@ function summaryOf(file, max = 30 * 1024 * 1024) {
   try { const e = JSON.parse(s.slice(from, to < 0 ? undefined : to)); const c = e.message && e.message.content; const text = typeof c === 'string' ? c : (Array.isArray(c) ? c.map((x) => x.text || '').join('\n') : ''); return text ? { text, at: Date.parse(e.timestamp) || 0 } : null; } catch { return null; }
 }
 
-module.exports = { TAG, READY, STOP_TEXT, CARRY_TEXT, handover, ownWords, packText, catchUp, fresh, expect, take, createStore, projectsOf, summaryOf, timeOf };
+module.exports = { TAG, READY, STOP_TEXT, CARRY_TEXT, BEGIN_TEXT, handover, ownWords, packText, catchUp, fresh, expect, take, createStore, projectsOf, summaryOf, timeOf };
