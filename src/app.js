@@ -122,11 +122,12 @@ function chatFacts(s, where) {
     draft ? 'Unsent message saved here.' : '',
     s.wt ? (s.wt.gone ? `Its worktree folder was removed. Branch ${s.wt.branch} is kept.` : `Own worktree on branch ${s.wt.branch}.`) : '', // Dec 18, 2026
     s.asking ? 'Waiting for your answer.' : s.limited ? 'Stopped by a usage limit.' : '',
+    s.cloud ? "In Claude's cloud: it uses nothing of this PC." : '', // Dec 29, 2026
     s.archivedFile ? 'Archived: its history file was moved out of its project.' : isArchived(s) ? 'Archived in ' + ({ claude: 'the Claude app', codex: 'Codex', antigravity: 'Antigravity' }[s.engine] || 'this app') + '.' : '',
     'Right-click: pin, star, rename, folders, delete. Drag to move.',
   ].filter(Boolean).join('\n');
   const fresh = done && freshDone[s.key] && performance.now() - freshDone[s.key] < 1700 ? freshDone[s.key] : 0; // the done dot's one-time spring
-  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0, org.folderNames === false, s.project ? [s.project.words, s.project.waits] : 0]); // + Folder names off (Dec 21, 2026, round 2)
+  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0, org.folderNames === false, s.project ? [s.project.words, s.project.waits] : 0, !!s.cloud]); // + Folder names off (Dec 21, 2026, round 2)
   return { mt, working, done, draft, tip, sig };
 }
 function chatRow(s, where, facts = chatFacts(s, where)) {
@@ -146,6 +147,7 @@ function chatRow(s, where, facts = chatFacts(s, where)) {
   if (s.agents > 0) { const ag = el('span', 'ag-mark'); ag.append(el('i', 'ag-pulse'), el('span', null, `${s.agents} agent${s.agents === 1 ? '' : 's'}`)); line3.append(ag); } // helper agents working in the background
   if (s.project) { const pm = el('span', 'pj-mark' + (s.project.waits ? ' waits' : '')); pm.append(iconEl('tasks', 12), el('span', null, s.project.words)); pm.title = `Leads the project "${s.project.name}": ${s.project.words}`; line3.prepend(pm); } // how its project stands (Dec 24, 2026)
   if (s.archivedFile) { const a = el('span', 'arch'); a.append(iconEl('archive', 13)); right.append(a); }
+  if (s.cloud) { const c = el('span', 'cloud-mark'); c.append(iconEl('cloud', 14)); right.append(c); } // it runs in Claude's cloud (Dec 29, 2026)
   if (isStarred(s)) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
   if (s.asking) { const q = el('span', 'ask-dot', '?'); q.title = 'Waiting for your answer'; right.append(q); }
   else if (working) { const eq = el('span', 'eq'); for (const o of [-200, -500, -800]) eq.append(inPhase(el('i'), 900, o)); right.append(eq); }
@@ -1132,7 +1134,7 @@ function liveNodes() {
   const who = el('div', 'who');
   const tok = T.make(acc, 16, { busy: working }); inPhase(tok.querySelector('.seat-busy'), 1100);
   const seat = seatName(live.account || '', live.engine);
-  who.append(tok, el('span', 'who-text' + (asking ? ' asking' : ''), asking ? `${seat} ${live.ask.kind === 'question' ? 'is asking you' : 'needs your OK'}` : working ? `${seat} is working` : seat));
+  who.append(tok, el('span', 'who-text' + (asking ? ' asking' : ''), asking ? `${seat} ${live.ask.kind === 'question' ? 'is asking you' : 'needs your OK'}` : working ? `${seat} is working${live.cloud ? " in Claude's cloud" : ''}` : seat));
   // how long it has been going and how many steps it took, so a long run reads as alive, not stuck
   if (busy && live.startedAt && live.steps) {
     const m = el('span', 'who-meta', runMeta(live));
@@ -1332,6 +1334,7 @@ let pickerUI = null; // the who-answers pill and its popover (src/ui/picker.js, 
 // Dec 21, 2026, round 2: the box's empty text, with ", / for ..." only for what the answering engine really has.
 function idleText(acct, isNew) {
   const slashOk = window.TMSlashCore.hint(acct?.engine, typeof commands === 'undefined' ? [] : commands);
+  if (window.TMPlace && window.TMPlace.there && window.TMPlace.there()) return isNew ? "Ask Claude anything, in its cloud" : `Reply as ${seatName(acct?.label || '', 'claude')}, in Claude's cloud`; // Dec 29, 2026
   return isNew ? `Ask ${ENGINE_NAME[acct?.engine] || 'Claude'} anything${slashOk}` : `Reply as ${seatName(acct?.label || '', acct?.engine)}${slashOk}`;
 }
 // The lists arrive after the first draw: say it again (not while a working text is showing, and not for a Dot, which has its own).
@@ -1527,7 +1530,7 @@ function autoSwitchPanel({ place }) {
 $('#acct').ddFooter = autoSwitchPanel; // drawn under the account list of the who-answers popover (Dec 21, 2026: the clean layout)
 // The who-answers pill and its one popover (Dec 21, 2026: the clean layout): its rows drive the real selects above.
 if (window.TMPicker) {
-  pickerUI = TMPicker.mount({ T, acctById, iconEl, onOpen: () => { closeStashed(); $('#slash').hidden = true; },
+  pickerUI = TMPicker.mount({ T, acctById, iconEl, onOpen: () => { closeStashed(); $('#slash').hidden = true; if (window.TMPlace.close) window.TMPlace.close(); },
     setDefaultEffort: (effort) => { const a = acctById($('#acct').value); if (a) M.organise({ kind: 'default-effort', engine: a.engine, effort }); } }); // "Make High the default" (Dec 22, 2026)
   for (const id of ['#acct', '#model', '#effort', '#mode']) $(id).addEventListener('change', () => pickerUI.refresh());
   pickerUI.refresh();

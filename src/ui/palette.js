@@ -43,6 +43,7 @@
       const title = H.titleOf(s);
       const ctx = { sub: title };
       out.push(
+        ...(window.TMPlace && window.TMPlace.can && window.TMPlace.can() ? [A('place', window.TMPlace.there() ? 'Bring this chat back to this PC' : "Move this chat to Claude's cloud", 'cloud memory ram pc place switch where runs', () => window.TMPlace.open(), ctx)] : []), // Dec 29, 2026
         A('rename', 'Rename this chat', 'title name', () => M().act('rename', k), ctx),
         A('pin', mt.pin ? 'Unpin this chat' : 'Pin this chat', 'pinned top', () => M().act('pin', k), ctx),
         A('star', mt.star || s.starred ? 'Remove the star from this chat' : 'Star this chat', 'favourite favorite', () => M().act('star', k), ctx),

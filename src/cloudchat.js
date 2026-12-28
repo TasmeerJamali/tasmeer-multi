@@ -16,7 +16,7 @@ const { gitTop } = require('./worktrees');
 const TAG = 'tasmeer-multi-handover'; const READY = 'TM-READY';
 const START_MAX = 27000; const LINE_MAX = 30000; // what a start can hold: it goes on Windows' command line, where quotes and backslashes count twice
 const MORE_MAX = 148000; // one message by the other way (tried with 150,000: it arrived to the last word)
-const SUMMARY_MAX = 40000; const BACK_MAX = 40000;
+const SUMMARY_MAX = 40000; const BACK_MAX = 40000; const RULES_MAX = 16000;
 const clip = (t, n) => { const s = String(t || '').trim(); return s.length > n ? s.slice(0, n).trimEnd() + ' [...]' : s; };
 const clipMid = (t, n) => { const s = String(t || '').trim(); return s.length > n ? s.slice(0, Math.round(n * 0.6)).trimEnd() + '\n[...]\n' + s.slice(-Math.round(n * 0.4)).trimStart() : s; };
 const plural = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
@@ -44,17 +44,17 @@ function talk(items, { date, room, me = 'YOU' }) {
 
 // ---------- to the cloud ----------
 // -> { start, more }: the text a session starts with, and the message to send right after it when the chat is too long for that ('' if not).
-// project: { name, branch, top, changed, left, history } or null. redact: takes keys and passwords out.
-function handover({ items = [], summary = '', prompt = '', project = null, mode = 'full', date = (ms) => new Date(ms).toISOString(), redact = (t) => t, max = MORE_MAX }) {
+// project: { name, branch, top, changed, left, history } or null. rules: the user's standing instructions on the PC. redact: takes keys and passwords out.
+function handover({ items = [], summary = '', rules = '', prompt = '', project = null, mode = 'full', date = (ms) => new Date(ms).toISOString(), redact = (t) => t, max = MORE_MAX }) {
   const p = project; const words = String(prompt || '').trim();
   const where = [p ? `- On a Linux machine in Claude's cloud, in a copy of the project "${p.name}"${p.branch ? `, on the branch ${p.branch}` : ''}, exactly as it was on the PC a moment ago${p.changed ? ` (with the user's ${plural(p.changed, 'file')} that ${p.changed === 1 ? 'is' : 'are'} not committed)` : ''}. On the PC it is in ${p.top}.${p.history === false ? ' Its history was too long to go along: the copy begins with one commit.' : ''}${p.left ? ` ${plural(p.left, 'new file')} too large to go along stayed on the PC.` : ''}`
     : "- On a Linux machine in Claude's cloud. No project went along: you are in an empty folder.",
-  "- Only on the PC, not here: the user's browsers and logins, every other folder and program, files git ignores (like .env), and the tools of Tasmeer Multi (mcp__tasmeer_multi__...).",
+  "- Only on the PC, not here: the user's browsers and logins, every other folder and program, files git ignores (like .env), the user's own skills, and the tools of Tasmeer Multi (mcp__tasmeer_multi__...).",
   '- When a step needs the PC, say so in plain words and end your turn: the user moves the chat back with one click.',
   `- ${p ? 'What you change in this project goes into the folder on the PC when the user moves the chat back, committed or not. So push' : 'Push'}, open a pull request or publish only when the user asked for it.`,
   '- Never use the AskUserQuestion tool or plan mode here: the user could not answer you. Put a question at the end of your last message instead.', ...(mode === 'ask' ? ['- The user set this chat to "Ask only": read and answer, but change no files.'] : [])].join('\n');
   const head = `<${TAG}>\nThis is a chat between the user and you, Claude. It went on on the user's PC, in the app Tasmeer Multi; now the user moved it to Claude's cloud, and you carry it on here. What was said so far is below. The user's new message comes after this block: answer it as the next turn of the same conversation.\n\nWhere you are now:\n${where}\n`;
-  const foot = `\n</${TAG}>\n\n${words}`; const sum = summary ? "\nClaude Code's own summary of the older part of the chat:\n" + clipMid(redact(summary), SUMMARY_MAX) + '\n' : ''; const room = Math.max(8000, max - head.length - foot.length - sum.length - 400);
+  const foot = `\n</${TAG}>\n\n${words}`; const sum = (rules ? '\nThe user\'s standing instructions, from their CLAUDE.md and notes on the PC. Follow them here too; what they say about programs, folders or skills of the PC does not work here:\n' + clipMid(redact(rules), RULES_MAX) + '\n' : '') + (summary ? "\nClaude Code's own summary of the older part of the chat:\n" + clipMid(redact(summary), SUMMARY_MAX) + '\n' : ''); const room = Math.max(8000, max - head.length - foot.length - sum.length - 400);
   const said = redact(talk(items, { date, room })); const all = head + sum + (said ? '\nThe conversation so far, oldest first:\n\n' + said + '\n' : '') + foot;
   if (all.length <= START_MAX && all.length + (all.match(/["\\]/g) || []).length <= LINE_MAX) return { start: all, more: '' };
   return { start: `The user is moving a chat from their PC to you, in Claude's cloud. What was said in it so far, and what the user wants now, come in the next message. If that message is not here yet, use no tool and do nothing: answer with the one word ${READY} and end your turn. If it is here already, do not say that word: go straight to what the user wants.`, more: all };

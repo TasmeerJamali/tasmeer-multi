@@ -24,6 +24,7 @@
   // Dec 18, 2026 (package I, memory and learning): notes, learn from a chat, recipes, import, on the phone
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
   Object.assign(PHONE, Object.fromEntries(['tasks', 'task', 'review', 'long', 'context', 'empty', 'new', 'test', 'other', 'unsent'].map((k) => ['phone-proj-' + k, 'chat-long']))); // projects (Dec 24, 2026; src/demo/projects.js)
+  Object.assign(PHONE, Object.fromEntries(['pc', 'panel', 'none', 'working', 'lead', 'cloud', 'back', 'back-working', 'back-failed', 'new', 'low', 'low-many', 'test'].map((k) => ['phone-place-' + k, 'chat-long']))); // this PC or Claude's cloud (Dec 29, 2026; src/demo/place.js)
   Object.assign(PHONE, { 'phone-limits': 'chat-long', 'phone-limits-models': 'chat-long' }); // both limits under the box, the live model list (Dec 22, 2026)
   Object.assign(PHONE, { 'phone-slash2': 'chat-long', 'phone-slash2-codex': 'chat-long' }); // the "/" menu on the phone (Dec 21, 2026, round 2)
   Object.assign(PHONE, { 'phone-comp': 'chat-long', 'phone-comp-picker': 'chat-long' }); // the composer of the clean layout (Dec 21, 2026)
@@ -43,7 +44,8 @@
   const iso = (ago) => new Date(now - ago).toISOString();
   const H = {};
   const on = (n) => (fn) => { (H[n] ||= []).push(fn); };
-  const emit = (n, d) => (H[n] || []).forEach((f) => { try { f(d); } catch (e) { console.error('demo ' + n, e); } });
+  const placeBy = {}; // where a chat runs (Dec 29, 2026): this PC, unless a state says so; the chats that cannot go to Claude's cloud have no switch
+  const emit = (n, d) => { if (n === 'chat-prefs' && d && d.place === undefined) { const s = d.key && d.key !== 'new' ? sessions.find((x) => x.key === d.key) : null; d = { ...d, place: placeBy[d.key || 'new'] || (d.key === 'new' || !d.key || (s && ['claude', 'mixed'].includes(s.engine)) ? { can: true, why: '', place: 'pc', url: '', busy: '' } : null) }; } (H[n] || []).forEach((f) => { try { f(d); } catch (e) { console.error('demo ' + n, e); } }); };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const mark = (name) => console.log('MARK ' + name); // tools/record.cjs cuts its contact sheets around these
 
@@ -3850,6 +3852,7 @@
     for (const n of ['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test']) STEPS['phone-' + n] = async () => { await wait(350); await STEPS[n](); };
     STEPS['phone-recipes-new'] = async () => { $('#new').click(); await wait(450); await STEPS['recipes-new'](); }; // the phone opens on the list: New chat first
   }
+  if (window.demoPlace) window.demoPlace({ emit, on, STEPS, wait, chats: () => sessions, now, prefsBy, sayPlace: (key, p) => { placeBy[key] = p; } }); // this PC or Claude's cloud (Dec 29, 2026): src/demo/place.js
   if (window.demoProjects) window.demoProjects({ emit, on, STEPS, wait, chats: () => sessions, now, prefsBy }); // projects (Dec 24, 2026): src/demo/projects.js
   window.addEventListener('load', () => setTimeout(async () => { try { await (STEPS[phone || state] || (() => {}))(); } catch (e) { console.error('demo step', e); } window.__demoReady = true; }, 350));
 })();

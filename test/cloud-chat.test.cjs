@@ -29,6 +29,10 @@ test('handover: a long chat goes in a second message, the newest part in full, a
   const one = K.handover({ items: [user('x'.repeat(400000), 1), claude('short', 2)], prompt: 'go', date, project: null }); assert.ok((one.start + one.more).length < 150000); assert.match(one.start + one.more, /YOU: short/);
 });
 
+test('handover: the user\'s standing instructions go along, before what was said', () => {
+  const t = K.handover({ items: [user('Hi', 1)], rules: 'Always answer in tables.', summary: 'Older part.', prompt: 'go', date, project: null }).start; assert.match(t, /standing instructions[\s\S]*Always answer in tables\.[\s\S]*Older part\.[\s\S]*USER/); assert.ok(!K.handover({ items: [], prompt: 'go', date }).start.includes('standing'));
+});
+
 test('handover: keys and passwords in the talk do not go along', () => {
   const key = 'sk-ant-' + 'api03-' + 'Ab1'.repeat(12); const h = K.handover({ items: [user('use ' + key, 1)], prompt: 'go', date, project: null, redact: (t) => t.replace(/sk-ant-\S+/g, '[hidden]') }); assert.ok(!(h.start + h.more).includes(key)); assert.match(h.start, /use \[hidden\]/);
 });

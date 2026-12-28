@@ -1,0 +1,52 @@
+/* The place of a chat (Dec 29, 2026; src/ui/place.js): the switch at the left of the message box, its panel, the low-memory line.
+   The same measures as the who-answers pill (28 px, --r-ctl, 13 px) and its popover (12 px radius, --raise, a hairline, --float). */
+.place-btn { display: inline-flex; align-items: center; gap: 6px; flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 6px 0 7px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg-2); font: 500 13px var(--sans); cursor: pointer; transition: background-color 120ms, color 120ms; }
+.place-btn[hidden] { display: none; }
+.place-btn:hover { background: var(--hover); color: var(--fg); }
+.place-btn.open { background: var(--sel); color: var(--fg); }
+.place-btn.there { color: var(--fg); background: var(--sel); } /* in the cloud it stands out: nothing here works on it */
+.place-btn .ic { flex: none; } .pl-chev { color: var(--fg-3); transition: transform 160ms var(--ease-out); } .place-btn.open .pl-chev { transform: rotate(180deg); }
+.pl-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#composer.dot-chat .place-btn { display: none; }
+
+#place-pop.pop { position: absolute; left: 0; right: auto; bottom: calc(100% + 8px); z-index: 50; width: 380px; max-width: 100%; max-height: min(600px, calc(100vh - 190px)); padding: 14px; gap: 0; border-color: var(--line-2); border-radius: var(--r-pop); }
+#place-pop[hidden] { display: none; }
+.pl-head { display: flex; gap: 10px; align-items: flex-start; } .pl-head > .ic { flex: none; margin-top: 1px; color: var(--fg-2); }
+.pl-head h3 { margin: 0; font: 600 14px/20px var(--sans); color: var(--fg); } .pl-head p { margin: 3px 0 0; font-size: 13px; line-height: 1.45; color: var(--fg-2); }
+.pl-label { margin: 14px 0 4px; font-size: 12px; font-weight: 500; color: var(--fg-3); }
+.pl-line { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; font-size: 13px; line-height: 1.45; color: var(--fg); } .pl-head + .pl-line { margin-top: 8px; padding-left: 1px; }
+.pl-line > .ic { flex: none; margin-top: 2px; color: var(--fg-3); } .pl-text { min-width: 0; display: flex; flex-direction: column; } .pl-text b { font-weight: 500; } .pl-text span { color: var(--fg-2); }
+.pl-projects { display: flex; flex-direction: column; gap: 1px; }
+.pl-row { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 4px 30px 4px 8px; border: 0; border-radius: var(--r-row); background: transparent; color: var(--fg); font: 400 13px var(--sans); text-align: left; cursor: pointer; }
+.pl-row > .ic { flex: none; color: var(--fg-3); }
+.pl-row:hover, .pl-row:focus-visible { background: var(--hover); outline: none; } .pl-row:focus-visible { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fg) 45%, transparent); }
+.pl-row:disabled { color: var(--fg-3); cursor: default; background: none; }
+.pl-name { flex: 0 1 auto; min-width: 60px; max-width: 58%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pl-row.on .pl-name { font-weight: 500; }
+.pl-meta { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-size: 12px; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+.pl-row.on { background: var(--sel); } .pl-row.on::after { content: ""; position: absolute; right: 11px; top: 50%; width: 5px; height: 9px; margin-top: -7px; border: solid var(--fg); border-width: 0 1.6px 1.6px 0; transform: rotate(45deg); }
+.pl-other { color: var(--fg-2); }
+.pl-stays { margin: 0; padding: 2px 8px; font-size: 13px; line-height: 1.45; color: var(--fg-2); }
+.pl-note { margin: 12px 0 0; padding: 0 8px; font-size: 13px; line-height: 1.45; color: var(--fg-2); }
+.pl-msg { margin: 12px 0 0; padding: 0 8px; font-size: 13px; line-height: 1.45; color: var(--err); overflow-wrap: anywhere; white-space: pre-line; }
+.pl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 16px; } .pl-acct { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-3); }
+.pl-acts .primary:disabled { opacity: .45; cursor: default; }
+.pl-wait { display: flex; flex-direction: column; gap: 6px; padding: 4px 8px; } .pl-wait i { height: 14px; border-radius: 4px; background: var(--hover); } .pl-wait i:last-child { width: 62%; }
+.place-scrim { display: none; }
+
+/* the row in the list, and who is at work in the chat */
+.chat .cloud-mark { display: inline-flex; color: var(--fg-3); } .chat:is(.on, .working, .done) .cloud-mark { color: var(--fg-2); }
+
+/* little memory left: one quiet line above the box, in the warning colour only where it matters */
+.lowmem { display: flex; align-items: center; gap: 4px 10px; width: 100%; max-width: var(--col-max); margin: 0 auto 8px; padding: 6px 6px 6px 12px; border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line)); border-radius: var(--r-ctl); background: color-mix(in srgb, var(--warn) 7%, var(--raise)); font-size: 13px; color: var(--fg); }
+.lowmem[hidden] { display: none; } .lowmem > .ic, .lowmem > [data-icon] { flex: none; color: var(--warn); display: inline-flex; } #lm-text { flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums; }
+.lm-go { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--raise); color: var(--fg); font: 500 13px var(--sans); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lm-go:hover { background: var(--hover); }
+
+html.phone .place-btn { order: -1; width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 12px; } html.phone .place-btn .pl-word, html.phone .place-btn .pl-chev { display: none; } html.phone .place-btn .ic { width: 20px; height: 20px; }
+html.phone .place-btn.there { background: transparent; color: var(--fg); position: relative; isolation: isolate; } html.phone .place-btn.there::before { content: ""; position: absolute; z-index: -1; inset: 6px; border-radius: 10px; background: var(--sel); }
+html.phone .place-scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 59; background: var(--scrim); animation: who-fade 160ms var(--ease-out) both; }
+html.phone #place-pop.pop { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-width: none; max-height: 86dvh; z-index: 60; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; border-width: 1px 0 0; animation: who-sheet 200ms var(--ease-out) both; }
+html.phone #place-pop::before { content: ""; display: block; flex: none; width: 36px; height: 4px; margin: 0 auto 10px; border-radius: 2px; background: var(--line-2); }
+html.phone .pl-row { min-height: 44px; font-size: 14px; } html.phone .pl-head h3 { font-size: 16px; line-height: 22px; } html.phone .pl-head p, html.phone .pl-line, html.phone .pl-stays, html.phone .pl-note, html.phone .pl-msg { font-size: 14px; }
+html.phone .pl-acts .primary, html.phone .pl-acts .ghost-btn { height: 44px; padding: 0 16px; font-size: 14px; border-radius: 12px; } html.phone .pl-acts .primary { flex: 1 1 100%; }
+html.phone .lowmem { flex-wrap: wrap; padding: 8px 4px 8px 12px; } html.phone #lm-text { flex: 1 1 60%; } html.phone .lm-go { order: 5; flex: 1 1 100%; height: 44px; margin-right: 8px; }
+html.phone #lm-x { width: 44px; height: 44px; }
