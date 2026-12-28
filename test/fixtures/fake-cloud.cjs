@@ -1,7 +1,7 @@
 // A made-up Claude's cloud behind a stand-in `claude` (Dec 29, 2026), for test/hub-cloud.test.cjs: no CLI, no account, no network. What it
 // knows stands in the folder FAKE_CLOUD_DIR: one JSON file per session with its events, and its "machine", a real git copy of what was uploaded.
 // It answers as real sessions did (Claude Code 2.1.358): the rows list_events shows, ids for the pages, a message listed when it is sent.
-// Words in a message make it do things: [LATER ms] says something by itself that long after its answer; [WORK ms] works that long, [CHANGE] changes files, [ASK] asks, [LIMIT] hits its limit, [LONG] writes a
+// Words in a message make it do things: [MANY n] takes n steps at once; [LATER ms] says something by itself that long after its answer; [WORK ms] works that long, [CHANGE] changes files, [ASK] asks, [LIMIT] hits its limit, [LONG] writes a
 // very long answer. /model and /effort are answered as Claude Code does. FAKE_CLOUD_FAIL: start | send | read makes that command fail.
 const fs = require('fs'); const os = require('os'); const path = require('path'); const crypto = require('crypto'); const { execFileSync } = require('child_process');
 const args = process.argv.slice(2); const DIR = process.env.FAKE_CLOUD_DIR; const now = Date.now(); const of = (f) => (args.includes(f) ? args[args.indexOf(f) + 1] : ''); const fails = String(process.env.FAKE_CLOUD_FAIL || '').split(',');
@@ -22,6 +22,7 @@ function answer(s, text) {
     const tmp = path.join(s.vm, '.git', 'tm-files').replace(/\\/g, '/'); const line = execFileSync(bash(), ['-c', pack[1].split('/tmp/tm-files').join(tmp)], { cwd: s.vm, encoding: 'utf8', windowsHide: true }).trim(); tool('Bash', { command: 'pack' }, line); const n = Number((/parts (\d+)/.exec(line) || [])[1]); const [, b, f] = /base (\S+) final (\S+)/.exec(line);
     if (b !== f && n <= 24) for (let i = 0; i < n; i += 1) tool('Bash', { command: 'cat' }, fs.readFileSync(path.join(tmp, 'p' + String(i).padStart(3, '0')), 'utf8')); ev(s, t, 'Claude', 'done'); end(); return;
   }
+  const many = /\[MANY (\d+)\]/.exec(last); if (many) for (let i = 0; i < Number(many[1]); i += 1) tool('Read', { file_path: '/x/' + i }, 'ok', 0);
   if (/\[ASK\]/.test(last)) { ev(s, t, 'Claude calls AskUserQuestion', JSON.stringify({ questions: [{ question: 'Red or blue?', header: 'Colour', options: [{ label: 'Red' }, { label: 'Blue' }] }] })); s.free = Infinity; return; }
   if (/\[LIMIT\]/.test(last)) { ev(s, t, 'Claude', "You've hit your session limit · resets 3am"); end('the turn was stopped or failed'); return; }
   ev(s, t, 'Claude', (/\[LONG\]/.test(last) ? 'L'.repeat(9000) + ' ' : '') + `CLOUD(${s.model || 'default'}): ${last.slice(0, 200)}${/moved this chat while/.test(last) ? ' [carried on]' : ''}`); end();

@@ -113,7 +113,7 @@ function readPack(rows) {
   try { return { base, final, patch: zlib.gunzipSync(Buffer.from(all, 'base64')) }; } catch { return { error: 'What came from the cloud is damaged.' }; }
 }
 const raw = async (top, a, b) => { // what differs between two trees: path -> { path (a Buffer), mode, sha } as it is in b ('' when it is not there)
-  const l = names(await must(top, ['diff-tree', '-r', '-z', '--raw', '--no-renames', a, b])); const map = new Map(); for (let i = 0; i + 1 < l.length; i += 2) { const f = l[i].toString().slice(1).split(' '); const gone = f[4][0] === 'D'; map.set(l[i + 1].toString('latin1'), { path: l[i + 1], mode: gone ? '' : f[1], sha: gone ? '' : f[3] }); } return map;
+  const l = names(await must(top, ['diff-tree', '-r', '-z', '--raw', '--no-renames', a, b])); const map = new Map(); for (let i = 0; i + 1 < l.length; i += 2) { const f = l[i].toString().slice(1).split(' '); const gone = f[4][0] === 'D'; map.set(l[i + 1].toString('latin1'), { path: l[i + 1], fresh: f[4][0] === 'A', mode: gone ? '' : f[1], sha: gone ? '' : f[3] }); } return map;
 };
 // start: what make() gave when the chat left. keep: a folder for what cannot simply be written. -> { written, removed, both } (paths) or { error }
 const bringIn = (folder, start, pack, { keep = '' } = {}) => said(async () => {
@@ -123,7 +123,7 @@ const bringIn = (folder, start, pack, { keep = '' } = {}) => said(async () => {
   const final = await tmpIndex(async (env) => { await must(top, ['read-tree', pack.base], { env }); await must(top, ['apply', '--cached', '--binary', '--whitespace=nowarn', '-'], { env, input: pack.patch }); return text(top, ['write-tree'], { env }); });
   if (final !== pack.final) return { error: 'What came from the cloud does not add up to what the cloud had.' };
   const there = await raw(top, start.tree, final); if (!there.size) return none; const now = await cp.snapshotTree(top, { ms: 60000 }); if (now.error) return { error: now.error }; const here = await raw(top, start.tree, now.tree);
-  const take = []; const both = []; for (const [k, x] of there) { const mine = here.get(k); if (!mine) take.push(x); else if (mine.sha !== x.sha || mine.mode !== x.mode) both.push(x); } const word = (x) => x.path.toString('utf8');
+  const take = []; const both = []; for (const [k, x] of there) { const mine = here.get(k); if (!mine && x.fresh && fs.existsSync(path.join(top, x.path.toString('utf8')))) { if (await maybe(top, ['hash-object', '--', x.path.toString('utf8')]) !== x.sha) both.push(x); } /* a file git does not see here (it ignores it, or it is very large): never written over */ else if (!mine) take.push(x); else if (mine.sha !== x.sha || mine.mode !== x.mode) both.push(x); } const word = (x) => x.path.toString('utf8');
   if (take.length) {
     const lines = Buffer.concat(take.flatMap((x) => [Buffer.from(x.sha ? `${x.mode} ${x.sha}\t` : `0 ${'0'.repeat(final.length)}\t`), x.path, Buffer.from([0])]));
     const target = await tmpIndex(async (env) => { await must(top, ['read-tree', now.tree], { env }); await must(top, ['update-index', '-z', '--index-info'], { env, input: lines }); return text(top, ['write-tree'], { env }); }); const a = await cp.apply(top, now.tree, target); if (a.error) return { error: a.error };

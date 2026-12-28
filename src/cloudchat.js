@@ -90,7 +90,7 @@ function catchUp({ items = [], files = null, date = (ms) => new Date(ms).toISOSt
 // ---------- what a session wrote ----------
 const keyOf = (t) => { const s = String(t || '').replace(/\\/g, ''); return (s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') || s.trim()).slice(0, 200); }; // the reader changes tags and a long text is cut: compared by its first letters
 const HAND = keyOf(TAG); const PACK = keyOf(packText('')).slice(0, 120); const APP = new Set([STOP_TEXT, CARRY_TEXT, BEGIN_TEXT].map(keyOf));
-const fresh = () => ({ place: 'pc', project: null, accountId: '', id: '', url: '', start: null, last: '', working: 0, sent: [], own: [], quiet: false, ready: false, packing: false, clock: 0, reply: '', asks: '', told: {}, at: 0, files: null, pending: '' });
+const fresh = () => ({ place: 'pc', project: null, accountId: '', id: '', url: '', start: null, last: '', working: 0, steps: 0, touched: 0, safe: null, mode: 'work', sent: [], saying: [], own: [], quiet: false, ready: false, packing: false, clock: 0, reply: '', asks: '', told: {}, at: 0, files: null, filesTold: false, stillThere: false, pending: '' });
 const expect = (rec, text) => { rec.sent = [...rec.sent, keyOf(text)].slice(-20); };
 function inputOf(r) { try { const j = JSON.parse(r.text); if (j && typeof j === 'object') return j; } catch { /* a cut row */ } return { description: (/"(?:command|file_path|path|pattern|query|url|prompt|description)":"((?:[^"\\]|\\.)*)/.exec(r.text) || [])[1] || r.text }; }
 // -> { items, end, step, steps, reply, asks, cut, rows }. end: '' (it works) | 'end' | 'failed' | 'packed' (the app's own request is done; rows
@@ -99,6 +99,7 @@ function take(rec, rows) {
   const out = { items: [], end: '', step: null, steps: 0, reply: rec.reply || '', asks: rec.asks || '', cut: false, rows: [] }; let call = false; let hush = false; const over = (r) => r.who === 'end' || r.who === 'failed';
   const ts = (ms) => { rec.clock = Math.max(ms || 0, (rec.clock || 0) + 1); return new Date(rec.clock).toISOString(); }; // the reader's times are to the minute: never before what is already there
   for (const r of rows) {
+    if (rec.packing && (r.who === 'user' || r.who === 'either') && rec.sent.includes(keyOf(r.text))) rec.packing = false; // your own next words: the end of what the app asked for was never seen
     if (rec.packing) { if (r.who === 'result' || r.who === 'either') out.rows.push(r); if (over(r)) { rec.packing = false; out.end = 'packed'; } continue; }
     if (rec.quiet) { if (over(r)) rec.quiet = false; continue; } // the answer to a command of the app's own (/model, /effort)
     if (r.who === 'user' || r.who === 'either') {
@@ -138,6 +139,7 @@ function createStore({ dir, now = Date.now }) {
     say(key, text) { const it = { role: 'user', text, ts: stamp(key) }; write(key, [it]); return it; }, note(key, text) { const it = { role: 'note', text, ts: stamp(key) }; write(key, [it]); return it; }, add(key, items, { model = '' } = {}) { write(key, items, model); },
     items(key, after = 0) { let s = ''; try { s = fs.readFileSync(fileOf(key), 'utf8'); } catch { return []; } const out = []; for (const l of s.split('\n')) { if (!l) continue; try { out.push(...itemsOf(JSON.parse(l))); } catch { /* a cut line */ } } return after ? out.filter((x) => timeOf(x) > after) : out; },
     move(from, to) { if (!has(from) || from === to) return; all()[to] = all()[from]; delete all()[from]; try { fs.renameSync(fileOf(from), fileOf(to)); } catch { /* nothing written yet */ } save(); },
+    copy(from, to, until = Infinity) { const l = this.items(from).filter((x) => timeOf(x) <= until); if (!l.length) return; const r = rec(from); put(to, { ...fresh(), accountId: r.accountId, model: r.model, clock: r.clock, at: Math.min(r.at || 0, until), files: r.files, filesTold: r.filesTold }); write(to, l, r.model); },
     remove(key) { if (has(key)) { delete all()[key]; save(); } try { fs.unlinkSync(fileOf(key)); } catch { /* none */ } } };
 }
 

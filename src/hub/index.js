@@ -1436,6 +1436,7 @@ async function createSide(parentKey, minutes) {
   for (const [eng, sid] of Object.entries(own)) mixed.setSession(m, eng, sid);
   const key = 'mixed:' + m.id; const pp = chatPrefs(parentKey, s.engine);
   prefs.chat[key] = { accountId: pp.accountId, mode: 'ask', model: pp.model || '', effort: pp.effort || '', browsers: pp.browsers !== false }; // Ask first (Tasmeer, Dec 3)
+  cloudHub.copyPart(parentKey, key); // and what the chat did in Claude's cloud (Dec 29, 2026)
   savePrefs(); refreshSessions(); pushSides();
   return { key };
 }
@@ -1457,7 +1458,7 @@ function readSide(m) {
       if (file) { try { items.push(...mixedItems(m, eng, history.itemsUpTo(eng, file, f.at))); } catch { /* moved */ } }
     }
   }
-  return { items: byTime(items), files };
+  return { items: withCloud(key, byTime(items)), files };
 }
 // again: sent again to a device that came back (the phone does not leave its list for it)
 function openSide(key, { again = false, tried = false } = {}) {
@@ -1529,7 +1530,7 @@ async function deleteSide(key, why) {
     return { ok: true, pending: true };
   }
   const told = !!m.side.deleting;
-  mixed.remove(m.id);
+  mixed.remove(m.id); cloudHub.forget('mixed:' + m.id);
   delete prefs.chat[key]; delete prefs.meta[key];
   if (prefs.queue) delete prefs.queue[key]; if (prefs.unread) delete prefs.unread[key];
   savePrefs();
@@ -1601,6 +1602,7 @@ async function forkChat(key, { upTo = null, turnAt = 0 } = {}) { // "Rewind to h
     }
   } catch (e) { return { error: 'Could not fork this chat: ' + String((e && e.message) || e) }; }
   prefs.chat[newKey] = { ...chatPrefs(key, s.engine) }; // the same account, model and settings
+  { let until = turnAt || Infinity; const cf = s.engine === 'claude' ? s.file : ((s.parts || []).find((x) => x.engine === 'claude') || {}).file; if (upTo && !turnAt && cf) { try { until = timeOfItem(history.itemsUpTo('claude', cf, upTo).filter((i) => i.ts).pop()) || Infinity; } catch { /* all of it */ } } cloudHub.copyPart(key, newKey, until); } // what it did in Claude's cloud up to there (Dec 29, 2026)
   const folder = prefs.meta[key] && prefs.meta[key].folder; // and the same folder, just after the original
   if (folder) { const f = prefs.folders.find((x) => x.id === folder); setFolder(newKey, folder, f && f.order.includes(key) ? f.order.indexOf(key) + 1 : undefined); }
   savePrefs(); pushOrg();
@@ -2238,10 +2240,10 @@ function finishRun(entry, ev) {
   if (!live.error && prefs.readAloud) { if (entry.dot || entry.cloud) voice.speak(entry.reply); else readLastReply(key); } // a Dot's answer is the run's own words
   const looking = host.isLooking() && (view?.key === key || sideView?.key === key); // a side chat is read in its panel
   // "done" mark: only for a run started here (by you or by another chat), and only if you were not looking at it
-  if (!looking && !entry.task) { if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); pushSessions(); } // (a project's worker: the panel says how it ended, src/projhub.js)
+  if (!looking && !entry.task && !entry.movedThere) { if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); pushSessions(); } // (a project's worker: the panel says how it ended, src/projhub.js)
   if (acct.engine === 'claude') setTimeout(() => engine.probeUsage(root(), acct).then((u) => { if (u && u.windows) { setUsage(acct.id, u); usageLog(label(acct) + ' after a reply: ' + u.windows.map((w) => w.label + ' ' + w.used + '%').join('; ')); } }), 1500);
   if (entry.task) projHub.onRunEnd(entry, { ...ev, limit: limitHit });
-  if (!looking && !entry.task) {
+  if (!looking && !entry.task && !entry.movedThere) { // (movedThere: it goes on in Claude's cloud, Dec 29, 2026)
     const title = titleFor(key);
     // Telegram and push (Dec 18, 2026): the same moment as the desktop notice, with the chat's name in the words
     if (limitHit) notifyAway({ kind: 'limit', key, title, detail: `${label(acct) || 'The account'} reached its usage limit.` });
@@ -2588,7 +2590,7 @@ function undelivered(it, key, why) {
 // When a run another chat asked for finishes, its final reply goes back to that chat (the Claude app's
 // "a note reaches you when it ends a turn"), then the next message waiting for this chat goes out.
 function afterRun(entry, ev) {
-  if (entry.from && entry.reportBack) {
+  if (entry.from && entry.reportBack && !entry.movedThere) {
     const to = renamed.get(entry.from.key) || entry.from.key; const t = titleFor(entry.key);
     const reply = ev.error === 'Stopped.' ? 'It was stopped before it finished.' : ev.error ? 'It stopped with an error: ' + ev.error : entry.reply.trim() || '(It finished without writing a reply.)';
     const head = `[Tasmeer Multi: reply from the chat "${headTitle(t)}" (${entry.key}) to your message "${headTitle(entry.message.slice(0, 100))}"]`;
@@ -3078,7 +3080,7 @@ function placeItems(key) { const p = cloudHub.state(key); if (!p.can) return [];
 const canGo = (keys) => keys.filter((k) => { const p = cloudHub.state(k); return p.can && p.place === 'pc'; }); const placeManyItems = (keys) => { const go = canGo(keys); return go.length ? [{ label: `Move ${chatsWord(go.length)} to Claude's cloud...`, icon: 'cloud', click: () => askMany(go) }] : []; };
 async function askMany(keys) { // from the list's menu, and from the line that says that memory runs low
     const go = canGo(keys); if (!go.length) return { moved: 0 }; const word = go.length === 1 ? `"${titleFor(go[0])}"` : chatsWord(go.length); const r = process.env.CLAUDE_MULTI_TEST_CONFIRM ? { response: 1 } : await host.message({ type: 'question', buttons: ['Cancel', 'Move them'], defaultId: 1, cancelId: 0, noLink: true, message: `Move ${word} to Claude's cloud?`, detail: 'Each goes with its conversation and the project it works on, as it is on this PC now, and goes on there without using this PC. A chat that is working is stopped here and carries on there. You can bring each one back at any time.' });
-    if (r.response !== 1) return { moved: 0 }; const x = await handlers['place-many'](null, go); if (x.errors.length) host.message({ type: 'info', message: `${x.errors.length === 1 ? 'One chat stays' : x.errors.length + ' chats stay'} on this PC.`, detail: x.errors.map((e) => `${titleFor(e.key)}: ${e.error}`).join('\n') }); return x;
+    if (r.response !== 1) return { moved: 0 }; const x = await cloudHub.many(go); if (x.errors.length) host.message({ type: 'info', message: `${x.errors.length === 1 ? 'One chat stays' : x.errors.length + ' chats stay'} on this PC.`, detail: x.errors.map((e) => `${titleFor(e.key)}: ${e.error}`).join('\n') }); return x;
 }
 function startCloudHub() {
   const engineOf = (key) => (isMixed(key) ? 'mixed' : (sessions.find((x) => x.key === key) || {}).engine); const put = (key, items) => { if (view && view.key === key && items.length) send('append', { key, items: cloudShape(key, items) }); };
@@ -3097,7 +3099,9 @@ function startCloudHub() {
     endHere: (key) => { for (const rec of P.forKey(renamed.get(key) || key)) stopProc(rec); }, liveHere: () => [...new Set([...P.all().filter((x) => x.entry).map((x) => x.key), ...[...runs.values()].filter((r) => !r.cloud && !r.dot).map((r) => r.key)])].filter((k) => sessions.some((s) => s.key === k)).map((k) => ({ key: k, title: titleFor(k), working: runs.has(k) })),
     open: (key) => !!(view && view.key === key) && (!host.isShown || host.isShown()), shown: () => !host.isShown || host.isShown(), notify: (key, words) => { notifyAway({ kind: 'ask', key, title: titleFor(key), detail: words }); if (!(host.isLooking() && view && view.key === key)) host.notify({ title: titleFor(key), body: words, onClick: () => showChat(key) }); },
     news: (key) => { if (host.isLooking() && view && view.key === key) return; if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); pushSessions(); }, checkpoint: async (key, top) => { try { if (cph && prefs.checkpoints !== 'off') await cph.cp().take(key, top, { text: 'before the files from Claude\'s cloud', kind: 'manual' }); } catch { /* the files are written all the same */ } },
-    outFolder: (key) => { const docs = path.join(os.homedir(), 'Documents'); return path.join(fs.existsSync(docs) ? docs : os.homedir(), 'Tasmeer Multi', titleFor(key).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 60).trim() || 'chat'); }, freeMb: () => Number(process.env.TM_FREE_MB) || os.freemem() / 1048576, totalMb: () => os.totalmem() / 1048576 });
+    safeMs: Number(process.env.TM_CLOUD_SAFE_MS) || 0,
+    outFolder: (key) => { const docs = path.join(os.homedir(), 'Documents'); const base = path.join(fs.existsSync(docs) ? docs : os.homedir(), 'Tasmeer Multi', titleFor(key).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 60).replace(/^[. ]+|[. ]+$/g, '') || 'chat'); for (let i = 1; ; i += 1) { const f = i === 1 ? base : `${base} (${i})`; if (!fs.existsSync(f)) return f; } }, // a new folder every time: nothing in it is yours yet
+    freeMb: () => Number(process.env.TM_FREE_MB) || os.freemem() / 1048576, totalMb: () => os.totalmem() / 1048576 });
 }
 // ---------- the terminal (Dec 19, 2026): src/termhub.js. Started only by the window's own calls; never by a chat's tool or a schedule ----------
 let termHub = null;

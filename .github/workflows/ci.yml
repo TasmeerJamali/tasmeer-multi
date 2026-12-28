@@ -36,6 +36,7 @@ jobs:
           test/cloud-chat.test.cjs
           test/cloud-copy.test.cjs
           test/hub-cloud.test.cjs
+          test/hub-cloud-safe.test.cjs
           test/place.test.cjs
           test/codex-sync.test.cjs
           test/hub-projects.test.cjs
