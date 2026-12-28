@@ -218,7 +218,7 @@ test('page: a session that is not there, a login that ran out, no reader in this
   const r = rig(t); const ask = (o) => r.cloud.page({ env: { ...r.env, ...o }, id: 'session_01Abc' });
   const bad = await ask({ FAKE_CLOUD_MODE: 'error' }); assert.equal(bad.error, 'The cloud session could not be read.'); assert.match(bad.detail, /not found/); assert.equal(bad.rows, undefined);
   assert.match((await ask({ FAKE_CLOUD_MODE: 'loggedout' })).error, /not signed in/); assert.match((await ask({ FAKE_CLOUD_MODE: 'silent' })).error, /could not be read/);
-  assert.match((await r.cloud.page({ env: r.env, id: 'nope' })).error, /not a cloud session/);
+  assert.match((await r.cloud.page({ env: r.env, id: 'nope' })).error, /not a cloud session/); await r.cloud.page({ env: { ...r.env, FAKE_CLOUD_PAGE: PAGE }, id: 'session_01Abc', before: 'aaaa-1', limit: 500 }); assert.equal(r.notes().pop().read, 'Call mcp__claude-code-remote__list_events with session_id "session_01Abc" and limit 100 and before_id "aaaa-1".');
 });
 
 test('start: the chat\'s name, model and effort go along; an upload can be asked for', term, async (t) => {

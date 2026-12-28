@@ -197,10 +197,10 @@ function createCloud({ exe, log = () => {} }) {
   }
 
   // One page of what a session wrote, in its own words and in full: { rows, more, first, last } (rowsOf below) or { error, detail }. after: only
-  // what came after that event id. The reader is a tool Claude Code has built in, so a model has to press it: the smallest one, with nothing else
+  // what came after that event id; before: what came before it; neither: the newest. The reader is a tool Claude Code has built in, so a model has to press it: the smallest one, with nothing else
   // to load or to read, ended the moment the raw answer is there (2.5 s and about 2,700 tokens; tried with 2.1.358). --tools and
   // --strict-mcp-config would hide the tool: so everything else is taken away by name. One that is new in a later version costs a few tokens.
-  async function page({ env, id, after = '', limit = 40, ms = 45000 } = {}) {
+  async function page({ env, id, after = '', before = '', limit = 40, ms = 45000 } = {}) {
     const sid = sessionId(id); if (!sid) return { error: NO_ID, detail: '' };
     const [file, ...pre] = argvOf(); let good = null; const bad = []; let ended = ''; let seen = 0; let p = null;
     const args = [...pre, '-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--model', 'haiku', '--effort', 'low', '--allowedTools', READER, '--disallowedTools', OTHERS,
@@ -216,7 +216,7 @@ function createCloud({ exe, log = () => {} }) {
       }
       if (good !== null && p) p.kill();
     };
-    p = launch(file, args, { env: cleanEnv(env, { ENABLE_TOOL_SEARCH: 'false' }), cwd: os.tmpdir(), input: `Call ${READER} with session_id "${sid}" and limit ${Math.max(1, Math.min(100, Number(limit) || 40))}${/^[\w-]+$/.test(after) ? ` and after_id "${after}"` : ''}.`, ms, onOut: look });
+    p = launch(file, args, { env: cleanEnv(env, { ENABLE_TOOL_SEARCH: 'false' }), cwd: os.tmpdir(), input: `Call ${READER} with session_id "${sid}" and limit ${Math.max(1, Math.min(100, Number(limit) || 40))}${/^[\w-]+$/.test(after) ? ` and after_id "${after}"` : /^[\w-]+$/.test(before) ? ` and before_id "${before}"` : ''}.`, ms, onOut: look });
     const r = await p.done; look(r.out + '\n'); if (good !== null) return rowsOf(good);
     const words = [...bad, ended, r.err].filter(Boolean).join('\n'); const k = known(ended + '\n' + r.err);
     const error = r.stopped ? STOPPED : r.failed ? NO_CLI : k ? k.error : r.timedOut ? 'Claude Code took too long to read the cloud session.' : 'The cloud session could not be read.';

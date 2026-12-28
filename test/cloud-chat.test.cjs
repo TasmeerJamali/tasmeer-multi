@@ -58,6 +58,11 @@ test('take: the order a real session showed (2.1.358): both messages first, then
   const whole = K.fresh(); whole.ready = true; const a = K.take(whole, rows); assert.deepEqual([a.items.map((x) => x.text), a.end], [['TURQUOISE'], 'end']); const rec = K.fresh(); rec.ready = true; const b = K.take(rec, rows.slice(0, 4)); assert.deepEqual([b.items, b.end], [[], 'ready'], 'its answer is still to come'); const c = K.take(rec, rows.slice(4)); assert.deepEqual([c.items.length, c.end], [1, 'end']);
 });
 
+test('take: a command of the app\'s own and its answer are not part of the chat, also when they come on two pages', () => {
+  const rec = K.fresh(); rec.own = ['/model haiku', '/effort low']; K.expect(rec, 'Go'); const a = K.take(rec, [row('user', '/model haiku'), row('assistant', 'Set model to `Haiku`'), row('end', ''), row('user', '/effort low')]); assert.deepEqual([a.items, a.end], [[], '']); const b = K.take(rec, [row('assistant', 'Set effort level'), row('end', ''), row('user', 'Go'), row('assistant', 'Gone.'), row('end', '')]); assert.deepEqual([b.items.map((x) => x.text), b.end, rec.own], [['Gone.'], 'end', []]);
+  assert.equal(K.take(K.fresh(), [row('user', '/model haiku')]).items[0].text, '/model haiku', 'typed by you elsewhere: shown');
+});
+
 test('take: a question, a failure, a step that is cut, what the app itself asked for', () => {
   const rec = K.fresh(); const q = K.take(rec, [row('tool', '{"questions":[{"question":"Red or blue?","header":"Colour","options":[{"label":"Red"},{"label":"Blue"}]}]}', 1, { name: 'AskUserQuestion' })]); assert.equal(q.items[0].role, 'ask'); assert.equal(q.asks, 'Red or blue?'); assert.equal(K.take(rec, [row('result', 'answered'), row('assistant', 'Blue then.')]).asks, '');
   const f = K.take(K.fresh(), [row('assistant', "You've hit your limit"), row('failed', '')]); assert.deepEqual([f.end, f.reply], ['failed', "You've hit your limit"]); assert.equal(K.take(K.fresh(), [row('tool', '{"command":"echo abc', 1, { name: 'Step', cut: true })]).items[0].role, 'tool');

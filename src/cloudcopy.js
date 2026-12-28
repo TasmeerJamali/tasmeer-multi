@@ -57,6 +57,10 @@ async function look(folder) {
   return { top, name: repoName(url) || path.basename(main), branch: await maybe(top, ['symbolic-ref', '-q', '--short', 'HEAD']), changed: (c && c.files) || 0 };
 }
 
+const size = async (top) => Math.ceil(await mb(top, ['--max-count=1', 'HEAD'])); // the newest state of a project, in MB: what goes along at least
+const short = (s) => crypto.createHash('sha256').update(process.platform === 'win32' ? String(s).toLowerCase() : String(s)).digest('hex').slice(0, 10);
+const folderFor = (top) => path.basename(top).replace(/[^\w.-]+/g, '-').slice(0, 40) + '-' + short(top); const refFor = (key) => 'refs/tasmeer/cloud/' + short(key); // the same folder every time: Claude Code asks about each folder once
+
 // -> { dir, top, branch, head, tree, changed, left, history, upload } or { error, tooBig }. head: the commit the copy stands on. tree: the whole
 // state as git sees it, kept under `ref` for the way back. left: new files too large to go along. upload: GitHub does not have this state.
 const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB, ref = '' } = {}) => said(async () => {
@@ -126,4 +130,11 @@ const bringIn = (folder, start, pack, { keep = '' } = {}) => said(async () => {
   return { written: take.filter((x) => x.sha).map(word), removed: take.filter((x) => !x.sha).map(word), both: both.map(word) };
 });
 
-module.exports = { look, make, empty, drop, packScript, readPack, bringIn, wipe, noPassword, repoName, MAX_MB, MAX_PARTS };
+// What a chat without a project made there: into a folder of its own here. -> { written, removed, both, folder } or { error }
+const unpack = (repo, pack, folder) => said(async () => {
+  if (pack.error) return { error: pack.error }; if (!pack.patch.length) return { written: [], removed: [], both: [], folder: '' };
+  return tmpIndex(async (env) => { await must(repo, ['read-tree', pack.base], { env }); await must(repo, ['apply', '--cached', '--binary', '--whitespace=nowarn', '-'], { env, input: pack.patch }); if (await text(repo, ['write-tree'], { env }) !== pack.final) return { error: 'What came from the cloud does not add up to what the cloud had.' };
+    const l = names(await must(repo, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--diff-filter=AM', pack.base, pack.final])); if (l.length) { fs.mkdirSync(folder, { recursive: true }); await must(repo, ['checkout-index', '-f', '-z', '--stdin', '--prefix=' + folder.replace(/\\/g, '/') + '/'], { env, input: zero(l) }); } return { written: l.map((b) => b.toString('utf8')), removed: [], both: [], folder: l.length ? folder : '' }; });
+});
+
+module.exports = { size, folderFor, refFor, unpack, look, make, empty, drop, packScript, readPack, bringIn, wipe, noPassword, repoName, MAX_MB, MAX_PARTS };

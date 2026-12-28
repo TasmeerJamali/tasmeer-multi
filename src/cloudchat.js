@@ -89,18 +89,20 @@ function catchUp({ items = [], files = null, date = (ms) => new Date(ms).toISOSt
 // ---------- what a session wrote ----------
 const keyOf = (t) => { const s = String(t || '').replace(/\\/g, ''); return (s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') || s.trim()).slice(0, 200); }; // the reader changes tags and a long text is cut: compared by its first letters
 const HAND = keyOf(TAG); const PACK = keyOf(packText('')).slice(0, 120); const APP = new Set([STOP_TEXT, CARRY_TEXT].map(keyOf));
-const fresh = () => ({ place: 'pc', project: null, accountId: '', id: '', url: '', start: null, last: '', working: 0, sent: [], ready: false, packing: false, clock: 0, reply: '', asks: '', told: {}, upTo: 0, at: 0, files: null });
+const fresh = () => ({ place: 'pc', project: null, accountId: '', id: '', url: '', start: null, last: '', working: 0, sent: [], own: [], quiet: false, ready: false, packing: false, clock: 0, reply: '', asks: '', told: {}, upTo: 0, at: 0, files: null });
 const expect = (rec, text) => { rec.sent = [...rec.sent, keyOf(text)].slice(-20); };
 function inputOf(r) { try { const j = JSON.parse(r.text); if (j && typeof j === 'object') return j; } catch { /* a cut row */ } return { description: (/"(?:command|file_path|path|pattern|query|url|prompt|description)":"((?:[^"\\]|\\.)*)/.exec(r.text) || [])[1] || r.text }; }
 // -> { items, end, step, steps, reply, asks, cut, rows }. end: '' (it works) | 'end' | 'failed' | 'packed' (the app's own request is done; rows
 // holds what the tools gave back) | 'ready' (it said that it is ready and works on the chat next; should nothing follow, it needs a word).
 function take(rec, rows) {
-  const out = { items: [], end: '', step: null, steps: 0, reply: rec.reply || '', asks: rec.asks || '', cut: false, rows: [] }; let call = false; let hush = false;
+  const out = { items: [], end: '', step: null, steps: 0, reply: rec.reply || '', asks: rec.asks || '', cut: false, rows: [] }; let call = false; let hush = false; const over = (r) => r.who === 'end' || r.who === 'failed';
   const ts = (ms) => { rec.clock = Math.max(ms || 0, (rec.clock || 0) + 1); return new Date(rec.clock).toISOString(); }; // the reader's times are to the minute: never before what is already there
   for (const r of rows) {
-    if (rec.packing) { if (r.who === 'result' || r.who === 'either') out.rows.push(r); if (r.who === 'end' || r.who === 'failed') { rec.packing = false; out.end = 'packed'; } continue; }
+    if (rec.packing) { if (r.who === 'result' || r.who === 'either') out.rows.push(r); if (over(r)) { rec.packing = false; out.end = 'packed'; } continue; }
+    if (rec.quiet) { if (over(r)) rec.quiet = false; continue; } // the answer to a command of the app's own (/model, /effort)
     if (r.who === 'user' || r.who === 'either') {
       const k = keyOf(r.text); if (k.startsWith(HAND)) { rec.got = true; call = false; continue; } if (r.text.includes(READY) || k.startsWith(PACK) || APP.has(k)) { call = false; continue; }
+      const o = (rec.own || []).indexOf(r.text.trim()); if (o >= 0) { rec.own.splice(o, 1); rec.quiet = true; continue; }
       const i = rec.sent.indexOf(k); if (i >= 0) { rec.sent.splice(i, 1); call = false; continue; } if (r.who === 'either' && call) { call = false; continue; } // a tool's long answer
       out.items.push({ role: 'user', text: r.text, ts: ts(r.at), via: 'claude.ai' }); out.end = ''; out.reply = ''; out.steps = 0; continue;
     }
@@ -108,9 +110,9 @@ function take(rec, rows) {
       let t = r.text; if (rec.ready && t.trim().startsWith(READY)) { t = t.trim().slice(READY.length).trim(); if (!t) { hush = true; continue; } } if (!t.trim()) continue;
       rec.ready = rec.ready && !rec.got; out.items.push({ role: 'assistant', text: t + (r.cut ? '\n\n[...]' : ''), ts: ts(r.at) }); if (r.cut) out.cut = true; out.reply = t; out.end = ''; out.asks = ''; continue;
     }
-    if (r.who === 'tool') { const it = history.toolItem({ name: r.name, input: inputOf(r), id: '' }, ts(r.at)); out.items.push(it); out.end = ''; out.reply = ''; out.steps += 1; call = true; if (it.role === 'tool') out.step = { name: it.name, detail: it.detail }; if (it.role === 'ask') out.asks = (it.questions[0] || {}).question || 'It asks you something.'; continue; }
+    if (r.who === 'tool') { const when = ts(r.at); const it = history.toolItem({ name: r.name, input: inputOf(r), id: 'cloud-' + rec.clock }, when); out.items.push(it); out.end = ''; out.reply = ''; out.steps += 1; call = true; if (it.role === 'tool') out.step = { name: it.name, detail: it.detail }; if (it.role === 'ask') out.asks = (it.questions[0] || {}).question || 'It asks you something.'; continue; }
     if (r.who === 'result') { call = false; out.asks = ''; continue; }
-    if (r.who === 'end' || r.who === 'failed') { if (hush) { hush = false; if (rec.got) { out.end = 'ready'; rec.ready = false; } continue; } out.end = r.who; out.asks = ''; }
+    if (over(r)) { if (hush) { hush = false; if (rec.got) { out.end = 'ready'; rec.ready = false; } continue; } out.end = r.who; out.asks = ''; }
   }
   rec.reply = out.reply; rec.asks = out.asks; return out;
 }
@@ -119,20 +121,21 @@ function take(rec, rows) {
 const input = { ask: (it) => ['AskUserQuestion', { questions: it.questions.map((q) => ({ ...q, options: q.options.map((label) => ({ label })) })) }], plan: (it) => ['ExitPlanMode', { plan: it.text }], files: (it) => ['SendUserFile', { files: it.files, caption: it.caption }], tool: (it) => [it.name, { description: it.detail }] };
 function entryOf(it, model) {
   const e = { uuid: crypto.randomUUID(), timestamp: it.ts }; if (it.role === 'user') return { type: 'user', ...e, ...(it.via ? { entrypoint: it.via } : {}), message: { role: 'user', content: it.text } }; if (it.role === 'note') return { type: 'tm-note', ...e, text: it.text };
-  const c = it.role === 'assistant' ? { type: 'text', text: it.text } : input[it.role] ? { type: 'tool_use', id: '', name: input[it.role](it)[0], input: input[it.role](it)[1] } : null; return c && { type: 'assistant', ...e, message: { role: 'assistant', model: model || '', content: [c] } };
+  const c = it.role === 'assistant' ? { type: 'text', text: it.text } : input[it.role] ? { type: 'tool_use', id: it.id || '', name: input[it.role](it)[0], input: input[it.role](it)[1] } : null; return c && { type: 'assistant', ...e, message: { role: 'assistant', model: model || '', content: [c] } };
 }
 const itemsOf = (e) => (e.type === 'tm-note' ? [{ role: 'note', text: e.text, ts: e.timestamp }] : history.normalize('claude', e));
 function createStore({ dir, now = Date.now }) {
-  const file = path.join(dir, 'cloud-chats.json'); const folder = path.join(dir, 'cloud-chats'); let chats = {}; try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (j && j.chats && typeof j.chats === 'object') chats = j.chats; } catch { /* none yet */ }
-  const save = () => { try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify({ v: 1, chats }, null, 1)); fs.renameSync(file + '.tmp', file); } catch { /* the next change tries again */ } };
-  const fileOf = (key) => path.join(folder, String(key).replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 100) + '.jsonl'); const has = (key) => Object.prototype.hasOwnProperty.call(chats, key); const rec = (key) => (has(key) ? { ...fresh(), ...chats[key] } : fresh()); const put = (key, r) => { chats[key] = r; save(); };
-  const write = (key, items, model) => { const l = items.map((it) => entryOf(it, model)).filter(Boolean); if (!l.length) return; fs.mkdirSync(folder, { recursive: true }); fs.appendFileSync(fileOf(key), l.map((e) => JSON.stringify(e) + '\n').join('')); };
+  const at = () => (typeof dir === 'function' ? dir() : dir); const file = () => path.join(at(), 'cloud-chats.json'); let mem = null; // (dir may be a function: the app knows its folder only once it starts)
+  const all = () => { if (mem) return mem; mem = {}; try { const j = JSON.parse(fs.readFileSync(file(), 'utf8')); if (j && j.chats && typeof j.chats === 'object') mem = j.chats; } catch { /* none yet */ } return mem; };
+  const save = () => { try { fs.mkdirSync(at(), { recursive: true }); fs.writeFileSync(file() + '.tmp', JSON.stringify({ v: 1, chats: all() }, null, 1)); fs.renameSync(file() + '.tmp', file()); } catch { /* the next change tries again */ } };
+  const fileOf = (key) => path.join(at(), 'cloud-chats', String(key).replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 100) + '.jsonl'); const has = (key) => Object.prototype.hasOwnProperty.call(all(), key); const rec = (key) => (has(key) ? { ...fresh(), ...all()[key] } : fresh()); const put = (key, r) => { all()[key] = r; save(); };
+  const write = (key, items, model) => { const l = items.map((it) => entryOf(it, model)).filter(Boolean); if (!l.length) return; fs.mkdirSync(path.dirname(fileOf(key)), { recursive: true }); fs.appendFileSync(fileOf(key), l.map((e) => JSON.stringify(e) + '\n').join('')); };
   const stamp = (key) => { const r = rec(key); r.clock = Math.max(now(), (r.clock || 0) + 1); put(key, r); return new Date(r.clock).toISOString(); };
-  return { rec, put, has, fileOf, save, keys: () => Object.keys(chats),
+  return { rec, put, has, fileOf, save, keys: () => Object.keys(all()),
     say(key, text) { const it = { role: 'user', text, ts: stamp(key) }; write(key, [it]); return it; }, note(key, text) { const it = { role: 'note', text, ts: stamp(key) }; write(key, [it]); return it; }, add(key, items, { model = '' } = {}) { write(key, items, model); },
     items(key, after = 0) { let s = ''; try { s = fs.readFileSync(fileOf(key), 'utf8'); } catch { return []; } const out = []; for (const l of s.split('\n')) { if (!l) continue; try { out.push(...itemsOf(JSON.parse(l))); } catch { /* a cut line */ } } return after ? out.filter((x) => timeOf(x) > after) : out; },
-    move(from, to) { if (!has(from) || from === to) return; chats[to] = chats[from]; delete chats[from]; try { fs.renameSync(fileOf(from), fileOf(to)); } catch { /* nothing written yet */ } save(); },
-    remove(key) { if (has(key)) { delete chats[key]; save(); } try { fs.unlinkSync(fileOf(key)); } catch { /* none */ } } };
+    move(from, to) { if (!has(from) || from === to) return; all()[to] = all()[from]; delete all()[from]; try { fs.renameSync(fileOf(from), fileOf(to)); } catch { /* nothing written yet */ } save(); },
+    remove(key) { if (has(key)) { delete all()[key]; save(); } try { fs.unlinkSync(fileOf(key)); } catch { /* none */ } } };
 }
 
 // ---------- which project a chat works on ----------

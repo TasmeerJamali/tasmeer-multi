@@ -83,6 +83,11 @@ test('back: a file that changed here too is left alone, and the cloud\'s version
   const b = await C.bringIn(r.pc, m, pack, { keep }); assert.deepEqual([b.written, b.removed, b.both.sort()], [['pic.bin'], ['src/deep/b.js'], ['a.txt', 'late.txt']]); assert.equal(fs.readFileSync(path.join(r.pc, 'a.txt'), 'utf8'), 'mine, since then\n'); assert.match(fs.readFileSync(path.join(keep, 'cloud', 'a.txt'), 'utf8'), /from the cloud/); assert.equal(fs.readFileSync(path.join(keep, 'before', 'a.txt'), 'utf8'), 'ONE\ntwo\nthree\nfour\nfive\n');
 });
 
+test('back: what a chat without a project made there gets a folder of its own', need, async (t) => {
+  const r = rig(t); const d = path.join(r.tmp, 'app', 'copies', 'none'); const m = await C.empty(d); const vm = upload({ ...r, copy: d }, 'vm3'); r.w('report ü.md', '# hello\n', vm); r.w('data/x.csv', '1,2\n', vm); const to = path.join(r.tmp, 'from the cloud'); const u = await C.unpack(d, C.readPack(rowsFrom(vm, m)), to); assert.equal(u.error, undefined, u.error); assert.deepEqual([u.written.sort(), u.folder], [['data/x.csv', 'report ü.md'], to]); assert.equal(fs.readFileSync(path.join(to, 'report ü.md'), 'utf8').trim(), '# hello');
+  assert.ok(await C.size(r.pc) <= 1); assert.equal(C.folderFor(r.pc), C.folderFor(r.pc)); assert.notEqual(C.folderFor(r.pc), C.folderFor(r.tmp)); assert.match(C.refFor('claude:x'), /^refs\/tasmeer\/cloud\/[0-9a-f]{10}$/);
+});
+
 test('back: nothing changed; a part that is missing; a part that is damaged; another project', need, async (t) => {
   const r = rig(t); messy(r); const m = await C.make(r.pc, r.copy, { light: true }); const vm = upload(r); const none = C.readPack(rowsFrom(vm, m)); const s = await C.bringIn(r.pc, m, none, {}); assert.deepEqual([s.error, s.written, s.removed, s.both], [undefined, [], [], []]);
   r.w('noise.bin', require('node:crypto').randomBytes(16000), vm); assert.equal(C.readPack(rowsFrom(vm, m, { drop: 1 })).missing, true); assert.match(C.readPack(rowsFrom(vm, m, { spoil: true })).error, /damaged/); assert.equal(C.readPack([{ who: 'result', text: 'hello' }]).missing, true);
