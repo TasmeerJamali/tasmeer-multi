@@ -112,6 +112,31 @@ function createStore(file) {
   return { load, save, file };
 }
 
+// The folder -> the tree `to`. Only what differs from the tree it is in now is touched: files that are not in `to` are
+// deleted (their folders too when left empty), the others written from it. Ignored files are never looked at.
+async function apply(top, fromTree, toTree) {
+  const d = await W.git(['diff-tree', '-r', '-z', '--name-status', '--no-renames', fromTree, toTree], { cwd: top, ms: 60000 });
+  if (d.code !== 0) return { error: W.plain(d.err) };
+  const parts = d.out.split('\0'); const del = []; const put = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) { const st = parts[i].trim()[0]; const p = parts[i + 1]; if (!st || !p) continue; if (st === 'D') del.push(p); else put.push(p); }
+  for (const p of del) {
+    const abs = path.join(top, p);
+    try { fs.rmSync(abs, { force: true, recursive: false }); } catch (e) { return { error: 'Could not remove ' + p + ': ' + String((e && e.message) || e) }; }
+    let dir = path.dirname(abs); // an emptied folder goes too, or a file of the same name could not come back
+    while (dir.length > top.length && !same(dir, top)) { try { fs.rmdirSync(dir); } catch { break; } dir = path.dirname(dir); }
+  }
+  if (put.length) {
+    const tmp = path.join(os.tmpdir(), 'tm-cp-' + crypto.randomBytes(6).toString('hex'));
+    try {
+      const env = { GIT_INDEX_FILE: tmp };
+      const rt = await W.git(['read-tree', toTree], { cwd: top, env, ms: 60000 }); if (rt.code !== 0) return { error: W.plain(rt.err) };
+      const co = await W.git(['checkout-index', '-f', '-z', '--stdin'], { cwd: top, env, input: put.join('\0') + '\0', ms: 120000 });
+      if (co.code !== 0) return { error: W.plain(co.err) };
+    } finally { try { fs.unlinkSync(tmp); } catch { /* none */ } }
+  }
+  return { written: put.length, removed: del.length };
+}
+
 function create({ file, now = () => Date.now() } = {}) {
   const store = createStore(file);
   const chat = (key) => { const d = store.load(); return d.chats[key] || (d.chats[key] = { next: 1, items: [] }); };
@@ -151,30 +176,6 @@ function create({ file, now = () => Date.now() } = {}) {
     return { record };
   }
 
-  // The folder -> the tree `to`. Only what differs from the tree it is in now is touched: files that are not in `to` are
-  // deleted (their folders too when left empty), the others written from it. Ignored files are never looked at.
-  async function apply(top, fromTree, toTree) {
-    const d = await W.git(['diff-tree', '-r', '-z', '--name-status', '--no-renames', fromTree, toTree], { cwd: top, ms: 60000 });
-    if (d.code !== 0) return { error: W.plain(d.err) };
-    const parts = d.out.split('\0'); const del = []; const put = [];
-    for (let i = 0; i + 1 < parts.length; i += 2) { const st = parts[i].trim()[0]; const p = parts[i + 1]; if (!st || !p) continue; if (st === 'D') del.push(p); else put.push(p); }
-    for (const p of del) {
-      const abs = path.join(top, p);
-      try { fs.rmSync(abs, { force: true, recursive: false }); } catch (e) { return { error: 'Could not remove ' + p + ': ' + String((e && e.message) || e) }; }
-      let dir = path.dirname(abs); // an emptied folder goes too, or a file of the same name could not come back
-      while (dir.length > top.length && !same(dir, top)) { try { fs.rmdirSync(dir); } catch { break; } dir = path.dirname(dir); }
-    }
-    if (put.length) {
-      const tmp = path.join(os.tmpdir(), 'tm-cp-' + crypto.randomBytes(6).toString('hex'));
-      try {
-        const env = { GIT_INDEX_FILE: tmp };
-        const rt = await W.git(['read-tree', toTree], { cwd: top, env, ms: 60000 }); if (rt.code !== 0) return { error: W.plain(rt.err) };
-        const co = await W.git(['checkout-index', '-f', '-z', '--stdin'], { cwd: top, env, input: put.join('\0') + '\0', ms: 120000 });
-        if (co.code !== 0) return { error: W.plain(co.err) };
-      } finally { try { fs.unlinkSync(tmp); } catch { /* none */ } }
-    }
-    return { written: put.length, removed: del.length };
-  }
   const objectThere = async (top, sha) => (await W.git(['cat-file', '-e', sha + '^{commit}'], { cwd: top, ms: 20000 })).code === 0;
   const NOTHING = { error: 'Nothing was changed.' };
 
@@ -275,4 +276,4 @@ function create({ file, now = () => Date.now() } = {}) {
   return { take, markSkipped, skippedAfter, restore, redo, redoOf, clearRedo, shareRedo, list, count, latest, prune, remove, adopt, all, store };
 }
 
-module.exports = { create, createStore, repoOf, snapshotTree, currentTree, isRisky, firstWords, safeId, MODES, DEFAULT_MODE, LIMITS, ROOT };
+module.exports = { create, createStore, repoOf, snapshotTree, currentTree, apply, isRisky, firstWords, safeId, MODES, DEFAULT_MODE, LIMITS, ROOT };

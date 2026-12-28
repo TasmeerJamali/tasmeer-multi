@@ -1,0 +1,129 @@
+// A project's part of a chat that goes to Claude's cloud and comes back (Dec 29, 2026; src/cloudhub.js uses it). Tried with real sessions of
+// Claude Code 2.1.358: an upload holds the commit and the branch of a folder and the unsaved changes of files git knows, not new files and
+// not other branches; and a work account may not be allowed to push to GitHub from there. So:
+//   make      the folder's exact state, new files too, as a copy of the app's own, from which the cloud session is started. The user's folder
+//             is only read. The copy shares git's storage and holds just the files that changed (a second or two, also for a big project).
+//   packScript  what the cloud runs to pack everything that changed there since: a git patch, zipped, as text in parts of 7,000 characters
+//             (the reader of a session shows that much of every row, and it changes some characters of plain text)
+//   readPack  those parts back into a patch, by its checksum
+//   bringIn   the patch into the folder here: the result must be the very git tree the cloud had. A file that changed here meanwhile is left
+//             alone; the cloud's version and the one before are put beside, for Claude to merge.
+// git runs with an argument list, never a shell, and without the user's hooks.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const zlib = require('zlib');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const W = require('./worktrees');
+const cp = require('./checkpoints');
+const changes = require('./changes');
+
+const MAX_MB = 90; // Claude Code uploads up to 100 MB
+const MAX_PARTS = 24; // 168,000 characters: printing them costs the session about as much as a long file
+const IDENT = { GIT_AUTHOR_NAME: 'Tasmeer Multi', GIT_AUTHOR_EMAIL: 'tasmeer-multi@localhost', GIT_COMMITTER_NAME: 'Tasmeer Multi', GIT_COMMITTER_EMAIL: 'tasmeer-multi@localhost' };
+const QUIET = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_LITERAL_PATHSPECS: '1' }; // no window asks for a password
+const SHA = /^[0-9a-f]{40,64}$/;
+
+// { code, out (a Buffer: names may hold any character), err }
+function run(cwd, args, { env, input, ms = 60000 } = {}) {
+  return new Promise((resolve) => {
+    const out = []; let err = ''; let over = false; let child; const fin = (r) => { if (over) return; over = true; clearTimeout(timer); resolve({ code: -1, out: Buffer.concat(out), err: err.trim(), ...r }); };
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } fin({ err: 'git took too long' }); }, ms);
+    try { child = spawn('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.quotepath=false', ...args], { cwd, env: { ...process.env, ...QUIET, ...(env || {}) }, windowsHide: true }); } catch (e) { fin({ err: String(e && e.message || e) }); return; }
+    child.stdout.on('data', (d) => out.push(d)); child.stderr.on('data', (d) => { err += d; }); child.on('error', (e) => fin({ err: String(e && e.message || e) })); child.on('close', (code) => fin({ code })); child.stdin.on('error', () => {}); child.stdin.end(input === undefined ? '' : input);
+  });
+}
+class Stop extends Error {}
+const must = async (cwd, args, o) => { const r = await run(cwd, args, o); if (r.code !== 0) throw new Stop(W.plain(r.err)); return r.out; };
+const text = async (cwd, args, o) => (await must(cwd, args, o)).toString('utf8').trim();
+const maybe = async (cwd, args, o) => { const r = await run(cwd, args, o); return r.code === 0 ? r.out.toString('utf8').trim() : ''; };
+const said = async (work) => { try { return await work(); } catch (e) { return { error: e instanceof Stop ? e.message : String(e && e.message || e) }; } };
+const tmpIndex = async (work) => { const f = path.join(os.tmpdir(), 'tm-cc-' + crypto.randomBytes(6).toString('hex')); try { return await work({ GIT_INDEX_FILE: f }); } finally { for (const x of [f, f + '.lock']) try { fs.unlinkSync(x); } catch { /* none */ } } };
+const names = (buf) => { const l = []; let from = 0; for (let i; (i = buf.indexOf(0, from)) >= 0; from = i + 1) l.push(buf.subarray(from, i)); return l; };
+const zero = (list) => Buffer.concat(list.flatMap((b) => [Buffer.isBuffer(b) ? b : Buffer.from(b), Buffer.from([0])]));
+function wipe(dir) { // git's own files are read-only, which Windows does not delete
+  const open = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) open(p); else if (!e.isSymbolicLink()) try { fs.chmodSync(p, 0o666); } catch { /* gone */ } } };
+  if (!fs.existsSync(dir)) return; try { open(dir); } catch { /* as far as it goes */ } fs.rmSync(dir, { recursive: true, force: true, maxRetries: 4, retryDelay: 150 });
+}
+const noPassword = (url) => String(url || '').replace(/^(\w+:\/\/)[^@/]*@/, '$1');
+const repoName = (url) => (/([^/:\\]+?)(?:\.git)?\/?$/.exec(String(url || '')) || [])[1] || '';
+const mb = async (cwd, args) => { const n = Number(await maybe(cwd, ['rev-list', '--disk-usage', '--objects', ...args], { ms: 30000 })); return Number.isFinite(n) ? n / 1048576 : 0; }; // (an older git cannot say: then Claude Code will)
+
+// What the panel says about a folder: { top, name, branch, changed }. top is '' when it is not in a git project.
+async function look(folder) {
+  const none = { top: '', name: path.basename(String(folder || '')), branch: '', changed: 0 }; const top = folder && fs.existsSync(folder) ? await changes.topOf(folder) : ''; if (!top) return none;
+  const c = await changes.countChanges(top); const url = await maybe(top, ['config', '--get', 'remote.origin.url']); const common = await maybe(top, ['rev-parse', '--git-common-dir']); const main = common ? path.dirname(path.resolve(top, common)) : top;
+  return { top, name: repoName(url) || path.basename(main), branch: await maybe(top, ['symbolic-ref', '-q', '--short', 'HEAD']), changed: (c && c.files) || 0 };
+}
+
+// -> { dir, top, branch, head, tree, changed, left, history, upload } or { error, tooBig }. head: the commit the copy stands on. tree: the whole
+// state as git sees it, kept under `ref` for the way back. left: new files too large to go along. upload: GitHub does not have this state.
+const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB, ref = '' } = {}) => said(async () => {
+  const r = await cp.repoOf(from); if (r.error) return { error: 'This folder is not a git project, so its files cannot go along.' }; const top = r.top;
+  const s = await cp.snapshotTree(top, { ms: 60000 }); if (s.error) return { error: s.error };
+  let head = s.head; let history = !!head; const commit = (tree, ...more) => text(top, ['commit-tree', tree, ...more], { env: IDENT });
+  if (!head) head = await commit(s.tree, '-m', 'As it was on the PC'); const state = await commit(s.tree, '-p', head, '-m', 'As it was on the PC');
+  const extra = await mb(top, [state, '--not', head]); let size = await mb(top, [head]) + extra;
+  if (size > maxMb) { // its whole history is too long for the upload: the newest state goes alone
+    history = false; size = await mb(top, ['--max-count=1', head]) + extra; if (size > maxMb) return { tooBig: Math.ceil(size), error: `This project is too big to go along: ${Math.ceil(size)} MB, and Claude's cloud takes ${MAX_MB}.` };
+    head = await commit(await text(top, ['rev-parse', head + '^{tree}']), '-m', (await maybe(top, ['log', '-1', '--format=%s', head])) || 'As it was on the PC');
+  }
+  if (ref) await must(top, ['update-ref', ref, state]);
+  const branch = (await maybe(top, ['symbolic-ref', '-q', '--short', 'HEAD'])) || 'from-pc-' + head.slice(0, 7); const url = noPassword(await maybe(top, ['config', '--get', 'remote.origin.url']));
+  wipe(dir); fs.mkdirSync(dir, { recursive: true }); await must(dir, ['init', '-q', '--template=']);
+  for (const k of ['core.autocrlf', 'core.eol', 'core.safecrlf', 'core.longpaths']) { const v = await maybe(top, ['config', '--get', k]); if (v) await must(dir, ['config', k, v]); }
+  if (light) { const objects = path.resolve(top, await text(top, ['rev-parse', '--git-path', 'objects'])); fs.mkdirSync(path.join(dir, '.git', 'objects', 'info'), { recursive: true }); fs.writeFileSync(path.join(dir, '.git', 'objects', 'info', 'alternates'), objects.replace(/\\/g, '/') + '\n'); } // Claude Code refuses shared storage on Linux and macOS: there the copy gets its own
+  else { await must(dir, ['symbolic-ref', 'HEAD', 'refs/heads/tm-none']); await must(top, ['push', '-q', '--no-verify', dir, `${head}:refs/tm/head`, `${state}:refs/tm/state`], { ms: 180000 }); }
+  await must(dir, ['update-ref', 'refs/heads/' + branch, head]); await must(dir, ['symbolic-ref', 'HEAD', 'refs/heads/' + branch]); await must(dir, ['read-tree', s.tree]); if (!light) for (const x of ['refs/tm/head', 'refs/tm/state']) await run(dir, ['update-ref', '-d', x]);
+  const diff = names(await must(dir, ['diff-tree', '-r', '-z', '--name-status', '--no-renames', head, s.tree])); const put = []; for (let i = 0; i + 1 < diff.length; i += 2) if (diff[i].toString() !== 'D') put.push(diff[i + 1]);
+  if (light) { await must(dir, ['update-index', '-z', '--skip-worktree', '--stdin'], { input: await must(dir, ['ls-files', '-z']) }); if (put.length) { await must(dir, ['update-index', '-z', '--no-skip-worktree', '--stdin'], { input: zero(put) }); await must(dir, ['checkout-index', '-f', '-u', '-z', '--stdin'], { input: zero(put) }); } }
+  else await must(dir, ['checkout-index', '-f', '-u', '-a'], { ms: 180000 });
+  if (url) await must(dir, ['remote', 'add', 'origin', url]);
+  const changed = diff.length >> 1; const there = !changed && history && /github\.com[:/]/i.test(url) ? await maybe(top, ['ls-remote', 'origin', 'refs/heads/' + branch], { ms: 10000 }) : '';
+  return { dir, top, branch, head, tree: s.tree, changed, left: s.skipped || 0, history, upload: !there.startsWith(head), ...(ref ? { ref } : {}) };
+});
+
+// A chat that has no project: Claude Code starts a cloud session only from a git project, so it gets one with a single page in it.
+const empty = (dir) => said(async () => {
+  if (!fs.existsSync(path.join(dir, '.git'))) { fs.mkdirSync(dir, { recursive: true }); await must(dir, ['init', '-q', '--template=']); await must(dir, ['symbolic-ref', 'HEAD', 'refs/heads/main']); fs.writeFileSync(path.join(dir, 'README.md'), 'This chat was moved here from a PC without a project. Nothing of the PC is in this folder.\n'); await must(dir, ['add', 'README.md']); await must(dir, ['commit', '-q', '--no-gpg-sign', '-m', 'Start'], { env: IDENT }); }
+  return { dir, top: '', branch: 'main', head: await text(dir, ['rev-parse', 'HEAD']), tree: await text(dir, ['rev-parse', 'HEAD^{tree}']), changed: 0, left: 0, history: true, upload: true };
+});
+const drop = async (m) => { if (m && m.ref && m.top && fs.existsSync(m.top)) await run(m.top, ['update-ref', '-d', m.ref]); }; // the state it left with is not needed any more
+
+// ---------- back ----------
+const packScript = (head) => {
+  if (!SHA.test(head)) throw new Error('not a commit');
+  return ['cd "$(git rev-parse --show-toplevel)" || exit 1', `B=${head}; git cat-file -e "$B^{commit}" 2>/dev/null || B=$(git rev-list --max-parents=0 HEAD | tail -n 1)`, 'D=/tmp/tm-files; rm -rf "$D"; mkdir -p "$D"; cp "$(git rev-parse --git-path index)" "$D/index"',
+    'GIT_INDEX_FILE="$D/index" git add -A 2>/dev/null; F=$(GIT_INDEX_FILE="$D/index" git write-tree)', 'git diff --binary --full-index --no-renames --no-color --no-ext-diff --no-textconv "$B" "$F" | gzip -9 -n | base64 -w 0 > "$D/all"', 'split -b 7000 -d -a 3 "$D/all" "$D/p"',
+    'echo "TM-FILES base $(git rev-parse "$B^{tree}") final $F size $(wc -c < "$D/all" | tr -d " ") parts $(ls "$D" | grep -c "^p") sha $(sha256sum < "$D/all" | cut -c1-64)"'].join('\n');
+};
+// rows: what the session wrote (cloud.js rowsOf). -> { base, final, patch } | { missing } (not all of it is there yet) | { tooMuch: KB } | { error }
+function readPack(rows) {
+  let at = -1; let m = null; rows.forEach((r, i) => { const x = r.who === 'result' || r.who === 'either' ? /TM-FILES base ([0-9a-f]{40,64}) final ([0-9a-f]{40,64}) size (\d+) parts (\d+) sha ([0-9a-f]{64})/.exec(r.text) : null; if (x) { m = x; at = i; } });
+  if (!m) return { missing: true }; const [, base, final, size, parts, sha] = m; if (base === final) return { base, final, patch: Buffer.alloc(0) }; if (Number(parts) > MAX_PARTS) return { tooMuch: Math.round(Number(size) * 0.75 / 1024) };
+  let all = ''; for (const r of rows.slice(at + 1)) if (r.who === 'result' || r.who === 'either') for (const l of r.text.split('\n')) if (/^[A-Za-z0-9+/]+=*$/.test(l.trim())) all += l.trim();
+  if (all.length < Number(size)) return { missing: true }; all = all.slice(0, Number(size)); if (crypto.createHash('sha256').update(all).digest('hex') !== sha) return { error: 'What came from the cloud is damaged.' };
+  try { return { base, final, patch: zlib.gunzipSync(Buffer.from(all, 'base64')) }; } catch { return { error: 'What came from the cloud is damaged.' }; }
+}
+const raw = async (top, a, b) => { // what differs between two trees: path -> { path (a Buffer), mode, sha } as it is in b ('' when it is not there)
+  const l = names(await must(top, ['diff-tree', '-r', '-z', '--raw', '--no-renames', a, b])); const map = new Map(); for (let i = 0; i + 1 < l.length; i += 2) { const f = l[i].toString().slice(1).split(' '); const gone = f[4][0] === 'D'; map.set(l[i + 1].toString('latin1'), { path: l[i + 1], mode: gone ? '' : f[1], sha: gone ? '' : f[3] }); } return map;
+};
+// start: what make() gave when the chat left. keep: a folder for what cannot simply be written. -> { written, removed, both } (paths) or { error }
+const bringIn = (folder, start, pack, { keep = '' } = {}) => said(async () => {
+  const none = { written: [], removed: [], both: [] }; if (pack.error) return { error: pack.error }; if (!pack.patch.length) return none;
+  const r = await cp.repoOf(folder); if (r.error) return { error: r.error }; const top = r.top;
+  if ((await run(top, ['cat-file', '-e', pack.base + '^{tree}'])).code !== 0 || (await run(top, ['cat-file', '-e', start.tree + '^{tree}'])).code !== 0) return { error: 'This folder is not the project the chat left with.' };
+  const final = await tmpIndex(async (env) => { await must(top, ['read-tree', pack.base], { env }); await must(top, ['apply', '--cached', '--binary', '--whitespace=nowarn', '-'], { env, input: pack.patch }); return text(top, ['write-tree'], { env }); });
+  if (final !== pack.final) return { error: 'What came from the cloud does not add up to what the cloud had.' };
+  const there = await raw(top, start.tree, final); if (!there.size) return none; const now = await cp.snapshotTree(top, { ms: 60000 }); if (now.error) return { error: now.error }; const here = await raw(top, start.tree, now.tree);
+  const take = []; const both = []; for (const [k, x] of there) { const mine = here.get(k); if (!mine) take.push(x); else if (mine.sha !== x.sha || mine.mode !== x.mode) both.push(x); } const word = (x) => x.path.toString('utf8');
+  if (take.length) {
+    const lines = Buffer.concat(take.flatMap((x) => [Buffer.from(x.sha ? `${x.mode} ${x.sha}\t` : `0 ${'0'.repeat(final.length)}\t`), x.path, Buffer.from([0])]));
+    const target = await tmpIndex(async (env) => { await must(top, ['read-tree', now.tree], { env }); await must(top, ['update-index', '-z', '--index-info'], { env, input: lines }); return text(top, ['write-tree'], { env }); }); const a = await cp.apply(top, now.tree, target); if (a.error) return { error: a.error };
+  }
+  if (both.length && keep) for (const [name, tree] of [['cloud', final], ['before', start.tree]]) { const to = path.join(keep, name); wipe(to); fs.mkdirSync(to, { recursive: true }); await tmpIndex(async (env) => { await must(top, ['read-tree', tree], { env }); const has = new Set(names(await must(top, ['ls-files', '-z'], { env })).map((b) => b.toString('latin1'))); const l = both.filter((x) => has.has(x.path.toString('latin1'))).map((x) => x.path); if (l.length) await must(top, ['checkout-index', '-f', '-z', '--stdin', '--prefix=' + to.replace(/\\/g, '/') + '/'], { env, input: zero(l) }); }); }
+  return { written: take.filter((x) => x.sha).map(word), removed: take.filter((x) => !x.sha).map(word), both: both.map(word) };
+});
+
+module.exports = { look, make, empty, drop, packScript, readPack, bringIn, wipe, noPassword, repoName, MAX_MB, MAX_PARTS };
