@@ -3,6 +3,7 @@
 //   start  `claude --cloud "<text>"` in an invisible terminal (it refuses a pipe); it may ask two things that are the user's to answer
 //   send   `claude -p --cloud <id>`, the text on stdin (no model)
 //   read   the smallest model presses RemoteTrigger; only the RAW tool result is taken, never the model's words
+//   page   the same with list_events (Dec 29, 2026): a sixth of the tokens, long answers in full, only what is new since the last look
 // Nothing is written to disk here, and neither the text nor a session's log ever goes to log().
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -21,6 +22,7 @@ const SAID_NO = 'You said no, so no cloud session was started.';
 const STOPPED = 'The app stopped this before it finished.';
 const NO_CLI = 'Claude Code could not be started on this computer.';
 const NO_ID = 'That is not a cloud session id or link.';
+const READER = 'mcp__claude-code-remote__list_events'; const OTHERS = 'Agent,Artifact,AskUserQuestion,Bash,BashOutput,CronCreate,CronDelete,CronList,Edit,EnterPlanMode,EnterWorktree,ExitPlanMode,ExitWorktree,Glob,Grep,KillShell,LSP,ListAgents,ListMcpResourcesTool,McpTaskCheck,Monitor,NotebookEdit,PowerShell,PublishPlugin,PushNotification,Read,ReadMcpResourceDirTool,ReadMcpResourceTool,ReportFindings,SavePlugin,ScheduleWakeup,SendMessage,SendUserFile,ShareOnboardingGuide,Skill,StructuredOutput,Task,TaskCreate,TaskGet,TaskList,TaskOutput,TaskStop,TaskUpdate,TodoWrite,ToolSearch,WebFetch,WebSearch,Workflow,Write,RemoteTrigger';
 const KNOWN = [ // matched without spaces and punctuation: cursor moves eat spaces in a terminal
   ['signin', /notloggedin|notsignedin|pleaserunlogin|pleaselogin|runclaude(auth)?login|invalidapikey|oauthtoken(has)?(expired|revoked)|authentication(error|failed|required|isrequired)|requiresaclaudeai|signinwithyourclaude/, 'Claude Code is not signed in for this account. Sign in, then try again.'],
   ['org', /(cloud|remote)sessions?(are|is|have been|hasbeen|havebeen)?(currently)?(disabled|turnedoff|switchedoff|notallowed|notenabled)|disabledbyyourorgani[sz]ation|organi[sz]ationspolicy/, 'Your organization has switched cloud sessions off.'],
@@ -77,12 +79,12 @@ function createCloud({ exe, log = () => {} }) {
   const argvOf = () => { const e = exe(); return Array.isArray(e) ? e : [e]; };
   const say = (what) => { try { log('cloud ' + what); } catch { /* a log must not break the work */ } };
 
-  // One child with a time limit that can be held. done -> { code, out, err, timedOut, stopped, failed }
+  // One child with a time limit that can be held. done -> { code, out, err, timedOut, stopped, failed }; kill(): it said what was wanted
   function launch(file, args, { env, cwd, input, ms, onOut }) {
     const r = { code: null, out: '', err: '', timedOut: false, stopped: false, failed: false };
     let child; let timer = null; let left = ms; let since = 0; let over = false; let finish; let entry = null;
     const done = new Promise((resolve) => { finish = () => { if (over) return; over = true; clearTimeout(timer); running.delete(entry); resolve(r); }; });
-    try { child = spawn(file, args, { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...GROUP }); } catch { r.failed = true; finish(); return { done, hold() {}, go() {}, type() {}, end() {} }; }
+    try { child = spawn(file, args, { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...GROUP }); } catch { r.failed = true; finish(); return { done, hold() {}, go() {}, type() {}, end() {}, kill() {} }; }
     // after a kill 'close' waits for the pipes: something left holding one must not hold the answer too
     const end = (sync) => { if (over) return; (sync ? killTreeSync : killTree)(child.pid); setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); finish(); }, 3000).unref(); };
     const go = () => { if (over || timer) return; since = Date.now(); timer = setTimeout(() => { r.timedOut = true; end(); }, Math.max(left, 0)); };
@@ -96,15 +98,17 @@ function createCloud({ exe, log = () => {} }) {
     child.on('close', (code) => { r.code = code; finish(); });
     if (input !== undefined) child.stdin.end(input);
     go();
-    return { done, hold, go, end, type: (s) => { if (!over && child.stdin.writable) child.stdin.write(s); } };
+    return { done, hold, go, end, kill: () => { if (!over) child.kill(); }, type: (s) => { if (!over && child.stdin.writable) child.stdin.write(s); } };
   }
 
-  async function start({ env, cwd, text, ask, ms = 90000 } = {}) {
+  // name, model, effort: as the chat has them. upload: send the folder as it is (its unsaved changes too) instead of letting the cloud fetch it from GitHub.
+  async function start({ env, cwd, text, ask, name = '', model = '', effort = '', upload = false, ms = 90000 } = {}) {
     text = String(text || '').replace(/\0/g, '');
     if (!text.trim()) return { error: 'Write what the cloud session should do first.', detail: '' };
     const folder = path.resolve(cwd || process.cwd());
     // a text that begins with a dash would be read as another option
-    const t = terminal([...argvOf(), ...(text.startsWith('-') ? ['--cloud=' + text] : ['--cloud', text])], cleanEnv(env));
+    const how = [...(model ? ['--model', String(model)] : []), ...(effort ? ['--effort', String(effort)] : []), ...(name ? ['-n', String(name).replace(/\s+/g, ' ').trim().replace(/^-+/, '').slice(0, 120)] : [])];
+    const t = terminal([...argvOf(), ...how, ...(text.startsWith('-') ? ['--cloud=' + text] : ['--cloud', text])], cleanEnv(env, upload ? { CCR_FORCE_BUNDLE: '1' } : {}));
     if (t.error) return { error: t.error, detail: '' };
     let saidNo = false; let asking = false; let from = 0; const asked = new Set(); let p = null;
     const QUESTIONS = { trust: /trustthisfolder|doyoutrust|itrustthis|oneyoutrust/, upload: /uploadthisrepo|upload[a-z]{0,40}toanthropic/ };
@@ -192,8 +196,52 @@ function createCloud({ exe, log = () => {} }) {
     return { error, detail: tail(words) };
   }
 
+  // One page of what a session wrote, in its own words and in full: { rows, more, first, last } (rowsOf below) or { error, detail }. after: only
+  // what came after that event id. The reader is a tool Claude Code has built in, so a model has to press it: the smallest one, with nothing else
+  // to load or to read, ended the moment the raw answer is there (2.5 s and about 2,700 tokens; tried with 2.1.358). --tools and
+  // --strict-mcp-config would hide the tool: so everything else is taken away by name. One that is new in a later version costs a few tokens.
+  async function page({ env, id, after = '', limit = 40, ms = 45000 } = {}) {
+    const sid = sessionId(id); if (!sid) return { error: NO_ID, detail: '' };
+    const [file, ...pre] = argvOf(); let good = null; const bad = []; let ended = ''; let seen = 0; let p = null;
+    const args = [...pre, '-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--model', 'haiku', '--effort', 'low', '--allowedTools', READER, '--disallowedTools', OTHERS,
+      '--system-prompt', 'Call the one tool you are told to call, once, with exactly the given input. Say nothing.', '--setting-sources', '', '--disable-slash-commands'];
+    const look = (out) => { // whole lines only: the last one may still be on its way
+      for (let i; good === null && (i = out.indexOf('\n', seen)) >= 0; seen = i + 1) {
+        let j; try { j = JSON.parse(out.slice(seen, i)); } catch { continue; }
+        for (const x of (j && j.type === 'user' && j.message && Array.isArray(j.message.content) ? j.message.content : [])) {
+          if (!x || x.type !== 'tool_result') continue; const s = typeof x.content === 'string' ? x.content : (Array.isArray(x.content) ? x.content.map((y) => (y && y.text) || '').filter(Boolean).join('\n') : '');
+          if (x.is_error || !/^\[/m.test(s)) { if (s.trim()) bad.push(s); } else good = s;
+        }
+        if (j && j.type === 'result' && j.is_error) ended = String(j.result || j.subtype || '');
+      }
+      if (good !== null && p) p.kill();
+    };
+    p = launch(file, args, { env: cleanEnv(env, { ENABLE_TOOL_SEARCH: 'false' }), cwd: os.tmpdir(), input: `Call ${READER} with session_id "${sid}" and limit ${Math.max(1, Math.min(100, Number(limit) || 40))}${/^[\w-]+$/.test(after) ? ` and after_id "${after}"` : ''}.`, ms, onOut: look });
+    const r = await p.done; look(r.out + '\n'); if (good !== null) return rowsOf(good);
+    const words = [...bad, ended, r.err].filter(Boolean).join('\n'); const k = known(ended + '\n' + r.err);
+    const error = r.stopped ? STOPPED : r.failed ? NO_CLI : k ? k.error : r.timedOut ? 'Claude Code took too long to read the cloud session.' : 'The cloud session could not be read.';
+    say('page: ' + sid + ' failed'); return { error, detail: tail(words) };
+  }
+
   const stop = () => { for (const c of [...running]) c.stop(); };
-  return { start, send, read, stop };
+  return { start, send, read, page, stop };
+}
+
+// What list_events answers, as rows: { who, name, text, at, cut }. who: user | assistant | tool (name: which) | result (what a tool gave back) |
+// end (the turn is over) | failed (it was stopped, or it broke) | either (a cut row that may be a tool's result or a message) | other. The lines
+// of a text are indented, so nothing written in a session can pass for a row. at: to the minute; 0 when the row has no time. cut: only the start.
+const ROW = /^\[(.+?)(?: (\d{4}-\d\d-\d\d) (\d\d:\d\d) UTC)?(, start only)?\]$/; const FOOT = /^\[(no )?more pages(?: \S+ first (\S+) \S+ last (\S+))?\]$/;
+const WHO = { 'message to Claude': 'user', Claude: 'assistant', 'tool output': 'result', 'turn ended': 'end', 'the turn was stopped or failed': 'failed', 'tool output or message to Claude': 'either', 'Claude or its tool call': 'assistant' };
+function rowsOf(raw) {
+  const out = { rows: [], more: false, first: '', last: '' }; let cur = null;
+  for (const line of String(raw || '').split(/\r?\n/)) {
+    if (line[0] !== '[') { if (cur && (line === '' || line.startsWith('  '))) cur.text += '\n' + line.slice(2); else if (line) cur = null; continue; }
+    cur = null; const f = FOOT.exec(line); if (f) { out.more = !f[1]; out.first = f[2] || ''; out.last = f[3] || ''; continue; }
+    const m = ROW.exec(line); if (!m || line === '[no messages on this page]') continue; const call = /^Claude calls (.+)$/.exec(m[1]);
+    cur = { who: call ? 'tool' : WHO[m[1]] || 'other', ...(call ? { name: call[1] } : {}), text: '', at: m[2] ? Date.parse(`${m[2]}T${m[3]}:00Z`) : 0, ...(m[4] ? { cut: true } : {}) }; out.rows.push(cur);
+  }
+  for (const r of out.rows) { r.text = r.text.replace(/^\n/, '').replace(/\s+$/, ''); if (r.who === 'assistant' && r.cut && /^\{\s*"/.test(r.text)) { r.who = 'tool'; r.name = 'Step'; } } // a cut row does not say which of the two it is
+  return out;
 }
 
 // The run log as get_run_log gives it: a few header lines, then `[time] kind: text`, one line an event. It cuts long texts
@@ -238,4 +286,4 @@ function parseLog(raw) {
   return out;
 }
 
-module.exports = { createCloud, parseLog, sessionId, plainTerminal };
+module.exports = { createCloud, parseLog, sessionId, plainTerminal, rowsOf };
