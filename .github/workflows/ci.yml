@@ -33,6 +33,10 @@ jobs:
           test/projects.test.cjs
           test/projhub.test.cjs
           test/cloud.test.cjs
+          test/cloud-chat.test.cjs
+          test/cloud-copy.test.cjs
+          test/hub-cloud.test.cjs
+          test/place.test.cjs
           test/codex-sync.test.cjs
           test/hub-projects.test.cjs
           test/cliup.test.cjs

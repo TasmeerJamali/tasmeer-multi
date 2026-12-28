@@ -2,8 +2,8 @@
 // The app holds no login and calls no web address itself: `claude` does, with the account in `env`.
 //   start  `claude --cloud "<text>"` in an invisible terminal (it refuses a pipe); it may ask two things that are the user's to answer
 //   send   `claude -p --cloud <id>`, the text on stdin (no model)
-//   read   the smallest model presses RemoteTrigger; only the RAW tool result is taken, never the model's words
-//   page   the same with list_events (Dec 29, 2026): a sixth of the tokens, long answers in full, only what is new since the last look
+//   page   the smallest model presses the reader (list_events); only the RAW tool result is taken, never the model's words. (Dec 29, 2026: before,
+//          RemoteTrigger's run log, six times the tokens and answers cut after 2,000 characters)
 // Nothing is written to disk here, and neither the text nor a session's log ever goes to log().
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -168,34 +168,6 @@ function createCloud({ exe, log = () => {} }) {
     return { error, detail: tail(words) };
   }
 
-  async function read({ env, id, ms = 45000 } = {}) {
-    const sid = sessionId(id); if (!sid) return { error: NO_ID, detail: '' };
-    const [file, ...pre] = argvOf();
-    const args = [...pre, '-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--model', 'haiku', '--effort', 'low', '--tools', 'RemoteTrigger', '--allowedTools', 'RemoteTrigger', '--strict-mcp-config',
-      '--system-prompt', 'Call the one tool as told, then reply ok.', '--setting-sources', '', '--disable-slash-commands'];
-    const r = await launch(file, args, { env: cleanEnv(env, { ENABLE_TOOL_SEARCH: 'false' }), cwd: os.tmpdir(), input: `Call RemoteTrigger with action "get_run_log" and session_id "${sid}".`, ms }).done;
-    const good = []; const bad = []; let ended = '';
-    for (const l of r.out.split('\n')) {
-      let j; try { j = JSON.parse(l); } catch { continue; }
-      if (j && j.type === 'user' && j.message && Array.isArray(j.message.content)) {
-        for (const x of j.message.content) {
-          if (!x || x.type !== 'tool_result') continue;
-          const s = typeof x.content === 'string' ? x.content : (Array.isArray(x.content) ? x.content.map((y) => (y && y.text) || '').filter(Boolean).join('\n') : '');
-          if (s.trim()) (x.is_error || /^HTTP [45]\d\d/.test(s) ? bad : good).push(s);
-        }
-      } else if (j && j.type === 'result' && j.is_error) ended = String(j.result || j.subtype || '');
-    }
-    // the log is all that is wanted: what the model did after fetching it does not matter
-    if (good.length) return { raw: good.join('\n') };
-    const words = [...bad, ended, r.err].filter(Boolean).join('\n');
-    const k = known(ended + '\n' + r.err);
-    const error = r.stopped ? STOPPED : r.failed ? NO_CLI : k ? k.error
-      : r.timedOut ? 'Claude Code took too long to read the cloud session.'
-        : 'The cloud session could not be read.';
-    say('read: ' + sid + ' failed');
-    return { error, detail: tail(words) };
-  }
-
   // One page of what a session wrote, in its own words and in full: { rows, more, first, last } (rowsOf below) or { error, detail }. after: only
   // what came after that event id; before: what came before it; neither: the newest. The reader is a tool Claude Code has built in, so a model has to press it: the smallest one, with nothing else
   // to load or to read, ended the moment the raw answer is there (2.5 s and about 2,700 tokens; tried with 2.1.358). --tools and
@@ -224,7 +196,7 @@ function createCloud({ exe, log = () => {} }) {
   }
 
   const stop = () => { for (const c of [...running]) c.stop(); };
-  return { start, send, read, page, stop };
+  return { start, send, page, stop };
 }
 
 // What list_events answers, as rows: { who, name, text, at, cut }. who: user | assistant | tool (name: which) | result (what a tool gave back) |
@@ -244,46 +216,4 @@ function rowsOf(raw) {
   return out;
 }
 
-// The run log as get_run_log gives it: a few header lines, then `[time] kind: text`, one line an event. It cuts long texts
-// (an answer after about 2,000 characters, a result line after about 1,000) and says so at the end: `… [+2935 chars]`.
-const EVENT = /^\[(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:?\d\d)?)\] ([A-Za-z_]+)(\[[a-z_]+\])?(?: ([^\s:][^:]*(?::[^\s:]+)*))?:(?: |$)(.*)$/;
-const CUT = /\s*… \[\+(\d+) chars\]\s*$/;
-const WORK = new Set(['user', 'assistant', 'tool_use', 'tool_result', 'init']); // env notes after a result are not work
-
-// turns: how many turns the log shows (the open one too). startedAt, lastAt and steps: of the newest turn.
-function parseLog(raw) {
-  const events = [];
-  for (const line of String(raw || '').split(/\r?\n/)) {
-    const m = line.match(EVENT);
-    if (m) events.push({ at: m[1], who: m[2], text: m[4] ? m[4] + ': ' + m[5] : m[5] });
-    else if (events.length) events[events.length - 1].text += '\n' + line; // a message over several lines
-  }
-  for (const e of events) {
-    e.text = e.text.replace(/\n+$/, '');
-    const c = e.text.match(CUT); if (c) { e.text = e.text.slice(0, c.index); e.cut = true; e.missing = Number(c[1]); }
-  }
-  const turns = []; let open = [];
-  for (const e of events) {
-    open.push(e);
-    if (e.who === 'result') { turns.push(open); open = []; }
-  }
-  if (open.some((e) => WORK.has(e.who))) turns.push(open);
-  const newest = turns[turns.length - 1] || open;
-  const result = newest.length && newest[newest.length - 1].who === 'result' ? newest[newest.length - 1] : null;
-  let state = 'working'; let error = ''; let ending = '';
-  if (result) {
-    const head = result.text.split(' \u2014 ')[0]; ending = result.text.slice(head.length + 3); // the log puts a long dash before the answer
-    const flag = head.match(/is_error=(\w+)/);
-    state = (flag ? flag[1] === 'true' : !/^success\b/.test(head)) ? 'failed' : 'idle';
-    if (state === 'failed') error = ending || head.split(' ')[0];
-  }
-  // the assistant's own line is cut later than the result line's copy of it
-  const said = [...newest].reverse().find((e) => e.who === 'assistant') || (state === 'idle' && ending ? { text: ending, cut: result.cut, missing: result.missing } : null);
-  const first = newest.find((e) => WORK.has(e.who)) || newest[0];
-  const out = { state, reply: said ? said.text : '', error, turns: turns.length, steps: newest.filter((e) => e.who === 'tool_use').length,
-    startedAt: first ? first.at : '', lastAt: events.length ? events[events.length - 1].at : '', events };
-  if (said && said.cut) { out.cut = true; out.missing = said.missing; }
-  return out;
-}
-
-module.exports = { createCloud, parseLog, sessionId, plainTerminal, rowsOf };
+module.exports = { createCloud, sessionId, plainTerminal, rowsOf };
