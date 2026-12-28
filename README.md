@@ -246,7 +246,8 @@ tool servers takes about 700 MB. It works in the middle of a reply too: the repl
 - **Back at any time.** The files it changed are written into the project's folder, byte for byte, without GitHub. A file that changed here too in the
   meantime is left alone, and Claude merges it with your next message. Who answers here next, Claude or GPT, is told what happened there. A copy of
   the changed files also comes to this PC by itself once the chat has rested for a few minutes, because a cloud machine that rests for long can be
-  taken away together with files that are only there.
+  taken away together with files that are only there. That is one short turn of the chat, at most every 20 minutes; a large change waits for an hour
+  of rest.
 - **When memory runs low,** a line above the message box says how much is free and moves this chat, or all that work here, with one click.
 - **New chats can start there,** one or every one. For several chats at once: select them in the list and right-click.
 

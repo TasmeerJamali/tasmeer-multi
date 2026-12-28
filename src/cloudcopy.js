@@ -22,7 +22,7 @@ const cp = require('./checkpoints');
 const changes = require('./changes');
 
 const MAX_MB = Number(process.env.TM_CLOUD_MAX_MB) || 90; const ROOM_MB = MAX_MB * 2 / 3; // Claude Code uploads up to 100 MB; what is over that is made smaller, down to this (40 MB took 25 s from the click to the start)
-const MAX_PARTS = 24; // 168,000 characters: printing them costs the session about as much as a long file
+const MAX_PARTS = 24; const FEW_PARTS = 8; // 168,000 characters: the session has to print them, and carries them in its memory from then on; a copy nobody asked for stays small
 const IDENT = { GIT_AUTHOR_NAME: 'Tasmeer Multi', GIT_AUTHOR_EMAIL: 'tasmeer-multi@localhost', GIT_COMMITTER_NAME: 'Tasmeer Multi', GIT_COMMITTER_EMAIL: 'tasmeer-multi@localhost' };
 const QUIET = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_LITERAL_PATHSPECS: '1' }; // no window asks for a password
 const SHA = /^[0-9a-f]{40,64}$/;
@@ -129,10 +129,11 @@ const packScript = (head) => {
     'GIT_INDEX_FILE="$D/index" git add -A 2>/dev/null; F=$(GIT_INDEX_FILE="$D/index" git write-tree)', 'git diff --binary --full-index --no-renames --no-color --no-ext-diff --no-textconv "$B" "$F" | gzip -9 -n | base64 -w 0 > "$D/all"', 'split -b 7000 -d -a 3 "$D/all" "$D/p"',
     'echo "TM-FILES base $(git rev-parse "$B^{tree}") final $F size $(wc -c < "$D/all" | tr -d " ") parts $(ls "$D" | grep -c "^p") sha $(sha256sum < "$D/all" | cut -c1-64)"'].join('\n');
 };
-// rows: what the session wrote (cloud.js rowsOf). -> { base, final, patch } | { missing } (not all of it is there yet) | { tooMuch: KB } | { error }
-function readPack(rows) {
+// rows: what the session wrote (cloud.js rowsOf). most: how many parts it was told to print. -> { base, final, patch } | { missing } (not all of
+// it is there yet) | { tooMuch: KB, parts } | { error }
+function readPack(rows, most = MAX_PARTS) {
   let at = -1; let m = null; rows.forEach((r, i) => { const x = r.who === 'result' || r.who === 'either' ? /TM-FILES base ([0-9a-f]{40,64}) final ([0-9a-f]{40,64}) size (\d+) parts (\d+) sha ([0-9a-f]{64})/.exec(r.text) : null; if (x) { m = x; at = i; } });
-  if (!m) return { missing: true }; const [, base, final, size, parts, sha] = m; if (base === final) return { base, final, patch: Buffer.alloc(0) }; if (Number(parts) > MAX_PARTS) return { tooMuch: Math.round(Number(size) * 0.75 / 1024) };
+  if (!m) return { missing: true }; const [, base, final, size, parts, sha] = m; if (base === final) return { base, final, patch: Buffer.alloc(0) }; if (Number(parts) > most) return { tooMuch: Math.round(Number(size) * 0.75 / 1024), parts: Number(parts) };
   let all = ''; for (const r of rows.slice(at + 1)) if (r.who === 'result' || r.who === 'either') for (const l of r.text.split('\n')) if (/^[A-Za-z0-9+/]+=*$/.test(l.trim())) all += l.trim();
   if (all.length < Number(size)) return { missing: true }; all = all.slice(0, Number(size)); if (crypto.createHash('sha256').update(all).digest('hex') !== sha) return { error: 'What came from the cloud is damaged.' };
   try { return { base, final, patch: zlib.gunzipSync(Buffer.from(all, 'base64')) }; } catch { return { error: 'What came from the cloud is damaged.' }; }
@@ -165,4 +166,4 @@ const unpack = (repo, pack, folder) => said(async () => {
     const l = names(await must(repo, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--diff-filter=AM', pack.base, pack.final])); if (l.length) { fs.mkdirSync(folder, { recursive: true }); await must(repo, ['checkout-index', '-f', '-z', '--stdin', '--prefix=' + folder.replace(/\\/g, '/') + '/'], { env, input: zero(l) }); } return { written: l.map((b) => b.toString('utf8')), removed: [], both: [], folder: l.length ? folder : '' }; });
 });
 
-module.exports = { holdsKeys, prune, measure, folderFor, refFor, unpack, look, make, empty, drop, packScript, readPack, bringIn, wipe, noPassword, repoName, MAX_MB, MAX_PARTS };
+module.exports = { holdsKeys, prune, measure, folderFor, refFor, unpack, look, make, empty, drop, packScript, readPack, bringIn, wipe, noPassword, repoName, MAX_MB, MAX_PARTS, FEW_PARTS };

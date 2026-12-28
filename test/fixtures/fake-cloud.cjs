@@ -1,7 +1,7 @@
 // A made-up Claude's cloud behind a stand-in `claude` (Dec 29, 2026), for test/hub-cloud.test.cjs: no CLI, no account, no network. What it
 // knows stands in the folder FAKE_CLOUD_DIR: one JSON file per session with its events, and its "machine", a real git copy of what was uploaded.
 // It answers as real sessions did (Claude Code 2.1.358): the rows list_events shows, ids for the pages, a message listed when it is sent.
-// Words in a message make it do things: [MANY n] takes n steps at once; [LATER ms] says something by itself that long after its answer; [WORK ms] works that long, [CHANGE] changes files, [ASK] asks, [LIMIT] hits its limit, [LONG] writes a
+// Words in a message make it do things: [MANY n] takes n steps at once; [LATER ms] says something by itself that long after its answer; [WORK ms] works that long, [CHANGE] changes files, [BIG kb] makes a file that does not get smaller by packing, [ASK] asks, [LIMIT] hits its limit, [LONG] writes a
 // very long answer. /model and /effort are answered as Claude Code does. FAKE_CLOUD_FAIL: start | send | read makes that command fail;
 // FAKE_CLOUD_SLOW, FAKE_CLOUD_READ_MS: a start, a look takes that long.
 const fs = require('fs'); const os = require('os'); const path = require('path'); const crypto = require('crypto'); const { execFileSync } = require('child_process');
@@ -19,9 +19,10 @@ function answer(s, text) {
   if (/TM-READY/.test(text) && !/handover/.test(text)) { ev(s, t, 'Claude', 'TM-READY'); end(); return; }
   const work = /\[WORK (\d+)\]/.exec(text); if (work) tool('Bash', { command: 'sleep', description: 'Works' }, 'ok', Number(work[1])); const last = text.split('</tasmeer-multi-handover>').pop().trim();
   if (/\[CHANGE\]/.test(last)) { fs.appendFileSync(path.join(s.vm, 'a.txt'), 'from the cloud\n'); fs.mkdirSync(path.join(s.vm, 'made'), { recursive: true }); fs.writeFileSync(path.join(s.vm, 'made', 'new.txt'), 'new in the cloud\n'); git(s.vm, ['add', '-A']); git(s.vm, ['commit', '-q', '-m', 'work']); tool('Edit', { file_path: '/home/user/repo/a.txt' }, 'ok'); }
-  const pack = /```bash\n([\s\S]*?)\n```/.exec(text); if (pack && /TM-FILES/.test(text)) {
+  const large = /\[BIG (\d+)\]/.exec(last); if (large) { fs.writeFileSync(path.join(s.vm, 'big.dat'), crypto.randomBytes(Number(large[1]) * 1024)); tool('Bash', { command: 'make it' }, 'ok'); }
+  const pack = /```bash\n([\s\S]*?)\n```/.exec(text); if (pack && /TM-FILES/.test(text)) { const most = Number((/more than (\d+) parts/.exec(text) || [])[1]);
     const tmp = path.join(s.vm, '.git', 'tm-files').replace(/\\/g, '/'); const line = execFileSync(bash(), ['-c', pack[1].split('/tmp/tm-files').join(tmp)], { cwd: s.vm, encoding: 'utf8', windowsHide: true }).trim(); tool('Bash', { command: pack[1], description: 'Packs the files' }, line); const n = Number((/parts (\d+)/.exec(line) || [])[1]); const [, b, f] = /base (\S+) final (\S+)/.exec(line);
-    if (b !== f && n <= 24) for (let i = 0; i < n; i += 1) tool('Bash', { command: 'cat /tmp/tm-files/p' + String(i).padStart(3, '0') }, fs.readFileSync(path.join(tmp, 'p' + String(i).padStart(3, '0')), 'utf8')); ev(s, t, 'Claude', 'done'); end(); return;
+    if (b !== f && n <= most) for (let i = 0; i < n; i += 1) tool('Bash', { command: 'cat /tmp/tm-files/p' + String(i).padStart(3, '0') }, fs.readFileSync(path.join(tmp, 'p' + String(i).padStart(3, '0')), 'utf8')); ev(s, t, 'Claude', 'done'); end(); return;
   }
   const many = /\[MANY (\d+)\]/.exec(last); if (many) for (let i = 0; i < Number(many[1]); i += 1) tool('Read', { file_path: '/x/' + i }, 'ok', 0);
   if (/\[ASK\]/.test(last)) { ev(s, t, 'Claude calls AskUserQuestion', JSON.stringify({ questions: [{ question: 'Red or blue?', header: 'Colour', options: [{ label: 'Red' }, { label: 'Blue' }] }] })); s.free = Infinity; return; }

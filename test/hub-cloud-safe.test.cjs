@@ -50,8 +50,14 @@ describe('nothing is lost, nothing wrong is said', { concurrency: 3, skip }, () 
   });
 
   test('a copy of its files comes here by itself when it rests; coming back then asks for nothing', async (t) => {
-    const r = await life(t, {}, `${GO} await call('send', KEY, 'Do it [CHANGE]'); await done(); await until(() => calls().filter((c) => /moves this chat back/.test(c.text || '')).length === 1, 'the copy'); await until(async () => (await call('place-info', KEY)).safeAt, 'it is here'); const before = shown(); const back = await call('place-pc', KEY, {}); return { back, asks: calls().filter((c) => /moves this chat back/.test(c.text || '')).length, a: fs.readFileSync(path.join(REPO, 'a.txt'), 'utf8'), hidden: !before.some((x) => /TM-FILES|cat$/.test(x)) };`, { TM_CLOUD_SAFE_MS: '600' });
+    const r = await life(t, {}, `${GO} await call('send', KEY, 'Do it [CHANGE]'); await done(); await until(() => calls().filter((c) => /only a copy for safety/.test(c.text || '')).length === 1, 'the copy'); await until(async () => (await call('place-info', KEY)).safeAt, 'it is here'); const before = shown(); const back = await call('place-pc', KEY, {}); return { back, asks: calls().filter((c) => /the app fetches what you changed/.test(c.text || '')).length, a: fs.readFileSync(path.join(REPO, 'a.txt'), 'utf8'), hidden: !before.some((x) => /TM-FILES|cat$/.test(x)) };`, { TM_CLOUD_SAFE_MS: '600' });
     assert.deepEqual([r.back.ok, r.asks, r.hidden], [true, 1, true]); assert.match(r.a, /from the cloud/);
+  });
+
+  test('copies by themselves cost little: a large change is printed only after a long rest, and two copies never follow each other closely', async (t) => {
+    const asks = "calls().filter((c) => /the app fetches what you changed/.test(c.text || ''))"; const r = await life(t, {}, `${GO} await call('send', KEY, 'Do it [BIG 100]'); await done(); await until(() => ${asks}.length === 2, 'the second try'); await until(async () => (await call('place-info', KEY)).safeAt, 'the copy'); const l = ${asks}; const back = await call('place-pc', KEY, {}); return { most: l.map((c) => /more than (\\d+) parts/.exec(c.text)[1]), gap: l[1].at - l[0].at, all: ${asks}.length, back, size: fs.statSync(path.join(REPO, 'big.dat')).size };`, { TM_CLOUD_SAFE_MS: '300' });
+    assert.deepEqual([r.most, r.all, r.back.ok, r.size], [['8', '24'], 2, true, 102400]); assert.ok(r.gap >= 4000, 'the large one waited: ' + r.gap);
+    const q = await life(t, {}, `${GO} await call('send', KEY, 'Do it [CHANGE]'); await done(); await until(async () => (await call('place-info', KEY)).safeAt, 'the first copy'); await call('send', KEY, 'And more [CHANGE]'); await done(); await until(() => ${asks}.length === 2, 'the second copy'); const l = ${asks}; return { gap: l[1].at - l[0].at };`, { TM_CLOUD_SAFE_MS: '1000' }); assert.ok(q.gap >= 4900, 'five times the rest between two copies: ' + q.gap);
   });
 
   test('its session is gone for good: the copy that came here by itself is offered, and used', async (t) => {

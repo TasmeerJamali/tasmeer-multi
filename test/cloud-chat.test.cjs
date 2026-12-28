@@ -91,6 +91,11 @@ test('take: you wrote right after the app had asked for the files: nothing of th
   assert.deepEqual(got.items.map((i) => i.role + ': ' + (i.text || i.name)), ['assistant: Yes, I am.']); assert.deepEqual([got.end, got.packed, rec.open], ['end', true, false]);
 });
 
+test('the request for the files says why, and how much may be printed; a copy for safety does not say that the chat moves back', () => {
+  const back = K.packText('git diff'); const copy = K.packText('git diff', { copy: true, parts: 8 }); assert.match(back, /The user moves this chat back to their PC\.\]/); assert.match(back, /more than 24 parts/); assert.match(copy, /only a copy for safety: the chat goes on here/); assert.match(copy, /more than 8 parts/); assert.ok(!/moves this chat back/.test(copy));
+  for (const t of [back, copy]) { const rec = K.fresh(); const got = K.take(rec, [row('user', t), row('tool', '{"command":"D=/tmp/tm-files; split"}', 1, { name: 'Bash' }), row('result', 'TM-FILES base a final b'), row('assistant', 'done'), row('end', '')]); assert.deepEqual([got.items, got.packed], [[], true]); }
+});
+
 test('take: your message is listed before the end of what it was doing', () => {
   const rec = K.fresh(); K.expect(rec, 'Next'); const a = K.take(rec, [row('assistant', 'Old.'), row('end', ''), row('user', 'Next')]); assert.equal(a.end, '', 'your message waits'); const two = K.fresh(); K.expect(two, 'Next'); const b = K.take(two, [row('user', 'Next'), row('assistant', 'Old.'), row('end', '')]); assert.equal(b.end, 'end'); const c = K.take(two, []); assert.deepEqual([c.end, c.rows], ['end', 0]); const m = K.fresh(); m.own = ['/model a', '/effort b']; K.expect(m, 'Go'); const d = K.take(m, [row('user', '/model a'), row('user', '/effort b'), row('user', 'Go'), row('assistant', 'Set model to `A`'), row('end', ''), row('assistant', 'Set effort level to b'), row('end', '')]); assert.deepEqual([d.items, d.end], [[], ''], 'the commands are answered, your words are not yet');
 });

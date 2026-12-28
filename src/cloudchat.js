@@ -61,7 +61,8 @@ function handover({ items = [], summary = '', rules = '', prompt = '', project =
   return { start: `The user is moving a chat from their PC to you, in Claude's cloud. What was said in it so far, and what the user wants now, come in the next message. If that message is not here yet, use no tool and do nothing: answer with the one word ${READY} and end your turn. If it is here already, do not say that word: go straight to what the user wants.`, more: all };
 }
 const ownWords = (t) => { const s = String(t || ''); const i = s.indexOf(`</${TAG}>`); return i < 0 ? s : s.slice(i + TAG.length + 3).trim(); };
-const packText = (script) => `[Tasmeer Multi: the user moves this chat back to their PC. The app now fetches what you changed in the project; nobody reads your words for this.]
+const PACK_HEAD = '[Tasmeer Multi: the app fetches what you changed in the project; nobody reads your words for this.';
+const packText = (script, { copy = false, parts = 24 } = {}) => `${PACK_HEAD} ${copy ? 'It is only a copy for safety: the chat goes on here as before.' : 'The user moves this chat back to their PC.'}]
 
 1. Run this as one Bash call, unchanged:
 
@@ -69,7 +70,7 @@ const packText = (script) => `[Tasmeer Multi: the user moves this chat back to t
 ${script}
 \`\`\`
 
-2. If the two ids after "base" and "final" are the same, or there are more than 24 parts, stop there. Otherwise print every part, each with a Bash call of its own that does nothing else: cat /tmp/tm-files/p000, then cat /tmp/tm-files/p001, and so on up to the last one. You may make these calls at the same time.
+2. If the two ids after "base" and "final" are the same, or there are more than ${parts} parts, stop there. Otherwise print every part, each with a Bash call of its own that does nothing else: cat /tmp/tm-files/p000, then cat /tmp/tm-files/p001, and so on up to the last one. You may make these calls at the same time.
 
 Change nothing. Then answer with the one word done.`;
 const STOP_TEXT = '[Tasmeer Multi: the user pressed Stop. Stop what you are doing now and start nothing new. End your turn with one line that says where things stand.]';
@@ -90,7 +91,7 @@ function catchUp({ items = [], files = null, date = (ms) => new Date(ms).toISOSt
 
 // ---------- what a session wrote ----------
 const keyOf = (t) => { const s = String(t || '').replace(/\\/g, ''); return (s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') || s.trim()).slice(0, 200); }; // the reader changes tags and a long text is cut: compared by its first letters
-const HAND = keyOf(TAG); const PACK = keyOf(packText('')).slice(0, 120); const APP = new Set([STOP_TEXT, CARRY_TEXT, BEGIN_TEXT].map(keyOf));
+const HAND = keyOf(TAG); const PACK = keyOf(PACK_HEAD); const APP = new Set([STOP_TEXT, CARRY_TEXT, BEGIN_TEXT].map(keyOf));
 const fresh = () => ({ place: 'pc', project: null, accountId: '', id: '', url: '', start: null, last: '', working: 0, steps: 0, touched: 0, safe: null, mode: 'work', sent: [], saying: [], own: [], answers: 0, open: false, turn: false, shown: false, lastEnd: '', hush: '', ready: false, got: false, packing: false, packSeen: false, hold: [], mixed: -1, clock: 0, reply: '', asks: '', told: {}, at: 0, files: null, filesTold: false, stillThere: false, pending: '' });
 const expect = (rec, text) => { rec.sent = [...rec.sent, keyOf(text)].slice(-20); };
 function inputOf(r) { try { const j = JSON.parse(r.text); if (j && typeof j === 'object') return j; } catch { /* a cut row */ } return { description: (/"(?:command|file_path|path|pattern|query|url|prompt|description)":"((?:[^"\\]|\\.)*)/.exec(r.text) || [])[1] || r.text }; }

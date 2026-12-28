@@ -13,12 +13,13 @@
 const fs = require('fs');
 const path = require('path');
 const K = require('./cloudchat');
-const { packScript, readPack } = require('./cloudcopy');
+const { packScript, readPack, MAX_PARTS, FEW_PARTS } = require('./cloudcopy');
 
 const FRESH = 45000; const FIRST = 7000; const SOON = 3500; const OPEN = 12000; const SHOWN = 40000; const AWAY = 90000; // how often a working chat is read: soon after a message or an answer, open in the window, else, and with the window away (each reading is a run of 2 seconds)
 const CALM = 25000; // ... and when several looks in a row brought nothing new
 const IDLE = [60000, 2 * 60000, 5 * 60000, 10 * 60000]; const IDLE_OPEN = 40; const IDLE_AWAY = 3; // a session can go on by itself (its own helper ends), and you can write to it on your phone: some looks after a reply, more while its chat is open
 const SAFE = 4 * 60000; const SAFE_KEEP = 5; // a session's machine is paused when it rests and can be taken away later, with the files that are only there: so a copy of them comes here once it has rested this long
+const SAFE_GAP = 5; const SAFE_LARGE = 15; // in rests: 20 minutes between two copies, an hour of rest before a large one (each is a turn of the session, on your plan)
 const MISSES = 12; const NUDGE = 60000; const STOP_MS = 120000; const PACK_MS = 6 * 60000;
 const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`; const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -203,21 +204,21 @@ function createCloudHub(d) {
   // ---------- its files ----------
   // Asks the session for everything it changed since it began. Reads to the end of that turn: what the app asked for is not part of the chat, and
   // what comes after it is. -> { base, final, patch } (cloudcopy.js readPack) or { error }
-  async function askPack(key, e, alive) {
-    const r = store.rec(key); const s = await cloud.send({ env: e, id: r.id, text: K.packText(packScript(r.start.head)) }); if (s.error) return { error: s.error }; const rows = []; const t0 = d.now(); let bad = 0; let said = ''; let at = -1; // every row goes the same way as always (take() knows what belongs to the request); here the parts are picked out
+  async function askPack(key, e, alive, { copy: safe = false, parts = MAX_PARTS } = {}) {
+    const r = store.rec(key); const s = await cloud.send({ env: e, id: r.id, text: K.packText(packScript(r.start.head), { copy: safe, parts }) }); if (s.error) return { error: s.error }; const rows = []; const t0 = d.now(); let bad = 0; let said = ''; let at = -1; // every row goes the same way as always (take() knows what belongs to the request); here the parts are picked out
     while (at < 0) {
       if (!alive()) return { error: 'You stopped it.' }; if (d.now() - t0 > PACK_MS) return { error: 'It took too long to hand them over. Try again in a moment.' }; await wait(LOOK || 3000); const n0 = store.rec(key); const p = await cloud.page({ env: e, id: r.id, after: n0.last, limit: 8 }); if (p.error) { bad += 1; if (bad > 5) return { error: p.error }; continue; } bad = 0;
       const n = store.rec(key); if (gone.has(key) || n.id !== r.id) return { error: 'Its session was replaced meanwhile.' }; if (n.last !== n0.last) continue; const got = add(key, n, p.rows, p.last); rows.push(...p.rows); if (got.hidden) said = got.hidden; if (got.items.length) d.news(key); if (got.packed) at = got.packedAt; else if (got.end === 'failed') return { error: d.isLimit(got.reply) ? `Its account is out of usage, so it cannot hand them over yet: ${got.reply.slice(0, 200)}` : got.reply.slice(0, 300) || 'Its turn failed.' };
     }
-    const pack = readPack(rows); if (pack.tooMuch) return { error: `They are too much to come back this way (${pack.tooMuch} KB packed). Ask it to push its branch to GitHub, or open it on claude.ai.`, tooMuch: true };
+    const pack = readPack(rows, parts); if (pack.tooMuch) return { parts: pack.parts, touched: at, error: `They are too much to come back this way (${pack.tooMuch} KB packed). Ask it to push its branch to GitHub, or open it on claude.ai.`, tooMuch: true };
     if (pack.missing) return { error: d.isLimit(said) ? `Its account is out of usage, so it cannot hand them over yet: ${said.slice(0, 200)}` : 'The cloud did not hand them over. Try again in a moment.' }; return pack.error ? pack : { ...pack, touched: at };
   }
   const keptAt = (key) => path.join(d.root(), 'cloud', 'kept', copy.refFor(key).split('/').pop());
   // A resting session loses its machine some day, and the files that are only there: a copy of them comes here after a few minutes of rest. It
   // is used when the chat comes back, if nothing changed there since: then coming back takes a second.
   function safeNow(key, r) {
-    const s = r.safe || {}; if (!r.start || !r.touched || s.touched === r.touched || (s.tries || 0) >= 3 || d.now() - r.at < REST * (1 + (s.tries || 0) * 3)) return false; saving.add(key);
-    inLine(key, async () => { const x = store.rec(key); const e = env(x.accountId); if (shut || x.place !== 'cloud' || !e || runs.has(key)) return; const u = await readUp(key); if (u.none || u.failed || shut || store.rec(key).open) return; const pack = await askPack(key, e, () => !shut); if (shut) return; if (pack.error) { const now = store.rec(key); change(key, { safe: { ...(now.safe || {}), tries: pack.tooMuch ? 9 : ((now.safe || {}).tries || 0) + 1 } }); return; } keep(key, pack); d.log(`cloud: the files chat ${key} changed there were copied here`); }).catch((e) => d.log('cloud: a copy of its files failed: ' + String((e && e.message) || e))).finally(() => { saving.delete(key); soon(key, IDLE[0]); }); return true;
+    const s = r.safe || {}; if (!r.start || !r.touched || s.touched === r.touched || (s.tries || 0) >= 3) return false; const large = s.large === r.touched; if (d.now() - r.at < REST * (large ? SAFE_LARGE : 1 + (s.tries || 0) * 3) || (s.at && d.now() - s.at < REST * SAFE_GAP)) return false; saving.add(key);
+    inLine(key, async () => { const x = store.rec(key); const e = env(x.accountId); if (shut || x.place !== 'cloud' || !e || runs.has(key)) return; const u = await readUp(key); if (u.none || u.failed || shut || store.rec(key).open) return; const pack = await askPack(key, e, () => !shut, { copy: true, parts: large ? MAX_PARTS : FEW_PARTS }); if (shut) return; if (pack.error) { const now = store.rec(key).safe || {}; change(key, { safe: pack.tooMuch && pack.parts <= MAX_PARTS ? { ...now, large: pack.touched } : { ...now, tries: pack.tooMuch ? 9 : (now.tries || 0) + 1 } }); return; } keep(key, pack); d.log(`cloud: the files chat ${key} changed there were copied here`); }).catch((e) => d.log('cloud: a copy of its files failed: ' + String((e && e.message) || e))).finally(() => { saving.delete(key); soon(key, IDLE[0]); }); return true;
   }
   function keep(key, pack) { const dir = keptAt(key); fs.mkdirSync(dir, { recursive: true }); const file = path.join(dir, `safe-${d.now()}.patch`); fs.writeFileSync(file, pack.patch); change(key, { safe: { at: d.now(), touched: pack.touched, base: pack.base, final: pack.final, file } }); const old = fs.readdirSync(dir).filter((f) => /^safe-\d+\.patch$/.test(f)).sort().slice(0, -SAFE_KEEP); for (const f of old) try { fs.unlinkSync(path.join(dir, f)); } catch { /* in use */ } }
   // any: also a copy from before its last steps
