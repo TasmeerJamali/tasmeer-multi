@@ -91,6 +91,12 @@ describe('any chat to the cloud and back', { concurrency: 3, skip }, () => {
     assert.deepEqual([r.working, r.went.carries, r.helpers], ['pc', true, 0]); assert.deepEqual(r.order, ['second', 'third']); assert.match(r.lead.error, /Bring it back to this PC first/); assert.deepEqual([r.always.place, r.always.always, r.off], ['cloud', true, 'pc']);
   });
 
+  test('what it says by itself later is shown, before your next words, also after the app was closed', async (t) => {
+    const w = world(); t.after(() => clean(w.tmp)); const one = await inHub(w, `call('open', KEY); await call('place-cloud', KEY, {}); await call('send', KEY, 'First [LATER 2500]'); await done(); await until(() => shown().includes('assistant: The tests pass, by the way.'), 'what it says later'); await done('its own turn'); const a = shown(); await call('send', KEY, 'Again [LATER 1500]'); await done(); return { a, kill: true };`);
+    assert.deepEqual(one.a.slice(-3), ['assistant: CLOUD(default): First [LATER 2500]', 'note: Background command "npm test" completed (exit code 0)', 'assistant: The tests pass, by the way.']); await new Promise((r) => setTimeout(r, 1800));
+    const two = await inHub(w, `await call('send', KEY, 'And now?'); call('open', KEY); await until(() => shown().some((x) => /CLOUD\\(default\\): And now/.test(x)), 'the answer'); await done(); return shown();`); const at = (re) => two.findIndex((x) => re.test(x)); assert.ok(at(/Again \[LATER/) >= 0 && two.filter((x) => /by the way/.test(x)).length === 2, JSON.stringify(two)); assert.ok(two.map((x) => /by the way/.test(x)).lastIndexOf(true) < at(/^user: And now/), JSON.stringify(two));
+  });
+
   test('files that changed here too are left alone and said; a project that is too big stays here', async (t) => {
     const w = world(); t.after(() => clean(w.tmp)); const r = await inHub(w, `call('open', KEY); await call('place-cloud', KEY, {}); await call('send', KEY, 'Do it [CHANGE]'); await done(); fs.writeFileSync(path.join(REPO, 'a.txt'), 'changed here meanwhile\\n'); const back = await call('place-pc', KEY, {}); return { back, a: fs.readFileSync(path.join(REPO, 'a.txt'), 'utf8'), n: fs.existsSync(path.join(REPO, 'made', 'new.txt')), last: shown().pop() };`);
     assert.equal(r.back.ok, true); assert.deepEqual([r.a, r.n], ['changed here meanwhile\n', true]); assert.match(r.last, /changed here too|merge/i);

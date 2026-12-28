@@ -105,7 +105,9 @@ function take(rec, rows) {
       const k = keyOf(r.text); if (k.startsWith(HAND)) { rec.got = true; call = false; continue; } if (r.text.includes(READY) || k.startsWith(PACK) || APP.has(k)) { call = false; continue; }
       const o = (rec.own || []).indexOf(r.text.trim()); if (o >= 0) { rec.own.splice(o, 1); rec.quiet = true; continue; }
       const i = rec.sent.indexOf(k); if (i >= 0) { rec.sent.splice(i, 1); call = false; continue; } if (r.who === 'either' && call) { call = false; continue; } // a tool's long answer
-      out.items.push({ role: 'user', text: r.text, ts: ts(r.at), via: 'claude.ai' }); out.end = ''; out.reply = ''; out.steps = 0; continue;
+      // Claude Code's own notices come as messages too (a background command that ended, Dec 29, 2026: seen in a real session): a small note, as in any chat; other marks of its own are nothing for the chat
+      const own = r.text.replace(/<\\(?=\/?[a-z]+-)/g, '<'); const n = /^\s*<[a-z]/i.test(own) ? history.normalize('claude', { type: 'user', message: { role: 'user', content: own } }) : null; out.end = ''; if (n && !n.some((x) => x.role === 'user')) { for (const x of n) out.items.push({ ...x, ts: ts(r.at) }); continue; }
+      out.items.push({ role: 'user', text: r.text, ts: ts(r.at), via: 'claude.ai' }); out.reply = ''; continue;
     }
     if (r.who === 'assistant') {
       let t = r.text; if (rec.ready && t.trim().startsWith(READY)) { t = t.trim().slice(READY.length).trim(); if (!t) { hush = true; continue; } } if (!t.trim()) continue;

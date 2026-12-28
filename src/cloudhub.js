@@ -14,7 +14,7 @@ const path = require('path');
 const K = require('./cloudchat');
 const { packScript, readPack } = require('./cloudcopy');
 
-const FIRST = 7000; const SOON = 3500; const OPEN = 12000; const SHOWN = 40000; const AWAY = 90000; // how often a working chat is read: soon after a message, open in the window, else, and with the window away (each reading is a run of 3 seconds)
+const FRESH = 45000; const FIRST = 7000; const SOON = 3500; const OPEN = 12000; const SHOWN = 40000; const AWAY = 90000; // how often a working chat is read: soon after a message, open in the window, else, and with the window away (each reading is a run of 3 seconds)
 const CALM = 25000; // ... and when several looks in a row brought nothing new
 const IDLE = [60000, 2 * 60000, 5 * 60000, 10 * 60000]; const IDLE_OPEN = 40; const IDLE_AWAY = 3; // a session can go on by itself (its own helper ends), and you can write to it on your phone: some looks after a reply, more while its chat is open
 const MISSES = 12; const NUDGE = 60000; const STOP_MS = 120000; const PACK_MS = 6 * 60000; const TEXT_MAX = 100 * 1024;
@@ -70,7 +70,8 @@ function createCloudHub(d) {
     if (r.id && r.accountId !== entry.acct.id) { // another account answers now, and a session belongs to its login: what it changed comes home first, then a new one starts from there
       const b = await fetchFiles(entry); if (b && b.error) return { error: `This chat's session belongs to ${d.label(d.account(r.accountId) || { name: 'another account' })}, and what it changed could not be fetched: ${b.error} Pick that account again to go on there.` }; r = change(key, { id: '', url: '', files: b, steps: 0 });
     }
-    if (!r.id) return begin(entry, prompt, opts, e); await settle(entry, r, e); expecting(key, prompt); const s = await cloud.send({ env: e, id: r.id, text: prompt });
+    if (!r.id) return begin(entry, prompt, opts, e); if (d.now() - (seen.get(key) || 0) > (LOOK || FRESH)) { await look(key); r = store.rec(key); } // what it wrote while nobody looked belongs before your new words
+    await settle(entry, r, e); expecting(key, prompt); const s = await cloud.send({ env: e, id: r.id, text: prompt });
     if (s.error) { change(key, { sent: store.rec(key).sent.slice(0, -1) }); if (/archived|not found|expired|deleted/i.test(s.detail || '')) { change(key, { id: '', url: '' }); d.note(key, 'Its cloud session is gone (deleted or archived on claude.ai), so a new one takes over. What it had changed in the project and did not bring back is gone with it.'); return begin(entry, prompt, opts, e); } return s; }
     begun(entry, prompt, opts); return { ok: true };
   }

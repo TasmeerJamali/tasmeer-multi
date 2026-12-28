@@ -67,6 +67,11 @@ test('take: a command of the app\'s own and its answer are not part of the chat,
   assert.equal(K.take(K.fresh(), [row('user', '/model haiku')]).items[0].text, '/model haiku', 'typed by you elsewhere: shown');
 });
 
+test('take: a notice of the session itself is a small note, not your words', () => {
+  const note = '<\\task-notification>\n<task-id>b3</task-id>\n<status>completed</status>\n<summary>Background command "npm test" completed (exit code 0)</summary>\n<\\/task-notification>'; const r = K.take(K.fresh(), [row('user', note), row('assistant', 'The tests pass.'), row('end', '')]); assert.deepEqual(r.items.map((x) => [x.role, x.text]), [['note', 'Background command "npm test" completed (exit code 0)'], ['assistant', 'The tests pass.']]); assert.equal(r.end, 'end');
+  assert.deepEqual(K.take(K.fresh(), [row('user', '<\\system-reminder>x<\\/system-reminder>')]).items, []); assert.equal(K.take(K.fresh(), [row('user', '<div>why is this wrong?</div> tell me')]).items[0].role, 'user');
+});
+
 test('take: a question, a failure, a step that is cut, what the app itself asked for', () => {
   const rec = K.fresh(); const q = K.take(rec, [row('tool', '{"questions":[{"question":"Red or blue?","header":"Colour","options":[{"label":"Red"},{"label":"Blue"}]}]}', 1, { name: 'AskUserQuestion' })]); assert.equal(q.items[0].role, 'ask'); assert.equal(q.asks, 'Red or blue?'); assert.equal(K.take(rec, [row('result', 'answered'), row('assistant', 'Blue then.')]).asks, '');
   const f = K.take(K.fresh(), [row('assistant', "You've hit your limit"), row('failed', '')]); assert.deepEqual([f.end, f.reply], ['failed', "You've hit your limit"]); assert.equal(K.take(K.fresh(), [row('tool', '{"command":"echo abc', 1, { name: 'Step', cut: true })]).items[0].role, 'tool');

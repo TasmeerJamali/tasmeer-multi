@@ -821,6 +821,18 @@ on Dec 23. The picture he posted (a lead chat at the left, one task at the right
 - **Nothing pulses for attention.** The lead's card turns amber once and moves to "Needs you"; the header button has a 6 px amber dot.
 - **Checked** by 22 desktop and 9 phone states (`?demo=proj-*`), one of which does what a person does, step by step.
 
+## This PC or Claude's cloud (Dec 29, 2026)
+
+Tasmeer: "my pc turns into blue screen because of the ram usage, i asked you to build me a solution that allows me anytime to switch that onto the cloud, i dont see it here". It was there, but only at the foot of a project's task. So the first rule: a switch stands where the thing it switches is used.
+
+- **The switch** is in the message box of every chat that can go, at the left, the only words in that half of the bar: an icon and "This PC" or "Claude's cloud", 28 px high like the who-answers pill (44 px on the phone, there the icon alone). In the cloud it has a filled ground (--sel): nothing on this PC works on the chat. A chat that cannot go (GPT's own, Gemini, a Dot) has no switch; one that must stay (the lead of a project) has it, and it says why.
+- **One panel, one button.** 380 px, above the box. First what the move is good for, with the free memory of this moment; then "Goes along" and "Stays on this PC" in plain words; then one button. No list of settings. The project is guessed and picked already: a person who trusts the guess clicks twice in all.
+- **The guess** counts the paths in the chat's own steps (the newest most, a changed file three times a read one) and takes the git project they are in: a chat's folder is often a workspace, while the work is somewhere else.
+- **It stays the same chat.** Steps, answers, notices, queue, Stop: all as here. What differs is said: "is working in Claude's cloud", a cloud in its row, a note in the chat when it went and when it came back with which files.
+- **Honest waiting.** Every part of the way has its own words (saving the state, starting, its machine is starting, asking for the files, writing them). Stop says that it asked; it does not say "stopped" before it is so.
+- **Little memory.** Under 9.5% free twice in 20 seconds, one line above the box, in the warning colour only at its edge and icon. It goes when half as much again is free, or for 30 minutes with a click.
+- **Numbers.** Click to working: 17 to 20 s (3 s for the state, 9 to 15 s for the upload and the start). Back with the files: 17 s. A look at a session: 2 s, at most 166 MB, about 2,700 tokens of the smallest model; a chat on the PC with its tool servers: about 700 MB all the time.
+
 ## Open
 
 - Account hues inside each engine family are tuned by eye.
