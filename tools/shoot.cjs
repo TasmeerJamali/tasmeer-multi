@@ -41,9 +41,9 @@ for (const s of ['proj-tasks', 'proj-done', 'proj-task', 'proj-error', 'proj-rev
 for (const s of ['proj-tasks', 'proj-task', 'proj-long']) STATES.push([s, 1100, 860]);
 for (const s of ['phone-proj-tasks', 'phone-proj-task', 'phone-proj-review', 'phone-proj-long', 'phone-proj-context', 'phone-proj-empty', 'phone-proj-new', 'phone-proj-other', 'phone-proj-unsent']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // this PC or Claude's cloud (Dec 29, 2026; src/demo/place.js)
-for (const s of ['pc', 'panel', 'shot', 'loading', 'none', 'working', 'refused', 'lead', 'cloud', 'back', 'back-working', 'back-failed', 'new', 'new-cloud', 'low', 'low-many', 'test']) STATES.push(['place-' + s, 1280, 860]);
+for (const s of ['pc', 'panel', 'shot', 'loading', 'none', 'working', 'refused', 'lead', 'cloud', 'back', 'back-working', 'back-failed', 'back-copy', 'new', 'new-cloud', 'low', 'low-many', 'test']) STATES.push(['place-' + s, 1280, 860]);
 for (const s of ['pc', 'panel', 'cloud', 'back-failed', 'low']) STATES.push(['place-' + s, 760, 700]);
-for (const s of ['pc', 'panel', 'none', 'working', 'lead', 'cloud', 'back', 'back-working', 'back-failed', 'new', 'low', 'low-many', 'test']) for (const [w, h] of [[360, 640], [390, 844]]) STATES.push(['phone-place-' + s, w, h]);
+for (const s of ['pc', 'panel', 'none', 'working', 'lead', 'cloud', 'back', 'back-working', 'back-failed', 'back-copy', 'new', 'low', 'low-many', 'test']) for (const [w, h] of [[360, 640], [390, 844]]) STATES.push(['phone-place-' + s, w, h]);
 // the terminal (Dec 19, 2026): a panel beside the chat, and a screen of its own on the phone
 for (const s of ['term-open', 'term-run', 'term-colors', 'term-error', 'term-running', 'term-stop', 'term-progress', 'term-cap', 'term-long', 'term-tabs', 'term-confirm', 'term-confirm-keep', 'term-confirm-stop', 'term-history', 'term-select', 'term-send', 'term-off', 'term-test']) STATES.push([s, 1280, 860]);
 for (const s of ['term-run', 'term-select', 'term-tabs']) STATES.push([s, 1100, 860]); // as the Changes panel's: beside a panel the chat needs about 1100 px
