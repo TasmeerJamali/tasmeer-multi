@@ -42,7 +42,7 @@ function createCloudHub(d) {
   const plan = (a) => (a && a.engine === 'claude' && !a.byok ? a : null);
   function accountOf(key) { const p = d.prefsOf(key); return plan(d.account(p.accountId)) || d.claude(); } // GPT or a key account answers it now: in the cloud it is one of your Claude plans
   function cannot(key) { // '' when it can go there; 'no' when the switch has nothing to say; else why
-    if (key === 'new') return plan(d.account(d.draft().accountId)) ? '' : 'no'; // you picked GPT, Gemini or a key: that one answers
+    if (key === 'new') return plan(d.account(d.draft().accountId)) && !d.draft().projectId ? '' : 'no'; // you picked GPT, Gemini or a key: that one answers; the lead of a project stays here
     const s = d.session(key); if (!s || (s.engine !== 'claude' && s.engine !== 'mixed') || d.side(key)) return 'no'; const part = d.part(key); if (part === 'worker') return 'no';
     if (part === 'lead') return "This chat leads a project: its workers need it on this PC. They can work in Claude's cloud: use the switch at the foot of a task.";
     return accountOf(key) ? '' : "Claude's cloud needs a Claude account with a plan. Add one under Accounts.";
@@ -95,7 +95,7 @@ function createCloudHub(d) {
   }
   const STOPPED = { error: 'Stopped.' };
   async function deliver(entry, prompt, opts) {
-    const key = entry.key; if (entry.done) return STOPPED; let r = store.rec(key); const e = env(entry.acct.id); if (!e) return { error: `${d.label(entry.acct)} is not signed in. Sign in, then send it again.` };
+    const key = entry.key; if (entry.done) return STOPPED; if (!plan(d.account(d.prefsOf(key).accountId))) return { error: "The account you picked answers only on this PC. Bring the chat back first (the switch in the message box), or pick a Claude account with a plan." }; let r = store.rec(key); const e = env(entry.acct.id); if (!e) return { error: `${d.label(entry.acct)} is not signed in. Sign in, then send it again.` };
     if (r.id && r.accountId !== entry.acct.id) { // another account answers now, and a session belongs to its login: what it changed comes home first, then a new one starts from there
       const b = await fetchFiles(entry); if (b && b.error) return { error: `This chat's session belongs to ${nameOf(r.accountId)}, and what it changed could not be fetched: ${b.error} Pick that account again to go on there.` };
       if (b && b.both.length) { home(key, b); return { error: `The chat is back on this PC: ${plural(b.both.length, 'file')} changed here and in the cloud. Send your message again, and Claude merges ${b.both.length === 1 ? 'it' : 'them'} first.` }; }
