@@ -55,6 +55,7 @@ const { createReach } = require('../reach'); // Telegram and push messages when 
 const { createTelegram } = require('../telegram'); // the Telegram bot link: token, code, send (Dec 18, 2026)
 const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
 const isDotKey = (k) => typeof k === 'string' && k.startsWith('dot:');
+const freeMb = () => Number(process.env.TM_FREE_MB) || os.freemem() / 1048576; // (tests say how much: they must not depend on what else runs on this PC)
 const envMs = (name, dflt) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : dflt; }; // test runs only
 const mixedOf = (k) => (isMixed(k) ? mixed.get(k.slice(6)) : null);
 
@@ -660,7 +661,7 @@ async function refreshLists(force = false) {
   try {
     for (const a of prefs.accounts.filter((x) => x.engine === 'claude' && !x.byok)) {
       if (!engine.isSignedIn(root(), a) || (!force && !modelLists.due(root(), a.id, { version: installedOf(a) }))) continue;
-      if (os.freemem() < 0.8 * 1024 ** 3) break; // as the limit checks do: next time
+      if (freeMb() < 0.8 * 1024) break; // as the limit checks do: next time
       if (modelLists.keep(root(), a.id, await engine.probeClaudeModels(root(), a).catch(() => null))) changed = true;
     }
     const given = process.env.TM_CLI_LATEST; // tests: the newest versions, with no network
@@ -811,8 +812,8 @@ async function refreshUsage(force = false) {
     // One check at a time (each starts a full Claude Code process), and none while the PC is short of memory.
     for (const a of prefs.accounts.filter((x) => x.engine === 'claude' && !x.byok)) { // a key account has no plan limits (a check would be a paid call)
       if (!force && prefs.usage && prefs.usage[a.id] && Date.now() - prefs.usage[a.id].at < 60000) continue; // just updated (a reply, a run)
-      if (os.freemem() < 0.8 * 1024 ** 3) {
-        const why = 'skipped, PC low on memory (' + (os.freemem() / 1024 ** 3).toFixed(1) + ' GB free)';
+      if (freeMb() < 0.8 * 1024) {
+        const why = 'skipped, PC low on memory (' + (freeMb() / 1024).toFixed(1) + ' GB free)';
         usageLog('usage check ' + why);
         for (const b of prefs.accounts) if (b.engine === 'claude' && prefs.usage && prefs.usage[b.id]) { prefs.usage[b.id].failedAt = Date.now(); prefs.usage[b.id].failReason = why; }
         savePrefs(); pushAccounts(); break;
@@ -3101,7 +3102,7 @@ function startCloudHub() {
     news: (key) => { if (host.isLooking() && view && view.key === key) return; if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); pushSessions(); }, checkpoint: async (key, top) => { try { if (cph && prefs.checkpoints !== 'off') await cph.cp().take(key, top, { text: 'before the files from Claude\'s cloud', kind: 'manual' }); } catch { /* the files are written all the same */ } },
     safeMs: Number(process.env.TM_CLOUD_SAFE_MS) || 0,
     outFolder: (key) => { const docs = path.join(os.homedir(), 'Documents'); const base = path.join(fs.existsSync(docs) ? docs : os.homedir(), 'Tasmeer Multi', titleFor(key).replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 60).replace(/^[. ]+|[. ]+$/g, '') || 'chat'); for (let i = 1; ; i += 1) { const f = i === 1 ? base : `${base} (${i})`; if (!fs.existsSync(f)) return f; } }, // a new folder every time: nothing in it is yours yet
-    freeMb: () => Number(process.env.TM_FREE_MB) || os.freemem() / 1048576, totalMb: () => os.totalmem() / 1048576 });
+    freeMb, totalMb: () => os.totalmem() / 1048576 });
 }
 // ---------- the terminal (Dec 19, 2026): src/termhub.js. Started only by the window's own calls; never by a chat's tool or a schedule ----------
 let termHub = null;

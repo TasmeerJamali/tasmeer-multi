@@ -46,7 +46,7 @@
       if (fresh()) { body.push(head('cloud', "The next chat starts in Claude's cloud", "It uses none of this PC's memory, and goes on when this PC is off."), el('div', 'pl-label', 'Goes along'), i ? projects() : waiting(), every()); primary('Done', async () => { await M.placeCloud('new', { project: S.picked }); close(true); }); second('Start on this PC instead', () => back()); }
       else {
         body.push(head('cloud', `In Claude's cloud${facts ? ' ' + facts : ''}`, 'It goes on there when this app is closed or this PC is off. Write to it here as always.')); body.push(line('folder', 'When it comes back', 'What it changed in the project is written into the folder on this PC, and Claude here is told what happened there.' + (i && i.safeAt ? ` A copy of its files is here already (${sinceText(i.safeAt).slice(6)}).` : '')));
-        if (w || S.skip) body.push(el('p', 'pl-note', S.skip ? 'You can also bring back only the conversation. Its files then stay in its cloud session.' : 'It is working right now: it is stopped first.')); primary(w ? 'Stop it and bring it back' : S.skip ? 'Try again' : 'Bring back to this PC', () => back({ stop: w })); if (S.skip) second('Without its files', () => back({ files: false })); if (p.url) second('Open on claude.ai', () => { M.openExternal(p.url); close(true); });
+        if (w || S.skip) body.push(el('p', 'pl-note', S.skip ? (S.safeAt ? `You can also take the copy of its files from ${sinceText(S.safeAt).slice(6)}. What it changed after that is then missing.` : 'You can also bring back only the conversation. Its files then stay in its cloud session.') : 'It is working right now: it is stopped first.')); primary(w ? 'Stop it and bring it back' : S.skip ? 'Try again' : 'Bring back to this PC', () => back({ stop: w })); if (S.skip) second(S.safeAt ? 'Take that copy' : 'Without its files', () => back({ files: false })); if (p.url) second('Open on claude.ai', () => { M.openExternal(p.url); close(true); });
       }
     } else {
       const w = i && i.working === 'pc'; body.push(head('cloud', fresh() ? "Start this chat in Claude's cloud" : "Move this chat to Claude's cloud", `It goes on there and uses none of this PC's memory${i ? ` (${freeText(i.freeMb, i.totalMb)} free now)` : ''}. It also goes on when this PC is off.`));
@@ -73,7 +73,7 @@
     if (r && r.error) { S.msg = r.error; draw(); return; } close(true);
   }
   async function back(o = {}) { // it can take a minute: the chat itself says what is being done; only a failure brings the panel up again
-    if (S.busy) return; const key = S.key; if (fresh()) { await M.placePc('new', {}); close(true); return; } close(true); let r; try { r = await M.placePc(key, o); } catch (e) { r = { error: String((e && e.message) || e) }; } if (!r || r.ok || key !== S.key) return; S.msg = r.working ? '' : r.error; S.skip = !!r.canSkip; const keep = [S.msg, S.skip]; open(); [S.msg, S.skip] = keep; draw();
+    if (S.busy) return; const key = S.key; if (fresh()) { await M.placePc('new', {}); close(true); return; } close(true); let r; try { r = await M.placePc(key, o); } catch (e) { r = { error: String((e && e.message) || e) }; } if (!r || r.ok || key !== S.key) return; S.msg = r.working ? '' : r.error; S.skip = !!r.canSkip; S.safeAt = r.safeAt || 0; const keep = [S.msg, S.skip]; open(); [S.msg, S.skip] = keep; draw();
   }
 
   // ---------- little memory left ----------

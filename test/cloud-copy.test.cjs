@@ -80,12 +80,12 @@ for (const crlf of [false, true]) test(`back: every file the cloud changed, byte
 
 test('back: a file that changed here too is left alone, and the cloud\'s version is kept beside', need, async (t) => {
   const r = rig(t); messy(r); const m = await C.make(r.pc, r.copy, { light: true }); const vm = upload(r); inVm(r, vm); const pack = C.readPack(rowsFrom(vm, m)); r.w('a.txt', 'mine, since then\n'); r.w('late.txt', 'mine too\n'); r.w('docs/cloud.md', '# new\n'); const keep = path.join(r.tmp, 'app', 'theirs');
-  const b = await C.bringIn(r.pc, m, pack, { keep }); assert.deepEqual([b.written, b.removed, b.both.sort()], [['pic.bin'], ['src/deep/b.js'], ['a.txt', 'late.txt']]); assert.equal(fs.readFileSync(path.join(r.pc, 'a.txt'), 'utf8'), 'mine, since then\n'); assert.match(fs.readFileSync(path.join(keep, 'cloud', 'a.txt'), 'utf8'), /from the cloud/); assert.equal(fs.readFileSync(path.join(keep, 'before', 'a.txt'), 'utf8'), 'ONE\ntwo\nthree\nfour\nfive\n');
+  const b = await C.bringIn(r.pc, m, pack, { keep }); assert.deepEqual([b.written.sort(), b.removed, b.both.sort()], [['docs/cloud.md', 'pic.bin'], ['src/deep/b.js'], ['a.txt', 'late.txt']]); assert.equal(fs.readFileSync(path.join(r.pc, 'a.txt'), 'utf8'), 'mine, since then\n'); assert.match(fs.readFileSync(path.join(keep, 'cloud', 'a.txt'), 'utf8'), /from the cloud/); assert.equal(fs.readFileSync(path.join(keep, 'before', 'a.txt'), 'utf8'), 'ONE\ntwo\nthree\nfour\nfive\n');
 });
 
 test('back: a file here that git does not see is never written over', need, async (t) => {
   const r = rig(t); fs.appendFileSync(path.join(r.pc, '.git', 'info', 'exclude'), 'late.txt\nsame here.txt\n'); const m = await C.make(r.pc, r.copy, { light: true }); const vm = upload(r); inVm(r, vm); r.w('same here.txt', 'equal\n', vm); r.w('late.txt', 'mine, git ignores it\n'); r.w('same here.txt', 'equal\n'); const keep = path.join(r.tmp, 'app', 'theirs');
-  const b = await C.bringIn(r.pc, m, C.readPack(rowsFrom(vm, m)), { keep }); assert.equal(b.error, undefined, b.error); assert.deepEqual(b.both, ['late.txt']); assert.equal(fs.readFileSync(path.join(r.pc, 'late.txt'), 'utf8'), 'mine, git ignores it\n'); assert.equal(fs.readFileSync(path.join(keep, 'cloud', 'late.txt'), 'utf8'), 'not committed\n'); assert.ok(!b.written.includes('same here.txt'));
+  const b = await C.bringIn(r.pc, m, C.readPack(rowsFrom(vm, m)), { keep }); assert.equal(b.error, undefined, b.error); assert.deepEqual(b.both, ['late.txt']); assert.equal(fs.readFileSync(path.join(r.pc, 'late.txt'), 'utf8'), 'mine, git ignores it\n'); assert.equal(fs.readFileSync(path.join(keep, 'cloud', 'late.txt'), 'utf8'), 'not committed\n'); assert.ok(b.written.includes('same here.txt'), 'it is there, as the cloud had it');
 });
 
 test('back: what a chat without a project made there gets a folder of its own', need, async (t) => {

@@ -94,7 +94,7 @@ const empty = (dir) => said(async () => {
   return { dir, top: '', branch: 'main', head: await text(dir, ['rev-parse', 'HEAD']), tree: await text(dir, ['rev-parse', 'HEAD^{tree}']), changed: 0, left: 0, history: true, upload: true };
 });
 // Copies nobody started from for a month: a folder of the app's own, a few files each.
-function prune(dir, days = 30) { let l = []; try { l = fs.readdirSync(dir); } catch { return 0; } let n = 0; for (const x of l) { const p = path.join(dir, x); try { if (Date.now() - fs.statSync(path.join(p, '.git', 'HEAD')).mtimeMs > days * 86400000) { wipe(p); n += 1; } } catch { /* in use, or not one of ours */ } } return n; }
+function prune(dir, days = 30) { let l = []; try { l = fs.readdirSync(dir); } catch { return 0; } let n = 0; for (const x of l) { if (x === 'no-project') continue; const p = path.join(dir, x); try { if (Date.now() - fs.statSync(path.join(p, '.git', 'HEAD')).mtimeMs > days * 86400000) { wipe(p); n += 1; } } catch { /* in use, or not one of ours */ } } return n; }
 const drop = async (m) => { if (m && m.ref && m.top && fs.existsSync(m.top)) await run(m.top, ['update-ref', '-d', m.ref]); }; // the state it left with is not needed any more
 
 // ---------- back ----------
@@ -123,13 +123,15 @@ const bringIn = (folder, start, pack, { keep = '' } = {}) => said(async () => {
   const final = await tmpIndex(async (env) => { await must(top, ['read-tree', pack.base], { env }); await must(top, ['apply', '--cached', '--binary', '--whitespace=nowarn', '-'], { env, input: pack.patch }); return text(top, ['write-tree'], { env }); });
   if (final !== pack.final) return { error: 'What came from the cloud does not add up to what the cloud had.' };
   const there = await raw(top, start.tree, final); if (!there.size) return none; const now = await cp.snapshotTree(top, { ms: 60000 }); if (now.error) return { error: now.error }; const here = await raw(top, start.tree, now.tree);
-  const take = []; const both = []; for (const [k, x] of there) { const mine = here.get(k); if (!mine && x.fresh && fs.existsSync(path.join(top, x.path.toString('utf8')))) { if (await maybe(top, ['hash-object', '--', x.path.toString('utf8')]) !== x.sha) both.push(x); } /* a file git does not see here (it ignores it, or it is very large): never written over */ else if (!mine) take.push(x); else if (mine.sha !== x.sha || mine.mode !== x.mode) both.push(x); } const word = (x) => x.path.toString('utf8');
+  const take = []; const both = []; const equal = []; for (const [k, x] of there) { const mine = here.get(k); if (!mine && x.fresh && fs.existsSync(path.join(top, x.path.toString('utf8')))) { (await maybe(top, ['hash-object', '--', x.path.toString('utf8')]) !== x.sha ? both : equal).push(x); } /* a file git does not see here (it ignores it, or it is very large): never written over */ else if (!mine) take.push(x); else (mine.sha !== x.sha || mine.mode !== x.mode ? both : equal).push(x); }
+  // equal: it is as the cloud had it already (a second try after one that broke off)
+  const word = (x) => x.path.toString('utf8');
   if (take.length) {
     const lines = Buffer.concat(take.flatMap((x) => [Buffer.from(x.sha ? `${x.mode} ${x.sha}\t` : `0 ${'0'.repeat(final.length)}\t`), x.path, Buffer.from([0])]));
     const target = await tmpIndex(async (env) => { await must(top, ['read-tree', now.tree], { env }); await must(top, ['update-index', '-z', '--index-info'], { env, input: lines }); return text(top, ['write-tree'], { env }); }); const a = await cp.apply(top, now.tree, target); if (a.error) return { error: a.error };
   }
   if (both.length && keep) for (const [name, tree] of [['cloud', final], ['before', start.tree]]) { const to = path.join(keep, name); wipe(to); fs.mkdirSync(to, { recursive: true }); await tmpIndex(async (env) => { await must(top, ['read-tree', tree], { env }); const has = new Set(names(await must(top, ['ls-files', '-z'], { env })).map((b) => b.toString('latin1'))); const l = both.filter((x) => has.has(x.path.toString('latin1'))).map((x) => x.path); if (l.length) await must(top, ['checkout-index', '-f', '-z', '--stdin', '--prefix=' + to.replace(/\\/g, '/') + '/'], { env, input: zero(l) }); }); }
-  return { written: take.filter((x) => x.sha).map(word), removed: take.filter((x) => !x.sha).map(word), both: both.map(word) };
+  const there2 = [...take, ...equal]; return { written: there2.filter((x) => x.sha).map(word), removed: there2.filter((x) => !x.sha).map(word), both: both.map(word) };
 });
 
 // What a chat without a project made there: into a folder of its own here. -> { written, removed, both, folder } or { error }

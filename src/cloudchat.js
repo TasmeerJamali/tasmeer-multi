@@ -90,35 +90,55 @@ function catchUp({ items = [], files = null, date = (ms) => new Date(ms).toISOSt
 // ---------- what a session wrote ----------
 const keyOf = (t) => { const s = String(t || '').replace(/\\/g, ''); return (s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') || s.trim()).slice(0, 200); }; // the reader changes tags and a long text is cut: compared by its first letters
 const HAND = keyOf(TAG); const PACK = keyOf(packText('')).slice(0, 120); const APP = new Set([STOP_TEXT, CARRY_TEXT, BEGIN_TEXT].map(keyOf));
-const fresh = () => ({ place: 'pc', project: null, accountId: '', id: '', url: '', start: null, last: '', working: 0, steps: 0, touched: 0, safe: null, mode: 'work', sent: [], saying: [], own: [], quiet: false, ready: false, packing: false, clock: 0, reply: '', asks: '', told: {}, at: 0, files: null, filesTold: false, stillThere: false, pending: '' });
+const fresh = () => ({ place: 'pc', project: null, accountId: '', id: '', url: '', start: null, last: '', working: 0, steps: 0, touched: 0, safe: null, mode: 'work', sent: [], saying: [], own: [], answers: 0, open: false, shown: false, lastEnd: '', hush: '', ready: false, got: false, packing: false, packSeen: false, hold: [], mixed: -1, clock: 0, reply: '', asks: '', told: {}, at: 0, files: null, filesTold: false, stillThere: false, pending: '' });
 const expect = (rec, text) => { rec.sent = [...rec.sent, keyOf(text)].slice(-20); };
 function inputOf(r) { try { const j = JSON.parse(r.text); if (j && typeof j === 'object') return j; } catch { /* a cut row */ } return { description: (/"(?:command|file_path|path|pattern|query|url|prompt|description)":"((?:[^"\\]|\\.)*)/.exec(r.text) || [])[1] || r.text }; }
-// -> { items, end, step, steps, reply, asks, cut, rows }. end: '' (it works) | 'end' | 'failed' | 'packed' (the app's own request is done; rows
-// holds what the tools gave back) | 'ready' (it said that it is ready and works on the chat next; should nothing follow, it needs a word).
+// What new rows of a session mean for the chat. Rows are told apart by what they are, never by where they stand: a message is listed the moment
+// it is sent, so before the answer to what the session was doing then (looked at in real sessions, Dec 29, 2026). Left out: your own words (the
+// chat has them), the app's requests, and what answers those: "/model" and "/effort", the word that it is ready, the turn that hands over the
+// files. What is not finished on this page is kept in rec:
+//   open      a turn is going on, or a message waits for one        shown  this turn did something that belongs to the chat
+//   hush      the next end is that of a command or of "ready"
+//   packing   the app has asked for the files, and the turn that hands them over is not finished
+//   packSeen  ... it has begun      hold   rows that came since: whose they are is known only when a turn ends
+//   mixed     ... from this one on they may answer you as well (-1: none does)
+// -> { items, end, step, steps, reply, asks, ready, packed, packedAt, hidden, rows }. end: '' while it is open, else 'end' or 'failed'. ready: it
+// said that it is ready and works on the chat next. packed: the turn that hands over the files is over; packedAt: rec.touched at that moment;
+// hidden: the last words that were held back or left out.
+const READS = /^(Read|Grep|Glob|LS|NotebookRead|WebFetch|WebSearch|ToolSearch|TodoWrite|Task\w*|Skill|AskUserQuestion|List chats|Read chat|Search chats)$/; // steps that change no file
+const PACKS = (r) => (r.who === 'tool' && r.text.includes('/tmp/tm-files')) || (r.who === 'result' && /TM-FILES base /.test(r.text)) || (r.who === 'assistant' && /^done\W*$/i.test(r.text.trim()));
 function take(rec, rows) {
-  const out = { items: [], end: '', step: null, steps: 0, reply: rec.reply || '', asks: rec.asks || '', cut: false, rows: [] }; let call = false; let hush = false; const over = (r) => r.who === 'end' || r.who === 'failed';
+  const out = { items: [], end: '', step: null, steps: 0, reply: rec.reply || '', asks: rec.asks || '', ready: false, packed: false, packedAt: 0, hidden: '', rows: rows.length }; let call = false;
   const ts = (ms) => { rec.clock = Math.max(ms || 0, (rec.clock || 0) + 1); return new Date(rec.clock).toISOString(); }; // the reader's times are to the minute: never before what is already there
-  for (const r of rows) {
-    if (rec.packing && (r.who === 'user' || r.who === 'either') && rec.sent.includes(keyOf(r.text))) rec.packing = false; // your own next words: the end of what the app asked for was never seen
-    if (rec.packing) { if (r.who === 'result' || r.who === 'either') out.rows.push(r); if (over(r)) { rec.packing = false; out.end = 'packed'; } continue; }
-    if (rec.quiet) { if (over(r)) rec.quiet = false; continue; } // the answer to a command of the app's own (/model, /effort)
-    if (r.who === 'user' || r.who === 'either') {
-      const k = keyOf(r.text); if (k.startsWith(HAND)) { rec.got = true; call = false; continue; } if (r.text.includes(READY) || k.startsWith(PACK) || APP.has(k)) { call = false; continue; }
-      const o = (rec.own || []).indexOf(r.text.trim()); if (o >= 0) { rec.own.splice(o, 1); rec.quiet = true; continue; }
-      const i = rec.sent.indexOf(k); if (i >= 0) { rec.sent.splice(i, 1); call = false; continue; } if (r.who === 'either' && call) { call = false; continue; } // a tool's long answer
-      // Claude Code's own notices come as messages too (a background command that ended, Dec 29, 2026: seen in a real session): a small note, as in any chat; other marks of its own are nothing for the chat
-      const own = r.text.replace(/<\\(?=\/?[a-z]+-)/g, '<'); const n = /^\s*<[a-z]/i.test(own) ? history.normalize('claude', { type: 'user', message: { role: 'user', content: own } }) : null; out.end = ''; if (n && !n.some((x) => x.role === 'user')) { for (const x of n) out.items.push({ ...x, ts: ts(r.at) }); continue; }
-      out.items.push({ role: 'user', text: r.text, ts: ts(r.at), via: 'claude.ai' }); out.reply = ''; continue;
+  // (a note: a command that ran by itself has ended, and may have changed files)
+  const add = (it) => { out.items.push(it); rec.open = true; rec.shown = true; if (it.role === 'note' || (it.role === 'tool' && !READS.test(it.name))) rec.touched = (rec.touched || 0) + 1; };
+  const plain = (r) => { // a row that belongs to the chat
+    if (r.who === 'assistant') { const t = r.text.trim(); add({ role: 'assistant', text: t + (r.cut ? '\n\n[...]' : ''), ts: ts(r.at) }); out.reply = t; out.asks = ''; return; }
+    if (r.who === 'tool') { const when = ts(r.at); const it = history.toolItem({ name: r.name, input: inputOf(r), id: 'cloud-' + rec.clock }, when); add(it); out.reply = ''; out.steps += 1; if (it.role === 'tool') out.step = { name: it.name, detail: it.detail }; if (it.role === 'ask') out.asks = (it.questions[0] || {}).question || 'It asks you something.'; return; }
+    // Claude Code's own notices come as messages too (a background command that ended): a small note, as in any chat; other marks of its own are nothing for the chat
+    const own = r.text.replace(/<\\(?=\/?[a-z]+-)/g, '<'); const n = /^\s*<[a-z]/i.test(own) ? history.normalize('claude', { type: 'user', message: { role: 'user', content: own } }) : null; if (n && !n.some((x) => x.role === 'user')) { for (const x of n) add({ ...x, ts: ts(r.at) }); return; }
+    add({ role: 'user', text: r.text, ts: ts(r.at), via: 'claude.ai' }); out.reply = '';
+  };
+  for (const r0 of rows) {
+    let r = r0; const talk = r.who === 'user' || r.who === 'either'; const was = call; call = r.who === 'tool';
+    if (talk) { // the app's own requests and your own words are known by their words
+      const k = keyOf(r.text); if (k.startsWith(HAND)) { rec.got = true; rec.open = true; continue; } if (r.text.includes(READY)) { rec.open = true; continue; } if (APP.has(k)) continue; if (k.startsWith(PACK)) { rec.packing = true; rec.packSeen = false; rec.hold = []; rec.mixed = rec.open ? 0 : -1; continue; }
+      const o = (rec.own || []).indexOf(r.text.trim()); if (o >= 0) { rec.own.splice(o, 1); rec.answers = (rec.answers || 0) + 1; continue; } const i = rec.sent.indexOf(k); if (i >= 0) { rec.sent.splice(i, 1); rec.open = true; if (rec.packing && rec.mixed < 0) rec.mixed = rec.hold.length; continue; }
+      if (r.who === 'either' && was) continue; // a tool's long answer
     }
     if (r.who === 'assistant') {
-      let t = r.text; if (rec.ready && t.trim().startsWith(READY)) { t = t.trim().slice(READY.length).trim(); if (!t) { hush = true; continue; } } if (!t.trim()) continue;
-      rec.ready = rec.ready && !rec.got; out.items.push({ role: 'assistant', text: t + (r.cut ? '\n\n[...]' : ''), ts: ts(r.at) }); if (r.cut) out.cut = true; out.reply = t; out.end = ''; out.asks = ''; continue;
+      let t = r.text.trim(); if (rec.answers > 0 && /^(Set|Kept|Current|Invalid|Unknown|Could not)\b.{0,60}\b(model|effort)/i.test(t)) { rec.answers -= 1; rec.hush = 'own'; continue; }
+      if (rec.ready && t.startsWith(READY)) { t = t.slice(READY.length).trim(); if (!t) { rec.hush = 'ready'; continue; } r = { ...r, text: t }; } if (!t) continue; if (rec.got) rec.ready = false;
     }
-    if (r.who === 'tool') { const when = ts(r.at); const it = history.toolItem({ name: r.name, input: inputOf(r), id: 'cloud-' + rec.clock }, when); out.items.push(it); out.end = ''; out.reply = ''; out.steps += 1; call = true; if (it.role === 'tool') out.step = { name: it.name, detail: it.detail }; if (it.role === 'ask') out.asks = (it.questions[0] || {}).question || 'It asks you something.'; continue; }
-    if (r.who === 'result') { call = false; out.asks = ''; continue; }
-    if (over(r)) { if (hush) { hush = false; if (rec.got) { out.end = 'ready'; rec.ready = false; } continue; } out.end = r.who; out.asks = ''; }
+    const over = r.who === 'end' || r.who === 'failed'; if (r.who === 'result') { out.asks = ''; if (PACKS(r)) rec.packSeen = true; continue; } if (!over && !talk && r.who !== 'assistant' && r.who !== 'tool') continue;
+    if (rec.packing && !over) { if (r.who === 'assistant') out.hidden = r.text.trim(); if (PACKS(r)) { rec.packSeen = true; continue; } if (talk && rec.mixed < 0) rec.mixed = rec.hold.length; rec.hold.push({ who: r.who, name: r.name, text: r.text, at: r.at, ...(r.cut ? { cut: true } : {}) }); continue; }
+    if (!over) { plain(r); continue; }
+    if (rec.packing) { // whose turn was it? The files' own when they were handed over in it: then only what may answer you is shown
+      const seen = rec.packSeen; const at = rec.touched || 0; for (const x of seen ? (rec.mixed < 0 ? [] : rec.hold.slice(rec.mixed)) : rec.hold) plain(x); rec.hold = []; if (seen) { rec.packing = false; rec.packSeen = false; out.packed = true; out.packedAt = at; if (!rec.shown) continue; }
+    }
+    const hush = rec.hush; rec.hush = ''; if (hush === 'ready' && rec.got) { rec.ready = false; out.ready = true; } if (hush && !rec.shown) continue; rec.open = false; rec.shown = false; rec.lastEnd = r.who; out.asks = '';
   }
-  rec.reply = out.reply; rec.asks = out.asks; return out;
+  if (out.items.length) out.ready = false; out.end = rec.open ? '' : rec.lastEnd || ''; rec.reply = out.reply; rec.asks = out.asks; return out;
 }
 
 // ---------- kept on this PC ----------
