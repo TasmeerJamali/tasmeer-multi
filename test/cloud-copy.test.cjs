@@ -53,6 +53,21 @@ test('make: a long history is left out, and a project that is too big is said', 
   const no = await C.make(r.pc, r.copy, { light: true, maxMb: 0.1 }); assert.equal(no.tooBig, 1); assert.match(no.error, /too big/);
 });
 
+test('which names say that a file holds keys or a login', () => {
+  const yes = ['.env', '.env.local', '.env.production.local', 'app/prod.env', '.npmrc', 'home/.git-credentials', 'id_rsa', 'k/id_ed25519', 'server.PEM', 'a.key', 'store.p12', 'clay.token', 'run/token', 'token-me.txt', 'cookies.txt', 'auth.json', '.x-auth-debug.json', 'client_secret_123.apps.example.com.json'.replace('example', 'web'), 'my-service-account.json', 'storageState.json', 'firebase-adminsdk-x1.json', 'standin-key', 'API keys', 'passwords.csv', '.auth/user.json', 'x/.aws/config', 'Secrets.yaml'];
+  const no = ['.env.example', '.env.sample', 'src/tokens.js', 'src/auth.ts', 'tokenizer.py', 'monkey.txt', 'keyboard.json', 'author.json', 'docs/secrets.md', 'environment.ts', 'src/cookie-banner.tsx', 'turkey', 'env.d.ts', 'secrets/index.ts', '274_may29_a_long_talk_about_secrets_and_config_and_the_client_id_and_more', 'credentials.template.json'];
+  assert.deepEqual(yes.filter((f) => !C.holdsKeys(f)), []); assert.deepEqual(no.filter((f) => C.holdsKeys(f)), []);
+});
+const withKeys = (r) => { r.w('.env', 'KEY=1\n'); r.w('.env.example', 'KEY=\n'); r.w('run/token-me.txt', 'abc\n'); r.w('certs/Server.PEM', 'x\n'); r.w('src/tokens.js', 'export const blue = 1;\n'); r.w('a.txt', 'ONE\n'); };
+test('make: files whose names say that they hold keys or a login stay here, new ones and changed ones', async (t) => {
+  const r = rig(t); r.w('conf/secrets.json', '{"key":""}\n'); r.w('old.key', 'k\n'); g(r.pc, ['add', '-A', '-f']); g(r.pc, ['commit', '-q', '-m', 'three']); withKeys(r); r.w('conf/secrets.json', '{"key":"real"}\n'); fs.rmSync(path.join(r.pc, 'old.key')); g(r.pc, ['add', '.env']); const before = snap(r.pc);
+  for (const [light, name] of [[true, 'vm'], [false, 'vm-whole']]) {
+    const m = await C.make(r.pc, r.copy, { light }); assert.equal(m.error, undefined, m.error); assert.deepEqual([m.keys, m.changed], [['.env', 'certs/Server.PEM', 'conf/secrets.json', 'run/token-me.txt'], 4]); const vm = upload(r, name); assert.equal(treeOf(vm), m.tree);
+    for (const f of ['.env', 'certs/Server.PEM', 'run/token-me.txt', 'old.key']) assert.ok(!fs.existsSync(path.join(vm, f)), f); assert.equal(fs.readFileSync(path.join(vm, 'conf/secrets.json'), 'utf8'), '{"key":""}\n', 'as it is in the last commit'); for (const f of ['.env.example', 'src/tokens.js']) assert.ok(fs.existsSync(path.join(vm, f)), f);
+  }
+  assert.deepEqual(snap(r.pc), before); const e = path.join(r.tmp, 'empty'); fs.mkdirSync(e); g(e, ['init', '-q', '-b', 'main']); r.w('x.txt', 'x\n', e); r.w('.env.local', 'K=1\n', e); const c2 = path.join(r.tmp, 'app', 'copies', 'e'); const n = await C.make(e, c2, { light: true }); assert.deepEqual([n.error, n.keys], [undefined, ['.env.local']]); assert.ok(!fs.existsSync(path.join(upload({ ...r, copy: c2 }, 'vm2'), '.env.local')), 'a project without a commit too');
+});
+
 test('look: what the panel says about a folder', async (t) => {
   const r = rig(t); messy(r); g(r.pc, ['remote', 'add', 'origin', 'git@github.com:someone/web-shop.git']); assert.deepEqual(await C.look(path.join(r.pc, 'src', 'deep')), { top: r.pc, name: 'web-shop', branch: 'main', changed: 3 });
   g(r.pc, ['remote', 'remove', 'origin']); assert.equal((await C.look(r.pc)).name, 'my shop ü'); assert.equal((await C.look(r.tmp)).top, ''); assert.equal((await C.look('')).top, '');
@@ -86,6 +101,11 @@ test('back: a file that changed here too is left alone, and the cloud\'s version
 test('back: a file here that git does not see is never written over', need, async (t) => {
   const r = rig(t); fs.appendFileSync(path.join(r.pc, '.git', 'info', 'exclude'), 'late.txt\nsame here.txt\n'); const m = await C.make(r.pc, r.copy, { light: true }); const vm = upload(r); inVm(r, vm); r.w('same here.txt', 'equal\n', vm); r.w('late.txt', 'mine, git ignores it\n'); r.w('same here.txt', 'equal\n'); const keep = path.join(r.tmp, 'app', 'theirs');
   const b = await C.bringIn(r.pc, m, C.readPack(rowsFrom(vm, m)), { keep }); assert.equal(b.error, undefined, b.error); assert.deepEqual(b.both, ['late.txt']); assert.equal(fs.readFileSync(path.join(r.pc, 'late.txt'), 'utf8'), 'mine, git ignores it\n'); assert.equal(fs.readFileSync(path.join(keep, 'cloud', 'late.txt'), 'utf8'), 'not committed\n'); assert.ok(b.written.includes('same here.txt'), 'it is there, as the cloud had it');
+});
+
+test('back: the files with keys that stayed here are as they were, and one the cloud made under the same name is not written over them', need, async (t) => {
+  const r = rig(t); withKeys(r); const m = await C.make(r.pc, r.copy, { light: true }); const vm = upload(r); inVm(r, vm); r.w('.env', 'KEY=from the cloud\n', vm); const b = await C.bringIn(r.pc, m, C.readPack(rowsFrom(vm, m)), { keep: path.join(r.tmp, 'app', 'theirs') });
+  assert.deepEqual([b.error, b.both], [undefined, ['.env']]); assert.equal(fs.readFileSync(path.join(r.pc, '.env'), 'utf8'), 'KEY=1\n'); assert.equal(fs.readFileSync(path.join(r.pc, 'run/token-me.txt'), 'utf8'), 'abc\n'); assert.ok(fs.existsSync(path.join(r.pc, 'certs/Server.PEM'))); assert.ok(b.written.includes('late.txt'));
 });
 
 test('back: what a chat without a project made there gets a folder of its own', need, async (t) => {
