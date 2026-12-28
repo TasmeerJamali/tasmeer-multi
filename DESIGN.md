@@ -831,6 +831,7 @@ Tasmeer: "my pc turns into blue screen because of the ram usage, i asked you to 
 - **It stays the same chat.** Steps, answers, notices, queue, Stop: all as here. What differs is said: "is working in Claude's cloud", a cloud in its row, a note in the chat when it went and when it came back with which files.
 - **Honest waiting.** Every part of the way has its own words (saving the state, starting, its machine is starting, asking for the files, writing them). Stop says that it asked; it does not say "stopped" before it is so.
 - **Little memory.** Under 9.5% free twice in 20 seconds, one line above the box, in the warning colour only at its edge and icon. It goes when half as much again is free, or for 30 minutes with a click.
+- **Nothing lives only there.** A session's machine is paused when it rests and can be taken away later, with its files. After four minutes of rest the app fetches a copy of what changed (one small turn of the session, not shown in the chat), keeps the last five, and uses the newest when the chat comes back and nothing changed since: then coming back takes a second.
 - **Numbers.** Click to working: 17 to 20 s (3 s for the state, 9 to 15 s for the upload and the start). Back with the files: 17 s. A look at a session: 2 s, at most 166 MB, about 2,700 tokens of the smallest model; a chat on the PC with its tool servers: about 700 MB all the time.
 
 ## Open

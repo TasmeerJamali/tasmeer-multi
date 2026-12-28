@@ -243,7 +243,9 @@ tool servers takes about 700 MB. It works in the middle of a reply too: the repl
   (it is asked to stop, and does so after the step it is on); get the same notices. It goes on when the app is closed or the PC is off, and the next
   start shows what happened. The same session is on claude.ai and in the Claude app on your phone; what you write there shows up here.
 - **Back at any time.** The files it changed are written into the project's folder, byte for byte, without GitHub. A file that changed here too in the
-  meantime is left alone, and Claude merges it with your next message. Who answers here next, Claude or GPT, is told what happened there.
+  meantime is left alone, and Claude merges it with your next message. Who answers here next, Claude or GPT, is told what happened there. A copy of
+  the changed files also comes to this PC by itself once the chat has rested for a few minutes, because a cloud machine that rests for long can be
+  taken away together with files that are only there.
 - **When memory runs low,** a line above the message box says how much is free and moves this chat, or all that work here, with one click.
 - **New chats can start there,** one or every one. For several chats at once: select them in the list and right-click.
 

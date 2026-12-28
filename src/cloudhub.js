@@ -64,7 +64,7 @@ function createCloudHub(d) {
     const note = folder && !mine ? 'That folder is not a git project, so its files cannot go along. In a terminal, "git init" and a first commit make it one.' : mine && mine.tooBig ? `${mine.name} is too big to go along: ${mine.mb} MB, and Claude's cloud takes ${copy.MAX_MB}.` : '';
     const projects = (await Promise.all(tops.map((t) => sized(t).catch(() => null)))).filter(Boolean); const fits = projects.find((p) => !p.tooBig); const run = runs.get(key); const a = accountOf(key);
     return { ...(folder ? { picked: mine && !mine.tooBig ? mine.top : undefined, note } : {}), place: key === 'new' ? state(key).place : r.place, projects, project: r.project ? r.project.top : fits ? fits.top : '', account: a ? { id: a.id, label: d.label(a) } : null,
-      working: run && !run.done ? (run.cloud ? 'cloud' : 'pc') : d.helpers(key) > 0 ? 'pc' : '', url: r.url || '', since: r.since || 0, steps: r.steps || 0, safeAt: r.safe && r.safe.touched === r.touched ? r.safe.at : 0, freeMb: Math.round(d.freeMb()), totalMb: Math.round(d.totalMb()) };
+      working: run && !run.done ? (run.cloud ? 'cloud' : 'pc') : d.helpers(key) > 0 ? 'pc' : '', commands: key === 'new' || r.place === 'cloud' ? 0 : d.commands(key), url: r.url || '', since: r.since || 0, steps: r.steps || 0, safeAt: r.safe && r.safe.touched === r.touched ? r.safe.at : 0, freeMb: Math.round(d.freeMb()), totalMb: Math.round(d.totalMb()) };
   }
 
   // ---------- to the cloud ----------

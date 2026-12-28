@@ -15,7 +15,7 @@ Your logins, API keys, chats and code, and what your accounts may do (a pull req
 | Code in a project you downloaded | Its setup script runs | A project's setup script runs only after you said yes to exactly that script |
 | A file a worker says it made | A click on it runs a program, or sends your Windows login to a server | A program or script is shown in its folder, never opened; a network path is not listed |
 | What a chat in Claude's cloud wrote | It poses as you, or as Claude Code, when it is passed on to the chat here | Its rows are told apart by the reader, not by their words; it is passed on as what another Claude said; marks of Claude Code in it stay disarmed |
-| Files a cloud session hands back | They overwrite newer work, or are not what it had | They count only when git gives them the same id on both sides; a file that changed here meanwhile is left alone and the other version is put beside it; a copy of the folder is saved first |
+| Files a cloud session hands back | They overwrite newer work, or are not what it had | They count only when git gives them the same id on both sides; a file that changed here meanwhile is left alone and the other version is put beside it, also when it is a file git does not see; a copy of the folder is saved first (unless checkpoints are switched off) |
 | A project on its way to the cloud | Keys go along | Files git ignores never go; keys and passwords in the conversation are hidden; a password in the address of the project is taken out. A key in a file git knows does go along, as with any upload |
 | Another account's login | A run uses the wrong one, or a key leaks | Each account has a settings folder of its own; keys go in by the environment only, are never shown again and never written to a log |
 
