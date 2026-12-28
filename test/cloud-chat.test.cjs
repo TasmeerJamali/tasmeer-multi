@@ -21,6 +21,7 @@ test('handover: a short chat goes along whole, in one message, with where it is 
   assert.ok(!t.includes('secret thought')); assert.ok(t.endsWith('\n\nNow the same for the grid.')); assert.equal(K.ownWords(t), 'Now the same for the grid.'); assert.ok(!/ask only/i.test(t));
   assert.match(K.handover({ items: [], prompt: 'hi', date, mode: 'ask', project: null }).start, /change no files/); assert.match(K.handover({ items: [], prompt: 'hi', date, project: null }).start, /No project/);
   const p = { name: 'web-shop', branch: 'main', top: '/w', changed: 0, left: 0, history: true }; assert.match(K.handover({ items: [], prompt: 'hi', date, project: { ...p, keys: ['.env', 'run/token.txt'] } }).start, /Files whose names say that they hold keys or a login are not in it as they are on the PC: \.env, run\/token\.txt\./); assert.ok(!/hold keys/.test(K.handover({ items: [], prompt: 'hi', date, project: { ...p, keys: [] } }).start));
+  const b = K.handover({ items: [], prompt: 'hi', date, project: { ...p, history: false, big: { n: 212, mb: 236, where: ['attached_assets (200)', 'docs/img (12)'] } } }).start; assert.match(b, /212 large pictures, videos and the like \(236 MB\) stayed on the PC, because the cloud takes only so much: attached_assets \(200\), docs\/img \(12\)\. They are not deleted/); assert.match(b, /begins with one commit, so nothing can be pushed from here/);
 });
 
 test('handover: a long chat goes in a second message, the newest part in full, and Claude Code\'s own summary first', () => {

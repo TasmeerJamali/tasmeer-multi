@@ -6,15 +6,16 @@
 //   #place-pop   what goes along and what stays, the project (guessed from the chat's own steps, yours to change), one button; when the chat is
 //                there: since when, how to bring it back, its page on claude.ai
 //   #lowmem      little memory is free: one click to the panel for the open chat, or for all that work here
-// Pure parts (test/place.test.cjs): gb, freeText, fileWords, projectWords, sinceText, lowText.
+// Pure parts (test/place.test.cjs): gb, freeText, fileWords, projectWords, staysWords, sinceText, lowText.
 (function (root) {
   const gb = (mb) => { const g = Math.max(0, Number(mb) || 0) / 1024; return g >= 10 ? String(Math.round(g)) : (Math.round(g * 10) / 10).toFixed(1).replace(/\.0$/, ''); };
   const freeText = (free, total) => `${gb(free)} of ${gb(total)} GB`;
   const fileWords = (n) => (n ? `${n} changed file${n === 1 ? '' : 's'}` : 'no unsaved changes');
   const projectWords = (p) => (p.tooBig ? `too big to go along: ${p.mb} MB` : [p.branch, fileWords(p.changed)].filter(Boolean).join(', '));
+  const staysWords = (p) => `Your browsers and logins, files named like keys (.env, token.txt), files git ignores, your own skills, and other folders.${p && p.big ? ` Of ${p.name} also ${p.big} large ${p.big === 1 ? 'picture, video or the like' : 'pictures, videos and the like'} (${p.bigMb} MB): the cloud takes only so much.` : ''}`;
   const sinceText = (at, now = Date.now()) => { if (!at) return ''; const d = new Date(at); const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); return new Date(now).toDateString() === d.toDateString() ? `since ${time}` : `since ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`; };
   const lowText = (x) => `Only ${freeText(x.freeMb, x.totalMb)} of this PC's memory is free.`;
-  const api = { gb, freeText, fileWords, projectWords, sinceText, lowText }; if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; } root.TMPlace = api;
+  const api = { gb, freeText, fileWords, projectWords, staysWords, sinceText, lowText }; if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; } root.TMPlace = api;
 
   const M = root.multi; const $ = (s) => document.querySelector(s); if (!M || !M.placeInfo || !$('#place-btn')) return; // an older preload: nothing to draw
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }; const ic = (name, size = 16, cls = '') => root.iconEl(name, size, cls); const phone = () => document.documentElement.classList.contains('phone');
@@ -50,7 +51,7 @@
       }
     } else {
       const w = i && i.working === 'pc'; body.push(head('cloud', fresh() ? "Start this chat in Claude's cloud" : "Move this chat to Claude's cloud", `It works there instead of in this PC's memory${i ? ` (${freeText(i.freeMb, i.totalMb)} free now)` : ''}, and goes on when this PC is off.`));
-      body.push(el('div', 'pl-label', 'Goes along')); if (!fresh()) body.push(line('note', 'This conversation')); body.push(i ? projects() : waiting()); body.push(el('div', 'pl-label', 'Stays on this PC'), el('p', 'pl-stays', 'Your browsers and logins, files named like keys (.env, token.txt), files git ignores, your own skills, and other folders.')); const c = i ? i.commands || 0 : 0; if (w || c) body.push(el('p', 'pl-note', [w ? 'It is working right now: it stops here and carries on there.' : '', c ? `${c === 1 ? 'A command' : c + ' commands'} it left running here (a server, a watcher) ${c === 1 ? 'ends' : 'end'}.` : ''].filter(Boolean).join(' ')));
+      body.push(el('div', 'pl-label', 'Goes along')); if (!fresh()) body.push(line('note', 'This conversation')); body.push(i ? projects() : waiting()); body.push(el('div', 'pl-label', 'Stays on this PC'), el('p', 'pl-stays', staysWords(i && i.projects.find((x) => x.top === S.picked)))); const c = i ? i.commands || 0 : 0; if (w || c) body.push(el('p', 'pl-note', [w ? 'It is working right now: it stops here and carries on there.' : '', c ? `${c === 1 ? 'A command' : c + ' commands'} it left running here (a server, a watcher) ${c === 1 ? 'ends' : 'end'}.` : ''].filter(Boolean).join(' ')));
       if (i && i.mode === 'edit') body.push(el('p', 'pl-note', 'There it runs commands without asking you first, on a machine of its own, not on this PC.'));
       const b = primary(S.busy === 'go' ? 'Moving...' : fresh() ? "Start in Claude's cloud" : "Move to Claude's cloud", go); b.disabled = !!S.busy || !i; if (i && i.account) acts.append(el('span', 'pl-acct', `On the plan of ${i.account.label}`));
     }

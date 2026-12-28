@@ -4,6 +4,7 @@
 //   make      the folder's exact state, new files too, as a copy of the app's own, from which the cloud session is started. The user's folder
 //             is only read. The copy shares git's storage and holds just the files that changed (a second or two, also for a big project).
 //             A file whose name says that it holds keys or a login (.env, token.txt) stays here: the cloud gets it as it is in the last commit, or not at all.
+//             A project that is too big goes without its history, then without its largest pictures, videos and the like. Code and text always go.
 //   packScript  what the cloud runs to pack everything that changed there since: a git patch, zipped, as text in parts of 7,000 characters
 //             (the reader of a session shows that much of every row, and it changes some characters of plain text)
 //   readPack  those parts back into a patch, by its checksum
@@ -20,7 +21,7 @@ const W = require('./worktrees');
 const cp = require('./checkpoints');
 const changes = require('./changes');
 
-const MAX_MB = 90; // Claude Code uploads up to 100 MB
+const MAX_MB = Number(process.env.TM_CLOUD_MAX_MB) || 90; const ROOM_MB = MAX_MB * 2 / 3; // Claude Code uploads up to 100 MB; what is over that is made smaller, down to this (40 MB took 25 s from the click to the start)
 const MAX_PARTS = 24; // 168,000 characters: printing them costs the session about as much as a long file
 const IDENT = { GIT_AUTHOR_NAME: 'Tasmeer Multi', GIT_AUTHOR_EMAIL: 'tasmeer-multi@localhost', GIT_COMMITTER_NAME: 'Tasmeer Multi', GIT_COMMITTER_EMAIL: 'tasmeer-multi@localhost' };
 const QUIET = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_LITERAL_PATHSPECS: '1' }; // no window asks for a password
@@ -64,25 +65,40 @@ async function look(folder) {
   return { top, name: repoName(url) || path.basename(main), branch: await maybe(top, ['symbolic-ref', '-q', '--short', 'HEAD']), changed: (c && c.files) || 0 };
 }
 
-const size = async (top) => Math.ceil(await mb(top, ['--max-count=1', 'HEAD'])); // the newest state of a project, in MB: what goes along at least
+// What stays here when even the newest state of a project is too big: its largest pictures, videos and the like, no more of them than needed.
+// -> { mb: what goes, left: what does not, out: [paths], tooBig }
+const MEDIA = /\.(png|jpe?g|gif|webp|avif|hei[cf]|bmp|tiff?|ico|icns|psd|ai|eps|sketch|fig|xd|mp4|mov|avi|mkv|webm|m4v|wmv|mp3|wav|m4a|og[ga]|flac|aac|aiff|pdf|zip|7z|rar|t?gz|bz2|xz|zst|tar|jar|war|apk|ipa|exe|dll|so|dylib|dmg|pkg|msi|iso|img|bin|dat|wasm|whl|docx?|pptx?|xlsx?|ttf|otf|woff2?|eot|glb|gltf|fbx|blend|stl|usdz|hdr|exr|onnx|pth?|ckpt|safetensors|gguf|h5|pkl|np[yz]|parquet|sqlite3?|db|bak)$/i; const LITTLE = 64 * 1024;
+async function bulk(top, trees, { maxMb, roomMb }) {
+  const by = new Map(); for (const t of trees) for (const l of names(await must(top, ['ls-tree', '-r', '-z', t]))) { const i = l.indexOf(9); const [, type, sha] = l.subarray(0, i).toString().split(' '); if (type !== 'blob') continue; const x = by.get(sha) || { bytes: 0, media: true, paths: [] }; const p = l.subarray(i + 1); x.paths.push(p); x.media = x.media && MEDIA.test(p.toString('utf8')); by.set(sha, x); }
+  let all = 0; for (const l of (await text(top, ['cat-file', '--batch-check=%(objectname) %(objectsize:disk)'], { input: [...by.keys()].join('\n') + '\n' })).split('\n')) { const [sha, n] = l.split(' '); const x = by.get(sha); if (x) { x.bytes = Number(n) || 0; all += x.bytes; } }
+  let left = 0; const out = new Map(); for (const x of [...by.values()].filter((v) => v.media && v.bytes > LITTLE).sort((a, b) => b.bytes - a.bytes)) { if (all - left <= roomMb * 1048576) break; left += x.bytes; for (const p of x.paths) out.set(p.toString('latin1'), p); }
+  return { mb: (all - left) / 1048576, left: left / 1048576, out: [...out.values()], tooBig: all - left > maxMb * 1048576 };
+}
+const placesOf = (paths) => { const by = new Map(); for (const p of paths) { const d = path.posix.dirname(p.toString('utf8')).split('/').slice(0, 2).join('/'); by.set(d, (by.get(d) || 0) + 1); } const l = [...by].sort((a, b) => b[1] - a[1]); return [...l.slice(0, 6).map(([d, n]) => `${d === '.' ? 'the top folder' : d} (${n})`), ...(l.length > 6 ? [`${l.length - 6} other folders`] : [])]; };
+// For the panel: how much of a project goes along, by its last commit. big, bigMb: the files that stay here because of the size.
+const measure = async (top, { maxMb = MAX_MB, roomMb = Math.min(ROOM_MB, maxMb) } = {}) => { const all = await mb(top, ['--max-count=1', 'HEAD']); if (all <= maxMb) return { mb: Math.ceil(all), big: 0, bigMb: 0, tooBig: false }; const b = await bulk(top, ['HEAD'], { maxMb, roomMb }); return { mb: Math.ceil(b.mb), big: b.out.length, bigMb: Math.max(1, Math.round(b.left)), tooBig: b.tooBig }; };
 const short = (s) => crypto.createHash('sha256').update(process.platform === 'win32' ? String(s).toLowerCase() : String(s)).digest('hex').slice(0, 10);
 const folderFor = (top) => path.basename(top).replace(/[^\w.-]+/g, '-').slice(0, 40) + '-' + short(top); const refFor = (key) => 'refs/tasmeer/cloud/' + short(key); // the same folder every time: Claude Code asks about each folder once
 
-// -> { dir, top, branch, head, tree, changed, left, keys, history, upload } or { error, tooBig }. head: the commit the copy stands on. tree: the whole
+// -> { dir, top, branch, head, tree, changed, left, keys, big, history, upload } or { error, tooBig }. head: the commit the copy stands on. tree: the whole
 // state as git sees it, kept under `ref` for the way back. left: new files too large to go along. keys: the names of those that stay here because
-// they say that they hold keys. upload: GitHub does not have this state.
-const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB, ref = '' } = {}) => said(async () => {
+// they say that they hold keys. big: { n, mb, where }, what stays here because of the size (null: nothing). upload: GitHub does not have this state.
+const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB, roomMb = Math.min(ROOM_MB, maxMb), ref = '' } = {}) => said(async () => {
   const r = await cp.repoOf(from); if (r.error) return { error: 'This folder is not a git project, so its files cannot go along.' }; const top = r.top;
   const s = await cp.snapshotTree(top, { ms: 60000 }); if (s.error) return { error: s.error };
   const own = [...(await raw(top, s.tree, s.head || await text(top, ['mktree']))).values()].filter((x) => !x.fresh && holdsKeys(x.path.toString('utf8'))); if (own.length) s.tree = await withFiles(top, s.tree, own);
   let head = s.head; let history = !!head; const commit = (tree, ...more) => text(top, ['commit-tree', tree, ...more], { env: IDENT });
-  if (!head) head = await commit(s.tree, '-m', 'As it was on the PC'); const state = await commit(s.tree, '-p', head, '-m', 'As it was on the PC');
+  if (!head) head = await commit(s.tree, '-m', 'As it was on the PC'); const above = () => commit(s.tree, '-p', head, '-m', 'As it was on the PC'); let state = await above(); let big = null;
   const extra = await mb(top, [state, '--not', head]); let size = await mb(top, [head]) + extra;
   if (size > maxMb) { // its whole history is too long for the upload: the newest state goes alone
-    history = false; size = await mb(top, ['--max-count=1', head]) + extra; if (size > maxMb) return { tooBig: Math.ceil(size), error: `This project is too big to go along: ${Math.ceil(size)} MB, and Claude's cloud takes ${MAX_MB}.` };
-    head = await commit(await text(top, ['rev-parse', head + '^{tree}']), '-m', (await maybe(top, ['log', '-1', '--format=%s', head])) || 'As it was on the PC');
+    history = false; size = await mb(top, ['--max-count=1', head]) + extra; let base = await text(top, ['rev-parse', head + '^{tree}']);
+    if (size > maxMb) { // ... and without its largest pictures and videos, in both trees: nothing there looks deleted
+      const b = await bulk(top, [base, s.tree], { maxMb, roomMb }); if (b.tooBig) return { tooBig: Math.ceil(b.mb), error: `This project is too big to go along, also without its pictures and videos: ${Math.ceil(b.mb)} MB, and Claude's cloud takes ${MAX_MB}.` };
+      const none = b.out.map((p) => ({ path: p, sha: '' })); base = await withFiles(top, base, none); s.tree = await withFiles(top, s.tree, none); size = b.mb; big = { n: b.out.length, mb: Math.max(1, Math.round(b.left)), where: placesOf(b.out) };
+    }
+    head = await commit(base, '-m', (await maybe(top, ['log', '-1', '--format=%s', head])) || 'As it was on the PC');
   }
-  if (ref) await must(top, ['update-ref', ref, state]);
+  if (!history) state = await above(); if (ref) await must(top, ['update-ref', ref, state]);
   const branch = (await maybe(top, ['symbolic-ref', '-q', '--short', 'HEAD'])) || 'from-pc-' + head.slice(0, 7); const url = noPassword(await maybe(top, ['config', '--get', 'remote.origin.url']));
   wipe(dir); fs.mkdirSync(dir, { recursive: true }); await must(dir, ['init', '-q', '--template=']);
   for (const k of ['core.autocrlf', 'core.eol', 'core.safecrlf', 'core.longpaths']) { const v = await maybe(top, ['config', '--get', k]); if (v) await must(dir, ['config', k, v]); }
@@ -94,13 +110,13 @@ const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB,
   else await must(dir, ['checkout-index', '-f', '-u', '-a'], { ms: 180000 });
   if (url) await must(dir, ['remote', 'add', 'origin', url]);
   const changed = diff.length >> 1; const there = !changed && history && /github\.com[:/]/i.test(url) ? await maybe(top, ['ls-remote', 'origin', 'refs/heads/' + branch], { ms: 10000 }) : '';
-  return { dir, top, branch, head, tree: s.tree, changed, left: s.skipped || 0, keys: own.map((x) => x.path.toString('utf8')), history, mb: Math.ceil(size), upload: !there.startsWith(head), ...(ref ? { ref } : {}) };
+  return { dir, top, branch, head, tree: s.tree, changed, left: s.skipped || 0, keys: own.map((x) => x.path.toString('utf8')), big, history, mb: Math.ceil(size), upload: !there.startsWith(head), ...(ref ? { ref } : {}) };
 });
 
 // A chat that has no project: Claude Code starts a cloud session only from a git project, so it gets one with a single page in it.
 const empty = (dir) => said(async () => {
   if (!fs.existsSync(path.join(dir, '.git'))) { fs.mkdirSync(dir, { recursive: true }); await must(dir, ['init', '-q', '--template=']); await must(dir, ['symbolic-ref', 'HEAD', 'refs/heads/main']); fs.writeFileSync(path.join(dir, 'README.md'), 'This chat was moved here from a PC without a project. Nothing of the PC is in this folder.\n'); await must(dir, ['add', 'README.md']); await must(dir, ['commit', '-q', '--no-gpg-sign', '-m', 'Start'], { env: IDENT }); }
-  return { dir, top: '', branch: 'main', head: await text(dir, ['rev-parse', 'HEAD']), tree: await text(dir, ['rev-parse', 'HEAD^{tree}']), changed: 0, left: 0, keys: [], history: true, upload: true };
+  return { dir, top: '', branch: 'main', head: await text(dir, ['rev-parse', 'HEAD']), tree: await text(dir, ['rev-parse', 'HEAD^{tree}']), changed: 0, left: 0, keys: [], big: null, history: true, upload: true };
 });
 // Copies nobody started from for a month: a folder of the app's own, a few files each.
 function prune(dir, days = 30) { let l = []; try { l = fs.readdirSync(dir); } catch { return 0; } let n = 0; for (const x of l) { if (x === 'no-project') continue; const p = path.join(dir, x); try { if (Date.now() - fs.statSync(path.join(p, '.git', 'HEAD')).mtimeMs > days * 86400000) { wipe(p); n += 1; } } catch { /* in use, or not one of ours */ } } return n; }
@@ -149,4 +165,4 @@ const unpack = (repo, pack, folder) => said(async () => {
     const l = names(await must(repo, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--diff-filter=AM', pack.base, pack.final])); if (l.length) { fs.mkdirSync(folder, { recursive: true }); await must(repo, ['checkout-index', '-f', '-z', '--stdin', '--prefix=' + folder.replace(/\\/g, '/') + '/'], { env, input: zero(l) }); } return { written: l.map((b) => b.toString('utf8')), removed: [], both: [], folder: l.length ? folder : '' }; });
 });
 
-module.exports = { holdsKeys, prune, size, folderFor, refFor, unpack, look, make, empty, drop, packScript, readPack, bringIn, wipe, noPassword, repoName, MAX_MB, MAX_PARTS };
+module.exports = { holdsKeys, prune, measure, folderFor, refFor, unpack, look, make, empty, drop, packScript, readPack, bringIn, wipe, noPassword, repoName, MAX_MB, MAX_PARTS };

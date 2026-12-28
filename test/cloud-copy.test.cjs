@@ -48,9 +48,16 @@ test('make: no commit yet, no branch, a password in the address of the project, 
 });
 
 test('make: a long history is left out, and a project that is too big is said', async (t) => {
-  const r = rig(t); for (let i = 0; i < 3; i += 1) { r.w('big.bin', require('node:crypto').randomBytes(300 * 1024)); g(r.pc, ['add', '-A']); g(r.pc, ['commit', '-q', '-m', 'big ' + i]); } r.w('a.txt', 'changed\n');
+  const r = rig(t); for (let i = 0; i < 3; i += 1) { r.w('big.txt', noise(225).toString('base64')); g(r.pc, ['add', '-A']); g(r.pc, ['commit', '-q', '-m', 'big ' + i]); } r.w('a.txt', 'changed\n');
   const m = await C.make(r.pc, r.copy, { light: true, maxMb: 0.5 }); assert.deepEqual([m.error, m.history, m.changed], [undefined, false, 1]); assert.notEqual(m.head, g(r.pc, ['rev-parse', 'HEAD'])); const vm = upload(r); assert.equal(treeOf(vm), m.tree); assert.equal(g(vm, ['rev-list', '--count', 'HEAD']), '1');
-  const no = await C.make(r.pc, r.copy, { light: true, maxMb: 0.1 }); assert.equal(no.tooBig, 1); assert.match(no.error, /too big/);
+  const no = await C.make(r.pc, r.copy, { light: true, maxMb: 0.1 }); assert.equal(no.tooBig, 1); assert.match(no.error, /too big to go along, also without its pictures and videos/);
+});
+
+for (const light of [true, false]) test(`make: from a project that is too big its largest pictures and videos stay here, never code or text; after the way back they are as they were (${light ? 'light' : 'whole'} copy)`, { skip: bash ? false : 'no bash here' }, async (t) => {
+  const r = rig(t); r.w('shots/big one ü.png', noise(400)); r.w('shots/film.MP4', noise(300)); r.w('shots/middle.png', noise(150)); r.w('shots/small.png', noise(20)); r.w('src/huge.ts', noise(200).toString('base64')); g(r.pc, ['add', '-A']); g(r.pc, ['commit', '-q', '-m', 'pictures']); r.w('a.txt', 'ONE\n'); r.w('shots/new.png', noise(250));
+  const here = ['shots/big one ü.png', 'shots/film.MP4', 'shots/new.png']; const was = here.map((f) => fs.readFileSync(path.join(r.pc, f)).toString('hex')); const before = snap(r.pc); assert.deepEqual(await C.measure(r.pc, { maxMb: 0.6, roomMb: 0.5 }), { mb: 1, big: 2, bigMb: 1, tooBig: false }); assert.deepEqual(await C.measure(r.pc), { mb: 2, big: 0, bigMb: 0, tooBig: false });
+  const m = await C.make(r.pc, r.copy, { light, maxMb: 0.6, roomMb: 0.5, ref: C.refFor('claude:x') }); assert.equal(m.error, undefined, m.error); assert.deepEqual([m.history, m.changed, m.big], [false, 1, { n: 3, mb: 1, where: ['shots (3)'] }]); const vm = upload(r); assert.equal(treeOf(vm), m.tree); for (const f of here) assert.ok(!fs.existsSync(path.join(vm, f)), f); for (const f of ['shots/middle.png', 'shots/small.png', 'src/huge.ts']) assert.ok(fs.existsSync(path.join(vm, f)), f); assert.deepEqual(snap(r.pc), before);
+  g(r.pc, ['reflog', 'expire', '--expire=now', '--all']); g(r.pc, ['gc', '-q', '--prune=now']); inVm(r, vm); r.w('shots/film.MP4', 'another film\n', vm); const b = await C.bringIn(r.pc, m, C.readPack(rowsFrom(vm, m)), { keep: path.join(r.tmp, 'app', 'theirs') }); assert.deepEqual([b.error, b.both], [undefined, ['shots/film.MP4']]); assert.ok(b.written.includes('late.txt') && b.removed.includes('src/deep/b.js')); assert.deepEqual(here.map((f) => fs.readFileSync(path.join(r.pc, f)).toString('hex')), was);
 });
 
 test('which names say that a file holds keys or a login', () => {
@@ -58,6 +65,7 @@ test('which names say that a file holds keys or a login', () => {
   const no = ['.env.example', '.env.sample', 'src/tokens.js', 'src/auth.ts', 'tokenizer.py', 'monkey.txt', 'keyboard.json', 'author.json', 'docs/secrets.md', 'environment.ts', 'src/cookie-banner.tsx', 'turkey', 'env.d.ts', 'secrets/index.ts', '274_may29_a_long_talk_about_secrets_and_config_and_the_client_id_and_more', 'credentials.template.json'];
   assert.deepEqual(yes.filter((f) => !C.holdsKeys(f)), []); assert.deepEqual(no.filter((f) => C.holdsKeys(f)), []);
 });
+const noise = (kb) => require('node:crypto').randomBytes(kb * 1024); // it does not get smaller by packing
 const withKeys = (r) => { r.w('.env', 'KEY=1\n'); r.w('.env.example', 'KEY=\n'); r.w('run/token-me.txt', 'abc\n'); r.w('certs/Server.PEM', 'x\n'); r.w('src/tokens.js', 'export const blue = 1;\n'); r.w('a.txt', 'ONE\n'); };
 test('make: files whose names say that they hold keys or a login stay here, new ones and changed ones', async (t) => {
   const r = rig(t); r.w('conf/secrets.json', '{"key":""}\n'); r.w('old.key', 'k\n'); g(r.pc, ['add', '-A', '-f']); g(r.pc, ['commit', '-q', '-m', 'three']); withKeys(r); r.w('conf/secrets.json', '{"key":"real"}\n'); fs.rmSync(path.join(r.pc, 'old.key')); g(r.pc, ['add', '.env']); const before = snap(r.pc);
@@ -110,7 +118,7 @@ test('back: the files with keys that stayed here are as they were, and one the c
 
 test('back: what a chat without a project made there gets a folder of its own', need, async (t) => {
   const r = rig(t); const d = path.join(r.tmp, 'app', 'copies', 'none'); const m = await C.empty(d); const vm = upload({ ...r, copy: d }, 'vm3'); r.w('report ü.md', '# hello\n', vm); r.w('data/x.csv', '1,2\n', vm); const to = path.join(r.tmp, 'from the cloud'); const u = await C.unpack(d, C.readPack(rowsFrom(vm, m)), to); assert.equal(u.error, undefined, u.error); assert.deepEqual([u.written.sort(), u.folder], [['data/x.csv', 'report ü.md'], to]); assert.equal(fs.readFileSync(path.join(to, 'report ü.md'), 'utf8').trim(), '# hello');
-  assert.ok(await C.size(r.pc) <= 1); assert.equal(C.folderFor(r.pc), C.folderFor(r.pc)); assert.notEqual(C.folderFor(r.pc), C.folderFor(r.tmp)); assert.match(C.refFor('claude:x'), /^refs\/tasmeer\/cloud\/[0-9a-f]{10}$/);
+  assert.equal(C.folderFor(r.pc), C.folderFor(r.pc)); assert.notEqual(C.folderFor(r.pc), C.folderFor(r.tmp)); assert.match(C.refFor('claude:x'), /^refs\/tasmeer\/cloud\/[0-9a-f]{10}$/);
 });
 
 test('back: nothing changed; a part that is missing; a part that is damaged; another project', need, async (t) => {

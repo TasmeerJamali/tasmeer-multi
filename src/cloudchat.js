@@ -43,14 +43,14 @@ function talk(items, { date, room, me = 'YOU' }) {
 }
 
 // ---------- to the cloud ----------
-const some = (l, n) => l.slice(0, n).join(', ') + (l.length > n ? `, and ${l.length - n} more` : '');
+const some = (l, n) => l.slice(0, n).join(', ') + (l.length > n ? `, and ${l.length - n} more` : ''); const large = (n) => `${n} large ${n === 1 ? 'picture, video or the like' : 'pictures, videos and the like'}`;
 // -> { start, more }: the text a session starts with, and the message to send right after it when the chat is too long for that ('' if not).
-// project: { name, branch, top, changed, left, keys, history } or null. rules: the user's standing instructions on the PC. redact: takes keys and passwords out.
+// project: { name, branch, top, changed, left, keys, big, history } or null. rules: the user's standing instructions on the PC. redact: takes keys and passwords out.
 function handover({ items = [], summary = '', rules = '', prompt = '', project = null, mode = 'full', date = (ms) => new Date(ms).toISOString(), redact = (t) => t, max = MORE_MAX }) {
   const p = project; const words = String(prompt || '').trim();
-  const where = [p ? `- On a Linux machine in Claude's cloud, in a copy of the project "${p.name}"${p.branch ? `, on the branch ${p.branch}` : ''}, exactly as it was on the PC a moment ago${p.changed ? ` (with the user's ${plural(p.changed, 'file')} that ${p.changed === 1 ? 'is' : 'are'} not committed)` : ''}. On the PC it is in ${p.top}.${p.history === false ? ' Its history was too long to go along: the copy begins with one commit.' : ''}${p.left ? ` ${plural(p.left, 'new file')} too large to go along stayed on the PC.` : ''}${p.keys && p.keys.length ? ` Files whose names say that they hold keys or a login are not in it as they are on the PC: ${some(p.keys, 12)}.` : ''}`
+  const where = [p ? `- On a Linux machine in Claude's cloud, in a copy of the project "${p.name}"${p.branch ? `, on the branch ${p.branch}` : ''}, exactly as it was on the PC a moment ago${p.changed ? ` (with the user's ${plural(p.changed, 'file')} that ${p.changed === 1 ? 'is' : 'are'} not committed)` : ''}. On the PC it is in ${p.top}.${p.history === false ? ' Its history was too long to go along: the copy begins with one commit, so nothing can be pushed from here; what you change goes back to the PC, and is pushed there.' : ''}${p.left ? ` ${plural(p.left, 'new file')} too large to go along stayed on the PC.` : ''}${p.keys && p.keys.length ? ` Files whose names say that they hold keys or a login are not in it as they are on the PC: ${some(p.keys, 12)}.` : ''}${p.big ? ` ${large(p.big.n)} (${p.big.mb} MB) stayed on the PC, because the cloud takes only so much: ${p.big.where.join(', ')}. They are not deleted: leave every mention of them as it is, and say so when a step needs one.` : ''}`
     : "- On a Linux machine in Claude's cloud. No project went along: you are in an empty folder.",
-  "- Only on the PC, not here: the user's browsers and logins, every other folder and program, files git ignores (like .env), the user's own skills, and the tools of Tasmeer Multi (mcp__tasmeer_multi__...).",
+  "- Only on the PC, not here: the user's browsers and logins, every other folder and program, files git ignores (like .env, and installed packages: install those again when a step needs them), the user's own skills, and the tools of Tasmeer Multi (mcp__tasmeer_multi__...).",
   '- When a step needs the PC, say so in plain words and end your turn: the user moves the chat back with one click.',
   `- ${p ? 'What you change in this project goes into the folder on the PC when the user moves the chat back, committed or not. So push' : 'Push'}, open a pull request or publish only when the user asked for it.`,
   '- Never use the AskUserQuestion tool or plan mode here: the user could not answer you. Put a question at the end of your last message instead.', ...(mode === 'ask' ? ['- The user set this chat to "Ask only": read and answer, but change no files.'] : [])].join('\n');
@@ -189,4 +189,4 @@ function summaryOf(file, max = 30 * 1024 * 1024) {
   try { const e = JSON.parse(s.slice(from, to < 0 ? undefined : to)); const c = e.message && e.message.content; const text = typeof c === 'string' ? c : (Array.isArray(c) ? c.map((x) => x.text || '').join('\n') : ''); return text ? { text, at: Date.parse(e.timestamp) || 0 } : null; } catch { return null; }
 }
 
-module.exports = { some, TAG, READY, STOP_TEXT, CARRY_TEXT, BEGIN_TEXT, handover, ownWords, packText, catchUp, fresh, expect, take, createStore, projectsOf, summaryOf, timeOf };
+module.exports = { some, large, TAG, READY, STOP_TEXT, CARRY_TEXT, BEGIN_TEXT, handover, ownWords, packText, catchUp, fresh, expect, take, createStore, projectsOf, summaryOf, timeOf };

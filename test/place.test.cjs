@@ -12,6 +12,7 @@ test('memory in words a person reads', () => {
 });
 test('a project: its branch and what is not saved in git, or why it cannot go', () => {
   assert.equal(P.projectWords({ branch: 'main', changed: 3 }), 'main, 3 changed files'); assert.equal(P.projectWords({ branch: 'main', changed: 1 }), 'main, 1 changed file'); assert.equal(P.projectWords({ branch: '', changed: 0 }), 'no unsaved changes'); assert.equal(P.projectWords({ branch: 'main', changed: 3, tooBig: true, mb: 327 }), 'too big to go along: 327 MB');
+  assert.equal(P.staysWords(null), 'Your browsers and logins, files named like keys (.env, token.txt), files git ignores, your own skills, and other folders.'); assert.match(P.staysWords({ name: 'shop', big: 212, bigMb: 236 }), /, and other folders\. Of shop also 212 large pictures, videos and the like \(236 MB\): the cloud takes only so much\.$/); assert.match(P.staysWords({ name: 'shop', big: 1, bigMb: 9 }), /Of shop also 1 large picture, video or the like \(9 MB\)/); assert.equal(P.staysWords({ name: 'shop', big: 0 }), P.staysWords(null));
 });
 test('since when: the time today, else the day too', () => {
   const at = new Date(2026, 11, 28, 14, 31).getTime(); assert.equal(P.sinceText(at, at + 3600e3), 'since 2:31 PM'); assert.equal(P.sinceText(at, at + 26 * 3600e3), 'since Dec 28, 2:31 PM'); assert.equal(P.sinceText(0), '');

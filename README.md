@@ -253,8 +253,9 @@ tool servers takes about 700 MB. It works in the middle of a reply too: the repl
 <img src="docs/cloud-chat.png" width="820" alt="A chat at work in Claude's cloud: the switch says Claude's cloud, its row in the list has a cloud, and its steps show as always">
 
 It uses Claude Code's own `--cloud`, so it needs a Claude plan with cloud sessions (your organization may have them switched off), and it counts
-against the same limits. A project may have up to 90 MB; a longer history is left out. Pictures and large files cannot be attached from here, small
-text files can. A chat that leads a project stays on the PC, because its workers need it, and so do chats that only GPT or Gemini answer. To see
+against the same limits. Up to 90 MB of a project go along. A bigger one goes without its history, then without its largest pictures, videos and other
+files of that kind until it fits; code and text always go, and the panel says how many files stay. Pictures and large files cannot be attached from
+here, small text files can. A chat that leads a project stays on the PC, because its workers need it, and so do chats that only GPT or Gemini answer. To see
 what a session wrote, the app looks every 12 to 90 seconds while it works: a run of two seconds on the smallest model, about 3,000 tokens and up to
 170 MB of memory for those two seconds.
 
