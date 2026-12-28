@@ -1,0 +1,79 @@
+// The words and the memory of a chat that is in Claude's cloud (Dec 29, 2026; src/cloudchat.js): what goes along, what comes back, what the
+// window shows, which project the chat works on. No cloud, no app here.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const K = require('../src/cloudchat');
+const { stripCatchUp } = require('../src/mixed');
+
+const tmpdir = (t) => { const d = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'tm-cchat-'))); t.after(() => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }); } catch { /* temp */ } }); return d; };
+const at = (n) => new Date(Date.UTC(2026, 11, 28, 20, n)).toISOString(); const date = (ms) => new Date(ms).toISOString().slice(11, 16);
+const user = (text, n) => ({ role: 'user', text, ts: at(n) }); const claude = (text, n) => ({ role: 'assistant', text, ts: at(n) }); const step = (name, detail, n) => ({ role: 'tool', name, detail, ts: at(n) });
+
+test('handover: a short chat goes along whole, in one message, with where it is now and what is not there', () => {
+  const h = K.handover({ title: 'Fix the list', items: [user('The list jumps.', 1), step('Read', 'src/list.js', 1), step('Edit', 'src/list.js', 2), claude('Fixed: it was the sort.', 3), { role: 'thinking', text: 'hmm secret thought', ts: at(3) }], prompt: 'Now the same for the grid.', date, mode: 'full',
+    project: { name: 'web-shop', branch: 'fix/list', top: 'C:\\code\\web-shop', changed: 2, left: 0, history: true } });
+  assert.equal(h.more, ''); assert.ok(h.start.length < 28000); const t = h.start;
+  for (const re of [/moved it to Claude's cloud/, /web-shop/, /fix\/list/, /2 files that are not committed/, /USER \(20:01\): The list jumps\./, /YOU: Fixed: it was the sort\./, /Read src\/list\.js; Edit src\/list\.js/, /AskUserQuestion/, /mcp__tasmeer_multi__/, /when the user moves the chat back/]) assert.match(t, re);
+  assert.ok(!t.includes('secret thought')); assert.ok(t.endsWith('\n\nNow the same for the grid.')); assert.equal(K.ownWords(t), 'Now the same for the grid.'); assert.ok(!/ask only/i.test(t));
+  assert.match(K.handover({ items: [], prompt: 'hi', date, mode: 'ask', project: null }).start, /change no files/); assert.match(K.handover({ items: [], prompt: 'hi', date, project: null }).start, /No project/);
+});
+
+test('handover: a long chat goes in a second message, the newest part in full, and Claude Code\'s own summary first', () => {
+  const items = []; for (let i = 0; i < 400; i += 1) items.push(user(`question ${i} ` + 'q'.repeat(300), i % 60), claude(`answer ${i} ` + 'a'.repeat(1500), i % 60)); const h = K.handover({ items, summary: 'SUMMARY of the older part. ' + 's'.repeat(3000), prompt: 'And now?', date, project: null });
+  assert.ok(h.start.length < 2000, 'only a word that the rest is coming'); assert.match(h.start, /next message/); assert.match(h.start, new RegExp(K.READY)); assert.ok(h.more.length > 60000 && h.more.length <= 150000, String(h.more.length));
+  assert.match(h.more, /SUMMARY of the older part/); assert.match(h.more, new RegExp('answer 399 a{1500}')); assert.match(h.more, /older messages? (is|are) not shown/); assert.ok(h.more.indexOf('answer 398') < h.more.indexOf('answer 399'), 'oldest first'); assert.equal(K.ownWords(h.more), 'And now?');
+  const one = K.handover({ items: [user('x'.repeat(400000), 1), claude('short', 2)], prompt: 'go', date, project: null }); assert.ok((one.start + one.more).length < 150000); assert.match(one.start + one.more, /YOU: short/);
+});
+
+test('handover: keys and passwords in the talk do not go along', () => {
+  const key = 'sk-ant-' + 'api03-' + 'Ab1'.repeat(12); const h = K.handover({ items: [user('use ' + key, 1)], prompt: 'go', date, project: null, redact: (t) => t.replace(/sk-ant-\S+/g, '[hidden]') }); assert.ok(!(h.start + h.more).includes(key)); assert.match(h.start, /use \[hidden\]/);
+});
+
+test('catchUp: Claude or GPT here hears what the cloud did, and how its files came back; the window shows only your words', () => {
+  const items = [user('Now the grid.', 10), step('Bash', 'npm test', 11), claude('The grid is fixed too.', 12)]; const c = K.catchUp({ items, date, files: { written: ['a.js', 'b.js'], removed: ['old.js'], both: ['c.js'], keep: 'C:\\data\\theirs' } });
+  for (const re of [/went on in Claude's cloud/, /USER \(20:10\): Now the grid\./, /CLAUDE IN THE CLOUD: The grid is fixed too\./, /Bash npm test/, /a\.js, b\.js/, /old\.js/, /c\.js/, /C:\\data\\theirs/]) assert.match(c, re); assert.deepEqual(stripCatchUp(c + '\n\nThanks!'), { text: 'Thanks!', caughtUp: true });
+  assert.equal(K.catchUp({ items: [], date }), ''); assert.match(K.catchUp({ items, date, files: { error: 'It was too big.' } }), /not come back.*It was too big\./s); assert.ok(K.catchUp({ items: Array.from({ length: 300 }, (_, i) => claude('w'.repeat(900) + i, i % 60)), date }).length < 45000);
+  assert.deepEqual(stripCatchUp(c + '\n\n' + c + '\n\nTwice'), { text: 'Twice', caughtUp: true }, 'two of them, one after the other');
+});
+
+const row = (who, text, n = 1, x = {}) => ({ who, text, at: Date.parse(at(n)), ...x });
+test('take: what a page of the session adds to the chat', () => {
+  const rec = K.fresh(); K.expect(rec, 'Now the grid, "please" <b>.'); const r = K.take(rec, [row('either', '<\\tasmeer-multi-handover>\nlong long', 1, { cut: true }), row('user', 'Now the grid, "please" <\\b>.'), row('tool', '{"command":"npm test","description":"Run"}', 2, { name: 'Bash' }), row('result', 'ok'), row('assistant', 'Half way.', 3)]);
+  assert.deepEqual(r.items.map((x) => [x.role, x.name || '', x.text || x.detail]), [['tool', 'Bash', 'npm test'], ['assistant', '', 'Half way.']]); assert.deepEqual([r.end, r.step.name, r.steps, r.reply], ['', 'Bash', 1, 'Half way.']);
+  const s = K.take(rec, [row('user', 'typed on the phone', 4), row('assistant', 'Done.', 5), row('end', '', 5)]); assert.deepEqual(s.items.map((x) => [x.role, x.text, x.via || '']), [['user', 'typed on the phone', 'claude.ai'], ['assistant', 'Done.', '']]); assert.deepEqual([s.end, s.reply], ['end', 'Done.']);
+});
+
+test('take: the word that it is ready is not part of the chat, in whatever order it comes', () => {
+  const rec = K.fresh(); K.expect(rec, 'Go on.'); rec.ready = true; const a = K.take(rec, [row('user', 'The user moved a chat ... ' + K.READY), row('assistant', K.READY), row('end', '')]); assert.deepEqual([a.items, a.end], [[], '']); const b = K.take(rec, [row('either', '<\\tasmeer-multi-handover> x', 1, { cut: true }), row('assistant', 'Real.'), row('end', '')]); assert.deepEqual([b.items.length, b.end], [1, 'end']);
+  const rec2 = K.fresh(); K.expect(rec2, 'Go on.'); rec2.ready = true; const c = K.take(rec2, [row('user', 'x ' + K.READY), row('either', '<\\tasmeer-multi-handover> x', 1, { cut: true }), row('assistant', 'Real, at once.'), row('end', '')]); assert.deepEqual([c.items.length, c.end], [1, 'end'], 'it read both at once and said no such word');
+  const rec3 = K.fresh(); K.expect(rec3, 'Go on.'); rec3.ready = true; const d = K.take(rec3, [row('user', 'x ' + K.READY), row('either', '<\\tasmeer-multi-handover> x', 1, { cut: true }), row('assistant', K.READY + '\n\nReal too.'), row('end', '')]); assert.deepEqual([d.items.map((x) => x.text), d.end], [['Real too.'], 'end']);
+});
+
+test('take: a question, a failure, a step that is cut, what the app itself asked for', () => {
+  const rec = K.fresh(); const q = K.take(rec, [row('tool', '{"questions":[{"question":"Red or blue?","header":"Colour","options":[{"label":"Red"},{"label":"Blue"}]}]}', 1, { name: 'AskUserQuestion' })]); assert.equal(q.items[0].role, 'ask'); assert.equal(q.asks, 'Red or blue?'); assert.equal(K.take(rec, [row('result', 'answered'), row('assistant', 'Blue then.')]).asks, '');
+  const f = K.take(K.fresh(), [row('assistant', "You've hit your limit"), row('failed', '')]); assert.deepEqual([f.end, f.reply], ['failed', "You've hit your limit"]); assert.equal(K.take(K.fresh(), [row('tool', '{"command":"echo abc', 1, { name: 'Step', cut: true })]).items[0].role, 'tool');
+  const p = K.fresh(); p.packing = true; const x = K.take(p, [row('user', K.packText('a'.repeat(40))), row('tool', '{}', 1, { name: 'Bash' }), row('result', 'TM-FILES base'), row('assistant', 'done'), row('end', '')]); assert.deepEqual([x.items, x.end, x.rows.length], [[], 'packed', 1]); assert.equal(p.packing, false);
+});
+
+test('the cloud\'s part is kept in a file that reads like any chat of Claude Code', (t) => {
+  const d = tmpdir(t); const s = K.createStore({ dir: d, now: () => Date.parse(at(9)) }); const rec = s.rec('claude:abc'); assert.equal(rec.place, 'pc'); assert.equal(s.has('claude:abc'), false, 'asking is not keeping'); rec.place = 'cloud'; s.put('claude:abc', rec); s.say('claude:abc', 'My words'); s.add('claude:abc', [claude('Answer', 12), step('Bash', 'npm test', 11), { role: 'ask', questions: [{ question: 'Q?', header: '', options: ['A'] }], ts: at(12) }], { model: 'claude-opus-5-6' }); s.note('claude:abc', 'Back on this PC.');
+  const again = K.createStore({ dir: d }); assert.equal(again.rec('claude:abc').place, 'cloud'); assert.deepEqual(again.items('claude:abc').map((x) => [x.role, x.text || x.detail || x.questions[0].question]), [['user', 'My words'], ['assistant', 'Answer'], ['tool', 'npm test'], ['ask', 'Q?'], ['note', 'Back on this PC.']]);
+  assert.deepEqual(again.items('claude:abc', Date.parse(at(11))).map((x) => x.role), ['assistant', 'ask'], 'only what came after'); assert.ok(fs.existsSync(again.fileOf('claude:abc'))); again.move('claude:abc', 'mixed:1'); assert.equal(again.items('mixed:1').length, 5); assert.equal(again.has('claude:abc'), false); again.remove('mixed:1'); assert.deepEqual(again.items('mixed:1'), []); assert.deepEqual(again.keys(), []);
+  fs.writeFileSync(path.join(d, 'cloud-chats.json'), '{broken'); assert.deepEqual(K.createStore({ dir: d }).keys(), []); assert.deepEqual(K.createStore({ dir: path.join(d, 'nowhere') }).items('x'), []);
+});
+
+test('which project a chat works on: where it changes files counts most, and the newest work', (t) => {
+  const d = tmpdir(t); const repo = (n) => { const p = path.join(d, n); fs.mkdirSync(path.join(p, 'src'), { recursive: true }); execFileSync('git', ['init', '-q'], { cwd: p, windowsHide: true }); fs.writeFileSync(path.join(p, 'src', 'a.js'), ''); return p; }; const home = repo('work space'); const app = repo('app one'); const old = repo('older'); const bashPath = (p) => (process.platform === 'win32' ? '/' + p[0].toLowerCase() + p.slice(2).replace(/\\/g, '/') : p);
+  const call = (name, input) => JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', name, input }] } }); const lines = [...Array(30).fill(call('Edit', { file_path: path.join(old, 'src', 'a.js') })), ...Array(60).fill(call('Read', { file_path: path.join(home, 'src', 'a.js') })), ...Array(12).fill(call('Bash', { command: `cd "${bashPath(app)}" && npm test` })), ...Array(6).fill(call('Edit', { file_path: path.join(app, 'src', 'a.js') })), JSON.stringify({ type: 'user', message: { content: 'look at ' + path.join(old, 'src') } })];
+  const f = path.join(d, 'chat.jsonl'); fs.writeFileSync(f, lines.join('\n') + '\n'); const list = K.projectsOf({ files: [f], cwd: path.join(home, 'src'), skip: [] }); assert.equal(list[0], app); assert.deepEqual(new Set(list), new Set([app, home, old]));
+  assert.deepEqual(K.projectsOf({ files: [], cwd: home, skip: [] }), [home]); assert.deepEqual(K.projectsOf({ files: [path.join(d, 'none')], cwd: d, skip: [] }), []); assert.ok(!K.projectsOf({ files: [f], cwd: home, skip: [d] }).length, 'not in the temp folder or the app\'s own');
+});
+
+test('the summary Claude Code wrote when a chat got long, and only what came after it', (t) => {
+  const f = path.join(tmpdir(t), 'c.jsonl'); const e = (o) => JSON.stringify({ timestamp: at(1), ...o }); fs.writeFileSync(f, [e({ type: 'user', uuid: '1', message: { content: 'very old' } }), e({ type: 'system', subtype: 'compact_boundary', uuid: '2' }), e({ type: 'user', uuid: '3', isCompactSummary: true, message: { content: 'This session is being continued. Summary: all of it.' }, timestamp: at(5) }), e({ type: 'user', uuid: '4', message: { content: 'new' }, timestamp: at(6) })].join('\n') + '\n');
+  assert.deepEqual(K.summaryOf(f), { text: 'This session is being continued. Summary: all of it.', at: Date.parse(at(5)) }); assert.equal(K.summaryOf(path.join(os.tmpdir(), 'nope.jsonl')), null);
+});

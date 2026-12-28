@@ -1,0 +1,162 @@
+// The words and the memory of a chat that is in Claude's cloud (Dec 29, 2026). Claude Code cannot push a running chat to its cloud, so the
+// app starts a session there and tells it the chat (handover); when the chat comes back, the one that answers here is told what happened
+// there (catchUp, the same block a chat shared by Claude and GPT has in front of a message: src/mixed.js). The hub's part is in
+// src/cloudhub.js, the project's files in src/cloudcopy.js, Claude Code's own commands in src/cloud.js.
+//   take()    what a page of the session (cloud.js rowsOf) adds to the chat: your own words and the app's requests are left out
+//   store     <data>/cloud-chats.json: where each chat is, its session, how far it was read; <data>/cloud-chats/<chat>.jsonl: the cloud's part
+//             of the chat in the format of Claude Code's own files, so that everything that reads a chat reads it too
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const history = require('./history');
+const { CATCH_TAG } = require('./mixed');
+const { gitTop } = require('./worktrees');
+
+const TAG = 'tasmeer-multi-handover'; const READY = 'TM-READY';
+const START_MAX = 27000; const LINE_MAX = 30000; // what a start can hold: it goes on Windows' command line, where quotes and backslashes count twice
+const MORE_MAX = 148000; // one message by the other way (tried with 150,000: it arrived to the last word)
+const SUMMARY_MAX = 40000; const BACK_MAX = 40000;
+const clip = (t, n) => { const s = String(t || '').trim(); return s.length > n ? s.slice(0, n).trimEnd() + ' [...]' : s; };
+const clipMid = (t, n) => { const s = String(t || '').trim(); return s.length > n ? s.slice(0, Math.round(n * 0.6)).trimEnd() + '\n[...]\n' + s.slice(-Math.round(n * 0.4)).trimStart() : s; };
+const plural = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
+const timeOf = (it) => Date.parse(it.ts || '') || 0;
+
+// ---------- what was said, as text ----------
+// Items of the window (src/history.js) as "USER (time): ...", "YOU: ...", steps in one line. The newest in full; when the room gets short, the
+// older ones only by their beginning, and the oldest not at all (it says how many).
+function talk(items, { date, room, me = 'YOU' }) {
+  const blocks = []; let steps = []; const flush = () => { if (!steps.length) return; const l = steps.map((s) => clip(`${s.name} ${s.detail || ''}`.replace(/\s+/g, ' '), 110)); blocks.push({ quiet: true, text: `  [${plural(l.length, 'step')}: ${l.slice(-14).join('; ')}]` }); steps = []; };
+  for (const it of items) {
+    if (it.role === 'tool') { steps.push(it); continue; } const gpt = (it.who && it.who.engine === 'codex') || it.src === 'codex'; const by = gpt ? 'GPT (another agent in this chat)' : it.cloud && me === 'YOU' ? 'YOU, in the cloud' : me; let b = null;
+    if (it.role === 'user') b = { head: `USER (${date(timeOf(it))}): `, body: it.text }; else if (it.role === 'assistant') b = { head: by + ': ', body: it.text }; else if (it.role === 'plan') b = { head: by + ' PROPOSED A PLAN: ', body: it.text };
+    else if (it.role === 'ask') b = { head: by + ' ASKED: ', body: it.questions.map((q) => q.question + (q.options.length ? ` (${q.options.join(' / ')})` : '')).join(' ') }; else if (it.role === 'answered') b = { head: 'USER ANSWERED: ', body: it.skipped ? '(skipped)' : it.pairs.map(([q, a]) => `${q} ${a}`).join('; ') };
+    else if (it.role === 'relay') b = { quiet: true, text: `  [message to the chat "${it.to}": ${clip(it.text, 300)}]` }; else if (it.role === 'files') b = { quiet: true, text: `  [showed files: ${it.files.join(', ')}]` }; else if (it.role === 'stopped') b = { quiet: true, text: '  [the user stopped it here]' };
+    if (b) { flush(); blocks.push(b); }
+  }
+  flush(); const out = []; let used = 0; let left = 0;
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    const b = blocks[i]; const full = used < room * 0.7; if (used >= room) { left = blocks.slice(0, i + 1).filter((x) => !x.quiet).length; break; } if (b.quiet && !full) continue;
+    const t = b.quiet ? b.text : b.head + clipMid(b.body, full ? Math.min(24000, Math.max(600, Math.round((room - used) * 0.6))) : 400); used += t.length + 2; out.unshift(t);
+  }
+  return (left ? `(${plural(left, 'older message')} ${left === 1 ? 'is' : 'are'} not shown.)\n\n` : '') + out.join('\n\n');
+}
+
+// ---------- to the cloud ----------
+// -> { start, more }: the text a session starts with, and the message to send right after it when the chat is too long for that ('' if not).
+// project: { name, branch, top, changed, left, history } or null. redact: takes keys and passwords out.
+function handover({ items = [], summary = '', prompt = '', project = null, mode = 'full', date = (ms) => new Date(ms).toISOString(), redact = (t) => t, max = MORE_MAX }) {
+  const p = project; const words = String(prompt || '').trim();
+  const where = [p ? `- On a Linux machine in Claude's cloud, in a copy of the project "${p.name}"${p.branch ? `, on the branch ${p.branch}` : ''}, exactly as it was on the PC a moment ago${p.changed ? ` (with the user's ${plural(p.changed, 'file')} that ${p.changed === 1 ? 'is' : 'are'} not committed)` : ''}. On the PC it is in ${p.top}.${p.history === false ? ' Its history was too long to go along: the copy begins with one commit.' : ''}${p.left ? ` ${plural(p.left, 'new file')} too large to go along stayed on the PC.` : ''}`
+    : "- On a Linux machine in Claude's cloud. No project went along: you are in an empty folder.",
+  "- Only on the PC, not here: the user's browsers and logins, every other folder and program, files git ignores (like .env), and the tools of Tasmeer Multi (mcp__tasmeer_multi__...).",
+  '- When a step needs the PC, say so in plain words and end your turn: the user moves the chat back with one click.',
+  `- ${p ? 'What you change in this project goes into the folder on the PC when the user moves the chat back, committed or not. So push' : 'Push'}, open a pull request or publish only when the user asked for it.`,
+  '- Never use the AskUserQuestion tool or plan mode here: the user could not answer you. Put a question at the end of your last message instead.', ...(mode === 'ask' ? ['- The user set this chat to "Ask only": read and answer, but change no files.'] : [])].join('\n');
+  const head = `<${TAG}>\nThis is a chat between the user and you, Claude. It went on on the user's PC, in the app Tasmeer Multi; now the user moved it to Claude's cloud, and you carry it on here. What was said so far is below. The user's new message comes after this block: answer it as the next turn of the same conversation.\n\nWhere you are now:\n${where}\n`;
+  const foot = `\n</${TAG}>\n\n${words}`; const sum = summary ? "\nClaude Code's own summary of the older part of the chat:\n" + clipMid(redact(summary), SUMMARY_MAX) + '\n' : ''; const room = Math.max(8000, max - head.length - foot.length - sum.length - 400);
+  const said = redact(talk(items, { date, room })); const all = head + sum + (said ? '\nThe conversation so far, oldest first:\n\n' + said + '\n' : '') + foot;
+  if (all.length <= START_MAX && all.length + (all.match(/["\\]/g) || []).length <= LINE_MAX) return { start: all, more: '' };
+  return { start: `The user is moving a chat from their PC to you, in Claude's cloud. What was said in it so far, and what the user wants now, come in the next message. If that message is not here yet, use no tool and do nothing: answer with the one word ${READY} and end your turn. If it is here already, do not say that word: go straight to what the user wants.`, more: all };
+}
+const ownWords = (t) => { const s = String(t || ''); const i = s.indexOf(`</${TAG}>`); return i < 0 ? s : s.slice(i + TAG.length + 3).trim(); };
+const packText = (script) => `[Tasmeer Multi: the user moves this chat back to their PC. The app now fetches what you changed in the project; nobody reads your words for this.]
+
+1. Run this as one Bash call, unchanged:
+
+\`\`\`bash
+${script}
+\`\`\`
+
+2. If the two ids after "base" and "final" are the same, or there are more than 24 parts, stop there. Otherwise print every part, each with a Bash call of its own that does nothing else: cat /tmp/tm-files/p000, then cat /tmp/tm-files/p001, and so on up to the last one. You may make these calls at the same time.
+
+Change nothing. Then answer with the one word done.`;
+const STOP_TEXT = '[Tasmeer Multi: the user pressed Stop. Stop what you are doing now and start nothing new. End your turn with one line that says where things stand.]';
+const CARRY_TEXT = '[Tasmeer Multi: the user moved this chat while you were in the middle of a reply. Carry on from where you stopped; look first at what is already done.]';
+
+// ---------- back to this PC ----------
+// items: the cloud's part the one who answers here has not seen. files: what bringIn() said, { error }, or null (no project went along).
+function catchUp({ items = [], files = null, date = (ms) => new Date(ms).toISOString(), stillThere = false }) {
+  if (!items.some((i) => i.role === 'user' || i.role === 'assistant')) return ''; const some = (l) => l.slice(0, 40).join(', ') + (l.length > 40 ? `, and ${l.length - 40} more` : ''); const f = files; const lines = [];
+  if (f && f.error) lines.push(`What it changed in the project did not come back to this PC: ${f.error} The files here are as they were before the chat went to the cloud.`);
+  else if (f) {
+    if (f.written.length || f.removed.length) lines.push(`What it changed in the project is in the folder here already${f.written.length ? `. Written: ${some(f.written)}` : ''}${f.removed.length ? `. Removed: ${some(f.removed)}` : ''}. Read files again before you rely on what you saw earlier.`); else if (!f.both.length) lines.push('It changed no files in the project.');
+    if (f.both.length) lines.push(`These files changed here too in the meantime, so they are still as they were here: ${some(f.both)}. The cloud's versions are in ${path.join(f.keep || '', 'cloud')}, the ones from before the move in ${path.join(f.keep || '', 'before')}: merge them first, and tell the user what you did.`);
+  }
+  return `<${CATCH_TAG}>\nThis chat went on in Claude's cloud for a while${stillThere ? '' : "; now it is back on the user's PC"}. You did not see the part below: another Claude answered it there. Older messages may be shortened.\n\n${talk(items, { date, room: BACK_MAX, me: 'CLAUDE IN THE CLOUD' })}\n\n${lines.join('\n')}${lines.length ? '\n\n' : ''}Continue as the next turn of this same conversation and answer the user's message below.\n</${CATCH_TAG}>`;
+}
+
+// ---------- what a session wrote ----------
+const keyOf = (t) => { const s = String(t || '').replace(/\\/g, ''); return (s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '') || s.trim()).slice(0, 200); }; // the reader changes tags and a long text is cut: compared by its first letters
+const HAND = keyOf(TAG); const PACK = keyOf(packText('')).slice(0, 120); const APP = new Set([STOP_TEXT, CARRY_TEXT].map(keyOf));
+const fresh = () => ({ place: 'pc', project: null, accountId: '', id: '', url: '', start: null, last: '', working: 0, sent: [], ready: false, packing: false, clock: 0, reply: '', asks: '', told: {}, upTo: 0, at: 0, files: null });
+const expect = (rec, text) => { rec.sent = [...rec.sent, keyOf(text)].slice(-20); };
+function inputOf(r) { try { const j = JSON.parse(r.text); if (j && typeof j === 'object') return j; } catch { /* a cut row */ } return { description: (/"(?:command|file_path|path|pattern|query|url|prompt|description)":"((?:[^"\\]|\\.)*)/.exec(r.text) || [])[1] || r.text }; }
+// -> { items, end, step, steps, reply, asks, cut, rows }. end: '' (it works) | 'end' | 'failed' | 'packed' (the app's own request is done; rows
+// holds what the tools gave back) | 'ready' (it only said that it is ready although the chat is there: it needs a word to begin).
+function take(rec, rows) {
+  const out = { items: [], end: '', step: null, steps: 0, reply: rec.reply || '', asks: rec.asks || '', cut: false, rows: [] }; let call = false; let hush = false;
+  const ts = (ms) => { rec.clock = Math.max(ms || 0, (rec.clock || 0) + 1); return new Date(rec.clock).toISOString(); }; // the reader's times are to the minute: never before what is already there
+  for (const r of rows) {
+    if (rec.packing) { if (r.who === 'result' || r.who === 'either') out.rows.push(r); if (r.who === 'end' || r.who === 'failed') { rec.packing = false; out.end = 'packed'; } continue; }
+    if (r.who === 'user' || r.who === 'either') {
+      const k = keyOf(r.text); if (k.startsWith(HAND)) { rec.got = true; call = false; continue; } if (r.text.includes(READY) || k.startsWith(PACK) || APP.has(k)) { call = false; continue; }
+      const i = rec.sent.indexOf(k); if (i >= 0) { rec.sent.splice(i, 1); call = false; continue; } if (r.who === 'either' && call) { call = false; continue; } // a tool's long answer
+      out.items.push({ role: 'user', text: r.text, ts: ts(r.at), via: 'claude.ai' }); out.end = ''; out.reply = ''; out.steps = 0; continue;
+    }
+    if (r.who === 'assistant') {
+      let t = r.text; if (rec.ready && t.trim().startsWith(READY)) { t = t.trim().slice(READY.length).trim(); if (!t) { hush = true; continue; } } if (!t.trim()) continue;
+      rec.ready = rec.ready && !rec.got; out.items.push({ role: 'assistant', text: t + (r.cut ? '\n\n[...]' : ''), ts: ts(r.at) }); if (r.cut) out.cut = true; out.reply = t; out.end = ''; out.asks = ''; continue;
+    }
+    if (r.who === 'tool') { const it = history.toolItem({ name: r.name, input: inputOf(r), id: '' }, ts(r.at)); out.items.push(it); out.end = ''; out.reply = ''; out.steps += 1; call = true; if (it.role === 'tool') out.step = { name: it.name, detail: it.detail }; if (it.role === 'ask') out.asks = (it.questions[0] || {}).question || 'It asks you something.'; continue; }
+    if (r.who === 'result') { call = false; out.asks = ''; continue; }
+    if (r.who === 'end' || r.who === 'failed') { if (hush) { hush = false; if (rec.got) { out.end = 'ready'; rec.ready = false; } continue; } out.end = r.who; out.asks = ''; }
+  }
+  rec.reply = out.reply; rec.asks = out.asks; return out;
+}
+
+// ---------- kept on this PC ----------
+const input = { ask: (it) => ['AskUserQuestion', { questions: it.questions.map((q) => ({ ...q, options: q.options.map((label) => ({ label })) })) }], plan: (it) => ['ExitPlanMode', { plan: it.text }], files: (it) => ['SendUserFile', { files: it.files, caption: it.caption }], tool: (it) => [it.name, { description: it.detail }] };
+function entryOf(it, model) {
+  const e = { uuid: crypto.randomUUID(), timestamp: it.ts }; if (it.role === 'user') return { type: 'user', ...e, ...(it.via ? { entrypoint: it.via } : {}), message: { role: 'user', content: it.text } }; if (it.role === 'note') return { type: 'tm-note', ...e, text: it.text };
+  const c = it.role === 'assistant' ? { type: 'text', text: it.text } : input[it.role] ? { type: 'tool_use', id: '', name: input[it.role](it)[0], input: input[it.role](it)[1] } : null; return c && { type: 'assistant', ...e, message: { role: 'assistant', model: model || '', content: [c] } };
+}
+const itemsOf = (e) => (e.type === 'tm-note' ? [{ role: 'note', text: e.text, ts: e.timestamp }] : history.normalize('claude', e));
+function createStore({ dir, now = Date.now }) {
+  const file = path.join(dir, 'cloud-chats.json'); const folder = path.join(dir, 'cloud-chats'); let chats = {}; try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (j && j.chats && typeof j.chats === 'object') chats = j.chats; } catch { /* none yet */ }
+  const save = () => { try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify({ v: 1, chats }, null, 1)); fs.renameSync(file + '.tmp', file); } catch { /* the next change tries again */ } };
+  const fileOf = (key) => path.join(folder, String(key).replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 100) + '.jsonl'); const has = (key) => Object.prototype.hasOwnProperty.call(chats, key); const rec = (key) => (has(key) ? { ...fresh(), ...chats[key] } : fresh()); const put = (key, r) => { chats[key] = r; save(); };
+  const write = (key, items, model) => { const l = items.map((it) => entryOf(it, model)).filter(Boolean); if (!l.length) return; fs.mkdirSync(folder, { recursive: true }); fs.appendFileSync(fileOf(key), l.map((e) => JSON.stringify(e) + '\n').join('')); };
+  const stamp = (key) => { const r = rec(key); r.clock = Math.max(now(), (r.clock || 0) + 1); put(key, r); return new Date(r.clock).toISOString(); };
+  return { rec, put, has, fileOf, save, keys: () => Object.keys(chats),
+    say(key, text) { const it = { role: 'user', text, ts: stamp(key) }; write(key, [it]); return it; }, note(key, text) { const it = { role: 'note', text, ts: stamp(key) }; write(key, [it]); return it; }, add(key, items, { model = '' } = {}) { write(key, items, model); },
+    items(key, after = 0) { let s = ''; try { s = fs.readFileSync(fileOf(key), 'utf8'); } catch { return []; } const out = []; for (const l of s.split('\n')) { if (!l) continue; try { out.push(...itemsOf(JSON.parse(l))); } catch { /* a cut line */ } } return after ? out.filter((x) => timeOf(x) > after) : out; },
+    move(from, to) { if (!has(from) || from === to) return; chats[to] = chats[from]; delete chats[from]; try { fs.renameSync(fileOf(from), fileOf(to)); } catch { /* nothing written yet */ } save(); },
+    remove(key) { if (has(key)) { delete chats[key]; save(); } try { fs.unlinkSync(fileOf(key)); } catch { /* none */ } } };
+}
+
+// ---------- which project a chat works on ----------
+// Many chats run in one folder and work in another (a workspace with several projects, a worktree). So the chat's newest steps are looked at:
+// the git project of every path in them counts, changing a file more than reading one, the newest most. -> project folders, the best first.
+const PATHS = process.platform === 'win32' ? [/([A-Za-z]:[\\/][^\s"'<>|*?;&()]+)/g, /(?:^|[\s"'=(])(\/[a-zA-Z]\/[^\s"'<>|*?;&()]+)/g] : [/(?:^|[\s"'=(])(\/[^\s"'<>|*?;&()]{2,})/g]; const QUOTED = /"((?:[A-Za-z]:[\\/]|\/)[^"\n]+)"|'((?:[A-Za-z]:[\\/]|\/)[^'\n]+)'/g;
+const real = (p) => (process.platform === 'win32' ? p.replace(/^\/([a-zA-Z])\//, (_, d) => d.toUpperCase() + ':\\').replace(/\//g, '\\') : p); const same = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+const isAbs = (p) => (process.platform === 'win32' ? /^([A-Za-z]:[\\/]|\/[a-zA-Z]\/)/ : /^\//).test(p);
+function pathsIn(x, out = []) {
+  if (typeof x === 'string') { const s = x.slice(0, 4000); if (isAbs(s) && !/\n/.test(s)) out.push(real(s)); for (const m of s.matchAll(QUOTED)) out.push(real(m[1] || m[2])); for (const re of PATHS) for (const m of s.matchAll(re)) out.push(real(m[1])); }
+  else if (x && typeof x === 'object') for (const v of Object.values(x)) pathsIn(v, out); return out;
+}
+function tail(file, max) { const fd = fs.openSync(file, 'r'); try { const size = fs.fstatSync(fd).size; const b = Buffer.alloc(Math.min(size, max)); fs.readSync(fd, b, 0, b.length, size - b.length); const s = b.toString('utf8'); return size > max ? s.slice(s.indexOf('\n') + 1) : s; } finally { fs.closeSync(fd); } }
+function projectsOf({ files = [], cwd = '', skip = [os.tmpdir()], max = 3 * 1024 * 1024 }) {
+  const calls = []; for (const f of files) { let s = ''; try { s = tail(f, max); } catch { continue; } for (const l of s.split('\n')) { if (!/"(tool_use|function_call|custom_tool_call|local_shell_call)"/.test(l)) continue; try { const e = JSON.parse(l); for (const c of (e.message && Array.isArray(e.message.content) ? e.message.content : [])) if (c.type === 'tool_use') calls.push({ w: /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(c.name) ? 3 : 1, x: c.input }); const p = e.payload; if (p && /_call$/.test(p.type || '')) { let a = p.arguments || p.input || p.action; if (typeof a === 'string') try { a = JSON.parse(a); } catch { /* a patch, a script */ } calls.push({ w: /patch|write|edit/i.test(p.name || '') ? 3 : 1, x: a }); } } catch { /* a cut line */ } } }
+  const tops = new Map(); const topOf = (p) => { const d = /\.[^\\/.]{1,8}$/.test(p) ? path.dirname(p) : p; const k = same(d); if (!tops.has(k)) tops.set(k, gitTop(d) || ''); return tops.get(k); }; const out = new Map(); const shut = skip.filter(Boolean).map((s) => same(path.resolve(s)) + path.sep);
+  const count = (top, n) => { if (!top || shut.some((s) => (same(top) + path.sep).startsWith(s))) return; const k = same(top); const o = out.get(k) || { top, n: 0 }; o.n += n; out.set(k, o); };
+  calls.reverse().slice(0, 400).forEach((c, i) => { for (const top of new Set(pathsIn(c.x).map(topOf))) count(top, c.w * 0.97 ** i); }); if (cwd) count(gitTop(cwd), 0.05);
+  return [...out.values()].sort((a, b) => b.n - a.n).map((o) => o.top);
+}
+// The newest summary Claude Code wrote of a long chat: { text, at }, or null.
+function summaryOf(file, max = 30 * 1024 * 1024) {
+  let s = ''; try { s = tail(file, max); } catch { return null; } const i = s.lastIndexOf('"isCompactSummary":true'); if (i < 0) return null; const from = s.lastIndexOf('\n', i) + 1; const to = s.indexOf('\n', i);
+  try { const e = JSON.parse(s.slice(from, to < 0 ? undefined : to)); const c = e.message && e.message.content; const text = typeof c === 'string' ? c : (Array.isArray(c) ? c.map((x) => x.text || '').join('\n') : ''); return text ? { text, at: Date.parse(e.timestamp) || 0 } : null; } catch { return null; }
+}
+
+module.exports = { TAG, READY, STOP_TEXT, CARRY_TEXT, handover, ownWords, packText, catchUp, fresh, expect, take, createStore, projectsOf, summaryOf, timeOf };

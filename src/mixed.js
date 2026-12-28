@@ -81,8 +81,9 @@ function catchUp(m, engine, date = (ms) => new Date(ms).toISOString()) {
 }
 // A user message as the user wrote it, without the catch-up the app put in front of it.
 function stripCatchUp(text) {
-  const t = String(text || ''); const m = CATCH_RE.exec(t);
-  return m ? { text: t.slice(m[0].length), caughtUp: true } : { text: t, caughtUp: false };
+  let t = String(text || ''); let caughtUp = false;
+  for (let m; (m = CATCH_RE.exec(t));) { t = t.slice(m[0].length); caughtUp = true; } // two: from the other engine, and from Claude's cloud (Dec 29, 2026)
+  return { text: t, caughtUp };
 }
 
 module.exports = { ENGINES, CATCH_TAG, init, fileOf, save, create, get, all, remove, setSession, addTurn, catchUp, stripCatchUp };
