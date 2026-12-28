@@ -53,6 +53,11 @@ test('take: the word that it is ready is not part of the chat, in whatever order
   const rec3 = K.fresh(); K.expect(rec3, 'Go on.'); rec3.ready = true; const d = K.take(rec3, [row('user', 'x ' + K.READY), row('either', '<\\tasmeer-multi-handover> x', 1, { cut: true }), row('assistant', K.READY + '\n\nReal too.'), row('end', '')]); assert.deepEqual([d.items.map((x) => x.text), d.end], [['Real too.'], 'end']);
 });
 
+test('take: the order a real session showed (2.1.358): both messages first, then the word, then the answer', () => {
+  const rows = [row('user', 'The user is moving a chat ... ' + K.READY), row('either', '<tasmeer-multi-handover>\nlong', 1, { cut: true }), row('assistant', K.READY), row('end', ''), row('assistant', 'TURQUOISE', 2), row('end', '', 2)];
+  const whole = K.fresh(); whole.ready = true; const a = K.take(whole, rows); assert.deepEqual([a.items.map((x) => x.text), a.end], [['TURQUOISE'], 'end']); const rec = K.fresh(); rec.ready = true; const b = K.take(rec, rows.slice(0, 4)); assert.deepEqual([b.items, b.end], [[], 'ready'], 'its answer is still to come'); const c = K.take(rec, rows.slice(4)); assert.deepEqual([c.items.length, c.end], [1, 'end']);
+});
+
 test('take: a question, a failure, a step that is cut, what the app itself asked for', () => {
   const rec = K.fresh(); const q = K.take(rec, [row('tool', '{"questions":[{"question":"Red or blue?","header":"Colour","options":[{"label":"Red"},{"label":"Blue"}]}]}', 1, { name: 'AskUserQuestion' })]); assert.equal(q.items[0].role, 'ask'); assert.equal(q.asks, 'Red or blue?'); assert.equal(K.take(rec, [row('result', 'answered'), row('assistant', 'Blue then.')]).asks, '');
   const f = K.take(K.fresh(), [row('assistant', "You've hit your limit"), row('failed', '')]); assert.deepEqual([f.end, f.reply], ['failed', "You've hit your limit"]); assert.equal(K.take(K.fresh(), [row('tool', '{"command":"echo abc', 1, { name: 'Step', cut: true })]).items[0].role, 'tool');

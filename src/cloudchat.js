@@ -93,7 +93,7 @@ const fresh = () => ({ place: 'pc', project: null, accountId: '', id: '', url: '
 const expect = (rec, text) => { rec.sent = [...rec.sent, keyOf(text)].slice(-20); };
 function inputOf(r) { try { const j = JSON.parse(r.text); if (j && typeof j === 'object') return j; } catch { /* a cut row */ } return { description: (/"(?:command|file_path|path|pattern|query|url|prompt|description)":"((?:[^"\\]|\\.)*)/.exec(r.text) || [])[1] || r.text }; }
 // -> { items, end, step, steps, reply, asks, cut, rows }. end: '' (it works) | 'end' | 'failed' | 'packed' (the app's own request is done; rows
-// holds what the tools gave back) | 'ready' (it only said that it is ready although the chat is there: it needs a word to begin).
+// holds what the tools gave back) | 'ready' (it said that it is ready and works on the chat next; should nothing follow, it needs a word).
 function take(rec, rows) {
   const out = { items: [], end: '', step: null, steps: 0, reply: rec.reply || '', asks: rec.asks || '', cut: false, rows: [] }; let call = false; let hush = false;
   const ts = (ms) => { rec.clock = Math.max(ms || 0, (rec.clock || 0) + 1); return new Date(rec.clock).toISOString(); }; // the reader's times are to the minute: never before what is already there
