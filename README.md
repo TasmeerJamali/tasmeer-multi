@@ -235,6 +235,9 @@ Every Claude chat has a switch at the left of its message box: **This PC** or **
 it? Click, and the chat goes on in a cloud session of the same Claude account. Its programs on this PC end and their memory is free: a chat with its
 tool servers takes about 700 MB. It works in the middle of a reply too: the reply stops here and carries on there.
 
+- **Only you see it.** A chat on this PC is on this PC only. A chat in the cloud is on claude.ai for everyone who signs in with its login. So the first time you
+  name the one login that nobody else uses; every chat goes with that one, whoever answers it here, and never with another. Until you name one, nothing goes,
+  no worker of a project either. Back here the chat goes on with the login it had.
 - **What goes along:** the conversation, with your `CLAUDE.md` and notes, and one project exactly as it is at that moment: the same branch, the
   changes you have not committed, new files. The app looks at the chat's own steps to see which project it really works on; pick another one, another
   folder, or none. Your folder is only read: nothing is committed, pushed or changed in it.
@@ -245,8 +248,7 @@ tool servers takes about 700 MB. It works in the middle of a reply too: the repl
   beside them, and the panel and the chat say that the rest stays. Git projects inside the project stay too.
 - **Meanwhile it is the same chat.** Write to it, also while it works; read its steps and answers in full; change the model or the effort; press Stop
   (it is asked to stop, and does so after the step it is on); get the same notices. It goes on when the app is closed or the PC is off, and the next
-  start shows what happened. The same session is on claude.ai and in the Claude app on your phone; what you write there shows up here. Whoever
-  shares that login sees it there too.
+  start shows what happened. The same session is on claude.ai and in the Claude app on your phone; what you write there shows up here.
 - **It says when something is wrong.** Before the move the panel names what the chat lately used that stays here (GitHub with your login, a second project, a
   local server). And when a session says nothing for long, or waits for an OK that only its page on claude.ai can give, the chat says so instead of
   "Thinking", and one click brings it back with the message it never read.
