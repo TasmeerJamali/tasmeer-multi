@@ -1,5 +1,6 @@
 // A made-up Claude's cloud behind a stand-in `claude` (Dec 29, 2026), for test/hub-cloud.test.cjs: no CLI, no account, no network. What it
 // knows stands in the folder FAKE_CLOUD_DIR: one JSON file per session with its events, and its "machine", a real git copy of what was uploaded.
+// [HANG]: it calls a tool that waits for an OK nobody can give, and from then on takes nothing in (a real one, Dec 29, 2026: ten hours).
 // It answers as real sessions did (Claude Code 2.1.358): the rows list_events shows, ids for the pages, a message listed when it is sent.
 // Words in a message make it do things: [MANY n] takes n steps at once; [LATER ms] says something by itself that long after its answer; [WORK ms] works that long, [CHANGE] changes files, [BIG kb] makes a file that does not get smaller by packing, [ASK] asks, [LIMIT] hits its limit, [LONG] writes a
 // very long answer. /model and /effort are answered as Claude Code does. FAKE_CLOUD_FAIL: start | send | read makes that command fail;
@@ -15,6 +16,7 @@ const ev = (s, at, label, text = '') => s.events.push({ id: crypto.randomUUID(),
 // What one message leads to: events with the time from which they can be seen. The next message waits for the end of this one's turn.
 function answer(s, text) {
   let t = Math.max(now, s.free || 0); const tool = (name, input, out, ms = 20) => { ev(s, t, `Claude calls ${name}`, JSON.stringify(input)); t += ms; ev(s, t, 'tool output', out); }; const end = (label = 'turn ended') => { ev(s, t, label); s.free = t + 1; };
+  if (/\[HANG\]/.test(text.split('</tasmeer-multi-handover>').pop())) { ev(s, t, 'Claude', 'I look around first.'); tool('Bash', { command: 'ls' }, 'a.txt'); ev(s, t, 'Claude calls mcp__claude-code-remote__check_repo_access', '{}'); s.hung = true; return; }
   const slash = /^\/(model|effort) (\S+)$/.exec(text.trim()); if (slash) { s[slash[1]] = slash[2]; ev(s, t, 'Claude', slash[1] === 'model' ? `Set model to \`${slash[2]}\` for this session only` : `Set effort level to ${slash[2]} (this session only)`); end(); return; }
   if (/TM-READY/.test(text) && !/handover/.test(text)) { ev(s, t, 'Claude', 'TM-READY'); end(); return; }
   const work = /\[WORK (\d+)\]/.exec(text); if (work) tool('Bash', { command: 'sleep', description: 'Works' }, 'ok', Number(work[1])); const last = text.split('</tasmeer-multi-handover>').pop().trim();
@@ -39,7 +41,7 @@ if (args[0] === '-p' && args.includes('stream-json')) stdin((input) => { // the 
 });
 else if (args[0] === '-p') stdin((text) => { // a message
   if (process.env.FAKE_CLOUD_STOP_MS && /pressed Stop/.test(text)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_CLOUD_STOP_MS)); const id = of('--cloud'); note({ sent: id, text: text.slice(0, 160000) }); const out = (x) => { process.stdout.write(JSON.stringify(x) + '\n'); setTimeout(() => process.exit(x.ok ? 0 : 1), 20); }; if (fails.includes('send') || !fs.existsSync(file(id))) { out({ ok: false, session_id: id, error: 'Session is archived' }); return; }
-  const s = load(id); ev(s, now, 'message to Claude', text); answer(s, text); s.events.sort((a, b) => (a.at - b.at)); save(s); out({ ok: true, session_id: id, url: 'https://claude.ai/code/' + id });
+  const s = load(id); if (s.hung) { out({ ok: true, session_id: id, url: 'https://claude.ai/code/' + id }); return; } ev(s, now, 'message to Claude', text); answer(s, text); s.events.sort((a, b) => (a.at - b.at)); save(s); out({ ok: true, session_id: id, url: 'https://claude.ai/code/' + id });
 });
 else { // a new session: `claude [--model x] [--effort y] [-n name] --cloud text`
   const flag = args.find((a) => a === '--cloud' || a.startsWith('--cloud=')); const text = flag === '--cloud' ? of('--cloud') : flag.slice(8); const id = 'session_01Fake' + crypto.randomBytes(5).toString('hex'); note({ start: id, text, model: of('--model'), effort: of('--effort'), name: of('-n'), upload: process.env.CCR_FORCE_BUNDLE || '', cwd: process.cwd() });

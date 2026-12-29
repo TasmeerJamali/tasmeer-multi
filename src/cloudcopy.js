@@ -5,6 +5,7 @@
 //             is only read. The copy shares git's storage and holds just the files that changed (a second or two, also for a big project).
 //             A file whose name says that it holds keys or a login (.env, token.txt) stays here: the cloud gets it as it is in the last commit, or not at all.
 //             So does a new document with a key in it. A git project inside the project does not travel.
+//             The copy gets a settings file of the app's own (SHUT), which never comes to the PC.
 //             A project that is too big goes without its history, then without its largest pictures, videos and the like. Code and text always go.
 //   packScript  what the cloud runs to pack everything that changed there since: a git patch, zipped, as text in parts of 7,000 characters
 //             (the reader of a session shows that much of every row, and it changes some characters of plain text)
@@ -82,6 +83,11 @@ async function bulk(top, trees, { maxMb, roomMb }) {
   let left = 0; const out = new Map(); for (const x of [...by.values()].filter((v) => v.media && v.bytes > LITTLE).sort((a, b) => b.bytes - a.bytes)) { if (all - left <= roomMb * 1048576) break; left += x.bytes; for (const p of x.paths) out.set(p.toString('latin1'), p); }
   return { mb: (all - left) / 1048576, left: left / 1048576, out: [...out.values()], tooBig: all - left > maxMb * 1048576 };
 }
+// Tools of Claude Code's cloud that ask for an OK only the page on claude.ai can show: a session that calls one stands still for good (2.1.358;
+// Dec 29, 2026: ten hours, and the chat said "Thinking"). Allowing them does not help, denying them takes them away.
+const SHUT = ['mcp__claude-code-remote']; const LOCAL = '.claude/settings.local.json'; const thing = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
+const settings = (had) => { let j = {}; try { j = thing(JSON.parse(had)); } catch { /* none, or not readable */ } const p = thing(j.permissions); return JSON.stringify({ ...j, permissions: { ...p, deny: [...new Set([...(Array.isArray(p.deny) ? p.deny : []), ...SHUT])] } }, null, 2) + '\n'; };
+async function withSettings(top, tree) { const sha = await text(top, ['hash-object', '-w', '--stdin'], { input: settings(await maybe(top, ['cat-file', 'blob', `${tree}:${LOCAL}`])) }); return withFiles(top, tree, [{ path: Buffer.from(LOCAL), mode: '100644', sha }]); }
 const placesOf = (paths) => { const by = new Map(); for (const p of paths) { const d = path.posix.dirname(p.toString('utf8')).split('/').slice(0, 2).join('/'); by.set(d, (by.get(d) || 0) + 1); } const l = [...by].sort((a, b) => b[1] - a[1]); return [...l.slice(0, 6).map(([d, n]) => `${d === '.' ? 'the top folder' : d} (${n})`), ...(l.length > 6 ? [`${l.length - 6} other folders`] : [])]; };
 // For the panel: how much of a project goes along, by its last commit. big, bigMb: the files that stay here because of the size.
 const measure = async (top, { maxMb = MAX_MB, roomMb = Math.min(ROOM_MB, maxMb) } = {}) => { const all = await mb(top, ['--max-count=1', 'HEAD']); if (all <= maxMb) return { mb: Math.ceil(all), big: 0, bigMb: 0, tooBig: false }; const b = await bulk(top, ['HEAD'], { maxMb, roomMb }); return { mb: Math.ceil(b.mb), big: b.out.length, bigMb: Math.max(1, Math.round(b.left)), tooBig: b.tooBig }; };
@@ -97,8 +103,8 @@ const wentWith = async (top, start, more = []) => { const r = await run(top, ['d
 
 // -> { dir, top, branch, head, tree, changed, left, many, went, keys, big, history, upload } or { error, tooBig }. head: the commit the copy stands on. tree: the whole
 // state as git sees it, kept under `ref` for the way back. left: new files that stay (too large, or too many: then many is how many there are, and
-// went how many of them go along). keys: the names of those that stay here because
-// they say, or show, that they hold keys. nested: folders that are git projects of their own. big: { n, mb, where }, what stays here because of the size (null: nothing). upload: GitHub does not have this state.
+// went how many of them go along). upload: always, since the settings file is only here. keys: the names of those that stay here because
+// they say, or show, that they hold keys. nested: folders that are git projects of their own. big: { n, mb, where }, what stays here because of the size (null: nothing).
 const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB, roomMb = Math.min(ROOM_MB, maxMb), ref = '', touched = null } = {}) => said(async () => {
   const r = await cp.repoOf(from); if (r.error) return { error: 'This folder is not a git project, so its files cannot go along.' }; const top = r.top;
   const s = await cp.snapshotTree(top, { ms: 60000, some: touched && ((fresh) => nearby(touched())(fresh)) }); if (s.error) return { error: s.error };
@@ -115,7 +121,7 @@ const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB,
     }
     head = await commit(base, '-m', (await maybe(top, ['log', '-1', '--format=%s', head])) || 'As it was on the PC');
   }
-  if (!history) state = await above(); if (ref) await must(top, ['update-ref', ref, state]);
+  s.tree = await withSettings(top, s.tree); state = await above(); if (ref) await must(top, ['update-ref', ref, state]);
   const branch = (await maybe(top, ['symbolic-ref', '-q', '--short', 'HEAD'])) || 'from-pc-' + head.slice(0, 7); const url = noPassword(await maybe(top, ['config', '--get', 'remote.origin.url']));
   wipe(dir); fs.mkdirSync(dir, { recursive: true }); await must(dir, ['init', '-q', '--template=']);
   for (const k of ['core.autocrlf', 'core.eol', 'core.safecrlf', 'core.longpaths']) { const v = await maybe(top, ['config', '--get', k]); if (v) await must(dir, ['config', k, v]); }
@@ -126,13 +132,13 @@ const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB,
   if (light) { await must(dir, ['update-index', '-z', '--skip-worktree', '--stdin'], { input: await must(dir, ['ls-files', '-z']) }); if (put.length) { await must(dir, ['update-index', '-z', '--no-skip-worktree', '--stdin'], { input: zero(put) }); await must(dir, ['checkout-index', '-f', '-u', '-z', '--stdin'], { input: zero(put) }); } }
   else await must(dir, ['checkout-index', '-f', '-u', '-a'], { ms: 180000 });
   if (url) await must(dir, ['remote', 'add', 'origin', url]);
-  const changed = diff.length >> 1; const there = !changed && history && /github\.com[:/]/i.test(url) ? await maybe(top, ['ls-remote', 'origin', 'refs/heads/' + branch], { ms: 10000 }) : '';
-  return { dir, top, branch, head, tree: s.tree, changed, left: s.skipped || 0, many: s.many, went: s.many ? s.many - s.skipped - [...own, ...nested].filter((x) => !x.sha).length : 0, nested: nested.map((x) => x.path.toString('utf8')), keys: own.map((x) => x.path.toString('utf8')), big, history, mb: Math.ceil(size), upload: !there.startsWith(head), ...(ref ? { ref } : {}) };
+  const changed = (diff.length >> 1) - (diff.some((x, i) => i % 2 && x.toString() === LOCAL) ? 1 : 0);
+  return { dir, top, branch, head, tree: s.tree, changed, left: s.skipped || 0, many: s.many, went: s.many ? s.many - s.skipped - [...own, ...nested].filter((x) => !x.sha).length : 0, nested: nested.map((x) => x.path.toString('utf8')), keys: own.map((x) => x.path.toString('utf8')), big, history, mb: Math.ceil(size), upload: true, ...(ref ? { ref } : {}) };
 });
 
 // A chat that has no project: Claude Code starts a cloud session only from a git project, so it gets one with a single page in it.
 const empty = (dir) => said(async () => {
-  if (!fs.existsSync(path.join(dir, '.git'))) { fs.mkdirSync(dir, { recursive: true }); await must(dir, ['init', '-q', '--template=']); await must(dir, ['symbolic-ref', 'HEAD', 'refs/heads/main']); fs.writeFileSync(path.join(dir, 'README.md'), 'This chat was moved here from a PC without a project. Nothing of the PC is in this folder.\n'); await must(dir, ['add', 'README.md']); await must(dir, ['commit', '-q', '--no-gpg-sign', '-m', 'Start'], { env: IDENT }); }
+  if (!fs.existsSync(path.join(dir, LOCAL))) { wipe(dir); fs.mkdirSync(path.join(dir, '.claude'), { recursive: true }); fs.writeFileSync(path.join(dir, LOCAL), settings('')); await must(dir, ['init', '-q', '--template=']); await must(dir, ['symbolic-ref', 'HEAD', 'refs/heads/main']); fs.writeFileSync(path.join(dir, 'README.md'), 'This chat was moved here from a PC without a project. Nothing of the PC is in this folder.\n'); await must(dir, ['add', '-f', 'README.md', LOCAL]); await must(dir, ['commit', '-q', '--no-gpg-sign', '-m', 'Start'], { env: IDENT }); }
   return { dir, top: '', branch: 'main', head: await text(dir, ['rev-parse', 'HEAD']), tree: await text(dir, ['rev-parse', 'HEAD^{tree}']), changed: 0, left: 0, keys: [], big: null, history: true, upload: true };
 });
 // Copies nobody started from for a month: a folder of the app's own, a few files each.
@@ -165,7 +171,7 @@ const bringIn = (folder, start, pack, { keep = '' } = {}) => said(async () => {
   if ((await run(top, ['cat-file', '-e', pack.base + '^{tree}'])).code !== 0 || (await run(top, ['cat-file', '-e', start.tree + '^{tree}'])).code !== 0) return { error: 'This folder is not the project the chat left with.' };
   const final = await tmpIndex(async (env) => { await must(top, ['read-tree', pack.base], { env }); await must(top, ['apply', '--cached', '--binary', '--whitespace=nowarn', '-'], { env, input: pack.patch }); return text(top, ['write-tree'], { env }); });
   if (final !== pack.final) return { error: 'What came from the cloud does not add up to what the cloud had.' };
-  const there = await raw(top, start.tree, final); if (!there.size) return none; const now = await cp.snapshotTree(top, { ms: 60000, some: await wentWith(top, start, [...there.values()].map((x) => x.path.toString('utf8'))) }); if (now.error) return { error: now.error }; const here = await raw(top, start.tree, now.tree);
+  const there = await raw(top, start.tree, final); there.delete(LOCAL); if (!there.size) return none; const now = await cp.snapshotTree(top, { ms: 60000, some: await wentWith(top, start, [...there.values()].map((x) => x.path.toString('utf8'))) }); if (now.error) return { error: now.error }; const here = await raw(top, start.tree, now.tree);
   const take = []; const both = []; const equal = []; for (const [k, x] of there) { const mine = here.get(k); if (!mine && x.fresh && fs.existsSync(path.join(top, x.path.toString('utf8')))) { (await maybe(top, ['hash-object', '--', x.path.toString('utf8')]) !== x.sha ? both : equal).push(x); } /* a file git does not see here (it ignores it, or it is very large): never written over */ else if (!mine) take.push(x); else (mine.sha !== x.sha || mine.mode !== x.mode ? both : equal).push(x); }
   // equal: it is as the cloud had it already (a second try after one that broke off)
   const word = (x) => x.path.toString('utf8');

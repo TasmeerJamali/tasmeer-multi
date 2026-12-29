@@ -247,6 +247,9 @@ tool servers takes about 700 MB. It works in the middle of a reply too: the repl
   (it is asked to stop, and does so after the step it is on); get the same notices. It goes on when the app is closed or the PC is off, and the next
   start shows what happened. The same session is on claude.ai and in the Claude app on your phone; what you write there shows up here. Whoever
   shares that login sees it there too.
+- **It says when something is wrong.** Before the move the panel names what the chat lately used that stays here (GitHub with your login, a second project, a
+  local server). And when a session says nothing for long, or waits for an OK that only its page on claude.ai can give, the chat says so instead of
+  "Thinking", and one click brings it back with the message it never read.
 - **Back at any time.** The files it changed are written into the project's folder, byte for byte, without GitHub. A file that changed here too in the
   meantime is left alone, and Claude merges it with your next message. Who answers here next, Claude or GPT, is told what happened there. A copy of
   the changed files also comes to this PC by itself once the chat has rested for a few minutes, because a cloud machine that rests for long can be
