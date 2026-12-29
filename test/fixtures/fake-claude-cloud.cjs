@@ -35,7 +35,7 @@ const question = (kind) => new Promise((resolve) => {
 });
 
 async function cloudStart(text) {
-  note({ text, tty: !!process.stdout.isTTY && !!process.stdin.isTTY, cwd: process.cwd(), vars: vars() });
+  note({ text, tty: !!process.stdout.isTTY && !!process.stdin.isTTY, cwd: process.cwd(), vars: vars(), args, bundle: process.env.CCR_FORCE_BUNDLE || '' });
   if (mode === 'hang') { out('Creating cloud session...\r\n'); hang(); return; }
   const fails = {
     auth: 'Error: Not logged in. Please run /login to sign in.',
@@ -54,12 +54,15 @@ async function cloudStart(text) {
 const flag = args.find((a) => a === '--cloud' || a.startsWith('--cloud='));
 if (args[0] === '-p' && args.includes('stream-json')) {
   stdin((input) => {
-    note({ read: input, args, vars: vars(), toolSearch: process.env.ENABLE_TOOL_SEARCH });
+    note({ read: input, args, vars: vars(), toolSearch: process.env.ENABLE_TOOL_SEARCH, pid: process.pid });
     if (mode === 'hang') { hang(); return; }
     const line = (x) => out(JSON.stringify(x) + '\n');
     const result = (content, is_error) => line({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content, is_error }] } });
     line({ type: 'system', subtype: 'init', tools: ['RemoteTrigger'] });
-    if (mode === 'error') result('HTTP 404\n{"error":"session not found"}', true);
+    if (mode === 'loggedout') { line({ type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login' }); bye(1); return; }
+    if (mode === 'silent') { line({ type: 'result', subtype: 'success', is_error: false, result: 'There is no such tool.' }); bye(0); return; }
+    if (process.env.FAKE_CLOUD_PAGE && mode === 'ok') { result([{ type: 'text', text: process.env.FAKE_CLOUD_PAGE }], false); if (process.env.FAKE_CLOUD_STAY) { setInterval(() => {}, 1000); return; } } // FAKE_CLOUD_PAGE: what list_events answers; FAKE_CLOUD_STAY: the run goes on until it is ended
+    else if (mode === 'error') result('HTTP 404\n{"error":"session not found"}', true);
     else if (mode === 'empty') result('', false);
     else { result([{ type: 'text', text: '' }], false); result([{ type: 'text', text: 'HTTP 200\n[2026-01-01T00:00:00Z] user: héllo 🌱' }, { type: 'text', text: '[2026-01-01T00:00:01Z] assistant: done' }], false); }
     line({ type: 'assistant', message: { content: [{ type: 'text', text: 'ok, the model says something else' }] } });

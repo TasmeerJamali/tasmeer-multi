@@ -7,7 +7,6 @@
 // `d` is what the hub gives it (src/hub/index.js startProjects); the tests give it a made-up world.
 const path = require('path');
 const rules = require('./projects');
-const { parseLog } = require('./cloud');
 
 const SAID = { queued: 'queued', working: 'working', waiting: 'waiting on the user', review: 'ready for review', done: 'done' };
 const ALONE = 12; const TALK = 24; // tasks a lead may start, and messages it may write to workers, before the user writes again: a lead that keeps going by itself must not eat a week's limit
@@ -164,7 +163,7 @@ function createProjHub(d) {
     }
     const cwd = t.copy ? t.copy.path : p.folder; const s = t.say; const more = adds(p, s); const text = clip(t.handover || briefFor(p, t, 'cloud', cwd), 28000 - more.length) + more; step.set(t.id, "Starting in Claude's cloud"); push();
     starting.add(t.id); let r; try { r = await d.cloud.start({ env: d.envFor(acct), cwd, text, ask: (kind, x) => (g.stopped ? false : askUser(kind, x)) }); } finally { starting.delete(t.id); }
-    if (r.id) patch(p, t, { cloudId: r.id, cloudUrl: r.url, cloudEnd: '', accountId: acct.id, teleport: false, handover: '', moving: '', ...(t.say === s ? { say: null } : {}), ...(!mine(t, g) && t.state === 'waiting' ? { app: true, note: 'Its cloud session had already started when you stopped it, so it is at work there. The app does not watch it: "Go on" takes it up again, and its own page can stop it.' } : {}) });
+    if (r.id) patch(p, t, { cloudId: r.id, cloudUrl: r.url, cloudLast: '', cloudSaid: '', accountId: acct.id, teleport: false, handover: '', moving: '', ...(t.say === s ? { say: null } : {}), ...(!mine(t, g) && t.state === 'waiting' ? { app: true, note: 'Its cloud session had already started when you stopped it, so it is at work there. The app does not watch it: "Go on" takes it up again, and its own page can stop it.' } : {}) });
     if (!mine(t, g)) return { error: 'It was stopped.' }; if (r.error) return fail(p, t, r.error + (r.detail ? '\n\n' + r.detail : ''));
     going.delete(t.id); step.set(t.id, "Working in Claude's cloud"); readAt.set(t.id, d.now() + 45000); push(); return { ok: true };
   }
@@ -218,12 +217,13 @@ function createProjHub(d) {
 
   // ---------- in the cloud ----------
   async function readCloud(p, t) {
-    const acct = cloudAccount(p, t); const r = acct ? await d.cloud.read({ env: d.envFor(acct), id: t.cloudId }) : { error: 'no account' }; const now = store.task(p.id, t.id); if (!now || now.state !== 'working' || now.where !== 'cloud') return;
+    const acct = cloudAccount(p, t); const r = acct ? await d.cloud.page({ env: d.envFor(acct), id: t.cloudId, after: t.cloudLast || '', limit: 60 }) : { error: 'no account' }; const now = store.task(p.id, t.id); if (!now || now.state !== 'working' || now.where !== 'cloud') return;
     if (r.error) { const n = (misses.get(t.id) || 0) + 1; misses.set(t.id, n); if (n === 3) { step.set(t.id, 'Works in the cloud, but could not be read just now. Its own page shows it.'); push(); } if (n >= MISSES) { misses.delete(t.id); d.log(`project: a cloud worker could not be read ${n} times`); finish(p, now, { reported: '', error: 'Its cloud session could not be read for half an hour. Open its page to see how it stands.' }, ''); } return; }
-    misses.delete(t.id); const log = parseLog(r.raw); const last = [...log.events].reverse();
-    const tool = last.find((e) => /^tool_use|^tool\b/.test(e.who)); const over = last.find((e) => e.who === 'result');
-    if (log.state === 'working' || !over || over.at === t.cloudEnd) { const s = tool ? clip(`${tool.who.replace(/^tool_use\s*/, '')} ${tool.text}`.trim(), 140) : "Working in Claude's cloud"; if (step.get(t.id) !== s) { step.set(t.id, s); push(); } return; } // the end it had before your message is not the answer to it
-    store.patchTask(p.id, t.id, { cloudEnd: over.at }); finish(p, now, { reported: '', error: log.state === 'failed' ? log.error || 'It failed.' : '' }, log.reply);
+    // only what came since the last look (Dec 29, 2026: its own words in full, by event id; the end it had before your message is behind it)
+    misses.delete(t.id); let said = t.cloudSaid || ''; let end = ''; let tool = null; for (const x of r.rows) { if (x.who === 'end' || x.who === 'failed') { end = x.who; continue; } if (x.who !== 'result' && x.who !== 'other') end = ''; if (x.who === 'assistant') said = x.text; else if (x.who === 'tool') { tool = x; said = ''; } }
+    store.patchTask(p.id, t.id, { cloudLast: r.last || t.cloudLast || '', cloudSaid: end ? '' : clip(said, 20000) }); if (r.more) readAt.set(t.id, 0);
+    if (!end) { if (tool) { let i = {}; try { i = JSON.parse(tool.text); } catch { /* a cut row */ } const s = clip(`${tool.name} ${i.command || i.file_path || i.path || i.pattern || i.query || i.url || i.description || ''}`.replace(/\s+/g, ' ').trim(), 140); if (step.get(t.id) !== s) { step.set(t.id, s); push(); } } return; }
+    finish(p, now, { reported: '', error: end === 'failed' ? clip(said, 400) || 'It was stopped in the cloud, or it failed there.' : '' }, end === 'failed' ? '' : said);
   }
   async function tick() {
     pump();

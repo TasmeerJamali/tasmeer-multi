@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld('multi', {
   projectLead: (id, key) => ipcRenderer.invoke('project-lead', id, key),
   projectRemember: (id, line) => ipcRenderer.invoke('project-remember', id, line),
   projectForget: (id, line) => ipcRenderer.invoke('project-forget', id, line),
+  placeInfo: (key, o) => ipcRenderer.invoke('place-info', key, o), placeCloud: (key, o) => ipcRenderer.invoke('place-cloud', key, o), placePc: (key, o) => ipcRenderer.invoke('place-pc', key, o), placeAsk: (keys) => ipcRenderer.invoke('place-ask', keys), memoryNow: () => ipcRenderer.invoke('memory-now'), onPlaceShow: on('place-show'), onMemory: on('memory'), // this PC or Claude's cloud (Dec 29, 2026)
   projectWatch: (id) => ipcRenderer.invoke('project-watch', id),
   projectTask: (id, task, what, arg) => ipcRenderer.invoke('project-task', id, task, what, arg),
   onProjects: on('projects'),

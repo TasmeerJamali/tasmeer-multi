@@ -55,6 +55,7 @@ if (WRITE && FORK && !KEEP_ID) { // copy the other session's lines (found in any
     lastUuid = [...copied].reverse().find((o) => o.uuid)?.uuid || null;
   }
 }
+if (WRITE && resumeAt > 0 && !FORK) { try { const l = require('fs').readFileSync(require('path').join(ownDir(), SID + '.jsonl'), 'utf8').trim().split('\n').map((x) => JSON.parse(x)); lastUuid = [...l].reverse().find((o) => o.uuid)?.uuid || null; } catch { /* a chat of another folder */ } } // it goes on from the last entry, as the real one does (Dec 29, 2026)
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const sys = (subtype, rest) => out({ type: 'system', subtype, session_id: SID, uuid: 'u' + Math.random(), ...rest });
 const T1 = { task_id: 'agent1', run_id: 'r1', task_type: 'local_agent', subagent_type: 'general-purpose', description: 'sleeper' };

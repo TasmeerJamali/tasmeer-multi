@@ -1,0 +1,24 @@
+// The switch between this PC and Claude's cloud, its words (Dec 29, 2026; src/ui/place.js). How it looks and works: src/demo/place.js.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const P = require('../src/ui/place');
+const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+
+test('memory in words a person reads', () => {
+  assert.deepEqual([P.gb(1434), P.gb(16384), P.gb(1024), P.gb(99), P.gb(0), P.gb(undefined)], ['1.4', '16', '1', '0.1', '0', '0']);
+  assert.equal(P.freeText(1434, 16384), '1.4 of 16 GB'); assert.equal(P.lowText({ freeMb: 700, totalMb: 16166 }), "Only 0.7 of 16 GB of this PC's memory is free.");
+});
+test('a project: its branch and what is not saved in git, or why it cannot go', () => {
+  assert.equal(P.projectWords({ branch: 'main', changed: 3 }), 'main, 3 changed files'); assert.equal(P.projectWords({ branch: 'main', changed: 1 }), 'main, 1 changed file'); assert.equal(P.projectWords({ branch: '', changed: 0 }), 'no unsaved changes'); assert.equal(P.projectWords({ branch: 'main', changed: 3, tooBig: true, mb: 327 }), 'too big to go along: 327 MB');
+  assert.equal(P.staysWords(null), 'Your browsers and logins, files named like keys (.env, token.txt), files git ignores, your own skills, and other folders.'); assert.match(P.staysWords({ name: 'shop', big: 212, bigMb: 236 }), /, and other folders\. Of shop also 212 large pictures, videos and the like \(236 MB\): the cloud takes only so much\.$/); assert.match(P.staysWords({ name: 'shop', big: 1, bigMb: 9 }), /Of shop also 1 large picture, video or the like \(9 MB\)/); assert.equal(P.staysWords({ name: 'shop', big: 0 }), P.staysWords(null));
+});
+test('since when: the time today, else the day too', () => {
+  const at = new Date(2026, 11, 28, 14, 31).getTime(); assert.equal(P.sinceText(at, at + 3600e3), 'since 2:31 PM'); assert.equal(P.sinceText(at, at + 26 * 3600e3), 'since Dec 28, 2:31 PM'); assert.equal(P.sinceText(0), '');
+});
+test('every call of the switch reaches the hub, on the desktop and on the phone', () => {
+  const pre = read('src', 'preload.js'); const net = read('src', 'net', 'multi.js'); const rpc = read('server', 'rpc.js'); const hub = read('src', 'cloudhub.js');
+  for (const [name, channel] of [['placeInfo', 'place-info'], ['placeCloud', 'place-cloud'], ['placePc', 'place-pc'], ['placeAsk', 'place-ask'], ['memoryNow', 'memory-now']]) { assert.ok(pre.includes(`${name}:`) && pre.includes(`'${channel}'`), 'desktop ' + name); assert.ok(net.includes(`${name}: '${channel}'`), 'phone ' + name); assert.ok(rpc.includes(`'${channel}'`), 'allowed ' + channel); assert.ok(hub.includes(`d.handle('${channel}'`), 'hub ' + channel); }
+  for (const [name, channel] of [['onPlaceShow', 'place-show'], ['onMemory', 'memory']]) { assert.ok(pre.includes(`${name}: on('${channel}')`)); assert.ok(net.includes(`${name}: '${channel}'`)); }
+});

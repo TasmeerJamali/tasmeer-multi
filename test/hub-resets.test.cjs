@@ -100,7 +100,7 @@ function inChild(body, { staleTwo = false, codexOnPath = false, claudeOnPath = f
       (e) => { process.stdout.write(JSON.stringify({ threw: String(e && e.stack || e) })); process.exit(0); });`;
   const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData', 'Local'), APPDATA: path.join(home, 'AppData', 'Roaming'),
     PATH: shims + path.delimiter + process.env.PATH,
-    TM_CLAUDE_EXE: `node "${path.join(__dirname, 'fixtures', 'fake-claude.cjs')}"`, TM_CODEX_EXE: `node "${path.join(__dirname, 'fixtures', 'fake-codex.cjs')}"`,
+    TM_FREE_MB: '9000', TM_CLAUDE_EXE: `node "${path.join(__dirname, 'fixtures', 'fake-claude.cjs')}"`, TM_CODEX_EXE: `node "${path.join(__dirname, 'fixtures', 'fake-codex.cjs')}"`,
     TM_FAKE_ARGV_FILE: argvFile, FAKE_CODEX_RESETS: JSON.stringify(CODEX_RESETS), TM_BG_GRACE_MS: '300', ...extra };
   for (const k of Object.keys(env)) if (/^(CLAUDE|ANTHROPIC)/.test(k)) delete env[k];
   delete env.ELECTRON_RUN_AS_NODE; delete env.CODEX_HOME; delete env.TM_CLAUDE_API_BASE;

@@ -72,6 +72,7 @@ const PICS = {
   'rewind': { state: 'sync-rewind-dialog', around: ['#cpdlg .dialog'], pad: [20, 20, 20, 20] },
   'changes': { state: 'chg-comment' },
   'projects': { state: 'proj-tasks' }, 'project-task': { state: 'proj-task' }, 'project-phone': { ...PHONE, state: 'phone-proj-task' },
+  'cloud-move': { state: 'place-shot', blur: true, around: ['#place-pop', '#composer', '#usage-line'], pad: [18, 18, 18, 12] }, 'cloud-chat': { state: 'place-cloud' }, // Dec 29, 2026
   'terminal': { state: 'term-run' },
   'palette': { state: 'pal-results', around: ['#palette .pal-box'], pad: [24, 24, 24, 24] },
   'dot': { state: 'dot-waiting' },

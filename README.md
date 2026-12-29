@@ -10,6 +10,12 @@ and the same chat carries on.
 
 ## What's new
 
+**December 29, 2026**
+
+- **[Any chat to Claude's cloud, and back](#any-chat-to-claudes-cloud-and-back),** with a switch in its message box. The chat goes on there with its words and its
+  project exactly as they are, works there instead of in this PC's memory, and goes on when the PC is off. Click again and it is back, with the
+  files it changed. When memory runs low on the PC, a line says so and offers the move.
+
 **December 26, 2026**
 
 - **Your GPT chats are [the ones ChatGPT shows](#staying-in-step-with-the-clis),** with the same names and times. Some were missing: a chat that
@@ -219,12 +225,46 @@ a hidden helper but a chat of its own, with its own history, that you can open a
   twelve tasks without a word from you it stops and asks.
 
 A project uses your plan faster than one chat does: each worker is a full chat, and the lead reads what they report. A cloud worker is looked
-at every few minutes with a tiny run on the smallest model (about 10,000 mostly cached tokens), because Claude Code has no free way to ask.
+at every few minutes with a tiny run on the smallest model (about 3,000 tokens), because Claude Code has no free way to ask.
+
+### Any chat to Claude's cloud, and back
+
+<img src="docs/cloud-move.png" width="820" alt="The panel of the switch: this conversation and the project shop-api with its 3 changed files go along; browsers, logins and other folders stay; one button moves the chat">
+
+Every Claude chat has a switch at the left of its message box: **This PC** or **Claude's cloud**. The PC is short of memory, or you want to close
+it? Click, and the chat goes on in a cloud session of the same Claude account. Its programs on this PC end and their memory is free: a chat with its
+tool servers takes about 700 MB. It works in the middle of a reply too: the reply stops here and carries on there.
+
+- **What goes along:** the conversation, with your `CLAUDE.md` and notes, and one project exactly as it is at that moment: the same branch, the
+  changes you have not committed, new files. The app looks at the chat's own steps to see which project it really works on; pick another one, another
+  folder, or none. Your folder is only read: nothing is committed, pushed or changed in it.
+- **What stays on this PC:** your browsers and logins, your own skills, other folders, files git ignores, and files whose names say that they hold keys
+  or a login (`.env`, `token.txt`, `cookies.txt`): the chat names them. When a step needs the PC, Claude says so.
+- **Meanwhile it is the same chat.** Write to it, also while it works; read its steps and answers in full; change the model or the effort; press Stop
+  (it is asked to stop, and does so after the step it is on); get the same notices. It goes on when the app is closed or the PC is off, and the next
+  start shows what happened. The same session is on claude.ai and in the Claude app on your phone; what you write there shows up here. Whoever
+  shares that login sees it there too.
+- **Back at any time.** The files it changed are written into the project's folder, byte for byte, without GitHub. A file that changed here too in the
+  meantime is left alone, and Claude merges it with your next message. Who answers here next, Claude or GPT, is told what happened there. A copy of
+  the changed files also comes to this PC by itself once the chat has rested for a few minutes, because a cloud machine that rests for long can be
+  taken away together with files that are only there. That is one short turn of the chat, at most every 20 minutes; a large change waits for an hour
+  of rest.
+- **When memory runs low,** a line above the message box says how much is free and moves this chat, or all that work here, with one click.
+- **New chats can start there,** one or every one. For several chats at once: select them in the list and right-click.
+
+<img src="docs/cloud-chat.png" width="820" alt="A chat at work in Claude's cloud: the switch says Claude's cloud, its row in the list has a cloud, and its steps show as always">
+
+It uses Claude Code's own `--cloud`, so it needs a Claude plan with cloud sessions (your organization may have them switched off), and it counts
+against the same limits. Up to 90 MB of a project go along. A bigger one goes without its history, then without its largest pictures, videos and other
+files of that kind until it fits; code and text always go, and the panel says how many files stay. Pictures and large files cannot be attached from
+here, small text files can. A chat that leads a project stays on the PC, because its workers need it, and so do chats that only GPT or Gemini answer. To see
+what a session wrote, the app looks every 12 to 90 seconds while it works: a run of two seconds on the smallest model, about 3,000 tokens and up to
+170 MB of memory for those two seconds.
 
 ### The message box: one bar, one pill
 
 The message box is 736 px wide, centred, with one bar under the text. At the left: **attach** (the paperclip; paste or
-drop works too) and, once you type, **Stash** and **Stashed (n)**. At the right, in this order: the **mode** as a
+drop works too), [where the chat runs](#any-chat-to-claudes-cloud-and-back) (**This PC** or **Claude's cloud**) and, once you type, **Stash** and **Stashed (n)**. At the right, in this order: the **mode** as a
 small chip, only when it is not the usual "Bypass (auto)" (a pencil and "Edit files", or a shield and "Ask only"; a
 click opens the pill's popover); a red chip that names a limit with 10% or less left, such as "5-hour 7% left"; the
 **who-answers pill**; the **mic** (talk to type, or double-click the
