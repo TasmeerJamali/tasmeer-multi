@@ -238,8 +238,11 @@ tool servers takes about 700 MB. It works in the middle of a reply too: the repl
 - **What goes along:** the conversation, with your `CLAUDE.md` and notes, and one project exactly as it is at that moment: the same branch, the
   changes you have not committed, new files. The app looks at the chat's own steps to see which project it really works on; pick another one, another
   folder, or none. Your folder is only read: nothing is committed, pushed or changed in it.
-- **What stays on this PC:** your browsers and logins, your own skills, other folders, files git ignores, and files whose names say that they hold keys
-  or a login (`.env`, `token.txt`, `cookies.txt`): the chat names them. When a step needs the PC, Claude says so.
+- **What stays on this PC:** your browsers and logins, your own skills, other folders, files git ignores, and files that seem to hold keys or a login
+  (by their name, like `.env`, `token.txt` or `cookies.txt`; a new document also by what stands in it): the chat names them. When a step needs the PC,
+  Claude says so.
+- **A folder with the work of months** that git was never told about (more than 5,000 new files): the new files this chat worked on go along, with what lies
+  beside them, and the panel and the chat say that the rest stays. Git projects inside the project stay too.
 - **Meanwhile it is the same chat.** Write to it, also while it works; read its steps and answers in full; change the model or the effort; press Stop
   (it is asked to stop, and does so after the step it is on); get the same notices. It goes on when the app is closed or the PC is off, and the next
   start shows what happened. The same session is on claude.ai and in the Claude app on your phone; what you write there shows up here. Whoever

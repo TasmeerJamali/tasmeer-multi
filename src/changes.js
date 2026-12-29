@@ -335,7 +335,7 @@ async function countChanges(cwd) {
     }
   }
   for (const rel of untracked.slice(0, LIMITS.untracked)) add += untrackedAdd(info.top, rel);
-  return { repo: true, files: n, add, del, ...summary(info) };
+  return { repo: true, files: n, fresh: untracked.length, add, del, ...summary(info) };
 }
 // The badge asks every 6 s, so a new file is read again only when its size or times changed (up to 300 files of 1 MB each otherwise).
 const untrackedSeen = new Map();
