@@ -30,7 +30,7 @@
     chatsMenu: 'chats-menu', deleteChats: 'delete-chats', archiveChats: 'archive-chats', // several chats at once (Dec 20, 2026)
     changes: 'changes', changesFile: 'changes-file', changesRefresh: 'changes-refresh', changesCommit: 'changes-commit', changesPush: 'changes-push', changesPrCreate: 'changes-pr-create', changesPr: 'changes-pr', changesDraft: 'changes-draft', projects: 'projects', projectCreate: 'project-create', projectUpdate: 'project-update', projectRemove: 'project-remove', projectLead: 'project-lead', projectRemember: 'project-remember', projectForget: 'project-forget', projectWatch: 'project-watch', projectTask: 'project-task', // the review loop (Dec 18, 2026)
     termOpen: 'term-open', termNew: 'term-new', termBuffer: 'term-buffer', termRun: 'term-run', termInput: 'term-input', termEof: 'term-eof', termStop: 'term-stop', termClose: 'term-close', termClear: 'term-clear', termShell: 'term-shell', // the terminal (Dec 19, 2026)
-    placeInfo: 'place-info', placeCloud: 'place-cloud', placePc: 'place-pc', placeAsk: 'place-ask', memoryNow: 'memory-now', // this PC or Claude's cloud (Dec 29, 2026)
+    placeInfo: 'place-info', placeCloud: 'place-cloud', placePc: 'place-pc', placeAsk: 'place-ask', placeLogin: 'place-login', memoryNow: 'memory-now', // this PC or Claude's cloud (Dec 29, 2026)
     reviewAdd: 'review-add', reviewRemove: 'review-remove', reviewClear: 'review-clear', prWatch: 'pr-watch', prWatchDismiss: 'pr-watch-dismiss',
     schedules: 'schedules', scheduleSave: 'schedule-save', schedulePause: 'schedule-pause', scheduleDelete: 'schedule-delete', // scheduled messages (Dec 18, 2026)
     unattended: 'unattended', unattendedSet: 'unattended-set', continueAtReset: 'continue-at-reset',

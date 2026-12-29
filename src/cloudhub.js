@@ -152,7 +152,7 @@ function createCloudHub(d) {
     change(key, { working: entry.live.startedAt, at: d.now(), heard: d.now(), open: true }); entry.began = true; entry.live.phase = 'thinking'; entry.live.setup = ''; d.pushLive(key); for (const it of d.takeQueue(key)) say(entry, it.prompt, true); return null;
   }
   function say(entry, text, quiet) { // a message while it works: the session reads it after the step it is on
-    if (entry.done || !entry.began) return null; const key = entry.key; const e = env(store.rec(key).accountId); if (!e) return null; const id = 'c' + d.now() + Math.random().toString(36).slice(2, 6);
+    if (entry.done || !entry.began || store.rec(entry.key).accountId !== d.own()) return null; const key = entry.key; const e = env(store.rec(key).accountId); if (!e) return null; const id = 'c' + d.now() + Math.random().toString(36).slice(2, 6);
     if (quiet) entry.live.said = [...entry.live.said, { id, text, at: d.now(), taken: false }]; const mine = { id, text }; change(key, { saying: [...(store.rec(key).saying || []), mine] }); // (kept until it is sent or given back)
     entry.late = true; inLine(key, () => { const r = store.rec(key); const p = d.prefsOf(key); const words = modeLine(r, p) + text; expecting(key, words); return cloud.send({ env: e, id: r.id, text: words }).then((s) => { if (!s.error) change(key, { mode: askOnly(p), open: true }); return s; }); }).then((s) => {
       if (shut && s.error) return; change(key, { saying: (store.rec(key).saying || []).filter((x) => x.id !== id) }); entry.live.said = entry.live.said.filter((x) => x.id !== id); if (s.error) d.giveBack(key, text); else if (!gone.has(key)) { entry.late = true; d.append(key, [store.say(key, text)]); soon(key); } if (!entry.done) d.pushLive(key);
@@ -292,6 +292,7 @@ function createCloudHub(d) {
   }
 
   d.handle('place-info', (_e, key, o) => info(String(key || ''), { folder: String((o && o.folder) || '') })); d.handle('place-cloud', (_e, key, o) => go(String(key || ''), o || {})); d.handle('place-pc', (_e, key, o) => back(String(key || ''), o || {})); d.handle('place-ask', (_e, keys) => d.askMany((Array.isArray(keys) ? keys : []).map(String)));
+  d.handle('place-login', (_e, id) => name(String(id || ''))); // "only I use this one"
   d.handle('memory-now', () => { sent = ''; memory(); return true; }); d.every(() => { tick().catch((e) => d.log('cloud: a look failed: ' + String((e && e.message) || e))); }, LOOK || 1500); d.every(memory, LOOK ? 500 : 10000);
   return { login: ownLogin, away, state, start, back, go, info, newsFor, told, forget, copyPart, store, items: (key, after) => (store.has(key) ? store.items(key, after) : []), at: (key) => (store.has(key) ? store.rec(key).at || 0 : 0), fileOf: (key) => (store.has(key) ? store.fileOf(key) : ''),
     async many(keys) { const out = []; for (const key of keys.slice(0, 30)) out.push([key, await go(key, {})]); return { moved: out.filter(([, r]) => r.ok).length, errors: out.filter(([, r]) => r.error).map(([key, r]) => ({ key, error: r.error })) }; },

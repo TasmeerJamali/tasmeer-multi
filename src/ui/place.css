@@ -14,7 +14,7 @@
 .pl-head { display: flex; gap: 10px; align-items: flex-start; } .pl-head > .ic { flex: none; margin-top: 1px; color: var(--fg-2); }
 .pl-head h3 { margin: 0; font: 600 14px/20px var(--sans); color: var(--fg); } .pl-head p { margin: 3px 0 0; font-size: 13px; line-height: 1.45; color: var(--fg-2); }
 .pl-label { margin: 14px 0 4px; font-size: 12px; font-weight: 500; color: var(--fg-3); }
-.pl-line { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; font-size: 13px; line-height: 1.45; color: var(--fg); } .pl-head + .pl-line { margin-top: 8px; padding-left: 1px; }
+.pl-line { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; font-size: 13px; line-height: 1.45; color: var(--fg); } .pl-head + .pl-line, .pl-line + .pl-line { margin-top: 8px; padding-left: 1px; }
 .pl-line > .ic { flex: none; margin-top: 2px; color: var(--fg-3); } .pl-text { min-width: 0; display: flex; flex-direction: column; } .pl-text b { font-weight: 500; } .pl-text span { color: var(--fg-2); }
 .pl-projects { display: flex; flex-direction: column; gap: 1px; }
 .pl-row { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 4px 30px 4px 8px; border: 0; border-radius: var(--r-row); background: transparent; color: var(--fg); font: 400 13px var(--sans); text-align: left; cursor: pointer; }
