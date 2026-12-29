@@ -938,7 +938,7 @@ function activityNodes(live, k = cur && cur.key) { // k: the chat it is for (the
       out.push(s);
     }
   } else if (!run.length && bg && ph !== 'thinking' && ph !== 'writing' && ph !== 'preparing') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${bg} agent${bg === 1 ? '' : 's'}`));
-  else if (ph === 'setup') a.append(el('span', 'act-verb', live.setup || 'Setting up the worktree...')); // a new chat in its own worktree, before its first message (Dec 18, 2026)
+  else if (ph === 'setup') { a.classList.add('words'); a.append(el('span', 'act-verb', live.setup || 'Setting up the worktree...')); } // a new chat in its own worktree, before its first message (Dec 18, 2026)
   else if (ph === 'preparing') { a.append(el('span', 'act-verb', 'Writing a step')); if (live.prep) a.append(el('span', 'act-name', niceTool(live.prep))); }
   else if (ph === 'writing') a.append(el('span', 'act-verb', 'Writing'));
   else if (ph === 'waiting') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', live.account || 'the Dot')); // a Dot answers when it decides to

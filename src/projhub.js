@@ -149,6 +149,7 @@ function createProjHub(d) {
     if (g) g.key = key; patch(w.p, w.t, { key, teleport: false, moving: '', ...(g && g.took && g.took === w.t.say ? { say: null } : {}) });
   }
   const cloudAccount = (p, t) => { const own = t.accountId && d.account(t.accountId); const lead = d.lead(p.leadKey); return [own, lead && lead.acct, d.account('claude')].find((a) => a && a.engine === 'claude' && !a.byok) || null; };
+  const NO_LOGIN = 'A cloud worker is on claude.ai for everyone who signs in with its login. Name the login that only you use first: the switch "This PC" in the message box of any chat. Until then its workers run on this PC.'; // (Dec 29, 2026: src/cloudhub.js)
   const yes = async (message, detail, ok) => (await d.dialog({ type: 'question', buttons: ['No', ok], defaultId: 0, cancelId: 0, noLink: true, message, detail })) === 1;
   function askUser(kind, x) { // what Claude Code asks before a cloud session: only the user answers it
     const name = path.basename((x && x.folder) || '') || 'this project';
@@ -156,7 +157,7 @@ function createProjHub(d) {
       : yes(`Do you trust the project "${name}"?`, 'Claude Code asks this once for each folder and login, because files in a project can run code without asking. It is the folder ' + ((x && x.folder) || '') + '.', 'Yes, I trust it');
   }
   async function launchCloud(p, t, g) {
-    const acct = cloudAccount(p, t); if (!acct) return fail(p, t, 'A cloud worker needs a Claude account with a plan.'); const lead = d.lead(p.leadKey);
+    const acct = d.cloudLogin(); if (!acct) return fail(p, t, NO_LOGIN); const lead = d.lead(p.leadKey);
     if (!p.cloudOk && (!lead || lead.mode !== 'full')) { // in the cloud nobody is asked before a command: more than an Ask or Edit chat may do here
       if (!await yes(`Let the workers of "${p.name}" run in Claude's cloud?`, "There a worker runs commands without asking you first: on a machine of Claude's, on a copy of the project, not on this PC. You are asked once for this project, because its lead chat may not do that here.", 'Yes, let them')) return mine(t, g) ? fail(p, t, "You said no to workers in Claude's cloud for this project.") : { error: 'It was stopped.' };
       store.update(p.id, { cloudOk: true }); if (!mine(t, g)) return { error: 'It was stopped.' };
@@ -251,7 +252,7 @@ function createProjHub(d) {
   // ---------- what the user, or the lead for them, does with a task ----------
   async function deliver(p, t, words, by) { // the words go to the worker now
     if (t.where === 'cloud') {
-      const acct = cloudAccount(p, t); if (!acct) return { error: 'A cloud worker needs a Claude account with a plan.' }; const n = stops.get(t.id); let r;
+      const acct = cloudAccount(p, t); if (!acct) return { error: 'A cloud worker needs a Claude account with a plan.' }; if (!d.cloudLogin() || d.cloudLogin().id !== acct.id) return { error: NO_LOGIN }; const n = stops.get(t.id); let r;
       sending.add(t.id); try { r = await d.cloud.send({ env: d.envFor(acct), id: t.cloudId, text: (by === 'lead' ? fromLead(p, words) : words) + REMIND }); } finally { sending.delete(t.id); push(); } if (r.error) return r;
       if (stops.get(t.id) !== n) return { ok: true }; // stopped meanwhile: its session has the words, but the app does not watch it
       step.set(t.id, "Working in Claude's cloud"); readAt.set(t.id, d.now() + 30000); patch(p, t, { state: 'working', question: '' }); return { ok: true };
@@ -281,7 +282,7 @@ function createProjHub(d) {
     if (t.state === 'queued' && !t.say && !t.key && !t.cloudId) { patch(p, t, { where: to }); await within(pump(), QUICK()); return { ok: true }; }
     if (works()) return { error: t.where === 'cloud' ? 'It is working in the cloud right now. Wait until its turn is over, then bring it here.' : 'It is working right now. Stop it first, or wait until it is done.' };
     if (to === 'cloud') {
-      if (!t.copy || !d.isRepo(p.folder)) return { error: 'It has no copy of its own with a branch, so there is nothing the cloud could go on from. Ask the lead to start a new task in the cloud.' }; if (!cloudAccount(p, t)) return { error: 'A cloud worker needs a Claude account with a plan.' };
+      if (!t.copy || !d.isRepo(p.folder)) return { error: 'It has no copy of its own with a branch, so there is nothing the cloud could go on from. Ask the lead to start a new task in the cloud.' }; if (!d.cloudLogin()) return { error: NO_LOGIN }; if (!cloudAccount(p, t)) return { error: 'A cloud worker needs a Claude account with a plan.' };
       const ok = await d.dialog({ type: 'question', buttons: ['Cancel', 'Push and move it'], defaultId: 1, cancelId: 0, noLink: true, message: `Go on with "${t.title}" in Claude's cloud?`, detail: `What it has done so far is committed on its branch ${t.copy.branch} and pushed to GitHub, and a new cloud session goes on from there. The chat on this PC stays as it is.` });
       if (ok !== 1) return { cancelled: true }; if (works()) return { error: 'It began to work again meanwhile. Stop it first, or wait until it is done.' }; const pushed = await d.pushBranch(t.copy.path, 'Work so far: ' + t.title); if (pushed.error) return { error: 'The branch could not be pushed: ' + pushed.error };
       if (works()) return { error: 'It began to work again while its branch was pushed, so it stays on this PC. Stop it first, or wait until it is done.' };

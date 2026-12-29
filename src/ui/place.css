@@ -14,7 +14,7 @@
 .pl-head { display: flex; gap: 10px; align-items: flex-start; } .pl-head > .ic { flex: none; margin-top: 1px; color: var(--fg-2); }
 .pl-head h3 { margin: 0; font: 600 14px/20px var(--sans); color: var(--fg); } .pl-head p { margin: 3px 0 0; font-size: 13px; line-height: 1.45; color: var(--fg-2); }
 .pl-label { margin: 14px 0 4px; font-size: 12px; font-weight: 500; color: var(--fg-3); }
-.pl-line { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; font-size: 13px; line-height: 1.45; color: var(--fg); } .pl-head + .pl-line { margin-top: 8px; padding-left: 1px; }
+.pl-line { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; font-size: 13px; line-height: 1.45; color: var(--fg); } .pl-head + .pl-line, .pl-line + .pl-line { margin-top: 8px; padding-left: 1px; }
 .pl-line > .ic { flex: none; margin-top: 2px; color: var(--fg-3); } .pl-text { min-width: 0; display: flex; flex-direction: column; } .pl-text b { font-weight: 500; } .pl-text span { color: var(--fg-2); }
 .pl-projects { display: flex; flex-direction: column; gap: 1px; }
 .pl-row { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 4px 30px 4px 8px; border: 0; border-radius: var(--r-row); background: transparent; color: var(--fg); font: 400 13px var(--sans); text-align: left; cursor: pointer; }
@@ -28,6 +28,8 @@
 .pl-every { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 4px 8px; font-size: 13px; color: var(--fg); } .pl-every label { cursor: pointer; } html.phone .pl-every { min-height: 44px; font-size: 14px; }
 .pl-stays { margin: 0; padding: 2px 8px; font-size: 13px; line-height: 1.45; color: var(--fg-2); }
 .pl-note { margin: 12px 0 0; padding: 0 8px; font-size: 13px; line-height: 1.45; color: var(--fg-2); }
+.pl-lack { display: flex; gap: 8px; margin: 12px 0 0; padding: 0 8px; font-size: 13px; line-height: 1.45; color: var(--fg-1); } .pl-lack > .ic { flex: none; margin-top: 2px; color: var(--warn); } .pl-lack p { margin: 0; overflow-wrap: anywhere; }
+.pl-with { display: flex; align-items: baseline; gap: 8px; flex: 1 1 100%; min-width: 0; } .pl-with .pl-acct { flex: 0 1 auto; min-width: 0; } .pl-link { flex: none; border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: var(--fg-2); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; } .pl-link:hover { color: var(--fg-1); } html.phone .pl-link { min-height: 44px; }
 .pl-msg { margin: 12px 0 0; padding: 0 8px; font-size: 13px; line-height: 1.45; color: var(--err); overflow-wrap: anywhere; white-space: pre-line; }
 .pl-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 16px; } .pl-acct { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--fg-3); }
 .pl-acts .primary:disabled { opacity: .45; cursor: default; }
@@ -47,7 +49,7 @@ html.phone .place-btn.there { background: transparent; color: var(--fg); positio
 html.phone .place-scrim:not([hidden]) { display: block; position: fixed; inset: 0; z-index: 59; background: var(--scrim); animation: who-fade 160ms var(--ease-out) both; }
 html.phone #place-pop.pop { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-width: none; max-height: 86dvh; z-index: 60; padding: 8px 16px calc(16px + env(safe-area-inset-bottom)); border-radius: 16px 16px 0 0; border-width: 1px 0 0; animation: who-sheet 200ms var(--ease-out) both; }
 html.phone #place-pop::before { content: ""; display: block; flex: none; width: 36px; height: 4px; margin: 0 auto 10px; border-radius: 2px; background: var(--line-2); }
-html.phone .pl-row { min-height: 44px; font-size: 14px; } html.phone .pl-head h3 { font-size: 16px; line-height: 22px; } html.phone .pl-head p, html.phone .pl-line, html.phone .pl-stays, html.phone .pl-note, html.phone .pl-msg { font-size: 14px; }
+html.phone .pl-row { min-height: 44px; font-size: 14px; } html.phone .pl-head h3 { font-size: 16px; line-height: 22px; } html.phone .pl-head p, html.phone .pl-line, html.phone .pl-stays, html.phone .pl-note, html.phone .pl-lack, html.phone .pl-msg { font-size: 14px; }
 html.phone .pl-acts .primary, html.phone .pl-acts .ghost-btn { height: 44px; padding: 0 16px; font-size: 14px; border-radius: 12px; } html.phone .pl-acts .primary { flex: 1 1 100%; }
 html.phone .lowmem { flex-wrap: wrap; padding: 8px 4px 8px 12px; } html.phone #lm-text { flex: 1 1 60%; } html.phone .lm-go { order: 5; flex: 1 1 100%; height: 44px; margin-right: 8px; }
 html.phone #lm-x { width: 44px; height: 44px; }
