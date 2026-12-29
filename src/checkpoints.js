@@ -24,7 +24,7 @@ const W = require('./worktrees');
 const ROOT = 'refs/tasmeer/checkpoints/';
 const IDENT = { GIT_AUTHOR_NAME: 'Tasmeer Multi', GIT_AUTHOR_EMAIL: 'tasmeer-multi@localhost', GIT_COMMITTER_NAME: 'Tasmeer Multi', GIT_COMMITTER_EMAIL: 'tasmeer-multi@localhost' };
 const DAY = 24 * 3600 * 1000;
-const LIMITS = { keepCount: 50, keepMs: 14 * DAY, hardCap: 200, snapshotMs: 45000, maxNew: 5000, maxBytes: 25 * 1024 * 1024 };
+const LIMITS = { keepCount: 50, keepMs: 14 * DAY, hardCap: 200, snapshotMs: 45000, maxNew: Number(process.env.TM_MAX_NEW) || 5000, maxBytes: 25 * 1024 * 1024 };
 const MODES = ['each', 'risky', 'manual', 'off'];
 const DEFAULT_MODE = 'each';
 
@@ -63,7 +63,8 @@ async function repoOf(cwd) {
 
 // The folder as a git tree, tracked changes and new files, without touching the real index: a copy of the index is
 // the throw-away one (so git's file-stat cache still makes it quick), `git add -A` on the copy, `git write-tree`.
-async function snapshotTree(top, { ms = LIMITS.snapshotMs } = {}) {
+// some(new files): which of them to take when there are more than maxNew; many: how many there were then (0: all were asked for)
+async function snapshotTree(top, { ms = LIMITS.snapshotMs, some = null } = {}) {
   const head = await W.git(['rev-parse', '-q', '--verify', 'HEAD^{commit}'], { cwd: top, ms: 20000 });
   const headSha = head.code === 0 ? head.out : '';
   const ip = await W.git(['rev-parse', '--git-path', 'index'], { cwd: top, ms: 20000 });
@@ -81,16 +82,16 @@ async function snapshotTree(top, { ms = LIMITS.snapshotMs } = {}) {
     if (add.code !== 0 && !/did not match any file/i.test(add.err)) return { error: W.plain(add.err) }; // (a repository with nothing tracked yet has nothing to update)
     const lo = await W.git(['ls-files', '-z', '--others', '--exclude-standard'], { cwd: top, env, ms });
     if (lo.code !== 0) return { error: W.plain(lo.err) };
-    let fresh = lo.out.split('\0').filter(Boolean); let skipped = 0;
-    if (fresh.length > LIMITS.maxNew) { skipped = fresh.length; fresh = []; }
-    else fresh = fresh.filter((rel) => { try { const st = fs.lstatSync(path.join(top, rel)); if (st.isSymbolicLink() || (st.isFile() && st.size > LIMITS.maxBytes)) { skipped += 1; return false; } return true; } catch { return false; } });
+    let fresh = lo.out.split('\0').filter(Boolean); let skipped = 0; const many = fresh.length > LIMITS.maxNew ? fresh.length : 0;
+    if (many) { fresh = some ? some(fresh) : []; skipped = many - fresh.length; }
+    fresh = fresh.filter((rel) => { try { const st = fs.lstatSync(path.join(top, rel)); if (st.isSymbolicLink() || (st.isFile() && st.size > LIMITS.maxBytes)) { skipped += 1; return false; } return true; } catch { return false; } });
     if (fresh.length) {
       const an = await W.git(['add', '--pathspec-from-file=-', '--pathspec-file-nul'], { cwd: top, env, input: fresh.join('\0'), ms });
       if (an.code !== 0) return { error: W.plain(an.err) };
     }
     const wt = await W.git(['write-tree'], { cwd: top, env, ms: 20000 });
     if (wt.code !== 0 || !wt.out) return { error: W.plain(wt.err) };
-    return { tree: wt.out, head: headSha, skipped };
+    return { tree: wt.out, head: headSha, skipped, many };
   } finally { try { fs.unlinkSync(tmp); } catch { /* none */ } }
 }
 async function currentTree(cwd) {
@@ -148,12 +149,12 @@ function create({ file, now = () => Date.now() } = {}) {
   const inLine = (key, fn) => { const prev = queues.get(key) || Promise.resolve(); const p = prev.then(fn, fn); queues.set(key, p.catch(() => {})); return p; };
 
   // Saves a checkpoint. dedupe: skip when the folder is the same as the chat's newest checkpoint (a risky step right after a message).
-  function take(key, cwd, { text = '', pos = null, turnAt = 0, kind = 'message', tag = '', dedupe = false } = {}) {
+  function take(key, cwd, { text = '', pos = null, turnAt = 0, kind = 'message', tag = '', dedupe = false, some = null } = {}) {
     if (kind === 'message') { const d = store.load(); if (d.redo[key]) { delete d.redo[key]; store.save(); } } // the next message makes a rewind final
     return inLine(key, async () => {
       try {
         const r = await repoOf(cwd); if (r.error) return lost(key, kind, { skipped: r.state === 'no-git' ? 'not a git repository' : r.error });
-        const s = await snapshotTree(r.top); if (s.error) return lost(key, kind, { error: s.error });
+        const s = await snapshotTree(r.top, { some }); if (s.error) return lost(key, kind, { error: s.error });
         if (dedupe) { const l = latest(key); if (l && l.tree === s.tree && l.top === r.top) return { skipped: 'nothing changed' }; }
         const out = await save(key, r.top, s, { text, pos, turnAt, kind, tag });
         return out.error ? lost(key, kind, out) : out;

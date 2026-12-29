@@ -11,8 +11,8 @@
   const gb = (mb) => { const g = Math.max(0, Number(mb) || 0) / 1024; return g >= 10 ? String(Math.round(g)) : (Math.round(g * 10) / 10).toFixed(1).replace(/\.0$/, ''); };
   const freeText = (free, total) => `${gb(free)} of ${gb(total)} GB`;
   const fileWords = (n) => (n ? `${n} changed file${n === 1 ? '' : 's'}` : 'no unsaved changes');
-  const projectWords = (p) => (p.tooBig ? `too big to go along: ${p.mb} MB` : [p.branch, fileWords(p.changed)].filter(Boolean).join(', '));
-  const staysWords = (p) => `Your browsers and logins, files named like keys (.env, token.txt), files git ignores, your own skills, and other folders.${p && p.big ? ` Of ${p.name} also ${p.big} large ${p.big === 1 ? 'picture, video or the like' : 'pictures, videos and the like'} (${p.bigMb} MB): the cloud takes only so much.` : ''}`;
+  const projectWords = (p) => (p.tooBig ? `too big to go along: ${p.mb} MB` : [p.branch, fileWords(p.changed - (p.many || 0))].filter(Boolean).join(', '));
+  const staysWords = (p) => `Your browsers and logins, files with keys (.env, token.txt), files git ignores, your own skills, and other folders.${p && p.big ? ` Of ${p.name} also ${p.big} large ${p.big === 1 ? 'picture, video or the like' : 'pictures, videos and the like'} (${p.bigMb} MB): the cloud takes only so much.` : ''}${p && p.many ? ` Git does not know ${p.many.toLocaleString('en-US')} files of ${p.name} yet: only those this chat worked on go along.` : ''}`;
   const sinceText = (at, now = Date.now()) => { if (!at) return ''; const d = new Date(at); const time = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); return new Date(now).toDateString() === d.toDateString() ? `since ${time}` : `since ${d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`; };
   const lowText = (x) => `Only ${freeText(x.freeMb, x.totalMb)} of this PC's memory is free.`;
   const api = { gb, freeText, fileWords, projectWords, staysWords, sinceText, lowText }; if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; } root.TMPlace = api;

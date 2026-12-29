@@ -4,6 +4,7 @@
 //   make      the folder's exact state, new files too, as a copy of the app's own, from which the cloud session is started. The user's folder
 //             is only read. The copy shares git's storage and holds just the files that changed (a second or two, also for a big project).
 //             A file whose name says that it holds keys or a login (.env, token.txt) stays here: the cloud gets it as it is in the last commit, or not at all.
+//             So does a new document with a key in it. A git project inside the project does not travel.
 //             A project that is too big goes without its history, then without its largest pictures, videos and the like. Code and text always go.
 //   packScript  what the cloud runs to pack everything that changed there since: a git patch, zipped, as text in parts of 7,000 characters
 //             (the reader of a session shows that much of every row, and it changes some characters of plain text)
@@ -27,7 +28,13 @@ const IDENT = { GIT_AUTHOR_NAME: 'Tasmeer Multi', GIT_AUTHOR_EMAIL: 'tasmeer-mul
 const QUIET = { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_LITERAL_PATHSPECS: '1' }; // no window asks for a password
 const SHA = /^[0-9a-f]{40,64}$/;
 const KEYS = [/\.env(\.[^.]+)*$/, /^\.(npmrc|netrc|pgpass|htpasswd|pypirc|git-credentials)$|^_netrc$|^id_(rsa|dsa|ecdsa|ed25519)$|^kubeconfig$/, /\.(pem|key|p12|pfx|ppk|jks|keystore|kdbx|ovpn|token)$/, /(^|[-_.])auth([-_.].*)?\.json$/,
-  /(credential|secret|passw|token|cookie|api[-_ ]?key|private[-_ ]?key|service[-_ ]?account|storage[-_ ]?state|adminsdk).*\.(json|ya?ml|txt|ini|cfg|conf|toml|csv|properties|log)$/, /^(?=.{1,40}$)[^.]*(credential|secret|passw|token|cookie|(^|[-_ ])keys?$)[^.]*$/]; // by the name alone: nothing is opened to look
+  /(credential|secret|passw|token|cookie|api[-_ ]?key|private[-_ ]?key|service[-_ ]?account|storage[-_ ]?state|adminsdk).*\.(json|ya?ml|txt|ini|cfg|conf|toml|csv|properties|log)$/, /^(?=.{1,40}$)[^.]*(credential|secret|passw|token|cookie|(^|[-_ ])keys?$)[^.]*$/,
+  /^(?=.{1,44}$)(.*[-_. ])?(secrets?|tokens?|credentials?|creds|passwords?|passwd|logins|(api|access|private|secret)[-_ ]?keys?|keys)([-_. ].*)?\.(mdx?|rtf|docx?|odt|pdf|xlsx?|numbers|pages)$/];
+// ... and by what stands in it, for new documents and data files up to 1 MB: git has never seen them, so nobody looked at them for keys. Only what
+// nothing but a key looks like. Code goes along whatever it holds: a test's made-up key would keep it here.
+const LOOSE = /\.(mdx?|txt|rtf|jsonl?|ya?ml|toml|ini|cfg|conf|[ct]sv|log|xml|html?|sql|sh|ps1|bat|cmd|properties|patch|diff|http)$|^[^.]+$/i;
+const KEY_IN = /(?<![A-Za-z0-9_-])sk-(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{24,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{30,}|\bglpat-[\w-]{20,}|\bxox[abprs]-[A-Za-z0-9-]{20,}|\b(AKIA|ASIA)[0-9A-Z]{16}\b|\bAIza[\w-]{35}|\b[sr]k_live_[A-Za-z0-9]{20,}|\bnpm_[A-Za-z0-9]{36}\b|\bpit-[0-9a-f]{8}-[0-9a-f-]{27}\b|\beyJ[\w-]{16,}\.eyJ[\w-]{16,}\.[\w-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(postgres(ql)?|mysql|mongodb(\+srv)?|rediss?|amqps?):\/\/[^\s:@/"']+:[^\s@/"']{8,}@/;
+async function withKey(top, list) { const out = []; const q = list.filter((x) => LOOSE.test(path.posix.basename(x.path.toString('utf8')))); await Promise.all(Array.from({ length: 8 }, async () => { for (let x; (x = q.shift());) try { const f = path.join(top, x.path.toString('utf8')); if ((await fs.promises.stat(f)).size <= 1048576 && KEY_IN.test(await fs.promises.readFile(f, 'utf8'))) out.push(x); } catch { /* gone, or a folder */ } })); return out; }
 const holdsKeys = (file) => { const l = String(file).toLowerCase().split('/'); const name = l.pop(); return !/example|sample|template/.test(name) && (l.some((d) => /^\.(secrets?|credentials?|ssh|aws|gnupg|auth)$/.test(d)) || KEYS.some((re) => re.test(name))); };
 
 // { code, out (a Buffer: names may hold any character), err }
@@ -58,11 +65,12 @@ const noPassword = (url) => String(url || '').replace(/^(\w+:\/\/)[^@/]*@/, '$1'
 const repoName = (url) => (/([^/:\\]+?)(?:\.git)?\/?$/.exec(String(url || '')) || [])[1] || '';
 const mb = async (cwd, args) => { const n = Number(await maybe(cwd, ['rev-list', '--disk-usage', '--objects', ...args], { ms: 30000 })); return Number.isFinite(n) ? n / 1048576 : 0; }; // (an older git cannot say: then Claude Code will)
 
-// What the panel says about a folder: { top, name, branch, changed }. top is '' when it is not in a git project.
+// What the panel says about a folder: { top, name, branch, changed, many }. top is '' when it is not in a git project. many: it has so many new
+// files that only those the chat worked on go along (else 0).
 async function look(folder) {
-  const none = { top: '', name: path.basename(String(folder || '')), branch: '', changed: 0 }; const top = folder && fs.existsSync(folder) ? await changes.topOf(folder) : ''; if (!top) return none;
+  const none = { top: '', name: path.basename(String(folder || '')), branch: '', changed: 0, many: 0 }; const top = folder && fs.existsSync(folder) ? await changes.topOf(folder) : ''; if (!top) return none;
   const c = await changes.countChanges(top); const url = await maybe(top, ['config', '--get', 'remote.origin.url']); const common = await maybe(top, ['rev-parse', '--git-common-dir']); const main = common ? path.dirname(path.resolve(top, common)) : top;
-  return { top, name: repoName(url) || path.basename(main), branch: await maybe(top, ['symbolic-ref', '-q', '--short', 'HEAD']), changed: (c && c.files) || 0 };
+  return { top, name: repoName(url) || path.basename(main), branch: await maybe(top, ['symbolic-ref', '-q', '--short', 'HEAD']), changed: (c && c.files) || 0, many: c && c.fresh > cp.LIMITS.maxNew ? c.fresh : 0 };
 }
 
 // What stays here when even the newest state of a project is too big: its largest pictures, videos and the like, no more of them than needed.
@@ -80,13 +88,22 @@ const measure = async (top, { maxMb = MAX_MB, roomMb = Math.min(ROOM_MB, maxMb) 
 const short = (s) => crypto.createHash('sha256').update(process.platform === 'win32' ? String(s).toLowerCase() : String(s)).digest('hex').slice(0, 10);
 const folderFor = (top) => path.basename(top).replace(/[^\w.-]+/g, '-').slice(0, 40) + '-' + short(top); const refFor = (key) => 'refs/tasmeer/cloud/' + short(key); // the same folder every time: Claude Code asks about each folder once
 
-// -> { dir, top, branch, head, tree, changed, left, keys, big, history, upload } or { error, tooBig }. head: the commit the copy stands on. tree: the whole
-// state as git sees it, kept under `ref` for the way back. left: new files too large to go along. keys: the names of those that stay here because
-// they say that they hold keys. big: { n, mb, where }, what stays here because of the size (null: nothing). upload: GitHub does not have this state.
-const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB, roomMb = Math.min(ROOM_MB, maxMb), ref = '' } = {}) => said(async () => {
+// More new files than git is asked to take (checkpoints.js LIMITS.maxNew: most often a folder with the work of months that git was never told
+// about): those the chat worked on go along (touched), and what lies beside them in a folder that is not huge.
+const NEAR = 200; const MOST_NEW = 1000; const low = (s) => (process.platform === 'win32' ? s.toLowerCase() : s); const dirOf = (f) => (f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '');
+const nearby = (touched) => (fresh) => { const by = new Map(); for (const f of fresh) { const d = low(dirOf(f)); by.set(d, (by.get(d) || 0) + 1); } const near = new Set([...touched, ...[...touched].map(dirOf)].filter((d) => d && by.get(d) <= NEAR)); const mine = fresh.filter((f) => touched.has(low(f))); return [...mine, ...fresh.filter((f) => !touched.has(low(f)) && near.has(low(dirOf(f))))].slice(0, MOST_NEW); };
+// The new files that went along with a chat, picked again for the way back; more: what else has to be looked at.
+const wentWith = async (top, start, more = []) => { const r = await run(top, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--diff-filter=A', start.head, start.tree]); const set = new Set([...(r.code === 0 ? names(r.out).map((b) => b.toString('utf8')) : []), ...more]); return (fresh) => fresh.filter((f) => set.has(f)); };
+
+// -> { dir, top, branch, head, tree, changed, left, many, went, keys, big, history, upload } or { error, tooBig }. head: the commit the copy stands on. tree: the whole
+// state as git sees it, kept under `ref` for the way back. left: new files that stay (too large, or too many: then many is how many there are, and
+// went how many of them go along). keys: the names of those that stay here because
+// they say, or show, that they hold keys. nested: folders that are git projects of their own. big: { n, mb, where }, what stays here because of the size (null: nothing). upload: GitHub does not have this state.
+const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB, roomMb = Math.min(ROOM_MB, maxMb), ref = '', touched = null } = {}) => said(async () => {
   const r = await cp.repoOf(from); if (r.error) return { error: 'This folder is not a git project, so its files cannot go along.' }; const top = r.top;
-  const s = await cp.snapshotTree(top, { ms: 60000 }); if (s.error) return { error: s.error };
-  const own = [...(await raw(top, s.tree, s.head || await text(top, ['mktree']))).values()].filter((x) => !x.fresh && holdsKeys(x.path.toString('utf8'))); if (own.length) s.tree = await withFiles(top, s.tree, own);
+  const s = await cp.snapshotTree(top, { ms: 60000, some: touched && ((fresh) => nearby(touched())(fresh)) }); if (s.error) return { error: s.error };
+  const mine = [...(await raw(top, s.tree, s.head || await text(top, ['mktree']))).values()].filter((x) => !x.fresh); const nested = mine.filter((x) => x.from === '160000'); const files = mine.filter((x) => x.from !== '160000'); const named = files.filter((x) => holdsKeys(x.path.toString('utf8')));
+  const own = [...named, ...await withKey(top, files.filter((x) => !x.sha && !named.includes(x)))].sort((a, b) => Buffer.compare(a.path, b.path)); if (own.length + nested.length) s.tree = await withFiles(top, s.tree, [...own, ...nested]);
   let head = s.head; let history = !!head; const commit = (tree, ...more) => text(top, ['commit-tree', tree, ...more], { env: IDENT });
   if (!head) head = await commit(s.tree, '-m', 'As it was on the PC'); const above = () => commit(s.tree, '-p', head, '-m', 'As it was on the PC'); let state = await above(); let big = null;
   const extra = await mb(top, [state, '--not', head]); let size = await mb(top, [head]) + extra;
@@ -110,7 +127,7 @@ const make = (from, dir, { light = process.platform === 'win32', maxMb = MAX_MB,
   else await must(dir, ['checkout-index', '-f', '-u', '-a'], { ms: 180000 });
   if (url) await must(dir, ['remote', 'add', 'origin', url]);
   const changed = diff.length >> 1; const there = !changed && history && /github\.com[:/]/i.test(url) ? await maybe(top, ['ls-remote', 'origin', 'refs/heads/' + branch], { ms: 10000 }) : '';
-  return { dir, top, branch, head, tree: s.tree, changed, left: s.skipped || 0, keys: own.map((x) => x.path.toString('utf8')), big, history, mb: Math.ceil(size), upload: !there.startsWith(head), ...(ref ? { ref } : {}) };
+  return { dir, top, branch, head, tree: s.tree, changed, left: s.skipped || 0, many: s.many, went: s.many ? s.many - s.skipped - [...own, ...nested].filter((x) => !x.sha).length : 0, nested: nested.map((x) => x.path.toString('utf8')), keys: own.map((x) => x.path.toString('utf8')), big, history, mb: Math.ceil(size), upload: !there.startsWith(head), ...(ref ? { ref } : {}) };
 });
 
 // A chat that has no project: Claude Code starts a cloud session only from a git project, so it gets one with a single page in it.
@@ -138,8 +155,8 @@ function readPack(rows, most = MAX_PARTS) {
   if (all.length < Number(size)) return { missing: true }; all = all.slice(0, Number(size)); if (crypto.createHash('sha256').update(all).digest('hex') !== sha) return { error: 'What came from the cloud is damaged.' };
   try { return { base, final, patch: zlib.gunzipSync(Buffer.from(all, 'base64')) }; } catch { return { error: 'What came from the cloud is damaged.' }; }
 }
-const raw = async (top, a, b) => { // what differs between two trees: path -> { path (a Buffer), mode, sha } as it is in b ('' when it is not there)
-  const l = names(await must(top, ['diff-tree', '-r', '-z', '--raw', '--no-renames', a, b])); const map = new Map(); for (let i = 0; i + 1 < l.length; i += 2) { const f = l[i].toString().slice(1).split(' '); const gone = f[4][0] === 'D'; map.set(l[i + 1].toString('latin1'), { path: l[i + 1], fresh: f[4][0] === 'A', mode: gone ? '' : f[1], sha: gone ? '' : f[3] }); } return map;
+const raw = async (top, a, b) => { // what differs between two trees: path -> { path (a Buffer), mode, sha } as it is in b ('' when it is not there); from: its mode in a
+  const l = names(await must(top, ['diff-tree', '-r', '-z', '--raw', '--no-renames', a, b])); const map = new Map(); for (let i = 0; i + 1 < l.length; i += 2) { const f = l[i].toString().slice(1).split(' '); const gone = f[4][0] === 'D'; map.set(l[i + 1].toString('latin1'), { path: l[i + 1], from: f[0], fresh: f[4][0] === 'A', mode: gone ? '' : f[1], sha: gone ? '' : f[3] }); } return map;
 };
 // start: what make() gave when the chat left. keep: a folder for what cannot simply be written. -> { written, removed, both } (paths) or { error }
 const bringIn = (folder, start, pack, { keep = '' } = {}) => said(async () => {
@@ -148,7 +165,7 @@ const bringIn = (folder, start, pack, { keep = '' } = {}) => said(async () => {
   if ((await run(top, ['cat-file', '-e', pack.base + '^{tree}'])).code !== 0 || (await run(top, ['cat-file', '-e', start.tree + '^{tree}'])).code !== 0) return { error: 'This folder is not the project the chat left with.' };
   const final = await tmpIndex(async (env) => { await must(top, ['read-tree', pack.base], { env }); await must(top, ['apply', '--cached', '--binary', '--whitespace=nowarn', '-'], { env, input: pack.patch }); return text(top, ['write-tree'], { env }); });
   if (final !== pack.final) return { error: 'What came from the cloud does not add up to what the cloud had.' };
-  const there = await raw(top, start.tree, final); if (!there.size) return none; const now = await cp.snapshotTree(top, { ms: 60000 }); if (now.error) return { error: now.error }; const here = await raw(top, start.tree, now.tree);
+  const there = await raw(top, start.tree, final); if (!there.size) return none; const now = await cp.snapshotTree(top, { ms: 60000, some: await wentWith(top, start, [...there.values()].map((x) => x.path.toString('utf8'))) }); if (now.error) return { error: now.error }; const here = await raw(top, start.tree, now.tree);
   const take = []; const both = []; const equal = []; for (const [k, x] of there) { const mine = here.get(k); if (!mine && x.fresh && fs.existsSync(path.join(top, x.path.toString('utf8')))) { (await maybe(top, ['hash-object', '--', x.path.toString('utf8')]) !== x.sha ? both : equal).push(x); } /* a file git does not see here (it ignores it, or it is very large): never written over */ else if (!mine) take.push(x); else (mine.sha !== x.sha || mine.mode !== x.mode ? both : equal).push(x); }
   // equal: it is as the cloud had it already (a second try after one that broke off)
   const word = (x) => x.path.toString('utf8');
@@ -166,4 +183,4 @@ const unpack = (repo, pack, folder) => said(async () => {
     const l = names(await must(repo, ['diff-tree', '-r', '-z', '--name-only', '--no-renames', '--diff-filter=AM', pack.base, pack.final])); if (l.length) { fs.mkdirSync(folder, { recursive: true }); await must(repo, ['checkout-index', '-f', '-z', '--stdin', '--prefix=' + folder.replace(/\\/g, '/') + '/'], { env, input: zero(l) }); } return { written: l.map((b) => b.toString('utf8')), removed: [], both: [], folder: l.length ? folder : '' }; });
 });
 
-module.exports = { holdsKeys, prune, measure, folderFor, refFor, unpack, look, make, empty, drop, packScript, readPack, bringIn, wipe, noPassword, repoName, MAX_MB, MAX_PARTS, FEW_PARTS };
+module.exports = { holdsKeys, wentWith, prune, measure, folderFor, refFor, unpack, look, make, empty, drop, packScript, readPack, bringIn, wipe, noPassword, repoName, MAX_MB, MAX_PARTS, FEW_PARTS };
