@@ -10,6 +10,11 @@ and the same chat carries on.
 
 ## What's new
 
+**December 30, 2026**
+
+- **[Talk instead of typing](#talk-instead-of-typing).** Double-click the message box and talk: the words appear at the cursor while you speak, with the names
+  from your own chats spelled your way. It runs on this PC and nothing you say leaves it. It takes the place of Windows' voice typing.
+
 **December 29, 2026**
 
 - **[Any chat to Claude's cloud, and back](#any-chat-to-claudes-cloud-and-back),** with a switch in its message box. The chat goes on there with its words and its
@@ -275,7 +280,7 @@ The message box is 736 px wide, centred, with one bar under the text. At the lef
 drop works too), [where the chat runs](#any-chat-to-claudes-cloud-and-back) (**This PC** or **Claude's cloud**) and, once you type, **Stash** and **Stashed (n)**. At the right, in this order: the **mode** as a
 small chip, only when it is not the usual "Bypass (auto)" (a pencil and "Edit files", or a shield and "Ask only"; a
 click opens the pill's popover); a red chip that names a limit with 10% or less left, such as "5-hour 7% left"; the
-**who-answers pill**; the **mic** (talk to type, or double-click the
+**who-answers pill**; the **mic** ([talk instead of typing](#talk-instead-of-typing), or double-click the
 box); and **send** (a round button; the square **Stop** while a reply works; **Send now** beside it when a reply
 runs and you typed something).
 
@@ -315,6 +320,34 @@ paid for), and so are helper agents, which keep the login's own setting.
 - **Gemini:** Antigravity's own list, read again when it is older than 6 hours (its service is started hidden for that, never
   its window).
 A new model often needs a newer Claude Code or Codex. The app takes care of that too (next part).
+
+### Talk instead of typing
+
+Double-click the message box, or press the microphone, and talk. The words appear at the cursor about twice a second and are put right while you go
+on. **Enter** sends, **Esc** or the tick keeps the words, the cross throws them away. It listens until you are done: a pause to think does not end the
+sentence, and it only stops by itself after a minute and a half of silence.
+
+<img src="docs/talk.png" width="760" alt="The message box while someone talks: the words so far, and under them a trace of the voice, white where it is written down and grey where it is still listened to, with the time, a cross, a tick and send">
+
+While you talk, the bar under the text is your voice: grey as long as it is only heard, in ink as soon as it is written down.
+
+- **On this PC.** The speech model runs on your graphics card, or on the processor where there is none. Nothing you say leaves the PC, it works without
+  internet and costs nothing. It comes once, 356 MB, the first time you talk.
+- **Your names, your spelling.** The people, projects and tools you write about in your chats are known to it (from the search index, on this PC), so
+  "super base" becomes Supabase and "play wright" becomes Playwright. An ordinary word is never turned into a name.
+- **It learns.** Put a wrong word right before you send, and it writes that word right from then on (an ordinary word after the second time). It says
+  so, with **Undo**.
+- **You can type meanwhile.** Before the words, behind them or into them: what you typed stays, and what you say next goes behind it. No "um", no "the the".
+- **Light.** A quarter to a half of one processor thread while you talk, nothing while you are silent, and three minutes after the last word it is gone
+  from memory.
+
+Right-click the microphone to pick another one, to make it forget a word, to go back to Windows' voice typing, or to remove the engine. English only for
+now. On the phone the keyboard's own microphone does this.
+
+The engine is [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT), the model Cohere's
+[Transcribe 2.0 nano](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf) (Apache 2.0), the ear for pauses
+[Silero VAD](https://github.com/snakers4/silero-vad) (MIT). None of it is in this repository; each file is fetched from its own home and checked against
+a checksum in [`src/dictation/kit.js`](src/dictation/kit.js).
 
 ### Claude Code and Codex stay up to date by themselves
 
@@ -943,7 +976,7 @@ page nor another program can drive your browser through them. It never types int
 ### The rest
 
 Files a run shows you as cards, model and effort pickers per chat (in the message box's pill), slash commands and skills,
-attachments by paste or drop, voice typing, read-aloud, and dark and light themes.
+attachments by paste or drop, read-aloud, and dark and light themes.
 
 ![The light theme](docs/light.png)
 
@@ -1046,6 +1079,8 @@ What the app does by itself, and how it keeps that small (measured Dec 22, 2026 
   chats every 3 s. The files themselves are still asked for their size each time, because a program that keeps its file open is told about
   late. The folders are searched again every 2 minutes, and at once after anything you do.
 - **A streaming reply:** only its words are drawn; the list, the accounts and the header are built again only when they change.
+- **Talking:** the engine starts with the first word and ends three minutes after the last one. While someone talks (measured Dec 30, 2026): a quarter to a half of
+  one processor thread, 220 to 260 MB of memory, the graphics card 15% busy; while it is silent: nothing (`src/dictation`).
 - **Motion:** the working bars and rings follow the same curves in steps of at most a pixel (30 to 60 a second), not at the screen's own
   120 (`src/ui/motion.css`, written by `tools/motion-steps.cjs`).
 
@@ -1056,6 +1091,8 @@ Antigravity's local service, and to its own browser extension in the browsers yo
 CLIs talk to their vendors as they always do. The app itself talks to two services, each with the sign-in your
 own login already has, read when needed and never shown, copied or saved: Anthropic, to read and use a Claude
 account's limit resets, and ChatGPT (chatgpt.com), for your Dots: to list them, read their messages and send yours.
+What you say to the message box is written down on this PC and is never recorded, saved or sent; only the engine for that is fetched once, the first
+time you talk, from npm, Hugging Face and GitHub.
 Every 3 hours it also asks npm's public registry for the newest version numbers of Claude Code and Codex, and downloads a new one
 from there unless you switched that off, with no sign-in and
 nothing about you. Telegram and phone messages go out only if you set them up.
