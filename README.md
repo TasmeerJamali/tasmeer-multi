@@ -10,6 +10,11 @@ and the same chat carries on.
 
 ## What's new
 
+**December 31, 2026**
+
+- **[Side chats](#side-chats) may do what their main chat may.** Next to a chat on Bypass a side chat works without asking you, too. Until now it always
+  started in Ask, and Bypass could not be picked there.
+
 **December 30, 2026**
 
 - **[Talk instead of typing](#talk-instead-of-typing).** Double-click the message box and talk: the words appear at the cursor while you speak, with the names
@@ -512,15 +517,15 @@ the same scale.
 Open a side chat from any Claude or GPT chat (the Side chat button in the header, its row in the details card, or Side chat in the chat's menu): a
 copy of that chat, up to its last finished reply, in a panel beside it (a screen of its own on the phone). Ask it
 anything while the chat keeps working. When you open it you pick how long to keep it: 30 minutes, 2 hours, 1 day
-or 1 week. Then it is deleted for good, unless you keep it as a normal chat from its menu. It starts in Ask mode
-(it reads and answers, it changes no files); one tap switches it to Edit. Deleting a side chat removes the
+or 1 week. Then it is deleted for good, unless you keep it as a normal chat from its menu. It may do what its main
+chat may: a chat on Bypass gets a side chat on Bypass, which works without asking you. Its own picker changes that to Edit or Ask. Deleting a side chat removes the
 conversation, not the changes it made to files. The chat it came from is never touched.
 
 A side chat takes screenshots and files like the main box: paste a screenshot into its box, drop files on the
 side panel, or use its own paperclip. They show as chips, go with your message (words optional), and stay with
 that side chat until you send them. A file dropped on the side panel goes to the side chat, not to the chat beside it.
 
-![A side chat beside its chat on the desktop, answering in Ask mode while the chat stays as it was](docs/side-chat.png)
+![A side chat beside its chat on the desktop, answering while the chat stays as it was](docs/side-chat.png)
 
 <img src="docs/side-chat-files.png" width="380" alt="A side chat's box with a pasted screenshot and a PDF ready to send, and its own paperclip">
 

@@ -666,7 +666,7 @@
     const key = 'mixed:side' + (sidesNow.length + 1);
     sidesNow.push({ key, parent, parentTitle: title, title: 'Side chat: ' + title, created: Date.now(), expiresAt: Date.now() + min * 60000 });
     sideItems[key] = (chats[parent] || []).slice(-6); // the end of the main chat, as a side chat starts with it
-    prefsBy[key] = { ...prefsFor(parent, p.engine || 'claude'), mode: 'ask' };
+    prefsBy[key] = { ...prefsFor(parent, p.engine || 'claude') }; // the main chat's mode too (Dec 31, 2026)
     emit('sides', sideList()); openSide(key);
     return key;
   }
@@ -1115,10 +1115,10 @@
       box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); await wait(250);
       window.multi.send = realSend;
       r.sendsToSide = sent.length === 1 && sent[0][0] === key && sent[0][1] === 'side question' && $('#log').querySelectorAll('.blk').length === before && box.value === '';
-      const askFirst = $('#sc-mode').value === 'ask' && /^Ask mode/.test($('#sc-note').textContent);
+      const likeMain = $('#sc-mode').value === 'full' && /^Bypass mode/.test($('#sc-note').textContent) && [...$('#sc-mode').options].map((o) => o.value).join() === 'full,edit,ask';
       window.__calls = [];
-      const mode = $('#sc-mode'); mode.value = 'edit'; mode.dispatchEvent(new Event('change', { bubbles: true })); await wait(150);
-      r.askFirst = askFirst && window.__calls.some((c) => c.fn === 'setPrefs' && c.args[0] === key && c.args[1].mode === 'edit') && /^Edit mode/.test($('#sc-note').textContent);
+      const mode = $('#sc-mode'); mode.value = 'ask'; mode.dispatchEvent(new Event('change', { bubbles: true })); await wait(150);
+      r.modeLikeMain = likeMain && window.__calls.some((c) => c.fn === 'setPrefs' && c.args[0] === key && c.args[1].mode === 'ask') && /^Ask mode/.test($('#sc-note').textContent);
       r.countdown = /^deletes in /.test($('#sc-left').textContent);
       const mainText = $('#log').textContent;
       lives[key] = { user: 'side question', text: '', thinking: '', phase: 'thinking', account: accounts[0].label, engine: 'claude', startedAt: Date.now(), running: [], steps: 0, said: [] };

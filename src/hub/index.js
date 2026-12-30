@@ -1436,7 +1436,7 @@ async function createSide(parentKey, minutes) {
     forkOf, turns: pm ? pm.turns.filter((t) => !t.pending).map((t) => ({ ...t })) : [] });
   for (const [eng, sid] of Object.entries(own)) mixed.setSession(m, eng, sid);
   const key = 'mixed:' + m.id; const pp = chatPrefs(parentKey, s.engine);
-  prefs.chat[key] = { accountId: pp.accountId, mode: 'ask', model: pp.model || '', effort: pp.effort || '', browsers: pp.browsers !== false }; // Ask first (Tasmeer, Dec 3)
+  prefs.chat[key] = { accountId: pp.accountId, mode: pp.mode, model: pp.model || '', effort: pp.effort || '', browsers: pp.browsers !== false }; // the mode too (Tasmeer, Dec 31: "always asks alot of allows, make sure its running on the same default bypass modes as main chat"; from Dec 3 on it was always Ask)
   cloudHub.copyPart(parentKey, key); // and what the chat did in Claude's cloud (Dec 29, 2026)
   savePrefs(); refreshSessions(); pushSides();
   return { key };
@@ -2975,6 +2975,7 @@ function start() { // what the desktop did once Electron was ready, before its w
   loadPrefs();
   history.loadCache(path.join(root(), 'index-cache.json')); startCodexSync();
   mixed.init(root());
+  if (!prefs.sideAsMain) { for (const m of mixed.all()) if (m.side && prefs.chat['mixed:' + m.id]) prefs.chat['mixed:' + m.id].mode = (prefs.chat[m.side.parent] || {}).mode || 'full'; prefs.sideAsMain = true; savePrefs(); } // once: the side chats made before Dec 31, 2026 could only Ask or Edit
   for (const m of mixed.all()) for (const t of m.turns) if (t.pending) { t.pending = false; if (!t.error) t.error = 'cut off when the app closed'; } // a run the app never saw end
   for (const a of prefs.accounts) if (!a.main) { try { engine.prepare(root(), a); } catch (e) { console.error(e); } }
   startBridge();

@@ -14,12 +14,13 @@ const CHAT = 'claude:' + MAIN;
 const SECOND = '22222222-2222-4222-8222-222222222222'; // the fixture chat's last entry
 const MAIN_TITLE = 'Plan the garden shed build';
 
-function inChild(body, { env: extra = {}, records = [], looking = false } = {}) {
+function inChild(body, { env: extra = {}, records = [], looking = false, prefs = null } = {}) { // prefs: the app's settings as an earlier version left them
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-hubside-'));
   const home = path.join(tmp, 'home'); const data = path.join(tmp, 'data');
   fs.cpSync(path.join(__dirname, 'fixtures', 'home'), home, { recursive: true });
   fs.mkdirSync(path.join(data, 'mixed'), { recursive: true });
   for (const r of records) fs.writeFileSync(path.join(data, 'mixed', r.id + '.json'), JSON.stringify(r));
+  if (prefs) fs.writeFileSync(path.join(data, 'prefs.json'), JSON.stringify(prefs));
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{}'); // a signed-in main account off Windows (made up)
   const mainFile = path.join(home, '.claude', 'projects', '-tmp-demo', MAIN + '.jsonl');
   const argvFile = path.join(tmp, 'argv.jsonl');
@@ -59,7 +60,7 @@ function inChild(body, { env: extra = {}, records = [], looking = false } = {}) 
 }
 const near = (t, want, slack = 5000) => Math.abs(t - want) <= slack;
 
-test('a side chat copies the settings, starts in Ask mode and stays out of the chat list', () => {
+test('a side chat copies the settings, the mode too, and stays out of the chat list', () => {
   const got = inChild(`
     const r = await hub.handlers['side-new'](null, ${JSON.stringify(CHAT)}, 30);
     await wait(400);
@@ -67,7 +68,7 @@ test('a side chat copies the settings, starts in Ask mode and stays out of the c
     return { r, now: Date.now(), prefs: ev('chat-prefs').filter((d) => d.key === r.key).pop(), listed: ev('sessions').some((l) => l.some((s) => s.key === r.key)),
       sides: ev('sides').pop(), view: ev('side-view').filter(Boolean).pop(), mainPrefs: main };`);
   assert.ok(got.r.key && got.r.key.startsWith('mixed:'), JSON.stringify(got.r));
-  assert.equal(got.prefs.mode, 'ask');
+  assert.equal(got.prefs.mode, 'full', 'Bypass, like the main chat (Dec 31, 2026)');
   assert.equal(got.prefs.accountId, 'main-claude');
   assert.equal(got.listed, false, 'not in the chat list');
   const s = got.sides.find((x) => x.key === got.r.key);
@@ -75,6 +76,29 @@ test('a side chat copies the settings, starts in Ask mode and stays out of the c
   assert.ok(near(s.expiresAt, got.now + 30 * 60000), 'expires in 30 minutes');
   assert.equal(got.view.key, got.r.key);
   assert.match(JSON.stringify(got.view.items), /garden shed/, 'the main chat\'s messages show in it');
+});
+
+test('it may do what its main chat may: Bypass runs without a question, and an Ask or Edit chat gets a side chat of its kind', () => {
+  const got = inChild(`
+    const out = {}; const modes = {};
+    for (const mode of ['full', 'edit', 'ask']) {
+      await hub.handlers['set-prefs'](null, ${JSON.stringify(CHAT)}, { mode });
+      const r = await hub.handlers['side-new'](null, ${JSON.stringify(CHAT)}, 30); out[mode] = ev('chat-prefs').filter((d) => d.key === r.key).pop().mode;
+      const n = argvs().length; await hub.handlers.send(null, r.key, 'what next?'); await until(() => argvs().length > n, 15000, 'its run'); const a = argvs().pop().argv; modes[mode] = a[a.indexOf('--permission-mode') + 1]; await until(() => ended(r.key), 15000, 'the side reply');
+    }
+    return { out, modes };`);
+  assert.deepEqual(got.out, { full: 'full', edit: 'edit', ask: 'ask' });
+  assert.deepEqual(got.modes, { full: 'bypassPermissions', edit: 'acceptEdits', ask: 'default' });
+});
+
+test('side chats that were made before Dec 31, 2026 get the mode of their main chat, once', () => {
+  const OLD = 'bbbbbbbbbbbb'; const side = (id) => ({ v: 1, id, created: Date.now(), cwd: '/tmp/demo', title: 'Side chat: x', sessions: {}, turns: [], forkOf: { claude: { from: MAIN, at: SECOND } }, side: { parent: CHAT, parentTitle: MAIN_TITLE, created: Date.now(), expiresAt: Date.now() + 3600e3 } });
+  const run = (prefs) => inChild(`
+    const k = 'mixed:bbbbbbbbbbbb'; hub.handlers['side-open'](null, k); await wait(300); const mode = ev('chat-prefs').filter((d) => d.key === k).pop().mode;
+    await hub.handlers['set-prefs'](null, ${JSON.stringify(CHAT)}, { effort: '' }); await wait(700); const p = JSON.parse(fs.readFileSync(path.join(DATA, 'prefs.json'), 'utf8')); return { mode, saved: p.chat[k].mode, once: p.sideAsMain };`, { records: [side(OLD)], prefs });
+  for (const mode of ['ask', 'edit']) assert.deepEqual(run({ chat: { ['mixed:' + OLD]: { accountId: 'main-claude', mode } } }), { mode: 'full', saved: 'full', once: true }, mode + ': Bypass could not be picked there');
+  assert.deepEqual(run({ chat: { [CHAT]: { mode: 'edit' }, ['mixed:' + OLD]: { accountId: 'main-claude', mode: 'ask' } } }).mode, 'edit', 'its own main chat counts, not a fixed word');
+  assert.deepEqual(run({ sideAsMain: true, chat: { ['mixed:' + OLD]: { accountId: 'main-claude', mode: 'ask' } } }).mode, 'ask', 'picked by the person since: it stays');
 });
 
 test('its first message forks the main chat at its last entry and leaves the main file alone', () => {
