@@ -6,21 +6,23 @@
 (function (root) {
   // ---------- where the spoken words stand ----------
   // before | the words | after. The person may type meanwhile: around the words they stay apart; into them (or right behind them) what stands
-  // there is the person's from then on, and only what is said after that is added. W: join and fit of src/dictation/words.js.
+  // there is the person's from then on, and only what is said after that is added (also what was said already but not shown yet). W: src/dictation/words.js.
   // old: a word that was marked, to be said again: it stands there until there are words, and is back when they are thrown away.
   function spot(value, at, W, names = () => [], old = '') {
-    let before = value.slice(0, at); let after = value.slice(at + old.length); let words = old; let skip = 0; let hold = false; let heard = ''; const done = [];
+    let before = value.slice(0, at); let after = value.slice(at + old.length); let words = old; let hold = false; let heard = ''; let cut = null; let next = null; const done = [];
+    // cut: { shown, to, prev }: up to block `to` the words are the person's, who saw `shown` of them. What the last look at those blocks wrote beyond that is still to come.
+    const since = (texts, c, to) => W.join([c ? W.beyond(c.shown, since(texts, c.prev, c.to)) : '', ...texts.slice(c ? c.to : 0, to)], { names: names() });
     const all = () => before + words + after;
     return {
       value: all, caret: () => before.length + words.length, words: () => (heard ? words.trim() : ''), raw: () => words, waits: () => !!old && !heard, first: () => ({ value: before + old + after, from: before.length, to: before.length + old.length }), said: () => [...done, heard].filter(Boolean),
-      put(texts) { if (hold) return all(); const o = { names: names() }; heard = W.join(texts.slice(skip), o); words = heard ? W.fit(heard, before, after, o) : old; return all(); },
+      put(texts) { if (hold) return all(); heard = since(texts, cut); words = heard ? W.fit(heard, before, after, { names: names() }) : old; return all(); },
       typed(now) { // true: the words that stand there are done; ask how many blocks that were, then say from(n)
         const was = all(); if (now === was) return false; let p = 0; const m = Math.min(was.length, now.length); while (p < m && was[p] === now[p]) p += 1; let s = 0; while (s < m - p && was[was.length - 1 - s] === now[now.length - 1 - s]) s += 1;
         const b = before.length; const e = b + words.length; const more = now.length - was.length;
-        if (words && was.length - s <= b) { before = now.slice(0, b + more); return false; } if (p > e || (!words && p >= b)) { if (words) after = now.slice(e); else { before = now.slice(0, now.length - s); after = now.slice(now.length - s); } return false; }
-        if (heard) done.push(heard); heard = ''; old = ''; before = now.slice(0, Math.max(0, e + more)); after = now.slice(Math.max(0, e + more)); words = ''; hold = true; return true;
+        if ((words || p < b) && was.length - s <= b) { before = now.slice(0, b + more); return false; } if (p > e || (!words && p >= b)) { if (words) after = now.slice(e); else { before = now.slice(0, now.length - s); after = now.slice(now.length - s); } return false; }
+        if (heard) done.push(heard); next = { shown: heard, prev: cut }; heard = ''; old = ''; before = now.slice(0, Math.max(0, e + more)); after = now.slice(Math.max(0, e + more)); words = ''; hold = true; return true;
       },
-      from(n) { skip = n; hold = false; },
+      from(n) { cut = { shown: '', prev: null, ...next, to: n }; next = null; hold = false; },
     };
   }
   // Where the words go: a marked word is said again, so they take its place. But the last word of the text, marked by the double-click itself, only
@@ -94,7 +96,7 @@
     function show(state) { const on = !!state; bar.hidden = !on; box.classList.toggle('talking', on); input.classList.toggle('listening', on); bar.dataset.state = state || ''; say(); if (on) paint(); }
     function say() { const r = run; const s = !r ? '' : r.state === 'opening' ? 'One moment' : r.state === 'ending' ? 'Writing the last words' : r.spot.words() || r.spot.said().length ? '' : 'Listening'; const n = bar.querySelector('.tk-say'); if (n.textContent !== s) n.textContent = s; }
     async function start(twice) {
-      if (run) { finish(); return; } if (!M.talkStart || kit.state === 'never' || keep('tm-talk-windows')) { windows(); return; } if (kit.state !== 'ready') { offer(); return; }
+      if (run) { finish(); return; } if (!M.talkStart || kit.state === 'never' || keep('tm-talk-windows')) { windows(); return; } if (kit.state !== 'ready') { offer(kit.error); return; }
       clear('bad', 'ok', 'learn', 'get', 'quiet'); if (M.stopSpeaking) M.stopSpeaking(); input.focus(); const to = aim(input.value, input.selectionStart, input.selectionEnd, twice); const r = { id: 0, key: o.key(), state: 'opening', names: [], bars: [], ms: 0, inked: 0, last: 0, wait: [], peak: 0, mic: null, over: null, late: null, want: '' }; r.spot = spot(input.value, to.at, W, () => r.names, to.old); run = r; input.setSelectionRange(to.at, to.at + to.old.length); show('opening');
       const sound = (pcm) => { // every piece from the first on, also while the engine still starts
         if (run !== r || r.over) return; r.first(); r.ms += STEP; r.last = performance.now(); const v = level(pcm); r.peak = Math.max(r.peak, v); r.bars.push({ v, at: r.last, end: r.ms }); if (r.bars.length > 600) r.bars.splice(0, 200); if (r.id) M.talkPcm(r.id, pcm); else r.wait.push(pcm);
@@ -104,7 +106,7 @@
       const heard = new Promise((ok) => { r.first = ok; setTimeout(ok, 700); }); const opened = (root.__talkMic || openMic)(sound).then((m) => { if (run !== r || r.want) { m.close(); r.first(); return null; } r.mic = m; wave.title = m.label ? `${m.label}. Right-click the microphone button for another one.` : ''; m.gone(() => { if (run === r) { note('bad', 'The microphone was unplugged. What you said before is in the box.'); finish(); } }); return m; }, (e) => { r.first(); throw e; }); // ended before it began: off at once, not when the engine has answered
       const [mic, go] = await Promise.allSettled([opened, heard.then(() => (run === r ? M.talkStart(o.about ? o.about() : '') : null))]); // what the open chat is about: its names are the ones that will be said
       if (run !== r) { if (go.value && go.value.id) M.talkCancel(go.value.id); return; } if (mic.status === 'rejected') { if (go.value && go.value.id) M.talkCancel(go.value.id); drop(); const m = micWords(mic.reason); if (m.usual) keep('tm-talk-mic', ''); note('bad', m.text, m.settings ? [['Open Windows settings', () => M.talkMicSettings()]] : m.pick ? [['Another microphone', menu]] : []); return; }
-      if (go.status === 'rejected' || !go.value || !go.value.id) { drop(); if (go.value && go.value.need) { kit = await M.talkStatus(); offer(); } else note('bad', `It does not start: ${(go.reason && go.reason.message) || 'no answer'}`); return; }
+      if (go.status === 'rejected' || !go.value || !go.value.id) { drop(); if (go.value && go.value.need) { kit = await M.talkStatus(); offer(kit.error); } else note('bad', `It does not start: ${(go.reason && go.reason.message) || 'no answer'}`); return; }
       r.id = go.value.id; r.names = go.value.names || []; for (const p of r.wait) M.talkPcm(r.id, p); r.wait = []; if (r.want) { r.want = ''; finish(); }
     }
     function drop() { const r = run; run = null; if (r && r.mic) r.mic.close(); show(''); if (r && r.over) r.over.ok(false); if (r && r.late) r.late.ok(false); return r; }
@@ -136,7 +138,7 @@
 
     // ---------- from the app ----------
     if (M.onTalk) M.onTalk((d) => {
-      if (d.t === 'state') { kit = d; if (noteFor === 'get' && (d.state === 'getting' || d.state === 'preparing')) offer(); return; } if (d.t === 'mic') { keep('tm-talk-mic', d.id); clear('quiet', 'bad'); finish().then(() => start(false)); return; } if (d.t === 'windows') { keep('tm-talk-windows', d.on ? '1' : ''); return; }
+      if (d.t === 'state') { kit = d; if (noteFor === 'get' && (d.state === 'getting' || d.state === 'preparing')) offer(); return; } if (d.t === 'mic') { keep('tm-talk-mic', d.id); clear('quiet', 'bad'); if (run) finish().then(() => start(false)); return; } // picked while nobody talks: only picked if (d.t === 'windows') { keep('tm-talk-windows', d.on ? '1' : ''); return; }
       const r = run; if (!r || d.id !== r.id) return; if (d.t === 'text') { if (r.state === 'on' || r.state === 'ending') { r.inked = Math.max(r.inked, d.heard || 0); write(r, d.texts); say(); paint(); } } else if (d.t === 'quiet') finish(); else if (d.t === 'broke') { write(r, d.texts); const said = r.spot.said(); if (said.length) spoken[r.key] = [...(spoken[r.key] || []), ...said]; drop(); note('bad', d.message); }
     });
     if (M.talkStatus) M.talkStatus().then((s) => { kit = s; }, () => { kit = { state: 'never', mb: 0 }; });

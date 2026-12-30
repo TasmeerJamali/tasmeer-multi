@@ -23,6 +23,7 @@ function createTalk({ dir, kit = createKit({ dir }), send = () => {}, names = as
 
   // ---------- the names, once a day ----------
   function look() { if (looking || now() - book.at < DAY) return looking || Promise.resolve(); looking = Promise.resolve().then(names).then((l) => { book.at = now(); if (Array.isArray(l) && l.length) book.names = l; save(); }, () => {}).finally(() => { looking = null; }); return looking; }
+  const usable = () => kit.have() && !(tried && tried.bad); // the files are here, and it was not found to write nonsense on this PC
   let first = null; const ready = kit.have() ? (restMs ? new Promise((r) => { first = setTimeout(() => look().then(r), restMs); if (first.unref) first.unref(); }) : look()) : Promise.resolve();
 
   // ---------- the process ----------
@@ -49,12 +50,12 @@ function createTalk({ dir, kit = createKit({ dir }), send = () => {}, names = as
   // ---------- a take ----------
   // about: the last messages of the chat someone talks into. What it names is what they will talk about.
   async function start(about) {
-    if (!kit.have() || getting) return { need: true }; if (cur) cancel(cur.id); open(); const here = typeof about === 'string' ? W.harvest([{ mine: about, reply: about }], { least: 1, max: 60 }) : []; const known = [...new Set([...here, ...book.names])]; seq += 1; cur = { id: seq, texts: [], done: null, late: null, splits: [] };
+    if (!usable() || getting) return { need: true }; if (cur) cancel(cur.id); open(); const here = typeof about === 'string' ? W.harvest([{ mine: about, reply: about }], { least: 1, max: 60 }) : []; const known = [...new Set([...here, ...book.names])]; seq += 1; cur = { id: seq, texts: [], done: null, late: null, splits: [] };
     tell({ t: 'start', id: cur.id, names: known, memory: book.memory }); look(); return { id: cur.id, names: [...new Set([...W.wordsOf(book.memory), ...known])] };
   }
   function pcm(id, sound) { if (cur && cur.id === id && !cur.done && proc) tell({ t: 'pcm', id, pcm: pack(sound) }); }
-  function stop(id) {
-    if (!cur || cur.id !== id) return Promise.resolve({ texts: [] }); const c = cur; if (c.done) return c.promise;
+  function stop(id) { // texts: null when nobody knows that take any more: what stands in the box stays
+    if (!cur || cur.id !== id) return Promise.resolve({ texts: null }); const c = cur; if (c.done) return c.promise;
     c.promise = new Promise((r) => { c.done = r; c.late = setTimeout(() => { if (cur !== c) return; finish({ texts: c.texts, error: 'The last words took too long. What was written before stays.' }); shut(); }, lateMs); }); tell({ t: 'stop', id }); return c.promise;
   }
   const split = (id) => (cur && cur.id === id && !cur.done ? new Promise((r) => { cur.splits.push(r); tell({ t: 'split', id }); }) : Promise.resolve(0)); // the person typed into the words: how many blocks are theirs now
@@ -73,13 +74,13 @@ function createTalk({ dir, kit = createKit({ dir }), send = () => {}, names = as
       if (a.gpu !== false && !(a.ok && a.ms <= SLOW)) { await free(); const b = await round(true, own); if (b.ok && (!a.ok || b.ms < a.ms)) { r = b; cpu = true; } else if (!a.ok) r = b; }
       if (r.ok || !own) break; await free(); own = false; // this PC's Node cannot run it: Electron's perhaps can
     }
-    if (!r.ok) return { error: r.error ? `It does not start on this PC: ${r.error}` : 'It writes wrong words on this PC, so it cannot be used here.' };
-    tried = { cpu, node: own, ms: r.ms, at: now() }; try { fs.writeFileSync(TRIED, JSON.stringify(tried)); } catch { /* it is tried again after the next start */ } if (onCpu !== cpu && !cur) shut(); return { ok: true };
+    const error = r.ok ? '' : r.error ? `It does not start on this PC: ${r.error}` : 'It writes wrong words on this PC, so it is not used here.';
+    tried = error ? { bad: true, error, at: now() } : { cpu, node: own, ms: r.ms, at: now() }; try { fs.writeFileSync(TRIED, JSON.stringify(tried)); } catch { /* it is tried again after the next start */ } if (error) return { error }; if (onCpu !== cpu && !cur) shut(); return { ok: true };
   }
   let quietly = null; if (kit.have() && !tried) { const f = () => prepare().then(() => { if (!cur) idle(); }, () => {}); if (restMs) { quietly = setTimeout(f, restMs); if (quietly.unref) quietly.unref(); } else f(); } // the files were copied here by hand
 
   // ---------- here or not ----------
-  const status = () => ({ state: state ? state.state : kit.have() ? 'ready' : 'no', mb: Math.round(kit.bytes / 1e6), ...(state || {}), taught: Object.keys(book.memory).length });
+  const status = () => ({ state: state ? state.state : usable() ? 'ready' : 'no', ...(tried && tried.bad && kit.have() ? { error: tried.error } : {}), mb: Math.round(kit.bytes / 1e6), ...(state || {}), taught: Object.keys(book.memory).length });
   const say = (s, extra = {}) => { state = s; send({ t: 'state', ...status(), ...extra }); };
   function get() {
     if (getting) return getting; say({ state: 'getting', done: 0, total: kit.bytes });
@@ -94,7 +95,7 @@ function createTalk({ dir, kit = createKit({ dir }), send = () => {}, names = as
   function learn(said, sent) { const was = book.memory; const next = W.learn(was, said, sent, { now: now() }); const keys = Object.keys(next).filter((k) => !was[k] || was[k].n !== next[k].n || was[k].to !== next[k].to); const once = keys.length ? plain() : null; const fresh = [...new Set(keys.filter((k) => next[k].n >= 2 || !once(k)).map((k) => next[k].to))]; if (keys.length || Object.keys(next).length !== Object.keys(was).length) { book.memory = next; save(); } return fresh; }
   return {
     ready, on: () => !!cur, status, get, stopGetting: () => kit.stop(), start, pcm, split, stop, cancel, learn, taught: () => W.wordsOf(book.memory), forget(word) { book.memory = W.forget(book.memory, word); save(); },
-    remove() { if (cur) cancel(cur.id); shut(); kit.remove(); tried = null; say(null); }, end() { clearTimeout(first); clearTimeout(quietly); if (cur) { clearTimeout(cur.late); cur = null; } kit.stop(); shut(); },
+    remove() { if (cur) broke('The voice engine was removed. What it had written stays.'); shut(); kit.remove(); tried = null; say(null); }, end() { clearTimeout(first); clearTimeout(quietly); if (cur) { clearTimeout(cur.late); cur = null; } kit.stop(); shut(); },
   };
 }
 module.exports = { createTalk, supported };

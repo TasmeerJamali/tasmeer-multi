@@ -16,6 +16,13 @@ test('typed before or after the words while talking: both stay right', () => {
   const s = spot('Fix the hedaer.'); s.put(['Make it blue.']); assert.equal(s.typed('Fix the header. Make it blue.', 14), false); assert.equal(s.put(['Make it blue and big.']), 'Fix the header. Make it blue and big.');
   const a = spot('One.  Two.', 5); a.put(['Middle.']); assert.equal(a.value(), 'One. Middle. Two.'); assert.equal(a.typed('One. Middle. Two, three.', 23), false); assert.equal(a.put(['Middle part.']), 'One. Middle part. Two, three.');
 });
+test('typed in front before the first words are there: nothing said is dropped', () => {
+  const s = spot('Fix the hedaer. '); assert.equal(s.typed('Fix the header. ', 14), false, 'only the place moves'); assert.equal(s.put(['Make it blue.']), 'Fix the header. Make it blue.'); const m = spot('One. Two.', 4); assert.equal(m.typed('Won one. Two.', 5), false); assert.equal(m.put(['Middle.']), 'Won one. Middle. Two.'); const n = spot('One.'); assert.equal(n.typed('One. And', 8), false); assert.equal(n.put(['Then two.']), 'One. And then two.');
+});
+test('typed into the words while still talking: what was said but not shown yet comes behind them', () => {
+  const s = spot(''); s.put(['Ask Demetry to check']); assert.equal(s.typed('Ask Dmitri to check', 10), true); s.from(1); assert.equal(s.put(['Ask Demetry to check it today.']), 'Ask Dmitri to check it today.'); assert.equal(s.put(['Ask Demetry to check it today.', 'Then call Ben.']), 'Ask Dmitri to check it today. Then call Ben.'); assert.deepEqual(s.said(), ['Ask Demetry to check', 'it today. Then call Ben.']);
+  assert.equal(s.typed('Ask Dmitri to check it now. Then call Ben.', 26), true); s.from(2); assert.equal(s.put(['Ask Demetry to check it today.', 'Then call Ben again.', 'Bye.']), 'Ask Dmitri to check it now. Then call Ben. again. Bye.', 'a second time, and still no word is lost'); const r = spot(''); r.put(['I am gonna']); r.typed('I am going', 10); r.from(1); assert.equal(r.put(['I am going to show you.']), 'I am going to show you.', 'said differently in the last look: no word twice');
+});
 test('typed into the words: they are the person\'s now, and the next ones go behind them', () => {
   const s = spot('Hi.'); s.put(['Ask Demetry to check it.']); assert.equal(s.typed('Hi. Ask Dmitri to check it.', 13), true); assert.equal(s.put(['Ask Demetry to check it.', 'Then call Ben.']), 'Hi. Ask Dmitri to check it.', 'until it is known which words are new, nothing moves');
   s.from(1); assert.equal(s.put(['Ask Demetry to check it.', 'Then call Ben.']), 'Hi. Ask Dmitri to check it. Then call Ben.'); assert.deepEqual(s.said(), ['Ask Demetry to check it.', 'Then call Ben.']);

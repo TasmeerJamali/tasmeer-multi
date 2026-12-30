@@ -135,6 +135,15 @@
     return (b && !/[\s([{"'\u201c]$/.test(b) ? ' ' : '') + t + (a && !/^[\s.,;:?!)\]}]/.test(a) ? ' ' : '');
   }
 
+  // What a later look wrote beyond what was shown ("Ask him to", "Ask him to check it.": "check it."). The last shown word is looked for near its place,
+  // because a look may write "going to" for "gonna". When the beginning is another one, nothing is guessed.
+  function beyond(shown, final) {
+    const a = tokens(shown); const b = tokens(final); const f = String(final || ''); if (!a.length) return f.trim(); if (b.length <= a.length) return ''; const like = (x, y) => near(letters(x.w), letters(y.w));
+    let same = 0; a.forEach((x, i) => { if (like(x, b[i]) >= 0.5) same += 1; }); if (same / a.length < 0.6) return '';
+    const k = a.length; let best = k - 1; let top = 0.39; for (const j of [k - 1, k - 2, k, k + 1]) if (j >= 0 && j < b.length && like(a[k - 1], b[j]) > top) { top = like(a[k - 1], b[j]); best = j; }
+    return best + 1 < b.length ? f.slice(b[best + 1].at).trim() : '';
+  }
+
   const TWICE = 'the|is|a|an|to|and|of|in|it|we|you|i|this|my|for|on|are|was|with|if|so|but|or|at|be|can|will|they|he|she|our|your'; // said twice by accident; "had had", "that that" and "no no" can be meant
   function clean(text) {
     const t = String(text || ''); const UM = "(?:u+m+|u+h+m*|e+r+m+)(?![-'\u2019\\p{L}\\p{N}])";
@@ -143,6 +152,6 @@
     s = s.replace(/[ \t]{2,}/g, ' ').replace(/\s+([,.?!])/g, '$1').trim(); return /^\p{Lu}/u.test(t.trim()) ? cap(s) : s;
   }
 
-  const api = { harvest, repair, learn, apply, forget, wordsOf, join, fit, clean, sounds, near };
+  const api = { harvest, repair, learn, apply, forget, wordsOf, join, fit, beyond, clean, sounds, near };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TMWords = api;
 })(typeof window !== 'undefined' ? window : globalThis);
