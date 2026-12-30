@@ -40,6 +40,9 @@ for (const s of ['phone-chg-open', 'phone-chg-comment', 'phone-chg-chip', 'phone
 for (const s of ['proj-tasks', 'proj-done', 'proj-task', 'proj-error', 'proj-review', 'proj-long', 'proj-working', 'proj-cloud', 'proj-other', 'proj-unsent', 'proj-queued', 'proj-ask', 'proj-empty', 'proj-context', 'proj-context-end', 'proj-menu', 'proj-list', 'proj-new', 'proj-new-error', 'proj-start', 'proj-worker', 'proj-test']) STATES.push([s, 1280, 860]);
 for (const s of ['proj-tasks', 'proj-task', 'proj-long']) STATES.push([s, 1100, 860]);
 for (const s of ['phone-proj-tasks', 'phone-proj-task', 'phone-proj-review', 'phone-proj-long', 'phone-proj-context', 'phone-proj-empty', 'phone-proj-new', 'phone-proj-other', 'phone-proj-unsent']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// talk to type (Dec 30, 2026; src/demo/talk.js)
+for (const s of ['talk', 'talk-open', 'talk-first', 'talk-long', 'talk-mid', 'talk-end', 'talk-need', 'talk-getting', 'talk-almost', 'talk-failed', 'talk-blocked', 'talk-silent', 'talk-learned', 'talk-windows', 'talk-menu', 'talk-test']) STATES.push([s, 1280, 860]);
+for (const s of ['talk', 'talk-open', 'talk-end', 'talk-need', 'talk-getting', 'talk-failed', 'talk-silent']) STATES.push([s, 760, 700]);
 // this PC or Claude's cloud (Dec 29, 2026; src/demo/place.js)
 for (const s of ['pc', 'panel', 'shot', 'big', 'lack', 'login', 'login-change', 'shared', 'still', 'deleted', 'loading', 'none', 'working', 'refused', 'lead', 'cloud', 'back', 'back-working', 'back-failed', 'back-copy', 'new', 'new-cloud', 'low', 'low-many', 'test']) STATES.push(['place-' + s, 1280, 860]);
 for (const s of ['pc', 'panel', 'cloud', 'back-failed', 'low']) STATES.push(['place-' + s, 760, 700]);

@@ -3853,6 +3853,7 @@
     STEPS['phone-recipes-new'] = async () => { $('#new').click(); await wait(450); await STEPS['recipes-new'](); }; // the phone opens on the list: New chat first
   }
   if (window.demoPlace) window.demoPlace({ emit, on, STEPS, wait, chats: () => sessions, now, prefsBy, sayPlace: (key, p) => { placeBy[key] = p; } }); // this PC or Claude's cloud (Dec 29, 2026): src/demo/place.js
+  if (window.demoTalk && !phone && q.get('where') !== 'server') window.demoTalk({ emit, on, STEPS, wait, now }); // talk to type (Dec 30, 2026): src/demo/talk.js
   if (window.demoProjects) window.demoProjects({ emit, on, STEPS, wait, chats: () => sessions, now, prefsBy }); // projects (Dec 24, 2026): src/demo/projects.js
   window.addEventListener('load', () => setTimeout(async () => { try { await (STEPS[phone || state] || (() => {}))(); } catch (e) { console.error('demo step', e); } window.__demoReady = true; }, 350));
 })();

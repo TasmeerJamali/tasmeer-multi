@@ -110,6 +110,10 @@ contextBridge.exposeInMainWorld('multi', {
   unattendedSet: (v) => ipcRenderer.invoke('unattended-set', v),
   continueAtReset: (key, on) => ipcRenderer.invoke('continue-at-reset', key, on),
   deleteChat: (key) => ipcRenderer.invoke('delete-chat', key),
+  // Talk to type (Dec 30, 2026): written down on this PC (src/dictation). voiceType is Windows' own voice typing, the other way
+  onTalk: on('talk'), talkStatus: () => ipcRenderer.invoke('talk-status'), talkGet: () => ipcRenderer.invoke('talk-get'), talkGetStop: () => ipcRenderer.invoke('talk-get-stop'),
+  talkStart: () => ipcRenderer.invoke('talk-start'), talkPcm: (id, pcm) => ipcRenderer.send('talk-pcm', id, pcm), talkSplit: (id) => ipcRenderer.invoke('talk-split', id), talkStop: (id) => ipcRenderer.invoke('talk-stop', id), talkCancel: (id) => ipcRenderer.invoke('talk-cancel', id),
+  talkLearn: (said, sent) => ipcRenderer.invoke('talk-learn', said, sent), talkForget: (word) => ipcRenderer.invoke('talk-forget', word), talkMenu: (o) => ipcRenderer.invoke('talk-menu', o), talkMicSettings: () => ipcRenderer.invoke('talk-mic-settings'),
   voiceType: () => ipcRenderer.invoke('voice-type'),
   speakLast: (key) => ipcRenderer.invoke('speak-last', key),
   stopSpeaking: () => ipcRenderer.invoke('stop-speaking'),

@@ -43,7 +43,7 @@ test('every window call has a hub handler or is desktop-only', () => {
   const channels = [...fs.readFileSync(path.join(SRC, 'preload.js'), 'utf8').matchAll(/ipcRenderer\.invoke\('([a-z-]+)'/g)].map((m) => m[1]);
   assert.ok(channels.length >= 38, `read the window calls from preload.js (${channels.length})`);
   const names = inChild(`return Object.keys(createAppHub({ root: DATA, host: recordingHost(), opts: { where: 'server', browsers: false } }).handlers);`);
-  const missing = channels.filter((ch) => !names.includes(ch) && !DESKTOP_ONLY.includes(ch));
+  const missing = channels.filter((ch) => !names.includes(ch) && !DESKTOP_ONLY.includes(ch) && !ch.startsWith('talk')); // talk to type (Dec 30, 2026): the desktop's microphone and its engine, answered by src/main.js (test/talk-ui.test.cjs checks each)
   assert.deepEqual(missing, []);
 });
 

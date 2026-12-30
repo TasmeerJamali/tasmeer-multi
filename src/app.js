@@ -1578,13 +1578,14 @@ $('#composer').addEventListener('submit', (e) => {
   if ((isRunning() || idleAgents()) && !input.value.trim() && !attachments.length) M.stop(cur.key); else submit();
 });
 function submit(opts = {}) { // opts.now: while a reply runs, send into it instead of queueing
+  if (talkUI.on()) { talkUI.finish().then((ok) => { if (ok) submit(opts); }); return; } // still talking: the last words first; if they did not come, nothing is sent (Dec 30, 2026)
   const text = input.value.trim(); if (!text && !attachments.length && !reviewCount()) return; // review comments alone are a message too (Dec 18, 2026)
   // Dec 21, 2026, round 2: a Codex /prompts:name line goes out as its full text (codex exec does not expand it); the box showed that text above it. One that needs a value it did not get is not sent.
   const out = slash.outgoing(text); if (out.error) { if (window.tmUI) window.tmUI.toast(out.error); return; }
   const running = isRunning();
   if (running && key() === 'new') return; // a brand-new chat takes its next message once it has its name
   if (!running) delete lives[key()];
-  const k = key();
+  const k = key(); talkUI.sent(k, text); // a word corrected before sending teaches the ear
   input.value = ''; grow(); saveDraft();
   if (k === 'new') sentFromNew = Date.now();
   const sent = attachments; const files = sent.map((x) => x.path);
@@ -1863,7 +1864,7 @@ function markDraft(k) { const on = hasDraft(k); if (draftShown.get(k) === on) re
 function saveDraft() { const k = key(); try { if (input.value) localStorage.setItem(draftKey(k), input.value); else localStorage.removeItem(draftKey(k)); } catch { /* storage off */ } markDraft(k); }
 let sentFromNew = 0; // a new chat just sent: its follow-up draft moves with it when it gets its own key
 M.onView((v) => {
-  const moving = cur && cur.key === 'new' && v.key !== 'new' && Date.now() - sentFromNew < 120000;
+  const moving = cur && cur.key === 'new' && v.key !== 'new' && Date.now() - sentFromNew < 120000; if (moving) talkUI.moved(v.key); else if (cur && cur.key !== v.key) talkUI.leave();
   const carry = moving ? input.value : ''; const carryFiles = moving ? attachments.slice() : [];
   cur = { ...v, justOpened: true }; prefs = null;
   try { if (carry) { localStorage.setItem(draftKey(v.key), carry); localStorage.removeItem(draftKey('new')); } input.value = localStorage.getItem(draftKey(v.key)) || ''; } catch { input.value = carry; }
@@ -2119,20 +2120,8 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- voice ----------
-// Double-click the message box (or press Talk): Windows voice typing types what you say into it.
-let hintTimer = null;
-function talk() {
-  if (!M.voiceType) return; // Windows voice typing: the desktop app only
-  input.focus();
-  M.voiceType();
-  $('#voice-hint').hidden = false; input.classList.add('listening');
-  clearTimeout(hintTimer); hintTimer = setTimeout(endTalk, 60000);
-}
-function endTalk() { $('#voice-hint').hidden = true; input.classList.remove('listening'); }
-input.addEventListener('dblclick', (e) => { e.preventDefault(); talk(); });
-$('#mic').addEventListener('click', talk);
-input.addEventListener('blur', () => setTimeout(endTalk, 400));
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') endTalk(); });
+// Double-click the message box (or press Talk): what you say is written down on this PC, at the cursor, until you are done (Dec 30, 2026; src/ui/talk.js).
+const talkUI = window.TMTalk.mount({ input, key, grow, save: saveDraft, toDraft: (k, text) => { try { if (text) localStorage.setItem(draftKey(k), text); else localStorage.removeItem(draftKey(k)); } catch { /* storage off */ } markDraft(k); } });
 // Speaker: on = read every finished reply aloud. Right-click reads the last reply now (or stops the voice).
 function applySpeaker() {
   const b = $('#speaker'); b.classList.toggle('on', !!org.readAloud);
