@@ -38,7 +38,8 @@ function createWorker({ load, send }) {
   function start({ id, names = [], memory = {}, opts }) {
     const own = W.wordsOf(memory); const list = [...own, ...names]; const known = engine.known;
     const seen = new Map(); const one = (x) => { let y = seen.get(x); if (y === undefined) { y = W.repair(W.apply(W.clean(x), memory, { known }).text, list, { known }).text; if (seen.size > 300) seen.clear(); seen.set(x, y); } return y; }; const right = (texts) => texts.map(one); // a finished block is put right once, not at every look
-    const take = createTake({ decode: engine.write, opts: { ...(slow ? SLOW : {}), ...opts }, onText: (texts, info) => send({ t: 'text', id, texts: right(texts), heard: info.heard }), onQuiet: () => send({ t: 'quiet', id }), onError: (e) => fail(id, e) });
+    const take = createTake({ decode: engine.write, opts: { ...(slow ? SLOW : {}), ...opts }, onText: (texts, info) => { const l = right(texts); if (info.talking && l.length) l[l.length - 1] = l[l.length - 1].replace(/[.?!\u2026-]+$/, ''); send({ t: 'text', id, texts: l, heard: info.heard }); }, // the model ends every look with a full stop; while the voice goes on it is not one yet
+      onQuiet: () => send({ t: 'quiet', id }), onError: (e) => fail(id, e) });
     takes.set(id, { take, right, rest: new Float32Array(0) }); line = line.then(() => engine.hush()).catch((e) => fail(id, e));
   }
   async function hear(id, pcm) { // whole frames only; what is left over waits for the next piece

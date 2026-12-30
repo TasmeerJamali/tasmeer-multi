@@ -15,7 +15,7 @@ const LEAST = frames(130); // less voice than this is a click or a cough
 
 function createTake({ decode, onText = () => {}, onQuiet = () => {}, onError = () => {}, now = Date.now, opts = {} }) {
   const o = { ...USUAL, ...opts }; const fresh = () => ({ frames: [], loud: [], voiced: 0, last: 0, seen: 0, text: '', closed: false });
-  let block = fresh(); const blocks = []; let lead = []; let loud = false; let quiet = 0; let told = false; let since = 0; let total = 0; let every = frames(o.everyMs); let busy = false; let dead = false; let ended = null;
+  let block = fresh(); const blocks = []; let lead = []; let loud = false; let quiet = 0; let told = false; let since = 0; let total = 0; let every = frames(o.everyMs); let busy = false; let going = false; let upto = 0; let dead = false; let ended = null;
 
   const written = () => blocks.map((b) => b.text).filter(Boolean); const texts = () => { const l = [...blocks.map((b) => b.text), block.text]; while (l.length && !l[l.length - 1]) l.pop(); return l; }; // one text a block, in its place, also an empty one between two others
   const unseen = (b) => b.voiced >= LEAST && b.last > b.seen;
@@ -47,8 +47,10 @@ function createTake({ decode, onText = () => {}, onQuiet = () => {}, onError = (
     if (old) { look(old); return; }
     const calm = Math.max(0, block.frames.length - frames(6000)) / 40; // a long sentence is looked at a little less often: each look costs more, and fewer of its words are new
     if (unseen(block) && (ended || since >= every + calm || quiet === frames(250))) { look(block); return; }
+    if (going && quiet >= frames(250) && !ended) tell(upto); // all was seen while the voice still went on: now it rests, and the full stop may stand
     if (ended) { const t = texts(); ended.forEach((f) => f(t)); ended = []; }
   }
+  const tell = (heard) => { going = loud; upto = heard; onText(texts(), { done: false, heard, talking: loud }); };
   async function look(b, again) {
     busy = true; since = 0; const heard = total * MS; const n = b.frames.length; const upTo = b.last; const pcm = new Float32Array(n * FRAME); b.frames.forEach((f, i) => pcm.set(f, i * FRAME)); const t0 = now(); const i = blocks.indexOf(b);
     const before = (i < 0 ? written() : blocks.slice(0, i).map((x) => x.text).filter(Boolean)).join(' ').slice(-300);
@@ -56,7 +58,7 @@ function createTake({ decode, onText = () => {}, onQuiet = () => {}, onError = (
     if (dead) return; if (bad && !again) { look(b, true); return; }
     busy = false; every = Math.max(frames(o.everyMs), Math.round((ms * 1.5) / MS));
     if (bad) { onError(bad); if (b.closed || ended) b.seen = Math.max(b.seen, b.last); else b.seen = upTo; } // what it wrote before stays; the next words get their own chance
-    else { if (b.closed && b.last < upTo) b.seen = 0; else { b.text = text; b.seen = upTo; } if (b.closed && !unseen(b)) { b.frames = []; b.loud = []; } onText(texts(), { done: false, heard }); } // cut while the model looked: it saw more than is left in this block, so it looks again
+    else { if (b.closed && b.last < upTo) b.seen = 0; else { b.text = text; b.seen = upTo; } if (b.closed && !unseen(b)) { b.frames = []; b.loud = []; } tell(heard); } // cut while the model looked: it saw more than is left in this block, so it looks again
     pump();
   }
 

@@ -82,6 +82,9 @@ test('the person types into the spoken words: what is there is theirs, and the n
 test('it says how far it has listened, so the voice trace can turn to ink', async () => {
   const r = rig(); await r.hush(2); await r.say(2); const h = r.shown.map((x) => x.info.heard); assert.ok(h[0] >= 2100 && h[0] <= 2800, 'the silence before counts: ' + h[0]); assert.deepEqual([...h].sort((a, b) => a - b), h); await r.hush(1); assert.ok(r.shown.at(-1).info.heard >= 4000, 'after a short breath all that was said is written'); await r.take.stop();
 });
+test('after a breath it is always told that nobody talks any more, however long the words were', async () => {
+  for (let n = 5; n <= 60; n += 1) { const r = rig(); await r.say((n * FRAME) / 16000); assert.equal(r.voiced(), n); await r.hush(0.4); assert.equal(r.shown.at(-1).info.talking, false, n + ' frames'); assert.deepEqual(all(r.shown.at(-1).texts), upTo(n)); const k = r.shown.length; await r.hush(3); assert.equal(r.shown.length, k, 'told once'); await r.take.stop(); }
+});
 test('each look is told what was written before it, so names stay the same', async () => {
   const r = rig(); for (let i = 0; i < 5; i += 1) { await r.say(5); await r.hush(0.9); } await r.take.stop(); assert.equal(r.calls[0].info.before, ''); assert.match(r.calls.at(-1).info.before, /\d+\.$/); assert.ok(r.calls.at(-1).info.before.length <= 300);
 });

@@ -83,7 +83,8 @@
       const slide = still || !r.last ? 0 : Math.min(1, (now - r.last) / STEP) * 4; const n = Math.ceil(w / 4) + 1; let moving = false;
       for (let i = 0; i < n; i += 1) {
         const b = r.bars[r.bars.length - 1 - i]; const x = w - 3 - i * 4 - slide + 4; if (x < -3) break; const grow = b && !still ? Math.min(1, (now - b.at) / 110) : 1; if (b && grow < 1) moving = true;
-        const v = b ? b.v * (1 - (1 - grow) ** 3) : 0; const tall = Math.max(2, v * h); const fade = Math.min(1, x / 28); g.globalAlpha = Math.max(0, fade) * (b ? 1 : 0.45); g.fillStyle = b && b.end <= r.inked && b.v > 0.12 ? ink : grey; g.beginPath(); g.roundRect(x, (h - tall) / 2, 2, tall, 1); g.fill();
+        const v = b ? b.v ** 2.4 * (1 - (1 - grow) ** 3) : 0; // squared and more: the microphone evens the loudness out, and without contrast a voice looks like a barcode
+        const tall = Math.max(2, v * h); const fade = Math.min(1, x / 28); g.globalAlpha = Math.max(0, fade) * (b ? 1 : 0.45); g.fillStyle = b && b.end <= r.inked && b.v > 0.12 ? ink : grey; g.beginPath(); g.roundRect(x, (h - tall) / 2, 2, tall, 1); g.fill();
       }
       g.globalAlpha = 1; time.textContent = clock(r.ms); if (r.state === 'on' || moving) raf = requestAnimationFrame(draw);
     }
