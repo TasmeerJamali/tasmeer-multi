@@ -13,10 +13,10 @@
 @keyframes tk-in { from { opacity: 0; transform: translateY(3px); } }
 
 /* the line above the text: getting it once, what is wrong, what it learned */
-.tk-note[hidden] { display: none; }
-.notice.tk-note { flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 8px 8px 12px; border-radius: var(--r-ctl); margin-right: 4px; animation: tk-in 180ms var(--ease-out) both; }
+.notice.tk-note[hidden] { display: none; }
+.notice.tk-note { display: grid; grid-template-columns: 15px minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; padding: 8px 8px 8px 12px; border-radius: var(--r-ctl); margin-right: 4px; animation: tk-in 180ms var(--ease-out) both; }
 .tk-note > .ic { flex: none; align-self: flex-start; margin-top: 2px; } .tk-note.bad > .ic { color: var(--warn); }
-.tk-text { flex: 1 1 400px; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; } .tk-text b { font-weight: 600; color: var(--fg); margin-right: 6px; } .tk-text > span { color: var(--fg-2); }
-.tk-acts { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; } .tk-acts button { height: 28px; font-size: 12.5px; white-space: nowrap; } .tk-acts .primary { padding: 0 12px; }
+.tk-text { min-width: 0; line-height: 1.5; overflow-wrap: anywhere; } .tk-text b { font-weight: 600; color: var(--fg); margin-right: 6px; } .tk-text > span { color: var(--fg-2); }
+.tk-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; } .tk-note.wide .tk-acts { grid-column: 2 / -1; } .tk-note.wide .tk-text { grid-column: 2 / -1; } .tk-acts button { height: 28px; font-size: 12.5px; white-space: nowrap; } .tk-acts .primary { padding: 0 12px; }
 .tk-pct { display: block; position: relative; height: 2px; margin-top: 7px; border-radius: 1px; background: var(--line-2); overflow: hidden; } .tk-pct::after { content: ''; position: absolute; inset: 0; background: var(--fg); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); transition: transform 300ms var(--ease-out); }
 @media (prefers-reduced-motion: reduce) { .talkbar, .notice.tk-note { animation: none; } .tk-pct::after { transition: none; } }

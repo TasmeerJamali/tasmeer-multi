@@ -58,7 +58,7 @@
     // ---------- the line above the text: getting it, or what is wrong ----------
     let noteFor = '';
     function note(kind, text, buttons = [], pct) {
-      const n = $('#voice-hint'); noteFor = kind || ''; n.hidden = !kind; n.className = `notice voice tk-note ${kind || ''}`; n.textContent = ''; if (!kind) return;
+      const n = $('#voice-hint'); noteFor = kind || ''; n.hidden = !kind; n.className = `notice voice tk-note ${kind || ''}${buttons.length > 1 ? ' wide' : ''}`; n.textContent = ''; if (!kind) return;
       n.append(root.iconEl(kind === 'bad' ? 'alert' : 'mic', 15)); const t = el('div', 'tk-text'); for (const x of [].concat(text)) t.append(typeof x === 'string' ? el('span', null, x) : x); if (pct !== undefined) { const p = el('i', 'tk-pct'); p.style.setProperty('--p', String(Math.max(0, Math.min(1, pct)))); t.append(p); } n.append(t);
       if (buttons.length) { const b = el('div', 'tk-acts'); for (const [label, f, cls] of buttons) { const x = el('button', cls || 'ghost-btn', label); x.type = 'button'; x.onclick = f; b.append(x); } n.append(b); }
     }
