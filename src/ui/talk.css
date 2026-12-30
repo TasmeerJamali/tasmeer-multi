@@ -1,0 +1,22 @@
+/* Talk to type (Dec 30, 2026; src/ui/talk.js, DESIGN.md "Talk to type"). While someone talks the one bar under the text is the voice itself: a trace
+   2 px wide a bar, 4 px apart, one bar for every 60 ms of sound, grey while it is only heard and in ink once it is written. Same 32 px, so nothing moves. */
+#composer.talking .bar > .bar-l, #composer.talking .bar-r > :not(#go):not(#go-now) { display: none; }
+#composer.talking .bar { flex-wrap: nowrap; margin-left: 0; } #composer.talking .bar-r { flex: none; margin-left: 0; }
+.talkbar { flex: 1 1 auto; min-width: 0; height: 32px; display: flex; align-items: center; gap: 4px; padding-left: 4px; animation: tk-in 180ms var(--ease-out) both; }
+.talkbar[hidden] { display: none; }
+.tk-wave { flex: 1 1 0; min-width: 24px; width: 0; height: 22px; display: block; }
+.tk-say { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--fg-3); } .tk-say:empty { display: none; }
+.tk-time { flex: none; min-width: 34px; padding: 0 4px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-3); }
+.bar .tk-ok { color: var(--fg); background: var(--sel); } .bar .tk-ok:hover { background: var(--line-2); }
+.talkbar[data-state="ending"] .tk-wave { opacity: .5; } .talkbar[data-state="ending"] .tk-ok { opacity: .5; pointer-events: none; }
+#input.listening { caret-color: var(--fg); }
+@keyframes tk-in { from { opacity: 0; transform: translateY(3px); } }
+
+/* the line above the text: getting it once, what is wrong, what it learned */
+.notice.tk-note[hidden] { display: none; }
+.notice.tk-note { display: grid; grid-template-columns: 15px minmax(0, 1fr) auto; align-items: center; gap: 6px 10px; padding: 8px 8px 8px 12px; border-radius: var(--r-ctl); margin-right: 4px; animation: tk-in 180ms var(--ease-out) both; }
+.tk-note > .ic { flex: none; align-self: flex-start; margin-top: 2px; } .tk-note.bad > .ic { color: var(--warn); }
+.tk-text { min-width: 0; line-height: 1.5; overflow-wrap: anywhere; } .tk-text b { font-weight: 600; color: var(--fg); margin-right: 6px; } .tk-text > span { color: var(--fg-2); }
+.tk-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; } .tk-note.wide .tk-acts { grid-column: 2 / -1; } .tk-note.wide .tk-text { grid-column: 2 / -1; } .tk-acts button { height: 28px; font-size: 12.5px; white-space: nowrap; } .tk-acts .primary { padding: 0 12px; }
+.tk-pct { display: block; position: relative; height: 2px; margin-top: 7px; border-radius: 1px; background: var(--line-2); overflow: hidden; } .tk-pct::after { content: ''; position: absolute; inset: 0; background: var(--fg); transform-origin: 0 50%; transform: scaleX(var(--p, 0)); transition: transform 300ms var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .talkbar, .notice.tk-note { animation: none; } .tk-pct::after { transition: none; } }

@@ -41,6 +41,7 @@ function createStatic({ srcDir, build }) {
   folder(['net', 'icons'], /^[\w.-]+\.png$/);
   files.delete('/net/sw.js'); // the service worker answers for the whole site only from the top: /sw.js
   add('/sw.js', path.join(srcDir, 'net', 'sw.js'));
+  add('/dictation/words.js', path.join(srcDir, 'dictation', 'words.js')); // the page loads it for talk to type (Dec 30, 2026), which only the desktop has
   add('/manifest.webmanifest', path.join(srcDir, 'net', 'manifest.webmanifest'));
 
   const page = () => {

@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="ui/clean-composer.css">
 <link rel="stylesheet" href="ui/brand.css"><!-- the engines' official logos (Dec 21, 2026, round 2): the only place engine marks are drawn -->
 <link rel="stylesheet" href="ui/slash.css"><!-- the "/" menu of every engine (Dec 21, 2026, round 2) -->
+<link rel="stylesheet" href="ui/talk.css"><!-- talk to type (Dec 30, 2026) -->
 <link rel="stylesheet" href="ui/place.css"><!-- this PC or Claude's cloud: the switch in the message box (Dec 29, 2026) -->
 <link rel="stylesheet" href="ui/projects.css"><!-- projects: the Tasks panel beside a lead chat (Dec 24, 2026) -->
 <link rel="stylesheet" href="ui/motion.css"><!-- the endless motions, drawn only when they moved (Dec 22, 2026; tools/motion-steps.cjs writes it) -->
@@ -135,13 +136,18 @@
         <div id="slash" class="pop slash" hidden data-fit></div>
         <div id="notice" class="notice" hidden></div>
         <div id="wt-row" class="wt-row" hidden><button type="button" id="wt-switch" class="switch" role="switch" aria-checked="false" aria-labelledby="wt-label"></button><span id="wt-label" class="wt-label">Own worktree</span><span id="wt-hint" class="wt-hint"></span></div>
-        <div id="voice-hint" class="notice voice" hidden><span data-icon="mic" data-size="14"></span><span>Listening with Windows voice typing. Talk and it types here. Click anywhere or press Esc to stop, then Enter to send.</span></div>
+        <div id="voice-hint" class="notice voice tk-note" role="status" hidden></div><!-- talk to type: getting it, what is wrong, what it learned (src/ui/talk.js) -->
         <div id="attach" class="attach" hidden></div>
         <div id="reviewbar" class="reviewbar" hidden><button type="button" id="review-chip" class="review-chip" aria-haspopup="true" aria-expanded="false"></button></div><!-- review comments from the Changes panel: one chip (Dec 18, 2026) -->
         <div id="reviewlist" class="pop stashed reviewlist" hidden data-fit></div>
         <div id="stashed" class="pop stashed" role="menu" hidden data-fit></div>
         <textarea id="input" rows="1" placeholder="Ask anything, / for skills" spellcheck="true"></textarea>
         <div class="bar"><!-- the clean layout (Dec 21, 2026): attach and the Dot's name at the left; the mode chip, the who-answers pill, mic and send at the right -->
+          <div id="talkbar" class="talkbar" role="group" aria-label="Talking" hidden><!-- while someone talks, in place of the rest of the bar: the voice, and how to end it (Dec 30, 2026) -->
+            <span class="tk-say" role="status"></span><canvas class="tk-wave" aria-hidden="true"></canvas><span class="tk-time">0:00</span>
+            <button type="button" class="icon-btn tk-x" title="Throw away what was said" aria-label="Throw away what was said"><span data-icon="close"></span></button>
+            <button type="button" class="icon-btn tk-ok" title="Done: keep the words (Esc)" aria-label="Done, keep the words"><span data-icon="check"></span></button>
+          </div>
           <div class="bar-l">
             <button type="button" id="attach-btn" class="icon-btn" title="Attach files (or paste, or drop them here)"><span data-icon="clip"></span></button>
             <button type="button" id="place-btn" class="place-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="place-pop" hidden></button><!-- where this chat runs: this PC or Claude's cloud (Dec 29, 2026) -->
@@ -155,7 +161,7 @@
             <button type="button" id="mode-chip" class="mode-chip" hidden></button>
             <button type="button" id="low-chip" class="low-chip" hidden></button>
             <button type="button" id="who-pill" class="who-pill" aria-haspopup="true" aria-expanded="false" aria-controls="who-pop" title="Who answers: account, model, effort and mode for this chat"><span id="acct-seat" class="seat-slot"></span><span id="who-model" class="who-model"></span><span id="who-eff" class="who-eff"></span><span class="who-dotlab">Options</span><span class="who-chev" data-icon="chevronDown" data-size="12"></span></button>
-            <button type="button" id="mic" class="icon-btn" title="Talk to type (or double-click the message box)" aria-label="Talk"><span data-icon="mic"></span></button>
+            <button type="button" id="mic" class="icon-btn" title="Talk to type (or double-click the message box). Right-click: microphone and words" aria-label="Talk"><span data-icon="mic"></span></button>
             <button type="button" id="go-now" class="ghost-btn send-now" hidden>Send now</button>
             <button id="go" class="send" type="submit" title="Send (Enter)" aria-label="Send"></button>
           </div>
@@ -429,6 +435,7 @@
 <script src="group.js"></script>
 <script src="ui/changes.js"></script>
 <script src="ui/projects.js"></script><!-- projects (Dec 24, 2026) -->
+<script src="dictation/words.js"></script><script src="ui/talk.js"></script><!-- talk to type (Dec 30, 2026) -->
 <script src="ui/place.js"></script><!-- this PC or Claude's cloud (Dec 29, 2026) -->
 <script src="ui/term-core.js"></script><script src="ui/terminal.js"></script><!-- the terminal (Dec 19, 2026) -->
 <script src="ui/details.js"></script><!-- the details card (Dec 21, 2026) -->

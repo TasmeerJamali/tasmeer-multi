@@ -11,7 +11,7 @@ const { createAuth } = require('../server/auth');
 
 const E2E = !!process.env.TM_E2E;
 const CHAT = 'claude:0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
-const PHASE1_OUT = ['browsers', 'browserConnect', 'browserAllow', 'browserAskSites', 'browserForgetSite', 'onBrowsers', 'voiceType', 'speakLast', 'stopSpeaking', 'reveal', 'revealFile', 'openFile', 'saveAttachment', 'pathOf', 'settingsMenu', 'onMenu']; // settingsMenu, onMenu: the desktop's menus; the phone has its sheets
+const PHASE1_OUT = ['browsers', 'browserConnect', 'browserAllow', 'browserAskSites', 'browserForgetSite', 'onBrowsers', 'voiceType', 'speakLast', 'stopSpeaking', 'reveal', 'revealFile', 'openFile', 'saveAttachment', 'pathOf', 'settingsMenu', 'onMenu', 'onTalk', 'talkStatus', 'talkGet', 'talkGetStop', 'talkStart', 'talkPcm', 'talkSplit', 'talkStop', 'talkCancel', 'talkLearn', 'talkForget', 'talkMenu', 'talkMicSettings']; // settingsMenu, onMenu: the desktop's menus; the phone has its sheets. talk*: the desktop's own microphone (Dec 30, 2026); a phone's keyboard has one
 
 let chromium = null; let browser = null;
 test.before(async () => { if (!E2E) return; ({ chromium } = require('playwright-core')); browser = await chromium.launch({ channel: 'chromium' }); }); // the installed Chromium build (no separate headless shell)

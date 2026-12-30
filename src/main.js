@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const engine = require('./engine');
 const voice = require('./voice');
+const dictation = require('./dictation');
 const { createAppHub } = require('./hub');
 
 app.setName('Tasmeer Multi');
@@ -84,6 +85,21 @@ const hub = createAppHub({ root: root(), host: desktopHost, opts: { where: 'desk
 for (const [name, fn] of Object.entries(hub.handlers)) ipcMain.handle(name, fn);
 // Windows voice: typing by voice and reading the last reply aloud (desktop only).
 ipcMain.handle('voice-type', () => { if (win) { win.show(); win.focus(); } setTimeout(() => voice.startVoiceTyping(), 120); });
+// Talk to type (Dec 30, 2026; src/dictation): the voice is written down on this PC by an engine of our own. Only where that engine runs; elsewhere the
+// window falls back to Windows' voice typing. The sound comes from the window (src/ui/talk.js) and goes to one child process, nowhere else.
+const talk = dictation.supported() ? dictation.createTalk({ dir: path.join(root(), 'talk'), send: (d) => desktopHost.emit('talk', d), names: () => hub.talkNames(), restMs: 60000 }) : null; if (talk) voice.hush(() => talk.on()); // no reply is read aloud into the open microphone
+function talkMenu({ mics = [], mic = '', windows = false } = {}) { // right-click on the microphone
+  const say = (d) => desktopHost.emit('talk', d); const taught = talk ? talk.taught() : []; const st = talk ? talk.status() : { state: 'never' };
+  showMenu([...mics.map((m) => ({ label: m.label, type: 'radio', checked: m.id === mic, click: () => say({ t: 'mic', id: m.id }) })), ...(mics.length ? [{ type: 'separator' }] : []),
+    ...(taught.length ? [{ label: 'Words you taught it', icon: 'note', submenu: taught.slice(0, 40).map((w) => ({ label: `Forget "${w}"`, click: () => talk.forget(w) })) }] : []),
+    { label: 'Use Windows voice typing', type: 'checkbox', checked: windows, click: () => say({ t: 'windows', on: !windows }) },
+    ...(st.state === 'ready' ? [{ type: 'separator' }, { label: `Remove the voice engine (${st.mb} MB)`, icon: 'trash', danger: true, click: () => talk.remove() }] : [])]);
+}
+for (const [name, fn] of Object.entries({
+  'talk-status': () => (talk ? talk.status() : { state: 'never', mb: 0 }), 'talk-get': () => talk.get(), 'talk-get-stop': () => talk.stopGetting(), 'talk-start': (about) => talk.start(String(about || '').slice(-40000)), 'talk-split': (id) => talk.split(id), 'talk-stop': (id) => talk.stop(id), 'talk-cancel': (id) => talk.cancel(id),
+  'talk-learn': (said, sent) => (talk ? talk.learn(String(said || ''), String(sent || '')) : []), 'talk-forget': (word) => talk.forget(String(word || '')), 'talk-menu': talkMenu, 'talk-mic-settings': () => shell.openExternal('ms-settings:privacy-microphone'),
+})) ipcMain.handle(name, (_e, ...a) => fn(...a));
+ipcMain.on('talk-pcm', (_e, id, pcm) => { if (talk && pcm instanceof Float32Array && pcm.length <= 16000) talk.pcm(id, pcm); });
 ipcMain.handle('speak-last', (_e, key) => { if (voice.isSpeaking()) { voice.stopSpeaking(); return false; } hub.readLastReply(key); return true; });
 ipcMain.handle('stop-speaking', () => voice.stopSpeaking());
 
@@ -116,7 +132,7 @@ function createWindow() {
   const remember = () => { if (!win.isMaximized() && !win.isMinimized()) hub.windowBounds.set(win.getBounds()); };
   win.on('resize', remember); win.on('move', remember);
   win.on('focus', () => { win.flashFrame(false); hub.focused(); }); // back at the window: fresh numbers
-  win.on('close', () => { voice.stopSpeaking(); hub.closing(); });
+  win.on('close', () => { voice.stopSpeaking(); if (talk) talk.end(); hub.closing(); });
 
   if (process.env.CLAUDE_MULTI_SHOT) { // test hook: run page steps, then screenshot and quit
     const [out, wait] = process.env.CLAUDE_MULTI_SHOT.split('|');
@@ -132,4 +148,4 @@ function createWindow() {
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.whenReady().then(() => { hub.start(); createWindow(); });
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => hub.shutdown());
+app.on('will-quit', () => { if (talk) talk.end(); hub.shutdown(); });

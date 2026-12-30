@@ -38,6 +38,11 @@ jobs:
           test/hub-cloud.test.cjs
           test/hub-cloud-safe.test.cjs
           test/place.test.cjs
+          test/talk-words.test.cjs
+          test/talk-take.test.cjs
+          test/talk-kit.test.cjs
+          test/talk-hub.test.cjs
+          test/talk-ui.test.cjs
           test/codex-sync.test.cjs
           test/hub-projects.test.cjs
           test/cliup.test.cjs

@@ -88,6 +88,7 @@ function createSearch({ dbFile, onStatus = () => {}, log = () => {} }) {
       if (!r.ok) return { ok: false, state: st.state, message: r.error || 'Search is not ready yet.' };
       return { ok: true, results: r.results || [], hits: r.hits || 0, state: r.state, building: r.state === 'building', progress: { done: r.done || 0, total: r.total || 0 } };
     },
+    names: async () => { const r = await call('names', {}, 60000); return r.ok && Array.isArray(r.names) ? r.names : []; }, // for talk to type (Dec 30, 2026)
     status: () => ({ ...st }),
     available: () => !dead,
     close() { closed = true; if (timer) clearTimeout(timer); const c = child; child = null; if (c) { try { c.stdin.end(); } catch { /* gone */ } setTimeout(() => { try { c.kill(); } catch { /* gone */ } }, 500).unref(); } },

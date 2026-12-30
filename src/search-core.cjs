@@ -319,9 +319,19 @@ function openCore(dbFile, opts = {}) {
     }
     return { results, terms: pq.terms.length + pq.phrases.length, hits: rows.length };
   }
+  // The names this person uses (Dec 30, 2026; talk to type): out of the newest chats, their own words beside the answers. Picked by src/dictation/words.js.
+  async function names(o = {}) {
+    const by = new Map(); const rows = db.prepare('SELECT text, role FROM msgs WHERE rowid >= ? AND rowid < ? ORDER BY rowid DESC LIMIT 400');
+    for (const f of db.prepare('SELECT fid, key FROM files ORDER BY mtime DESC LIMIT ?').all(o.files || 300)) {
+      const c = by.get(f.key) || { mine: [], reply: [], left: 60000 }; by.set(f.key, c);
+      if (c.left > 0) for (const r of rows.all(f.fid * SEQ, (f.fid + 1) * SEQ)) { (r.role === 'user' ? c.mine : c.reply).push(r.text); c.left -= r.text.length; if (c.left <= 0) break; }
+      if (o.tick) await o.tick();
+    }
+    return require('./dictation/words').harvest([...by.values()].map((c) => ({ mine: c.mine.join('\n'), reply: c.reply.join('\n') })), { max: 200 });
+  }
   const counts = () => ({ files: q.count.get().n, messages: q.msgCount.get().n });
   const close = () => { try { db.close(); } catch { /* already */ } };
-  return { sync, pending, search, counts, close, db };
+  return { sync, pending, search, names, counts, close, db };
 }
 
 module.exports = { openCore, redact, parseQuery, snippetOf, VERSION, MSG_CAP, PER_CHAT };

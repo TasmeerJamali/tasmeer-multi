@@ -59,7 +59,7 @@ glance; dark mode by default; nothing removed.
 | Popover | dropdown, slash, menu | content | 12 px, items 7 px (12 minus 5 inset) | items |
 
 Rules for what the line above the composer says, in priority order: 1) the chat's file was archived,
-2) something else wrote to this chat in the last minute, 3) voice typing is listening. Usage sits
+2) something else wrote to this chat in the last minute, 3) talking: getting the engine, what is wrong with the microphone, a word it learned. Usage sits
 under the composer, never inside it.
 
 ## The signature
@@ -829,7 +829,7 @@ Tasmeer: "my pc turns into blue screen because of the ram usage, i asked you to 
 - **One panel, one button.** 380 px, above the box. First what the move is good for, with the free memory of this moment; then "Goes along" and "Stays on this PC" in plain words; then one button. No list of settings. The project is guessed and picked already: a person who trusts the guess clicks twice in all.
 - **The guess** counts the paths in the chat's own steps (the newest most, a changed file three times a read one) and takes the git project they are in: a chat's folder is often a workspace, while the work is somewhere else.
 - **A big project goes too.** The cloud takes 100 MB. What makes a project bigger is hardly ever code (looked at in four real ones: 174 to 328 MB, of which at most 12 MB were code and text): so its history stays here, then its largest pictures, videos and the like, no more of them than it takes to come down to 60 MB. "Stays on this PC" says how many, the chat says it again, and Claude there is told that they are not deleted.
-- **Keys stay.** A new or changed file whose name says that it holds keys or a login does not go along, nor does a new document with a key in it, and the chat names them. Code is never held back for what it holds: a test's made-up key would keep it here.
+- **Keys stay.** A new or changed file whose name says that it holds keys or a login does not go along, june does a new document with a key in it, and the chat names them. Code is never held back for what it holds: a test's made-up key would keep it here.
 - **A workspace of months.** Looked at on a real one: 45,000 new files. Git takes 5,000 in one go, so there the new files the chat's own steps and words name go along, with their neighbours in folders of up to 200 (22 files for a long chat, 3 seconds). What stays is said, never silent.
 - **It stays the same chat.** Steps, answers, notices, queue, Stop: all as here. What differs is said: "is working in Claude's cloud", a cloud in its row, a note in the chat when it went and when it came back with which files.
 - **Whose eyes.** Tasmeer: "i wanna keep it secret and to myself ... make sure this doesnt happens that my chat suddenly appears on there". A login is often shared at work, and claude.ai shows a session to everyone who has it. So the panel asks once, in words, who can see it, with nothing picked and the button off; the answer is one login, used for every move. It is a rule of the hub, not of the panel: no path around it.
@@ -838,6 +838,36 @@ Tasmeer: "my pc turns into blue screen because of the ram usage, i asked you to 
 - **Little memory.** Under 9.5% free twice in 20 seconds, one line above the box, in the warning colour only at its edge and icon. It goes when half as much again is free, or for 30 minutes with a click.
 - **Nothing lives only there.** A session's machine is paused when it rests and can be taken away later, with its files. After four minutes of rest the app fetches a copy of what changed (one small turn of the session, not shown in the chat), keeps the last five, and uses the newest when the chat comes back and nothing changed since: then coming back takes a second. The session has to print what changed, on the user's plan: so never two copies within 20 minutes, and a change of more than 8 parts of 7,000 characters waits for an hour of rest.
 - **Numbers.** Click to working: 17 to 20 s (3 s for the state, 9 to 15 s for the upload and the start), 37 s with 56 MB. Back with the files: 17 s. A look at a session: 2 s, at most 166 MB, about 2,700 tokens of the smallest model; a chat on the PC with its tool servers: about 700 MB all the time.
+
+## Talk to type (Dec 30, 2026)
+
+Tasmeer: "how good ChatGPT's or Claude's voice modes are ... the dictation ... ours is one of the worst ones ... keeping the same functionality by double clicking it and it listens until I'm done and catching the semantics and the words correctly too is the main part". So: the same double-click, an engine of our own on this PC, and most of the work in getting names and sentences right.
+
+- **The bar is the voice.** While someone talks, the one bar under the text (32 px, so nothing moves) becomes a trace of the sound itself: one bar 2 px wide every 4 px for each 60 ms, 22 px tall at full voice, a 2 px dot in silence, growing in 110 ms, fading out over its last 28 px. It is grey (--fg-3) while it is only heard and turns to ink (--fg) once it is written down. That is the honest sign that it keeps up; there is no pulsing dot and no canned wave. Drawn 30 times a second, only while someone talks.
+- **Four things to press,** at the right: the time, a cross (throw away), a tick (keep), send. Everything else of the bar is away until the end. Enter sends after the last words are in; Escape is the tick, because losing words must take the more deliberate step.
+- **The words are plain text in the box** from the first half second on, at the cursor, and are rewritten in place. The cursor stays where the person put it. Typed around the words: both stay. Typed into them: they are the person's from then on, and new ones go behind. One Ctrl+Z takes back all that was said.
+- **A pause is not an end.** Silence longer than a second is shortened to one second before the model sees it, so a sentence said in two halves stays one sentence. A block ends where the model itself put a full stop, after 12 s; at any short pause after 20 s; at 28 s in the quietest place. It ends by itself after 90 s of silence.
+- **Names.** The search index knows what the person and the assistants wrote. A word that replies write with a capital inside a sentence, more often than small, in two chats or more, and that the person used too, is one of their names; so is what the open chat names twice, also when it is brand-new. A word the model heard almost like one (same consonants, or one off, and most letters) becomes that name, but only if it is no ordinary word (60,000 of them come with the model): "June" stays "June" until the person has corrected it twice. Counter-check with 200 real names over 4,838 words of people who never said one: not a single word was changed.
+- **Everything is written, then cleaned.** The model has a "clean" style of its own; it loses twice as many words (134 against 73 in 142 sentences, whole short phrases with them). So it writes all, and src/dictation/words.js takes out "um", its commas, and "the the".
+- **Which model.** Measured on this PC, the same recordings for all, errors in 100 words (22 sentences of accented everyday speech, 24 sentences full of names, 80 sentences of Urdu and Hindi speakers from the open EdAcc set), and the time for one sentence on an RTX 5060:
+
+| Model | Size | Everyday | Names | Urdu | Hindi | One sentence |
+|---|---|---|---|---|---|---|
+| **Cohere Transcribe 2.0 nano, 4 bit** | 335 MB | 4.6 | 6.6 | 14.6 | 5.0 | 0.08 s |
+| the same, 8 bit | 528 MB | 4.3 | 6.6 | 14.2 | 5.0 | 0.08 s |
+| Cohere Transcribe 2.0 (2B) | 1,405 MB | 4.1 | 5.8 | 12.7 | 3.6 | 0.19 s |
+| Qwen3-ASR 0.6B | 850 MB | 5.0 | 12.9 | 14.7 | 5.0 | 0.29 s |
+| Qwen3-ASR 1.7B | 1,320 MB | 5.6 | 8.7 | 14.2 | 4.5 | 0.28 s |
+| Parakeet Ultra | 740 MB | 5.6 | 9.1 | 14.8 | 5.5 | 0.19 s |
+| Parakeet 0.6B v2 | 730 MB | 5.2 | 6.2 | 16.7 | 8.0 | 0.12 s |
+| Granite Speech 5.0 TurboCTC | 506 MB | 5.8 | 11.2 | 16.8 | 8.6 | 0.04 s |
+
+  The two small ones were then tried on 140 more recordings (Indian and Sri Lankan English): in all 545 against 546 errors in 5,079 words, so the lighter one it is. With the names step it makes 2.5 errors in 100 words on the names. The 2B model makes about 12% fewer errors on strangers and as many on everyday speech, for four times the download, and it is too slow without a graphics card.
+- **Harder sound,** the whole way through: a voice at 1/20 of the loudness 4.6, a noisy room 5.0, a loud fan 5.9 errors in 100 words. On the processor alone (i5-14400F): the same words, the last one a second after "done".
+- **Times.** Double-click to listening: 0.18 s the first time, 0.1 s after that (without `sinkId: none` the loudspeaker is opened too: 0.35 to 0.6 s). The first words about 1.5 s after the first double-click, 0.5 s when the engine is warm. "Done" to the last word: 0.02 s, because a short breath already made it look.
+- **Getting ready, once.** A graphics card prepares itself during its first looks (28 s on an RTX 5060, then it remembers). So right after the download a real voice runs through it, which also shows whether the right words come out: a card that writes nonsense, falls over or is slower than the processor is left alone.
+- **Two traps.** Electron carries an old Vulkan loader beside its program, and the engine crashes with it: Windows' own is loaded first. And inside Electron a system thread spins beside the work (41% of a thread against 15% for the same sixteen seconds): so the engine runs under this PC's own Node where there is one.
+- **Checked** by 16 states at two widths (`?demo=talk*`), one of which does what a person does, step by step; by the real window with a recording as its microphone; and by 76 tests without sound.
 
 ## Open
 

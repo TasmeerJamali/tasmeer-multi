@@ -2,7 +2,7 @@
 // src/search.js starts this with `node` (TM_NODE, like src/agy.js starts agy-read.cjs). One JSON message per line.
 //   in:  { id, op: 'sync', files: [{ key, engine, file }] }   look at these chat files, read what is new (in the background)
 //        { id, op: 'search', q, limit }                         answer at once, even while a sync is running
-//        { id, op: 'status' }
+//        { id, op: 'status' }   { id, op: 'names' }              the names this person uses (talk to type, Dec 30, 2026)
 //   out: { id, ok, ... } for each call, and { ev: 'status', state, done, total, first } while it works
 //        state: 'ready' | 'building' | 'unavailable' (reason says why)
 // Gentle by design: low priority (set by the parent), small batches in one transaction, a pause after each batch
@@ -62,6 +62,7 @@ function handle(m) {
     catch (e) { send({ id, ok: false, error: String(e && e.message || e), ...status() }); }
     return;
   }
+  if (op === 'names') { core.names({ tick: () => sleep(5) }).then((names) => send({ id, ok: true, names }), (e) => send({ id, ok: false, error: String(e && e.message || e) })); return; }
   send({ id, ok: false, error: 'unknown call' });
 }
 

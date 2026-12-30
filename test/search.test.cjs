@@ -231,3 +231,11 @@ test('with no node:sqlite (or no node at all) the search says so, in plain words
     } finally { s.close(); for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } }
   }
 });
+
+// Talk to type (Dec 30, 2026): the names this person uses, for the words they say (src/dictation/words.js picks them).
+test('the names of this person come out of their newest chats, without a word leaving the index', { skip }, async () => {
+  const dir = tmp(); const c = open(dir); const files = [];
+  for (let i = 0; i < 3; i += 1) files.push({ key: 'claude:n' + i, engine: 'claude', file: makeFile(dir, `n${i}.jsonl`, user('ask mireille about the skylark please', NOW - i * DAY), say('I asked Mireille about it. The Skylark thread has it, says Mireille, with key sk-abcdefghijklmnop1234567890.', NOW - i * DAY + 1000)) });
+  await c.sync(files); let ticks = 0; assert.deepEqual(await c.names({ tick: async () => { ticks += 1; } }), ['Mireille', 'Skylark']); assert.equal(ticks, 3, 'it rests between two chats'); assert.deepEqual(await c.names({ files: 1 }), [], 'one chat alone says nothing about a person'); c.close();
+  process.env.TM_SEARCH_DELAY_MS = '0'; const s = createSearch({ dbFile: path.join(dir, 'search.db') }); try { assert.deepEqual(await s.names(), ['Mireille', 'Skylark']); } finally { s.close(); delete process.env.TM_SEARCH_DELAY_MS; }
+});
