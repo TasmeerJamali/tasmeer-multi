@@ -17,7 +17,8 @@ function startVoiceTyping() {
     + ' [TM.K]::keybd_event(0x48,0,2,[UIntPtr]::Zero); [TM.K]::keybd_event(0x5B,0,2,[UIntPtr]::Zero)');
 }
 
-let speaker = null;
+let speaker = null; let quiet = null; // quiet(): someone talks into the microphone right now (src/dictation, Dec 30, 2026): it would hear the reply and write it down
+const hush = (f) => { quiet = f; };
 function plain(md) {
   return String(md || '')
     .replace(/```[\s\S]*?```/g, ' (code block) ')
@@ -28,7 +29,7 @@ function plain(md) {
     .replace(/\s+/g, ' ').trim().slice(0, 6000);
 }
 function speak(text, voice) {
-  stopSpeaking();
+  stopSpeaking(); if (quiet && quiet()) return false;
   const t = plain(text); if (!t) return;
   const pick = voice ? `try { $s.SelectVoice('${String(voice).replace(/'/g, '')}') } catch {};` : '';
   speaker = ps(`Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; ${pick} $s.Rate = 1; $s.Speak([Console]::In.ReadToEnd())`, t);
@@ -37,4 +38,4 @@ function speak(text, voice) {
 function stopSpeaking() { if (speaker) { try { speaker.kill(); } catch { /* gone */ } speaker = null; } }
 const isSpeaking = () => !!speaker;
 
-module.exports = { startVoiceTyping, speak, stopSpeaking, isSpeaking, plain };
+module.exports = { hush, startVoiceTyping, speak, stopSpeaking, isSpeaking, plain };
