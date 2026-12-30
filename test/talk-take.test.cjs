@@ -46,6 +46,9 @@ test('someone who never pauses is still cut before it gets too long, at the quie
   const r = rig({ dot: () => false }); await r.say(20); await r.hush(0.2); await r.say(50); const texts = await r.take.stop(); assert.deepEqual(all(texts), upTo(r.voiced()));
   assert.ok(Math.max(...r.calls.map((c) => c.seconds)) <= 29, 'never more than 28 seconds at once'); assert.equal(all([texts[0]]).at(-1), S(20), 'the first cut is in the short breath after 20 seconds');
 });
+test('cut while the model still looks at all of it: no word comes twice, none is lost', async () => {
+  const r = rig({ slow: true, dot: () => false }); await r.say(20); await r.hush(0.3); await r.say(6); while (r.held.length) await r.free(); while (!r.held.length) await r.say(0.032); assert.ok(r.calls.at(-1).seconds > 26 && r.calls.at(-1).seconds < 28, 'a look at nearly all of it is on its way'); await r.say(3); const p = r.take.stop(); for (let i = 0; i < 12; i += 1) await r.free(); const t = await p; assert.ok(t.length >= 2); assert.deepEqual(all(t), upTo(r.voiced()));
+});
 test('a slow model never gets a queue: one piece of work at a time, and stopping still brings every word', async () => {
   const r = rig({ slow: true }); await r.say(6); assert.equal(r.held.length, 1); assert.equal(r.calls.length, 1); await r.free(); await r.say(0.1); assert.equal(r.calls.length, 2, 'after one answer, the next look takes all that was said meanwhile');
   const p = r.take.stop(); for (let i = 0; i < 6; i += 1) await r.free(); assert.deepEqual(all(await p), upTo(r.voiced())); assert.equal(r.most(), 1);

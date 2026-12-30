@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const W = require('../src/dictation/words');
 
 // What the spelling checker of the window would say: an ordinary word is right, a name it has never seen is not.
-const ORDINARY = new Set('ask whether the parcel in has road access tell and june that workflow is fixed merge pull request main restart check why showing old stage for this lead logs call dropped after ten minutes needs before with said cold email survey live want underwriting deal records of home port partners neil near work tree notes we need to talk about it hey open up chrome browser how much land is there please follow up systems game plan multi me about parcel an'.split(' '));
+const ORDINARY = new Set('ask whether the parcel in has road access tell and june that workflow is fixed merge pull request main restart check why showing old stage for this lead logs call dropped after ten minutes needs before with said cold email survey live want underwriting deal records of home port partners neil near work tree notes we need to talk about it hey open up chrome browser how much land is there please follow up systems game plan multi me about parcel an vessel'.split(' '));
 const known = (w) => ORDINARY.has(w.toLowerCase());
 const LIST = ['Mireille', 'Joon', 'Tasmeer Multi', 'Supabase', 'Skylark', 'UX AI', 'Tilvig', 'Lucia', 'Baranski', 'Vercel', 'HomePort', 'worktree', 'Kai', 'Codex'];
 const fix = (t, o = {}) => W.repair(t, LIST, { known, ...o }).text;
@@ -26,6 +26,7 @@ test('a name of several words agrees word by word: the small word beside it is n
   assert.equal(fix('UXAI is slow, the Skylarc is not.'), 'UX AI is slow, the Skylark is not.'); assert.equal(fix('open Tasmere Multi is what I said'), 'open Tasmeer Multi is what I said'); assert.equal(fix('ask Mirelle in Tilvic a question'), 'ask Mireille in Tilvig a question');
 });
 test('an ordinary word is never turned into a name, however near it sounds', () => {
+  assert.ok(W.near('vessel', 'vercel') > 0.6 && W.sounds('vessel') === W.sounds('Vercel')); assert.equal(fix('The vessel is on the road.'), 'The vessel is on the road.');
   assert.equal(fix('June said that the workflow is fixed.'), 'June said that the workflow is fixed.');
   assert.equal(fix('Hey Kay, open up the Chrome browser.'), 'Hey Kay, open up the Chrome browser.');
   const r = W.repair('Tell Mirko and Kodak.', LIST, { known }); assert.equal(r.text, 'Tell Mirko and Kodak.'); assert.deepEqual(r.changes, []); // other names stay who they are
@@ -62,7 +63,7 @@ test('the names of a person come from their own chats: capitals inside a sentenc
   const chats = [
     { mine: 'ask mireille about the parcel, also open skylark', reply: 'I asked Mireille about it. The Skylark thread has the answer. This is what Mireille wrote. Next, the Notes say so.' },
     { mine: 'did mireille answer on the skylark', reply: 'Yes: Mireille answered in Skylark at noon. The notes are saved and the notes are short. See UX AI for the rest, where UX AI shows it.' },
-    { mine: 'ux ai is slow, tell mireille', reply: 'I told Mireille that UX AI is slow. Supabase was named by nobody else.' },
+    { mine: 'ux ai is slow, tell mireille, and what do the notes say', reply: 'I told Mireille that UX AI is slow. Supabase was named by nobody else. It is in the Notes, but notes are only notes.' },
   ];
   const l = W.harvest(chats); assert.deepEqual(l.slice(0, 3), ['Mireille', 'Skylark', 'UX AI'], JSON.stringify(l));
   assert.ok(!l.includes('Notes') && !l.includes('Next') && !l.includes('Yes') && !l.includes('The') && !l.includes('I'), 'a sentence start or a word mostly written small is no name: ' + l.join(', '));

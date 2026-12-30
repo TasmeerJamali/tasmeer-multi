@@ -1030,6 +1030,10 @@ there (your browser handles the password, the app never sees it).
 - **Search:** `src/search.js` (the app's side) starts `src/search-child.cjs` under system Node, which keeps an SQLite
   FTS5 index (`src/search-core.cjs`, ranking with bm25 and a small recency boost) in `search.db`. The hub hands it the chat files
   after each list refresh (`searchSync` in `src/hub/index.js`) and asks it for matches (`search-chats`, `search_chats`).
+- **Talking:** the window records (`src/ui/talk.js`, 16,000 numbers a second, in pieces of 60 ms) and hands the sound to one process of its own
+  (`src/dictation/worker.js`, under system Node where there is one). A voice detector says where someone speaks, `src/dictation/take.js` decides when the
+  model looks and where a sentence ends, `src/dictation/words.js` puts names right and learns from corrections. The names come from the search index;
+  names and learned words are kept in `talk-words.json`, the engine and its model in the folder `talk` beside it.
 - **Accounts:** every extra login lives in `%APPDATA%\Tasmeer Multi\accounts\<engine>\<id>`. Inside it,
   links point back to your normal `~/.claude` or `~/.codex` (history, skills, settings); only the login
   file is per account. A Claude chat continues on any Claude account, a Codex chat on any Codex account.
