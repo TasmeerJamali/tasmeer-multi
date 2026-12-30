@@ -2550,7 +2550,7 @@ function renderSideHead() {
   }
 }
 function renderSideNote() {
-  $('#sc-note').textContent = $('#sc-mode').value === 'edit' ? 'Edit mode: it can change files in this folder, like the main chat.' : 'Ask mode: it reads and answers, it changes no files.';
+  $('#sc-note').textContent = { edit: 'Edit mode: it edits files. Claude asks before other commands.', ask: 'Ask mode: it answers. Claude asks before it changes anything.' }[$('#sc-mode').value] || 'Bypass mode: it edits and runs commands without asking you.';
 }
 // A side chat's own files (Dec 7, 2026; Tasmeer: "in the Side chat, it doent take the things that main chat does, 1
 // screnehsots, 2 docs and stuff"): pasted screenshots, dropped or picked files, as chips in its box like the main one's,
@@ -2648,7 +2648,7 @@ if (M.onSides) {
   });
   M.onLive((d) => { if (sideCur && d.key === sideCur.key) renderSideLive(); });
   M.onQueue((d) => { if (sideCur && d.key === sideCur.key) renderSideLive(); });
-  M.onPrefs((p) => { if (sideCur && p.key === sideCur.key) { $('#sc-mode').value = p.mode === 'edit' || p.mode === 'full' ? 'edit' : 'ask'; renderSideNote(); } });
+  M.onPrefs((p) => { if (sideCur && p.key === sideCur.key) { $('#sc-mode').value = p.mode === 'edit' || p.mode === 'ask' ? p.mode : 'full'; renderSideNote(); } });
   M.onView((v) => { // another chat: its own side chats, not this one's; this chat again: the app follows its side chat again
     if (sideCur && v.key !== sideCur.parent) closeSidePanel(true); else if (sideCur && M.sideOpen) M.sideOpen(sideCur.key);
     renderSideButton();
