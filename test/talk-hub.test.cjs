@@ -68,6 +68,17 @@ test('a card that writes wrong words, is slower than the processor or falls over
     const o = await p; assert.deepEqual(o.x, { ok: true }); assert.equal(o.tried.cpu, cpu, JSON.stringify(first)); r.talk.end(); const again = createTalk({ dir: r.dir, kit: r.kit, send: () => {}, spawn: () => { const c = proc(); r.procs.push(c); return c; } }); await again.start(); assert.equal(r.last().told[0].kit.cpu, cpu); again.end();
   }
 });
+test('this PC\'s Node cannot run it: Electron is tried before giving up', async (t) => {
+  const how = []; const r = rig(t, { there: false, get: (_s, ok) => { ok(); return Promise.resolve(); }, opts: { node: async () => true, spawn: (own) => { how.push(own); const c = proc(); r.procs.push(c); return c; } } }); fs.mkdirSync(r.dir, { recursive: true }); const p = tried(r, r.talk.get());
+  for (let k = 1; k <= 2; k += 1) { await until(() => r.procs.length === k && r.last().told.length === 2); r.last().say({ t: 'error', message: 'wrong version' }); } await until(() => r.procs.length === 3 && r.last().told.length === 2); r.last().say({ t: 'warm', ok: true, gpu: true, ms: 90 }); const o = await p; assert.deepEqual(o.x, { ok: true }); assert.deepEqual(how, [true, true, false]); assert.deepEqual([o.tried.cpu, o.tried.node], [false, false]);
+});
+test('the card refuses its work (it does after a sleep): said, and the next take gets a fresh start', async (t) => {
+  const r = rig(t); const a = await r.talk.start(); r.last().say({ t: 'ready', device: 'RTX', gpu: true, ms: 9 }); const p = r.talk.stop(a.id); r.last().say({ t: 'error', id: a.id, message: 'device lost' }); r.last().say({ t: 'done', id: a.id, texts: [] }); const x = await p; assert.match(x.error, /could not write that down: device lost/); assert.equal(r.last().killed, true); await r.talk.start(); assert.equal(r.procs.length, 2);
+});
+test('getting ready in the background never ends a take', async (t) => {
+  const r = rig(t, { raw: true }); await until(() => r.procs.length === 1 && r.last().told.length === 2); const a = await r.talk.start(); const first = r.last(); first.say({ t: 'warm', ok: false, gpu: true, ms: 9 }); for (let i = 0; i < 20; i += 1) await tick(); assert.ok(!first.killed, 'someone talks'); first.say({ t: 'text', id: a.id, texts: ['Still here'] }); const p = r.talk.stop(a.id); first.say({ t: 'done', id: a.id, texts: ['Still here.'] }); assert.deepEqual(await p, { texts: ['Still here.'] });
+  await wait(500); await until(() => r.procs.length === 2); assert.equal(r.last().told[0].kit.cpu, true);
+});
 test('neither can: said plainly', async (t) => { const r = arrive(t); const p = r.talk.get(); await until(() => r.procs.length === 1 && r.last().told.length === 2); r.last().say({ t: 'warm', ok: false, gpu: true, ms: 10, text: 'x' }); await until(() => r.procs.length === 2 && r.last().told.length === 2); r.last().say({ t: 'warm', ok: false, gpu: false, ms: 10 }); assert.match((await p).error, /wrong words/); });
 test('the files were put there by hand: it prepares itself once, quietly, and talking meanwhile works', async (t) => {
   const r = rig(t, { raw: true }); await until(() => r.procs.length === 1); assert.deepEqual(r.last().told.map((m) => m.t), ['load', 'warm']); assert.equal(r.talk.status().state, 'ready'); const a = await r.talk.start(); r.last().say({ t: 'warm', ok: true, gpu: true, ms: 200 }); r.last().say({ t: 'text', id: a.id, texts: ['Hi'] }); assert.equal(r.sent.at(-1).t, 'text'); await until(() => fs.existsSync(path.join(r.dir, 'tried.json')));

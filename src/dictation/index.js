@@ -44,7 +44,7 @@ function createTalk({ dir, kit = createKit({ dir }), send = () => {}, names = as
   function fell() { proc = null; if (!alive && tried && tried.node) tried = { ...tried, node: false }; // this PC's Node is gone or was changed: Electron from now on
     clearTimeout(rest); if (onCard) falls += 1; if (warm) warm({ error: 'the engine ended by itself' }); if (cur) broke('The voice engine stopped. What it had written stays; talk again to go on.'); }
   function broke(message) { const c = cur; if (!c) return; if (c.done) { finish({ texts: c.texts, error: message }); return; } cur = null; send({ t: 'broke', id: c.id, texts: c.texts, message }); }
-  function finish(r) { const c = cur; cur = null; clearTimeout(c.late); idle(); if (c.done) c.done(r); look(); }
+  function finish(r) { const c = cur; cur = null; clearTimeout(c.late); if (c.bad) { if (onCard) falls += 1; shut(); } else idle(); if (c.done) c.done(r); look(); } // a card that refused (it does after the PC slept) goes on refusing: the next take starts fresh
 
   // ---------- a take ----------
   async function start() {
@@ -64,11 +64,16 @@ function createTalk({ dir, kit = createKit({ dir }), send = () => {}, names = as
   // nonsense, falls over, or needs longer than the processor is left alone from then on.
   const SLOW = 2500; // ms for eleven seconds of speech: a card slower than this has to beat the processor
   const round = (cpu, own) => { if (proc && onCpu !== cpu) shut(); return new Promise((ok) => { warm = ok; open(cpu, own); tell({ t: 'warm' }); }).finally(() => { warm = null; }); };
+  const free = async () => { while (cur) await new Promise((f) => { setTimeout(f, 400); }); shut(); }; // a new process only when nobody talks into the old one
   async function prepare() {
-    const own = await Promise.resolve().then(node).catch(() => false); const a = await round(false, own); let r = a; let cpu = false;
-    if (a.gpu !== false && !(a.ok && a.ms <= SLOW)) { while (cur) await new Promise((f) => { setTimeout(f, 400); }); shut(); const b = await round(true, own); if (b.ok && (!a.ok || b.ms < a.ms)) { r = b; cpu = true; } else if (!a.ok) r = b; }
+    const here = await Promise.resolve().then(node).catch(() => false); let own = here; let r; let cpu;
+    for (;;) {
+      const a = await round(false, own); r = a; cpu = false;
+      if (a.gpu !== false && !(a.ok && a.ms <= SLOW)) { await free(); const b = await round(true, own); if (b.ok && (!a.ok || b.ms < a.ms)) { r = b; cpu = true; } else if (!a.ok) r = b; }
+      if (r.ok || !own) break; await free(); own = false; // this PC's Node cannot run it: Electron's perhaps can
+    }
     if (!r.ok) return { error: r.error ? `It does not start on this PC: ${r.error}` : 'It writes wrong words on this PC, so it cannot be used here.' };
-    tried = { cpu, node: own, ms: r.ms, at: now() }; try { fs.writeFileSync(TRIED, JSON.stringify(tried)); } catch { /* it is tried again after the next start */ } if (onCpu !== cpu) shut(); return { ok: true };
+    tried = { cpu, node: own, ms: r.ms, at: now() }; try { fs.writeFileSync(TRIED, JSON.stringify(tried)); } catch { /* it is tried again after the next start */ } if (onCpu !== cpu && !cur) shut(); return { ok: true };
   }
   let quietly = null; if (kit.have() && !tried) { const f = () => prepare().then(() => { if (!cur) idle(); }, () => {}); if (restMs) { quietly = setTimeout(f, restMs); if (quietly.unref) quietly.unref(); } else f(); } // the files were copied here by hand
 
