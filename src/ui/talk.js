@@ -50,7 +50,7 @@
     const track = stream.getAudioTracks()[0]; return { label: track.label.replace(/^Default - /, ''), gone: (f) => { track.onended = f; }, close: shut };
   }
 
-  // o: input, key(), grow(), save(), toDraft(key, text), note(node or null)
+  // o: input, key(), grow(), save(), toDraft(key, text), about(): the last messages of the open chat
   api.mount = function mount(o) {
     const { input } = o; const box = $('#composer'); const bar = $('#talkbar'); const wave = bar.querySelector('canvas'); const time = bar.querySelector('.tk-time'); const W = root.TMWords;
     let kit = { state: M.talkStatus ? 'ready' : 'never', mb: 0 }; let run = null; let raf = 0; const spoken = {}; // spoken: what was heard for the message in each chat's box, for learning from corrections
@@ -101,7 +101,7 @@
       };
       // The microphone first, the engine right behind it: starting both at once made the first word late (0.5 s, measured in the real window). No sound is lost: it waits.
       const heard = new Promise((ok) => { r.first = ok; setTimeout(ok, 700); }); const opened = (root.__talkMic || openMic)(sound).then((m) => { if (run !== r || r.want) { m.close(); r.first(); return null; } r.mic = m; wave.title = m.label ? `${m.label}. Right-click the microphone button for another one.` : ''; m.gone(() => { if (run === r) { note('bad', 'The microphone was unplugged. What you said before is in the box.'); finish(); } }); return m; }, (e) => { r.first(); throw e; }); // ended before it began: off at once, not when the engine has answered
-      const [mic, go] = await Promise.allSettled([opened, heard.then(() => (run === r ? M.talkStart() : null))]);
+      const [mic, go] = await Promise.allSettled([opened, heard.then(() => (run === r ? M.talkStart(o.about ? o.about() : '') : null))]); // what the open chat is about: its names are the ones that will be said
       if (run !== r) { if (go.value && go.value.id) M.talkCancel(go.value.id); return; } if (mic.status === 'rejected') { if (go.value && go.value.id) M.talkCancel(go.value.id); drop(); const m = micWords(mic.reason); if (m.usual) keep('tm-talk-mic', ''); note('bad', m.text, m.settings ? [['Open Windows settings', () => M.talkMicSettings()]] : m.pick ? [['Another microphone', menu]] : []); return; }
       if (go.status === 'rejected' || !go.value || !go.value.id) { drop(); if (go.value && go.value.need) { kit = await M.talkStatus(); offer(); } else note('bad', `It does not start: ${(go.reason && go.reason.message) || 'no answer'}`); return; }
       r.id = go.value.id; r.names = go.value.names || []; for (const p of r.wait) M.talkPcm(r.id, p); r.wait = []; if (r.want) { r.want = ''; finish(); }

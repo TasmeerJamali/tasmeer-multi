@@ -2121,7 +2121,7 @@ document.addEventListener('keydown', (e) => {
 
 // ---------- voice ----------
 // Double-click the message box (or press Talk): what you say is written down on this PC, at the cursor, until you are done (Dec 30, 2026; src/ui/talk.js).
-const talkUI = window.TMTalk.mount({ input, key, grow, save: saveDraft, toDraft: (k, text) => { try { if (text) localStorage.setItem(draftKey(k), text); else localStorage.removeItem(draftKey(k)); } catch { /* storage off */ } markDraft(k); } });
+const talkUI = window.TMTalk.mount({ input, key, grow, save: saveDraft, about: () => (cur && cur.items ? cur.items.slice(-60).map((i) => i.text || '').join('\n').slice(-40000) : ''), toDraft: (k, text) => { try { if (text) localStorage.setItem(draftKey(k), text); else localStorage.removeItem(draftKey(k)); } catch { /* storage off */ } markDraft(k); } });
 // Speaker: on = read every finished reply aloud. Right-click reads the last reply now (or stops the voice).
 function applySpeaker() {
   const b = $('#speaker'); b.classList.toggle('on', !!org.readAloud);

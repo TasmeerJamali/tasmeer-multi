@@ -36,6 +36,9 @@ test('a name made of ordinary words is left to the ear: land is mostly just land
   assert.equal(f('How much land is there? Please follow up with the systems, that is the game plan.'), 'How much land is there? Please follow up with the systems, that is the game plan.');
   assert.equal(f('tell me about land orbit and the pr'), 'tell me about Land Orbit and the PR'); assert.equal(f('Ask Jona.'), 'Ask Jona.', 'a short name must agree better than half');
 });
+test('two real mistakes from 4,838 words of strangers: a swallowed r is weak proof, and a word made from a name is not the name', () => {
+  const f = (t) => W.repair(t, ['Gemini', 'Norland', 'Supabase', 'Vercel'], { known }).text; assert.equal(f('A German and a Norlander ask.'), 'A German and a Norlander ask.'); assert.equal(f('open superbase on versal in Norlant'), 'open Supabase on Vercel in Norland');
+});
 test('what was changed is told, so it can be shown and taken back', () => {
   assert.deepEqual(W.repair('Ask Mirelle about superbase.', LIST, { known }).changes, [{ from: 'Mirelle', to: 'Mireille' }, { from: 'superbase', to: 'Supabase' }]);
   assert.deepEqual(W.repair('', LIST, { known }), { text: '', changes: [] }); assert.deepEqual(W.repair('Ask Mireille.', [], { known }), { text: 'Ask Mireille.', changes: [] });
@@ -68,6 +71,10 @@ test('the names of a person come from their own chats: capitals inside a sentenc
   const l = W.harvest(chats); assert.deepEqual(l.slice(0, 3), ['Mireille', 'Skylark', 'UX AI'], JSON.stringify(l));
   assert.ok(!l.includes('Notes') && !l.includes('Next') && !l.includes('Yes') && !l.includes('The') && !l.includes('I'), 'a sentence start or a word mostly written small is no name: ' + l.join(', '));
   assert.ok(!l.includes('Supabase'), 'said once in one chat: not a word of this person yet');
+});
+test('what the open chat is about: its own names count at once, said twice is enough', () => {
+  const t = 'We looked at the Parvento model and at Quillon. Then Parvento won, and the notes on Quillon were kept. A single Zephra was named.'; assert.deepEqual(W.harvest([{ mine: t, reply: t }], { least: 1 }).sort(), ['Parvento', 'Quillon']); assert.deepEqual(W.harvest([{ mine: t, reply: t }]), [], 'over all chats one chat is not enough');
+  assert.equal(W.repair('ask what parvendo costs', ['Parvento'], { known }).text, 'ask what Parvento costs');
 });
 test('no keys, addresses, numbers or code become words', () => {
   const t = 'The key sk-ant-abc123def456ghi789 and Token AKIAIOSFODNN7EXAMPLE went to Bob@Example.com at https://Example.org/Path with X9F3K2 and camelCase and SHOUTINGTHINGS here.';

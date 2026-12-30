@@ -333,8 +333,8 @@ While you talk, the bar under the text is your voice: grey as long as it is only
 
 - **On this PC.** The speech model runs on your graphics card, or on the processor where there is none. Nothing you say leaves the PC, it works without
   internet and costs nothing. It comes once, 356 MB, the first time you talk.
-- **Your names, your spelling.** The people, projects and tools you write about in your chats are known to it (from the search index, on this PC), so
-  "super base" becomes Supabase and "play wright" becomes Playwright. An ordinary word is never turned into a name.
+- **Your names, your spelling.** The people, projects and tools you write about in your chats are known to it (from the open chat and the search index, on this PC), so
+  "superbase" becomes Supabase and "git hub" becomes GitHub. An ordinary word is never turned into a name.
 - **It learns.** Put a wrong word right before you send, and it writes that word right from then on (an ordinary word after the second time). It says
   so, with **Undo**.
 - **Say it again.** Double-click a wrong word inside the text and say it once more: what you say takes its place.

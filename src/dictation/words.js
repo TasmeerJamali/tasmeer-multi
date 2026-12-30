@@ -23,9 +23,9 @@
 
   // How a word sounds, written as its consonants: "Tasmeer" and "Tasmere" are both tsmr. Sounds that are taken for one another are one letter
   // (b and p, d and t, g and k, v and f, z and s), an r before a consonant is not heard ("super" and "supa"), and only a first vowel counts.
-  function sounds(word) {
+  function sounds(word, strict) { // strict: every r counts
     let s = letters(word).replace(/^kn/, 'n').replace(/^wr/, 'r').replace(/ph/g, 'f').replace(/tch|ch|sch|sh/g, '1').replace(/gh/g, 'g').replace(/wh/g, 'w').replace(/x/g, 'ks');
-    s = s.replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(/r(?=[^aeiouyr0-9])/g, '').replace(/([bcdfgjklmnpqstvwz1])h/g, '$1');
+    s = s.replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(strict ? /$^/ : /r(?=[^aeiouyr0-9])/g, '').replace(/([bcdfgjklmnpqstvwz1])h/g, '$1');
     s = s.replace(/b/g, 'p').replace(/d/g, 't').replace(/g/g, 'k').replace(/v/g, 'f').replace(/z/g, 's');
     return (/^[aeiouy]/.test(s) ? 'a' : '') + s.replace(/[aeiouy]/g, '').replace(/(.)\1+/g, '$1');
   }
@@ -33,7 +33,8 @@
   // Heard almost right: the same consonants, or one of four or more is off while nearly all letters agree.
   function almost(heard, name) {
     const a = letters(heard); const b = letters(name); if (a.length < 3 || b.length < 4) return 0;
-    const n = near(a, b); const x = sounds(a); const y = sounds(b);
+    if (a.length > b.length && a.startsWith(b)) return 0; // "Norlander" is made from Norland and is not it
+    const n = near(a, b); const x = sounds(a); const y = sounds(b); if (x === y && sounds(a, true) !== sounds(b, true)) return n >= 0.7 ? n : 0; // only alike without an r ("superbase"): nearly all letters must agree, or "German" becomes Gemini
     if (x === y) return n >= (b.length < 6 ? 0.6 : 0.5) ? n : 0; // a short name has few letters to agree: "Jona" is not "Joon"
     return Math.max(x.length, y.length) >= 4 && x[0] === y[0] && distance(x, y) <= 1 && n >= 0.7 ? n : 0;
   }
@@ -98,9 +99,9 @@
   const NAMELIKE = /^\p{Lu}[\p{L}]*$/u;
   // chats: [{ mine: what the person wrote, reply: what the assistants wrote }]. The person mostly writes small and fast, the assistants write
   // names right: so a word counts when replies in two chats or more write it with a capital inside a sentence, more often than small, and the
-  // person used it too.
+  // person used it too. least: 1 is for the one chat that is open: what it names twice counts at once, also when no other chat knows it.
   function harvest(chats, o = {}) {
-    const max = o.max || 150; const by = new Map(); const small = new Map();
+    const max = o.max || 150; const least = o.least || 2; const by = new Map(); const small = new Map();
     for (const c of chats || []) {
       const said = ` ${String(c.mine || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `; const here = new Map();
       for (const line of String(c.reply || '').replace(/```[\s\S]*?(```|$)/g, '\n').replace(/`[^`\n]*`/g, ' ` ').replace(/\S*(?:@|:\/\/|[\\/_=]|\d)\S*/g, ' ` ').split(/\n|(?<=[.?!:])\s+/)) {
@@ -115,7 +116,7 @@
       }
       for (const [l, name] of here) { const e = by.get(l) || { forms: new Map(), replies: 0, mine: 0, cap: 0 }; e.replies += 1; e.forms.set(name, (e.forms.get(name) || 0) + 1); if (said.includes(` ${name.toLowerCase()} `)) e.mine += 1; e.cap += (String(c.reply).split(name).length - 1) || 1; by.set(l, e); }
     }
-    return [...by].filter(([l, e]) => e.replies >= 2 && e.mine >= 1 && e.cap > (small.get(l) || 0)).map(([, e]) => ({ name: [...e.forms].sort((a, b) => b[1] - a[1])[0][0], score: e.mine * 3 + e.replies }))
+    return [...by].filter(([l, e]) => e.replies >= least && e.mine >= 1 && e.cap >= 2 && e.cap > (small.get(l) || 0)).map(([, e]) => ({ name: [...e.forms].sort((a, b) => b[1] - a[1])[0][0], score: e.mine * 3 + e.replies }))
       .sort((a, b) => b.score - a.score || (a.name < b.name ? -1 : 1)).slice(0, max).map((x) => x.name);
   }
 

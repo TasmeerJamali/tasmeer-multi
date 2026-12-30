@@ -96,7 +96,7 @@ function talkMenu({ mics = [], mic = '', windows = false } = {}) { // right-clic
     ...(st.state === 'ready' ? [{ type: 'separator' }, { label: `Remove the voice engine (${st.mb} MB)`, icon: 'trash', danger: true, click: () => talk.remove() }] : [])]);
 }
 for (const [name, fn] of Object.entries({
-  'talk-status': () => (talk ? talk.status() : { state: 'never', mb: 0 }), 'talk-get': () => talk.get(), 'talk-get-stop': () => talk.stopGetting(), 'talk-start': () => talk.start(), 'talk-split': (id) => talk.split(id), 'talk-stop': (id) => talk.stop(id), 'talk-cancel': (id) => talk.cancel(id),
+  'talk-status': () => (talk ? talk.status() : { state: 'never', mb: 0 }), 'talk-get': () => talk.get(), 'talk-get-stop': () => talk.stopGetting(), 'talk-start': (about) => talk.start(String(about || '').slice(-40000)), 'talk-split': (id) => talk.split(id), 'talk-stop': (id) => talk.stop(id), 'talk-cancel': (id) => talk.cancel(id),
   'talk-learn': (said, sent) => (talk ? talk.learn(String(said || ''), String(sent || '')) : []), 'talk-forget': (word) => talk.forget(String(word || '')), 'talk-menu': talkMenu, 'talk-mic-settings': () => shell.openExternal('ms-settings:privacy-microphone'),
 })) ipcMain.handle(name, (_e, ...a) => fn(...a));
 ipcMain.on('talk-pcm', (_e, id, pcm) => { if (talk && pcm instanceof Float32Array && pcm.length <= 16000) talk.pcm(id, pcm); });

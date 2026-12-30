@@ -47,9 +47,10 @@ function createTalk({ dir, kit = createKit({ dir }), send = () => {}, names = as
   function finish(r) { const c = cur; cur = null; clearTimeout(c.late); if (c.bad) { if (onCard) falls += 1; shut(); } else idle(); if (c.done) c.done(r); look(); } // a card that refused (it does after the PC slept) goes on refusing: the next take starts fresh
 
   // ---------- a take ----------
-  async function start() {
-    if (!kit.have() || getting) return { need: true }; if (cur) cancel(cur.id); open(); seq += 1; cur = { id: seq, texts: [], done: null, late: null, splits: [] };
-    tell({ t: 'start', id: cur.id, names: book.names, memory: book.memory }); look(); return { id: cur.id, names: [...W.wordsOf(book.memory), ...book.names] };
+  // about: the last messages of the chat someone talks into. What it names is what they will talk about.
+  async function start(about) {
+    if (!kit.have() || getting) return { need: true }; if (cur) cancel(cur.id); open(); const here = typeof about === 'string' ? W.harvest([{ mine: about, reply: about }], { least: 1, max: 60 }) : []; const known = [...new Set([...here, ...book.names])]; seq += 1; cur = { id: seq, texts: [], done: null, late: null, splits: [] };
+    tell({ t: 'start', id: cur.id, names: known, memory: book.memory }); look(); return { id: cur.id, names: [...new Set([...W.wordsOf(book.memory), ...known])] };
   }
   function pcm(id, sound) { if (cur && cur.id === id && !cur.done && proc) tell({ t: 'pcm', id, pcm: pack(sound) }); }
   function stop(id) {

@@ -41,6 +41,9 @@ test('while someone talks the app says nothing itself', async (t) => {
   const voice = require('../src/voice'); const r = rig(t); voice.hush(() => r.talk.on()); t.after(() => voice.hush(null)); assert.equal(r.talk.on(), false); const a = await r.talk.start(); assert.equal(r.talk.on(), true); assert.equal(voice.speak('A finished reply.'), false); assert.equal(voice.isSpeaking(), false); r.talk.cancel(a.id); assert.equal(r.talk.on(), false);
 });
 test('a split is asked and answered', async (t) => { const r = rig(t); const a = await r.talk.start(); const p = r.talk.split(a.id); assert.deepEqual(r.last().told.at(-1), { t: 'split', id: a.id }); r.last().say({ t: 'split', id: a.id, n: 2 }); assert.equal(await p, 2); assert.equal(await r.talk.split(99), 0); });
+test('the names of the open chat go first, the ones of all chats follow, none twice', async (t) => {
+  const r = rig(t); await r.talk.ready; const a = await r.talk.start('We looked at Parvento here. So Parvento it is, says Mireille, and I ask Mireille.'); assert.deepEqual(r.last().told.at(-1).names, ['Mireille', 'Parvento', 'Skylark']); assert.deepEqual(a.names, ['Mireille', 'Parvento', 'Skylark']); await r.talk.start(); assert.deepEqual(r.last().told.at(-1).names, ['Mireille', 'Skylark']); await r.talk.start({ odd: 1 }); assert.deepEqual(r.last().told.at(-1).names, ['Mireille', 'Skylark']);
+});
 test('a second start ends the first: one voice at a time', async (t) => {
   const r = rig(t); const a = await r.talk.start(); const b = await r.talk.start(); assert.deepEqual(r.last().told.map((m) => m.t), ['load', 'start', 'cancel', 'start']); assert.equal(r.last().told[2].id, a.id); r.talk.pcm(a.id, new Float32Array(1)); assert.equal(r.last().told.length, 4, 'sound of an ended one goes nowhere'); r.talk.cancel(b.id);
 });
