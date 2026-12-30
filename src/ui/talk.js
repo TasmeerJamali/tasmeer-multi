@@ -7,21 +7,25 @@
   // ---------- where the spoken words stand ----------
   // before | the words | after. The person may type meanwhile: around the words they stay apart; into them (or right behind them) what stands
   // there is the person's from then on, and only what is said after that is added. W: join and fit of src/dictation/words.js.
-  function spot(value, at, W, names = () => []) {
-    let before = value.slice(0, at); let after = value.slice(at); let words = ''; let skip = 0; let hold = false; let heard = ''; const done = [];
+  // old: a word that was marked, to be said again: it stands there until there are words, and is back when they are thrown away.
+  function spot(value, at, W, names = () => [], old = '') {
+    let before = value.slice(0, at); let after = value.slice(at + old.length); let words = old; let skip = 0; let hold = false; let heard = ''; const done = [];
     const all = () => before + words + after;
     return {
-      value: all, caret: () => before.length + words.length, words: () => words.trim(), length: () => words.length, said: () => [...done, heard].filter(Boolean),
-      put(texts) { if (hold) return all(); const o = { names: names() }; heard = W.join(texts.slice(skip), o); words = W.fit(heard, before, after, o); return all(); },
+      value: all, caret: () => before.length + words.length, words: () => (heard ? words.trim() : ''), raw: () => words, waits: () => !!old && !heard, first: () => ({ value: before + old + after, from: before.length, to: before.length + old.length }), said: () => [...done, heard].filter(Boolean),
+      put(texts) { if (hold) return all(); const o = { names: names() }; heard = W.join(texts.slice(skip), o); words = heard ? W.fit(heard, before, after, o) : old; return all(); },
       typed(now) { // true: the words that stand there are done; ask how many blocks that were, then say from(n)
-        const old = all(); if (now === old) return false; let p = 0; const m = Math.min(old.length, now.length); while (p < m && old[p] === now[p]) p += 1; let s = 0; while (s < m - p && old[old.length - 1 - s] === now[now.length - 1 - s]) s += 1;
-        const b = before.length; const e = b + words.length; const more = now.length - old.length;
-        if (words && old.length - s <= b) { before = now.slice(0, b + more); return false; } if (p > e || (!words && p >= b)) { if (words) after = now.slice(e); else { before = now.slice(0, now.length - s); after = now.slice(now.length - s); } return false; }
-        if (heard) done.push(heard); heard = ''; before = now.slice(0, Math.max(0, e + more)); after = now.slice(Math.max(0, e + more)); words = ''; hold = true; return true;
+        const was = all(); if (now === was) return false; let p = 0; const m = Math.min(was.length, now.length); while (p < m && was[p] === now[p]) p += 1; let s = 0; while (s < m - p && was[was.length - 1 - s] === now[now.length - 1 - s]) s += 1;
+        const b = before.length; const e = b + words.length; const more = now.length - was.length;
+        if (words && was.length - s <= b) { before = now.slice(0, b + more); return false; } if (p > e || (!words && p >= b)) { if (words) after = now.slice(e); else { before = now.slice(0, now.length - s); after = now.slice(now.length - s); } return false; }
+        if (heard) done.push(heard); heard = ''; old = ''; before = now.slice(0, Math.max(0, e + more)); after = now.slice(Math.max(0, e + more)); words = ''; hold = true; return true;
       },
       from(n) { skip = n; hold = false; },
     };
   }
+  // Where the words go: a marked word is said again, so they take its place. But the last word of the text, marked by the double-click itself, only
+  // shows where the hand was: the words go behind it (Windows' voice typing used to eat it).
+  function aim(value, a, b, twice) { let e = b; while (e > a && /\s/.test(value[e - 1])) e -= 1; return a < e && !(twice && !/[\p{L}\p{N}]/u.test(value.slice(e))) ? { at: a, old: value.slice(a, e) } : { at: b, old: '' }; }
   // How tall a moment of sound is drawn, 0 to 1: a quiet room is a dot, a normal voice more than half, by ear (decibels), not by voltage.
   function level(pcm) { let s = 0; for (let i = 0; i < pcm.length; i += 1) s += pcm[i] * pcm[i]; const db = 10 * Math.log10(s / Math.max(1, pcm.length) + 1e-12); return Math.max(0, Math.min(1, (db + 52) / 40)); }
   const clock = (ms) => { const s = Math.floor(ms / 1000); const p = (n) => String(n).padStart(2, '0'); return s < 3600 ? `${Math.floor(s / 60)}:${p(s % 60)}` : `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; };
@@ -31,7 +35,7 @@
     if (n === 'NotFoundError') return { text: 'No microphone was found. Plug one in and double-click again.' }; if (n === 'NotReadableError' || n === 'AbortError') return { text: 'The microphone is taken by another program. Close that one, or pick another microphone.', pick: true };
     if (n === 'OverconstrainedError') return { text: 'The microphone you picked is not plugged in. The usual one is used from now on: double-click again.', usual: true }; return { text: `The microphone did not start: ${(e && e.message) || e}` };
   }
-  const api = { spot, level, clock, progress, micWords }; if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; } root.TMTalk = api;
+  const api = { spot, aim, level, clock, progress, micWords }; if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; } root.TMTalk = api;
 
   const M = root.multi; const $ = (s) => document.querySelector(s); const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* storage off */ } return v || ''; };
@@ -88,9 +92,9 @@
     // ---------- a take ----------
     function show(state) { const on = !!state; bar.hidden = !on; box.classList.toggle('talking', on); input.classList.toggle('listening', on); bar.dataset.state = state || ''; say(); if (on) paint(); }
     function say() { const r = run; const s = !r ? '' : r.state === 'opening' ? 'One moment' : r.state === 'ending' ? 'Writing the last words' : r.spot.words() || r.spot.said().length ? '' : 'Listening'; const n = bar.querySelector('.tk-say'); if (n.textContent !== s) n.textContent = s; }
-    async function start() {
+    async function start(twice) {
       if (run) { finish(); return; } if (!M.talkStart || kit.state === 'never' || keep('tm-talk-windows')) { windows(); return; } if (kit.state !== 'ready') { offer(); return; }
-      clear('bad', 'ok', 'learn', 'get', 'quiet'); if (M.stopSpeaking) M.stopSpeaking(); input.focus(); const at = input.selectionEnd; const r = { id: 0, key: o.key(), state: 'opening', names: [], bars: [], ms: 0, inked: 0, last: 0, wait: [], peak: 0, mic: null, over: null, late: null, want: '' }; r.spot = spot(input.value, at, W, () => r.names); run = r; input.setSelectionRange(at, at); show('opening');
+      clear('bad', 'ok', 'learn', 'get', 'quiet'); if (M.stopSpeaking) M.stopSpeaking(); input.focus(); const to = aim(input.value, input.selectionStart, input.selectionEnd, twice); const r = { id: 0, key: o.key(), state: 'opening', names: [], bars: [], ms: 0, inked: 0, last: 0, wait: [], peak: 0, mic: null, over: null, late: null, want: '' }; r.spot = spot(input.value, to.at, W, () => r.names, to.old); run = r; input.setSelectionRange(to.at, to.at + to.old.length); show('opening');
       const sound = (pcm) => { // every piece from the first on, also while the engine still starts
         if (run !== r || r.over) return; r.first(); r.ms += STEP; r.last = performance.now(); const v = level(pcm); r.peak = Math.max(r.peak, v); r.bars.push({ v, at: r.last, end: r.ms }); if (r.bars.length > 600) r.bars.splice(0, 200); if (r.id) M.talkPcm(r.id, pcm); else r.wait.push(pcm);
         if (r.state === 'opening') { r.state = 'on'; show('on'); } if (r.ms === 4980 && r.peak < 0.02) note('quiet', `No sound comes from ${r.mic ? r.mic.label || 'the microphone' : 'the microphone'}.`, [['Another microphone', menu]]); else if (r.peak >= 0.1 && noteFor === 'quiet') note('');
@@ -105,8 +109,8 @@
     function drop() { const r = run; run = null; if (r && r.mic) r.mic.close(); show(''); if (r && r.over) r.over.ok(false); if (r && r.late) r.late.ok(false); return r; }
     function changed(r) { if (r.spot.typed(input.value)) { if (!r.id) r.spot.from(0); else M.talkSplit(r.id).then((n) => { if (run === r) r.spot.from(n); }); } } // the box is not as we left it: the person typed, or something else in the app changed it
     function write(r, texts) { if (o.key() === r.key && input.value !== r.spot.value()) changed(r); // the words into the box; the cursor stays with them, unless the person put it somewhere else
-      const was = r.spot.value(); const at = r.spot.caret(); const v = r.spot.put(texts); if (o.key() !== r.key) { if (v !== was) o.toDraft(r.key, v); return; } if (v === was && input.value === v) return;
-      const own = input.selectionStart === at && input.selectionEnd === at; const [a, b] = [input.selectionStart, input.selectionEnd]; const end = input.scrollTop + input.clientHeight >= input.scrollHeight - 30; const move = (x) => (x >= at ? x + v.length - was.length : x);
+      const was = r.spot.value(); const at = r.spot.caret(); const mark = r.spot.waits() ? at - r.spot.raw().length : at; const v = r.spot.put(texts); if (o.key() !== r.key) { if (v !== was) o.toDraft(r.key, v); return; } if (v === was && input.value === v) return;
+      const own = (input.selectionStart === at || input.selectionStart === mark) && input.selectionEnd === at; const [a, b] = [input.selectionStart, input.selectionEnd]; const end = input.scrollTop + input.clientHeight >= input.scrollHeight - 30; const move = (x) => (x >= at ? x + v.length - was.length : x);
       input.value = v; if (own) input.setSelectionRange(r.spot.caret(), r.spot.caret()); else input.setSelectionRange(move(a), move(b)); o.grow(); if (own && end) input.scrollTop = input.scrollHeight; o.save();
     }
     // Done: the microphone goes off at once, the last words follow. Resolves true when all of them are in the box.
@@ -119,8 +123,8 @@
       if (o.key() === r.key && document.activeElement === input) undoable(r); if (x.error) note('bad', x.error); r.over.ok(!x.error); if (r.late) r.late.ok(!x.error);
     }
     function undoable(r) { // one Ctrl+Z takes back all that was said: the same text is put in once more, as one step the box remembers
-      const v = r.spot.value(); const c = r.spot.caret(); const n = r.spot.length(); if (!n || input.value !== v) return; quiet = true;
-      try { input.value = v.slice(0, c - n) + v.slice(c); input.setSelectionRange(c - n, c - n); if (!document.execCommand('insertText', false, v.slice(c - n, c)) || input.value !== v) { input.value = v; input.setSelectionRange(c, c); } } finally { quiet = false; } o.grow();
+      const v = r.spot.value(); const c = r.spot.caret(); const f = r.spot.first(); if (!r.spot.words() || input.value !== v) return; const [a, b] = [input.selectionStart, input.selectionEnd]; quiet = true;
+      try { input.value = f.value; input.setSelectionRange(f.from, f.to); if (!document.execCommand('insertText', false, r.spot.raw()) || input.value !== v) { input.value = v; input.setSelectionRange(c, c); } if (a !== c || b !== c) input.setSelectionRange(a, b); } finally { quiet = false; } o.grow(); // what the person marked meanwhile stays marked
     }
     let quiet = false;
     function cancel() { // thrown away: the box is as it was, with what was typed meanwhile
@@ -131,13 +135,13 @@
 
     // ---------- from the app ----------
     if (M.onTalk) M.onTalk((d) => {
-      if (d.t === 'state') { kit = d; if (noteFor === 'get' && (d.state === 'getting' || d.state === 'preparing')) offer(); return; } if (d.t === 'mic') { keep('tm-talk-mic', d.id); clear('quiet', 'bad'); if (run) { cancel(); } start(); return; } if (d.t === 'windows') { keep('tm-talk-windows', d.on ? '1' : ''); return; }
+      if (d.t === 'state') { kit = d; if (noteFor === 'get' && (d.state === 'getting' || d.state === 'preparing')) offer(); return; } if (d.t === 'mic') { keep('tm-talk-mic', d.id); clear('quiet', 'bad'); finish().then(() => start(false)); return; } if (d.t === 'windows') { keep('tm-talk-windows', d.on ? '1' : ''); return; }
       const r = run; if (!r || d.id !== r.id) return; if (d.t === 'text') { if (r.state === 'on' || r.state === 'ending') { r.inked = Math.max(r.inked, d.heard || 0); write(r, d.texts); say(); paint(); } } else if (d.t === 'quiet') finish(); else if (d.t === 'broke') { write(r, d.texts); const said = r.spot.said(); if (said.length) spoken[r.key] = [...(spoken[r.key] || []), ...said]; drop(); note('bad', d.message); }
     });
     if (M.talkStatus) M.talkStatus().then((s) => { kit = s; }, () => { kit = { state: 'never', mb: 0 }; });
 
     // ---------- the box, the buttons ----------
-    input.addEventListener('dblclick', (e) => { e.preventDefault(); start(); }); $('#mic').addEventListener('click', start); if (M.talkMenu) $('#mic').addEventListener('pointerenter', look); $('#mic').addEventListener('contextmenu', (e) => { if (M.talkMenu && kit.state !== 'never') { e.preventDefault(); menu(); } });
+    input.addEventListener('dblclick', (e) => { e.preventDefault(); start(true); }); $('#mic').addEventListener('click', () => start(false)); if (M.talkMenu) $('#mic').addEventListener('pointerenter', look); $('#mic').addEventListener('contextmenu', (e) => { if (M.talkMenu && kit.state !== 'never') { e.preventDefault(); menu(); } });
     bar.querySelector('.tk-x').addEventListener('click', cancel); bar.querySelector('.tk-ok').addEventListener('click', () => { finish(); input.focus(); });
     input.addEventListener('input', () => { const r = run; if (!r || quiet || r.key !== o.key()) return; changed(r); });
     document.addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (run) { e.preventDefault(); e.stopPropagation(); finish(); } else endWindows(); }, true); input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) endWindows(); }, 400));

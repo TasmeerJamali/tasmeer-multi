@@ -88,7 +88,9 @@ function createTalk({ dir, kit = createKit({ dir }), send = () => {}, names = as
     })().finally(() => { getting = null; }); return getting;
   }
 
-  function learn(said, sent) { const was = book.memory; const next = W.learn(was, said, sent, { now: now() }); const fresh = [...new Set(Object.keys(next).filter((k) => !was[k] || was[k].n !== next[k].n || was[k].to !== next[k].to).map((k) => next[k].to))]; if (fresh.length || Object.keys(next).length !== Object.keys(was).length) { book.memory = next; save(); } return fresh; }
+  // An ordinary word is taken only after the second time (words.js, apply). Until then nothing changes, so nothing is said about it.
+  function plain() { const s = new Set(); try { for (const w of fs.readFileSync(kit.path('english.txt'), 'utf8').split('\n')) s.add(w.trim().toLowerCase()); } catch { /* not here */ } return (k) => s.size > 1000 && k.split(/\s+/).every((w) => s.has(w)); }
+  function learn(said, sent) { const was = book.memory; const next = W.learn(was, said, sent, { now: now() }); const keys = Object.keys(next).filter((k) => !was[k] || was[k].n !== next[k].n || was[k].to !== next[k].to); const once = keys.length ? plain() : null; const fresh = [...new Set(keys.filter((k) => next[k].n >= 2 || !once(k)).map((k) => next[k].to))]; if (keys.length || Object.keys(next).length !== Object.keys(was).length) { book.memory = next; save(); } return fresh; }
   return {
     ready, on: () => !!cur, status, get, stopGetting: () => kit.stop(), start, pcm, split, stop, cancel, learn, taught: () => W.wordsOf(book.memory), forget(word) { book.memory = W.forget(book.memory, word); save(); },
     remove() { if (cur) cancel(cur.id); shut(); kit.remove(); tried = null; say(null); }, end() { clearTimeout(first); clearTimeout(quietly); if (cur) { clearTimeout(cur.late); cur = null; } kit.stop(); shut(); },

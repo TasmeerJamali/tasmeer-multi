@@ -337,6 +337,7 @@ While you talk, the bar under the text is your voice: grey as long as it is only
   "super base" becomes Supabase and "play wright" becomes Playwright. An ordinary word is never turned into a name.
 - **It learns.** Put a wrong word right before you send, and it writes that word right from then on (an ordinary word after the second time). It says
   so, with **Undo**.
+- **Say it again.** Double-click a wrong word inside the text and say it once more: what you say takes its place.
 - **You can type meanwhile.** Before the words, behind them or into them: what you typed stays, and what you say next goes behind it. No "um", no "the the".
 - **Light.** A quarter to a half of one processor thread while you talk, nothing while you are silent, and three minutes after the last word it is gone
   from memory.

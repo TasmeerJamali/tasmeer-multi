@@ -24,6 +24,13 @@ test('typed right behind the words: the next ones come after what was typed', ()
   const s = spot(''); s.put(['Hello']); assert.equal(s.typed('Hello, Ben', 11), true); s.from(1); assert.equal(s.put(['Hello', 'How are you?']), 'Hello, Ben how are you?'); assert.equal(s.caret(), 23);
   const n = spot(''); n.put(['One.']); assert.equal(n.typed('One.\n', 5), true); n.from(1); assert.equal(n.put(['One.', 'Two.']), 'One.\nTwo.');
 });
+test('a marked word is said again: it stays until there are words, then they take its place', () => {
+  const s = T.spot('Ask Mirelle about it.', 4, W, () => ['Mireille'], 'Mirelle'); assert.equal(s.value(), 'Ask Mirelle about it.'); assert.equal(s.put([]), 'Ask Mirelle about it.'); assert.equal(s.put(['']), 'Ask Mirelle about it.'); assert.equal(s.put(['Mireille.']), 'Ask Mireille about it.'); assert.equal(s.caret(), 12); assert.deepEqual(s.said(), ['Mireille.']);
+  s.from(1e6); assert.equal(s.put([]), 'Ask Mirelle about it.', 'thrown away: the old word is back'); const p = T.spot('Make it red and big.', 8, W, () => [], 'red and big'); assert.equal(p.put(['Small.']), 'Make it small.');
+});
+test('what the double-click marked: a word inside the text is to be said again, the last one is only where the hand was', () => {
+  const t = 'Ask Mirelle about it'; assert.deepEqual(T.aim(t, 4, 11, true), { at: 4, old: 'Mirelle' }); assert.deepEqual(T.aim(t, 18, 20, true), { at: 20, old: '' }); assert.deepEqual(T.aim(t + '. ', 18, 20, true), { at: 20, old: '' }, 'only a full stop behind it'); assert.deepEqual(T.aim(t, 18, 20, false), { at: 18, old: 'it' }, 'marked by hand, then the microphone button: it is meant'); assert.deepEqual(T.aim(t, 20, 20, true), { at: 20, old: '' }); assert.deepEqual(T.aim('', 0, 0, true), { at: 0, old: '' }); assert.deepEqual(T.aim('one two three', 4, 8, true), { at: 4, old: 'two' }, 'Windows marks the space behind a word too; it stays');
+});
 test('everything deleted while talking: the next words start on a clean box', () => { const s = spot(''); s.put(['Wrong start.']); assert.equal(s.typed('', 0), true); s.from(1); assert.equal(s.put(['Wrong start.', 'Better.']), 'Better.'); });
 
 test('how loud: silence is a dot, a normal voice more than half, shouting no more than full', () => {
