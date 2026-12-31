@@ -142,7 +142,7 @@ test('the first message to a chat says who it is, who the others are, where the 
 test('later messages bring only what is new to that chat, never its own words, and stay short', () => {
   const { store, jam } = made(); store.post(jam.id, { by: 'you', text: 'Go.' }); store.read(jam.id, 's1', 1);
   store.post(jam.id, { by: 's1', text: 'MY OWN WORDS' }); store.post(jam.id, { by: 's2', text: '@Claude 1 the test fails.' });
-  assert.match(J.wakeText(store.get(jam.id), 's1', { page: 'p', say: 'C:\\say\\s1' }), /in the folder C:\\say\\s1 \./, 'where it speaks is said each time');
+  assert.match(J.wakeText(store.get(jam.id), 's1', { page: 'p', say: 'C:\\say\\s1' }), /in the folder "C:\\say\\s1"\./, 'where it speaks is said each time');
   const t = J.wakeText(store.get(jam.id), 's1', { page: 'p' });
   assert.match(t, /the test fails/); assert.doesNotMatch(t, /MY OWN WORDS/); assert.doesNotMatch(t, /\bGo\.\n/); assert.ok(t.length < 1500, String(t.length));
 });

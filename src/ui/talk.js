@@ -138,7 +138,7 @@
 
     // ---------- from the app ----------
     if (M.onTalk) M.onTalk((d) => {
-      if (d.t === 'state') { kit = d; if (noteFor === 'get' && (d.state === 'getting' || d.state === 'preparing')) offer(); return; } if (d.t === 'mic') { keep('tm-talk-mic', d.id); clear('quiet', 'bad'); if (run) finish().then(() => start(false)); return; } // picked while nobody talks: only picked if (d.t === 'windows') { keep('tm-talk-windows', d.on ? '1' : ''); return; }
+      if (d.t === 'state') { kit = d; if (noteFor === 'get' && (d.state === 'getting' || d.state === 'preparing')) offer(); return; } if (d.t === 'mic') { keep('tm-talk-mic', d.id); clear('quiet', 'bad'); if (run) finish().then(() => start(false)); return; } /* picked while nobody talks: only picked */ if (d.t === 'windows') { keep('tm-talk-windows', d.on ? '1' : ''); return; }
       const r = run; if (!r || d.id !== r.id) return; if (d.t === 'text') { if (r.state === 'on' || r.state === 'ending') { r.inked = Math.max(r.inked, d.heard || 0); write(r, d.texts); say(); paint(); } } else if (d.t === 'quiet') finish(); else if (d.t === 'broke') { write(r, d.texts); const said = r.spot.said(); if (said.length) spoken[r.key] = [...(spoken[r.key] || []), ...said]; drop(); note('bad', d.message); }
     });
     if (M.talkStatus) M.talkStatus().then((s) => { kit = s; }, () => { kit = { state: 'never', mb: 0 }; });

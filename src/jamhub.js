@@ -24,6 +24,7 @@ function createJamHub(d) {
   const going = new Map(); // what works now, by jam/seat: { entry, direct, before, steps, sent: [{ text, read }] }
   const starting = new Set(); const why = new Map(); const fails = new Map(); const idle = new Map(); const retry = new Map(); const asking = new Map(); const holds = [];
   const more = new Map(); // words of the app for a chat's next turn
+  const unnamed = new Map(); // a new chat whose name (its history file) is not there yet: { entry, until }. Its next turn waits for it, or it would begin another chat without any memory
   let copies = Promise.resolve(); let watch = null; let feeds = new Map(); let feeding = false; let stopped = false;
   // The script that lets one heavy run go at a time (src/heavy.cjs), where every chat's own Node can read it. '' when it cannot be put there.
   let heavyAt = null; const heavy = () => { if (heavyAt === null) { heavyAt = ''; try { const to = path.join(store.home(), 'heavy.cjs'); const code = fs.readFileSync(path.join(__dirname, 'heavy.cjs'), 'utf8'); let has = ''; try { has = fs.readFileSync(to, 'utf8'); } catch { /* the first time */ } if (has !== code) { fs.mkdirSync(store.home(), { recursive: true }); fs.writeFileSync(to, code); } heavyAt = to; } catch { /* then they are asked to say it on the page */ } } return heavyAt; };
@@ -74,8 +75,14 @@ function createJamHub(d) {
     const p = put(j, { by: s.id, text: rules.readEnd(text).text }); if (!p) return { error: 'The message is empty.' }; pump(); const who = p.all ? 'everyone' : p.to.map((id) => rules.nameOf(j, id)).join(', '); return { text: `It is on the page.${who ? ` ${who[0].toUpperCase() + who.slice(1)} ${p.all || p.to.length > 1 ? 'are' : 'is'} told.` : ' Nobody was called with an @, so the others see it with their next message.'}` };
   }
   // The other engines speak by putting a file into their folder (src/jams.js, the introduction). quiet: only files nobody writes to any more.
+  // One that put its file into the folder above its own (the first real GPT did) is heard all the same: by a name in the file's name, else it is
+  // the one that works right now and speaks this way.
+  function stray(j) {
+    const up = path.dirname(store.sayFolder(j.id, 'x')); let names; try { names = fs.readdirSync(up, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name); } catch { return; } const squash = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const by = j.seats.filter((s) => engineOf(s) !== 'claude'); for (const f of names) { const s = by.find((x) => squash(f).includes(squash(x.name))) || by.find((x) => going.has(at(j, x))) || by[0]; if (!s) continue; try { const st = fs.statSync(path.join(up, f)); if (Date.now() - st.mtimeMs < 400) continue; const to = store.sayFolder(j.id, s.id); fs.mkdirSync(to, { recursive: true }); fs.renameSync(path.join(up, f), path.join(to, f)); } catch { /* still being written */ } }
+  }
   function hear(j, s, quiet) {
-    const dir = store.sayFolder(j.id, s.id); let names; try { names = fs.readdirSync(dir); } catch { return 0; } let n = 0;
+    if (engineOf(s) !== 'claude') stray(j); const dir = store.sayFolder(j.id, s.id); let names; try { names = fs.readdirSync(dir); } catch { return 0; } let n = 0;
     const list = names.map((f) => { const file = path.join(dir, f); try { const st = fs.statSync(file); return st.isFile() ? { file, at: st.mtimeMs, size: st.size } : null; } catch { return null; } }).filter((x) => x && x.size < 200000 && !rules.PICTURE.test(x.file) && (!quiet || Date.now() - x.at > 400)).sort((a, b) => a.at - b.at);
     for (const x of list) { let text; try { text = fs.readFileSync(x.file, 'utf8'); fs.unlinkSync(x.file); } catch { continue; } if (put(j, { by: s.id, text: rules.readEnd(text.replace(/^\uFEFF/, '')).text })) n += 1; }
     return n;
@@ -94,8 +101,8 @@ function createJamHub(d) {
       if (j.state !== 'on') { for (const s of j.seats) why.delete(at(j, s)); continue; }
       if (rules.onlyTalk(j)) { if (!live(j).working) still(j, `They only talked for ${j.talk} turns in a row and did nothing else.`); continue; }
       for (const s of new Set([...rules.due(j), ...j.seats.filter((x) => more.has(at(j, x)))])) {
-        const k = at(j, s); if (going.has(k) || starting.has(k) || (retry.get(k) || 0) > d.now()) continue; let wait = '';
-        if (s.key && d.runOf(s.key)) wait = 'It answers you in its own chat first.'; else if (s.key && d.busyElsewhere(s.key)) wait = 'Its chat is open in another app right now.';
+        const k = at(j, s); if (going.has(k) || starting.has(k) || (retry.get(k) || 0) > d.now()) continue; let wait = ''; const un = unnamed.get(k); if (un && un.until && d.now() > un.until) unnamed.delete(k);
+        if (!s.key && unnamed.has(k)) wait = 'Its chat is being saved.'; else if (s.key && d.runOf(s.key)) wait = 'It answers you in its own chat first.'; else if (s.key && d.busyElsewhere(s.key)) wait = 'Its chat is open in another app right now.';
         else { const need = NEED_MB[engineOf(s)] || 1000; const f = free(); if (f < need && anyWorks()) wait = `Waits for memory: ${(Math.max(0, f) / 1000).toFixed(1)} GB is free on this PC.`; else holds.push({ at: d.now(), mb: need }); }
         if (wait) { if (why.get(k) !== wait) { why.set(k, wait); push(); } continue; } why.delete(k); begin(j, s);
       }
@@ -113,14 +120,17 @@ function createJamHub(d) {
     const k = at(j, s); const acct = d.account(((s.key && d.prefsOf(s.key)) || s).accountId); const tool = acct && acct.engine === 'claude' ? keyOf(j) : ''; const say = tool ? '' : store.sayFolder(j.id, s.id); if (say) { try { fs.mkdirSync(say, { recursive: true }); } catch { /* then it speaks with its last message */ } }
     if (!acct) { halt(j, s, 'It has no account to answer with. Pick one for it.'); return; }
     if (s.key && !d.chat(s.key)) { halt(j, s, 'Its chat is gone.'); return; }
-    const was = s.read; const first = !s.told; const text = rules.wakeText(j, s.id, { page: store.pageFile(j.id), say, tool, heavy: heavy(), first, more: more.get(k) || '' });
+    const was = s.read; const first = !s.told || !s.key; /* no chat yet, or one that never got its name: it knows nothing */ const text = rules.wakeText(j, s.id, { page: store.pageFile(j.id), say, tool, heavy: heavy(), first, more: more.get(k) || '' });
     store.read(j.id, s.id, j.posts.length ? j.posts[j.posts.length - 1].n : 0); const opts = { jam: { jid: j.id, sid: s.id }, stay: false };
     const st = s.key ? d.startRun(s.key, text, opts) : d.startRun('new:jam' + Math.random().toString(36).slice(2, 10), text, { ...opts, newChat: { accountId: acct.id, cwd: folderOf(j, s), mode: s.mode, model: s.model, effort: s.effort, speed: s.speed, title: `${s.name} (${j.name})` } });
     if (st.error === 'busy') { store.read(j.id, s.id, was); return; } // it works in its own window: the next look starts it
     if (st.error) { store.read(j.id, s.id, was); halt(j, s, st.error); return; }
     more.delete(k); store.setSeat(j.id, s.id, { told: true, note: '' }); if (st.queued) { store.stand(j.id, s.id, 'working'); return; }
-    if (!s.key) { const e = st.entry; d.keyOf(e).then((key) => { if (key && store.seat(j.id, s.id)) { store.setSeat(j.id, s.id, { key }); push(); } }); } push();
+    if (!s.key) unnamed.set(k, { entry: st.entry, until: 0 }); push();
   }
+  // The hub found the chat that a run of ours began (its history file is there), or gave up looking (''). However late: a slow PC took more
+  // than half a minute for it in the first real jam.
+  function named(entry, key) { const w = place(entry); if (!w) return; const u = unnamed.get(w.k); if (!u || u.entry !== entry) return; unnamed.delete(w.k); if (key && !w.s.key) store.setSeat(w.j.id, w.s.id, { key }); push(); d.changed(); setTimeout(pump, 0); }
   // It cannot work now: it says why, and whoever waits for it hears so.
   function halt(j, s, note) {
     store.stand(j.id, s.id, 'stopped', [], note); put(j, { by: 'app', text: `${s.name} stopped: ${note}` });
@@ -151,7 +161,7 @@ function createJamHub(d) {
     return texts.filter((t) => { const m = r.sent.find((x) => same(x.text) === same(t)); if (!m) return true; if (m.read < w.s.read) store.read(w.j.id, w.s.id, m.read); return false; });
   }
   function onRunEnd(entry, ev = {}) {
-    const w = place(entry); const r = w && going.get(w.k); if (!r || r.entry !== entry) return; const { j, s, k } = w; going.delete(k); asking.delete(k); hear(j, s); for (const p of store.takeForeign(j.id, s.id)) { if (d.viewing(keyOf(j))) d.send('append', { key: keyOf(j), items: [item(p)] }); spread(j, p); }
+    const w = place(entry); const r = w && going.get(w.k); if (!r || r.entry !== entry) return; const { j, s, k } = w; going.delete(k); asking.delete(k); { const u = unnamed.get(k); if (u && u.entry === entry) { if (ev.error && !entry.sid) unnamed.delete(k); else u.until = d.now() + 60 * 1000; } } /* (it failed before it had a chat; or its name comes within the minute) */ hear(j, s); for (const p of store.takeForeign(j.id, s.id)) { if (d.viewing(keyOf(j))) d.send('append', { key: keyOf(j), items: [item(p)] }); spread(j, p); }
     if (ev.error) {
       if (r.direct && ev.error === 'Stopped.') { store.stand(j.id, s.id, r.before.stand === 'new' ? 'resting' : r.before.stand, r.before.waits, r.before.note); }
       else if (ev.error === 'Stopped.') store.stand(j.id, s.id, 'stopped', [], STOPPED);
@@ -245,7 +255,7 @@ function createJamHub(d) {
   d.every(() => { for (const [, r] of going) { const w = place(r.entry); if (w) hear(w.j, w.s, true); } pump(); }, 1500);
   d.every(look, 800);
   function stop() { stopped = true; clearTimeout(timer); store.saveAll(); }
-  return { view, facts, rows, items, item, userSays, said, before, takeBack, onRunStart, onStep, onAsk, onTurn, onRunEnd, open, shut, remove, chatGone, started, pump, stop, jam: J, nameOf: (key) => { const j = J(key); return j ? j.name : ''; }, rename: (key, name) => { const j = J(key); if (j) { store.set(j.id, { name }); push(); } }, pageText: (key) => { const j = J(key); return j ? rules.pageText(j) : ''; }, engines: NAMES };
+  return { view, facts, rows, items, item, userSays, said, before, takeBack, onRunStart, onStep, onAsk, onTurn, onRunEnd, named, open, shut, remove, chatGone, started, pump, stop, jam: J, nameOf: (key) => { const j = J(key); return j ? j.name : ''; }, rename: (key, name) => { const j = J(key); if (j) { store.set(j.id, { name }); push(); } }, pageText: (key) => { const j = J(key); return j ? rules.pageText(j) : ''; }, engines: NAMES };
 }
 
 module.exports = { createJamHub, NEED_MB };

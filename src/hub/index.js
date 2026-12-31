@@ -2065,7 +2065,7 @@ function onRunEvent(entry, ev) {
       if (!entry.mixed.sid) { entry.mixed.sid = ev.id; const m = mixed.get(entry.mixed.id); if (m) { mixed.setSession(m, acct.engine, ev.id); if (entry.turn) { entry.turn.sid = ev.id; mixed.save(m); } } setTimeout(refreshSessions, 1200); }
       return;
     }
-    if (entry.key === 'new' || entry.key.startsWith('new:')) adoptNewChat(entry, ev.id);
+    if (entry.key === 'new' || entry.key.startsWith('new:')) { entry.sid = ev.id; adoptNewChat(entry, ev.id); }
     return;
   }
   if (ev.kind === 'retired') { if (!prefs.hiddenChats) prefs.hiddenChats = {}; prefs.hiddenChats[ev.engine + ':' + ev.id] = Date.now(); savePrefs(); return; } // a refused attempt's empty thread
@@ -2134,11 +2134,11 @@ function adoptNewChat(entry, id) {
     const found = sessions.find((x) => x.key === want);
     if (!found && tries <= 40) return;
     clearInterval(find); entry.naming = false;
-    if (!found) { for (const w of entry.waiters.splice(0)) w(null); return; }
+    if (!found) { if (entry.jam) jamHub.named(entry, ''); for (const w of entry.waiters.splice(0)) w(null); return; }
     renamed.set(temp, found.key); if (lastRunEnd.has(temp)) lastRunEnd.set(found.key, lastRunEnd.get(temp)); // its first answer was over before it had its name: what was just written there is ours, not another app's (Dec 31, 2026: its next message waited 40 s)
     if (cph && entry.cpTag) cph.adopt(entry.cpTag, found.key); // the first message's checkpoint belongs to the chat now
     if (runs.get(temp) === entry) runs.delete(temp);
-    entry.key = found.key; if (entry.project) projHub.adopt(entry.project.pid, found.key); if (entry.task) projHub.named(entry, found.key);
+    entry.key = found.key; if (entry.project) projHub.adopt(entry.project.pid, found.key); if (entry.task) projHub.named(entry, found.key); if (entry.jam) jamHub.named(entry, found.key);
     if (!entry.done) runs.set(found.key, entry);
     P.adopt(temp, found.key); send('agent-live', { key: temp, tasks: [] }); // the window forgets what it kept under the temporary key
     const woke = entry.proc && entry.proc.entry; // a turn the process started by itself before the chat had its name
@@ -3080,7 +3080,6 @@ function startJams() {
     } };
   jamHub = createJamHub({ store: createJams({ dir: root }), send, handle, every, now: Date.now, log: usageLog, changed: () => { if (started) refreshSessions(true); }, feed,
     startRun, runOf: (k) => runs.get(k) || null, busyElsewhere: (k) => busyElsewhere(chatOf(k)) || P.isBlocked(k), stopEntry: (e) => { if (e && e.handle) e.handle.stop(); }, sayInto: (e, text) => sayInto(e.key, e, text, false),
-    keyOf: (entry) => (/^new(:|$)/.test(entry.key) ? new Promise((ok) => { entry.waiters.push(ok); setTimeout(() => ok(null), 25000); }) : Promise.resolve(entry.key)),
     account: getAcct, label, prefsOf: (key) => { const s = chatOf(key); return chatPrefs(key, isMixed(key) ? 'mixed' : s ? s.engine : key.split(':')[0]); }, chat: chatOf, titleOf: titleFor, freeMb,
     isRepo: (f) => { const r = repos.get(f); if (r && Date.now() - r.at < 60000) return r.is; const is = !!wt.draftState(f).repo; repos.set(f, { is, at: Date.now() }); return is; }, prepareCopy: (folder, title) => wt.prepare(folder, title, { confirm: confirmSetup }),
     viewing: (key) => !!(view && view.key === key), looking: (key) => !!(host && host.isLooking() && view && view.key === key), show: showChat, mark: (key) => { if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); },

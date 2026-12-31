@@ -102,7 +102,7 @@ function intro(jam, me, { page = '', say = '', tool = '', heavy = '' } = {}) {
     `You all write on one shared page. The user reads it live and writes on it too. The whole page is the file ${page} : read it whenever you want; the app writes it, so never edit it.`, '',
     'How to speak:',
     '- The last message of each of your turns goes on the page by itself. Write it for the others: what you did, what you checked and saw, what is open. Short and plain, no greeting, no thanks.',
-    tool ? `- To say something while you are still working, call mcp__tasmeer_multi__send_message with to: "${tool}". It is on the page at once.` : `- To say something while you are still working, write it into a new file (any name, ending in .md) in the folder ${say} : it is on the page a second later and the file is taken away.`,
+    tool ? `- To say something while you are still working, call mcp__tasmeer_multi__send_message with to: "${tool}". It is on the page at once.` : `- To say something while you are still working, write it into a new file (any name, ending in .md) in the folder "${say}" and nowhere else: it is on the page a second later and the file is taken away.`,
     '- Do that as soon as others need it: when you take a part, when a part is ready, when you find something that changes their work. Do not repeat it in your last message.',
     '- @Name calls a chat: the app wakes it with your words. @all calls everybody. Without an @ your words are only on the page. Call a chat only when it has to do or know something now.',
     '- @user asks the user. Only for a decision that nobody here can make: say what you recommend, and go on with everything that does not depend on it.',
@@ -133,7 +133,7 @@ function news(jam, me, page) {
   if (left) out.unshift(`(${left} older ${left === 1 ? 'message is' : 'messages are'} not shown here. The whole page: ${page})`);
   return { text: out.join('\n\n'), list };
 }
-const SHORT = (me, { say = '', tool = '' } = {}) => `(You are ${me.name}. Your last message of this turn goes on the page; @Name calls a chat; end with JAM: working, JAM: waiting @Name, or JAM: done.${tool ? ` To speak before that: send_message to "${tool}".` : say ? ` To speak before that: a new file (any name, ending in .md) in the folder ${say} .` : ''})`; // said again each time: a long work forgets its first message
+const SHORT = (me, { say = '', tool = '' } = {}) => `(You are ${me.name}. Your last message of this turn goes on the page; @Name calls a chat; end with JAM: working, JAM: waiting @Name, or JAM: done.${tool ? ` To speak before that: send_message to "${tool}".` : say ? ` To speak before that: a new file (any name, ending in .md) in the folder "${say}".` : ''})`; // said again each time: a long work forgets its first message
 // The message that starts a chat's next turn. more: words of the app itself (go on; nobody works; write the result).
 function wakeText(jam, id, { page = '', say = '', tool = '', heavy = '', first = false, more = '' } = {}) {
   const me = whoOf(jam, id); const n = news(jam, me, page); const from = [...new Set(n.list.map((p) => nameOf(jam, p.by)))];

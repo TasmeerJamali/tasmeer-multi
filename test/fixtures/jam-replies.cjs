@@ -6,7 +6,7 @@ function reply(prompt) {
   const file = process.env.TM_FAKE_JAM; if (!file || !/^\[Tasmeer Multi jam "/.test(String(prompt).trim())) return null;
   const who = (/You are "([^"]+)", one of/.exec(prompt) || /\(You are (.+?)\. Your last message/.exec(prompt) || [])[1]; if (!who) return null;
   const hit = (JSON.parse(fs.readFileSync(file, 'utf8'))[who] || []).find(([words]) => prompt.includes(words)); if (!hit) return null;
-  fs.appendFileSync(file + '.log', JSON.stringify({ who, prompt }) + '\n'); const lines = hit[1].split('\n'); const dir = (/new file \(any name, ending in \.md\) in the folder (.+?) [:.]/.exec(prompt) || [])[1] || '';
+  fs.appendFileSync(file + '.log', JSON.stringify({ who, prompt }) + '\n'); const lines = hit[1].split('\n'); const dir = (/new file \(any name, ending in \.md\) in the folder "([^"]+)"/.exec(prompt) || [])[1] || '';
   return { text: lines.filter((l) => !l.startsWith('SAY ')).join('\n'), say: dir ? lines.filter((l) => l.startsWith('SAY ')).map((l, i) => ({ file: path.join(dir, `${process.pid}-${i}.md`), text: l.slice(4) })) : [] };
 }
 module.exports = { reply };
