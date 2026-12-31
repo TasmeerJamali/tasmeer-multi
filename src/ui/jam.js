@@ -52,6 +52,7 @@
     const box = el('div', 'body jp-body'); let at = 0; const re = /!\[([^\]\n]*)\]\(\s*<?([^\n>)]+?(?:\([^)\n]*\)[^\n>)]*)?)>?\s*\)/g; const say = (t) => { if (!t.trim()) return; const d = el('div'); d.innerHTML = window.renderMarkdown(t); box.append(...d.childNodes); };
     for (let m; (m = re.exec(text));) { if (!PICTURE.test(m[2]) && !/^data:image/.test(m[2])) continue; say(text.slice(at, m.index)); at = m.index + m[0].length; box.append(picture(m[2], m[1])); } say(text.slice(at)); return box;
   }
+  const untitled = (t) => t.replace(/^[\s#*_`]*(PLAN|RESULT)[*_`]*[ \t]*[:.]?[*_`]*[ \t]*\n*/i, ''); // its first word is shown as a label; a list right after it keeps its first point
   const targets = (j, p) => (p.all ? j.seats.map((s) => s.id).filter((id) => id !== p.by) : p.to || []);
   const toText = (j, p) => { const n = (p.to || []).map((id) => nameOf(j, id)); if (p.user) n.push('you'); return p.all ? (p.by === 'you' ? '' : 'to everyone') : n.length ? 'to ' + n.join(', ') : ''; };
   function postNode(b) {
@@ -60,7 +61,7 @@
     if (p.kind === 'note') { n.append(rail(j, L, null), el('div', 'jp-note', p.text)); return n; }
     const main = el('div', 'jp-main'); const h = el('header', 'jp-h'); h.append(el('b', 'jp-who', nameOf(j, p.by))); const to = toText(j, p); if (to) h.append(el('span', 'jp-to', to)); if (p.kind !== 'say') h.append(el('span', 'jp-kind', p.kind === 'plan' ? 'Plan' : 'Result'));
     const t = el('time', 'jp-t', timeOf(p.ts)); t.dateTime = p.ts; t.title = new Date(p.ts).toLocaleString(); const c = button('icon-btn reply-copy jp-copy', null, null, 'Copy this message'); c.append(ic('copy', 14)); c._text = p.text; h.append(c, t); main.append(h);
-    const text = p.kind === 'say' ? p.text : p.text.replace(/^[\s#*_`]*(PLAN|RESULT)[\s*_`]*[:.-]*\s*/i, ''); const body = words(text); main.append(body);
+    const text = p.kind === 'say' ? p.text : untitled(p.text); const body = words(text); main.append(body);
     if (p.files && p.files.length) { const f = el('div', 'jp-files'); for (const x of p.files) f.append(PICTURE.test(x.path) ? picture(x.path, '') : button('jp-file', null, () => M.openFile && M.openFile(x.path), 'Open it')); [...f.children].forEach((e, i) => { if (e.classList.contains('jp-file') && !e.childNodes.length) e.append(ic('file', 14), el('span', null, p.files[i].name)); }); main.append(f); }
     n.append(rail(j, L, { by: p.by, to: targets(j, p) }), main); requestAnimationFrame(() => fold(n, body, p)); return n;
   }
@@ -105,7 +106,7 @@
     const plan = $('#jam-plan-btn'); plan.hidden = !j.plan; plan.setAttribute('aria-expanded', String(S.plan)); const n = working(j); const go = $('#jam-go'); const can = n > 0 || ['paused', 'still'].includes(j.state); go.hidden = !can; go.textContent = n > 0 ? 'Stop all' : 'Go on'; go.title = n > 0 ? 'Every chat stops what it does; "Go on" lets them carry on from there' : 'They carry on where they stopped'; go.onclick = () => M.jamGo(j.id, !(n > 0));
     $('#jam-auto').setAttribute('aria-checked', String(j.untilDone)); renderPlan(j);
   }
-  function renderPlan(j) { const box = $('#jam-plan'); const p = S.plan && cur.items.find((x) => x.n === j.plan); box.hidden = !p; if (!p) return; box.textContent = ''; const h = el('div', 'jl-h'); h.append(el('b', null, 'The plan'), el('span', null, `${nameOf(j, p.by)}, ${timeOf(p.ts)}`)); const x = button('icon-btn', null, () => { S.plan = false; renderBar(); }, 'Close the plan'); x.append(ic('close', 14)); h.append(x); box.append(h, words(p.text.replace(/^[\s#*_`]*PLAN[\s*_`]*[:.-]*\s*/i, ''))); }
+  function renderPlan(j) { const box = $('#jam-plan'); const p = S.plan && cur.items.find((x) => x.n === j.plan); box.hidden = !p; if (!p) return; box.textContent = ''; const h = el('div', 'jl-h'); h.append(el('b', null, 'The plan'), el('span', null, `${nameOf(j, p.by)}, ${timeOf(p.ts)}`)); const x = button('icon-btn', null, () => { S.plan = false; renderBar(); }, 'Close the plan'); x.append(ic('close', 14)); h.append(x); box.append(h, words(untitled(p.text))); }
 
   // ---------- the chats beside the page ----------
   function toggleSeat(id) { const j = here(); if (!j) return; if (phone()) { S.shown[j.id] = [id]; watch(j); renderCols(); if (typeof showScreen === 'function') showScreen('jam'); return; } const w = shownIn(j); S.shown[j.id] = w.includes(id) ? w.filter((x) => x !== id) : j.seats.map((s) => s.id).filter((x) => w.includes(x) || x === id); try { localStorage.setItem('tm-jam-' + j.id, JSON.stringify(S.shown[j.id])); } catch { /* storage off */ } watch(j); draw(); }
@@ -217,11 +218,12 @@
   }
 
   // ---------- together ----------
-  function draw() { renderBar(); renderTo(); renderCols(); }
+  function renderBack() { const b = $('#jam-back'); const s = typeof cur === 'object' && cur && cur.key !== 'new' && cur.engine !== 'jam' ? sessions.find((x) => x.key === cur.key) : null; const j = s && s.seat && S.list.find((x) => x.id === s.seat.jid); b.hidden = !j; if (!j) return; b.lastElementChild.textContent = j.name; b.title = `This chat sits in the jam "${j.name}": back to its page`; b.onclick = () => M.open(j.key); }
+  function draw() { renderBar(); renderTo(); renderCols(); renderBack(); }
   function onView(v) { const was = S.key; S.key = v && v.engine === 'jam' ? v.key : null; if (was !== S.key) { S.cols.clear(); S.feeds.clear(); $('#jam .jam-cols').textContent = ''; S.plan = false; shutPop(); } if (S.key) { const id = S.key.slice(4); if (!S.shown[id]) { try { const x = JSON.parse(localStorage.getItem('tm-jam-' + id)); if (Array.isArray(x)) S.shown[id] = x; } catch { /* none kept */ } } const j = jamOf(S.key); if (j) watch(j); } draw(); }
   M.onJams((list) => { S.list = Array.isArray(list) ? list : []; const j = here(); if (j && S.watched !== j.id + shownIn(j).join()) { S.watched = j.id + shownIn(j).join(); watch(j); } draw(); if (j) renderTailOnly(); if (typeof renderSend === 'function' && j) renderSend(); });
   M.onJamItems((d) => { const j = here(); if (!j || j.id !== d.jid) return; let f = S.feeds.get(d.sid); if (!f || d.reset) { f = { key: d.key, items: [] }; S.feeds.set(d.sid, f); } f.items.push(...(d.items || [])); if (f.items.length > 400) f.items.splice(0, f.items.length - 300); const c = S.cols.get(d.sid); if (!c) return; c.items = f.items; if (d.reset) { c.hist.textContent = ''; c.done = 0; } drawHist(c); soon(d.sid); });
-  M.onJamNew((o) => openNew(o || {}));
+  M.onJamNew((o) => openNew(o || {})); M.onSessions(() => setTimeout(renderBack, 0));
   const seatByKey = (k) => { const j = here(); return j ? j.seats.find((s) => s.key === k) : null; };
   M.onLive((d) => { const s = seatByKey(d.key); if (s) soon(s.id); }); M.onQueue((d) => { const s = seatByKey(d.key); if (s) soon(s.id); }); M.jams().then((l) => { if (Array.isArray(l) && !S.list.length) { S.list = l; draw(); } }).catch(() => {});
   document.addEventListener('DOMContentLoaded', () => {
