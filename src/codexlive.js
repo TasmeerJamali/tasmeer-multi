@@ -10,12 +10,15 @@ const fs = require('fs');
 const path = require('path');
 const { killTree, GROUP } = require('./kill-tree');
 
-const START_MS = 30000; // the server answers `initialize` in about 0.6 s; this long with nothing and it is not going to
+const startMs = () => Number(process.env.TM_CODEX_START_MS) || 30000; // the server answers `initialize` in about 0.6 s; this long with nothing and it is not going to
 const BUSY = /already has an active writer|thread-store conflict/i;
 const OLD = /unknown variant|method not found|unknown method|not implemented/i;
+const NONE = /unrecognized subcommand|unexpected argument|invalid subcommand/i; // no `app-server` in this Codex
 let off = false; // this start of the app: an older Codex that has no app server, or not these calls
+let missed = 0; // starts in a row that came to nothing for another reason (a PC too busy to start it in time, too little memory): one says nothing about Codex, two do
 const usable = () => !off;
-const reset = () => { off = false; }; // tests
+const reset = () => { off = false; missed = 0; }; // tests
+const didNotStart = () => { missed += 1; if (missed >= 2) off = true; };
 
 // A new chat's file, made before the server is asked for it (Dec 31, 2026). A thread the app server starts itself is saved
 // as a "vscode" chat, which ChatGPT's own app lists; chats started by this app are not shown there and that must not change
@@ -56,7 +59,7 @@ function run(o, on) {
   let other = null; // the exec run that took over
   let started = false; let accepted = false; let finished = false; let stopping = false; let releasing = false; let ended = false;
   let threadId = ''; let turnId = ''; let active = false; let made = null; let official = false; let errText = ''; let buf = ''; let early = [];
-  let version = ''; let killTimer = null; let gapTimer = null; const startTimer = setTimeout(() => { if (!started) failOver(true); }, START_MS);
+  let version = ''; let killTimer = null; let gapTimer = null; const startTimer = setTimeout(() => { if (!started && !other && !finished && !stopping) { didNotStart(); failOver(false); } }, startMs());
   const sentHere = []; // messages sent into this turn that it has not taken: { id, text, raw, state: 'waiting' | 'sent', aimed }
   const parts = new Map(); // item id -> the words of a reply so far
   const asked = new Map(); let askN = 0;
@@ -178,7 +181,7 @@ function run(o, on) {
   const gone = (why, code) => {
     clearTimeout(killTimer); clearTimeout(startTimer); asked.clear();
     if (other || finished) return;
-    if (!started && !stopping) { failOver(true); return; }
+    if (!started && !stopping) { if (NONE.test(errText)) off = true; else didNotStart(); failOver(false); return; }
     if (!accepted) drop();
     finish({ error: stopping ? 'Stopped.' : why || o.lastLines(errText) || `codex stopped before the reply ended (code ${code}).` });
   };
@@ -187,7 +190,7 @@ function run(o, on) {
 
   ask('initialize', { clientInfo: { name: 'tasmeer-multi', title: 'Tasmeer Multi', version: o.version }, capabilities: { experimentalApi: true } }, (r, error) => {
     if (error) { failOver(true); return; }
-    started = true; clearTimeout(startTimer);
+    started = true; missed = 0; clearTimeout(startTimer);
     version = (/\/(\d+\.\d+\.\d+[\w.-]*)/.exec(String(r.userAgent || '')) || [])[1] || '';
     write({ method: 'initialized' });
     openThread();

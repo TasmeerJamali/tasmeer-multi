@@ -8,7 +8,7 @@ const path = require('node:path');
 const { createJams } = require('../src/jams.js');
 const { createJamHub } = require('../src/jamhub.js');
 
-const tick = (ms = 5) => new Promise((r) => { setTimeout(r, ms); });
+const tick = (ms = 5) => new Promise((r) => { setTimeout(() => setTimeout(r, 0), ms); }); // (two steps: on a busy PC a 5 ms timer can come before one of 0 ms)
 const ACCTS = { a1: { id: 'a1', engine: 'claude' }, a2: { id: 'a2', engine: 'claude' }, c1: { id: 'c1', engine: 'codex' }, g1: { id: 'g1', engine: 'antigravity' } };
 function world({ seats, free = 9000, ...more } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-jamhub-')); let n = 0;
@@ -23,7 +23,7 @@ function world({ seats, free = 9000, ...more } = {}) {
     runOf: (k) => w.runs.get(k) || null, busyElsewhere: (k) => w.elsewhere === k, queued: (k) => (w.queue[k] || []).length, dropQueued: (k, jid) => { const q = w.queue[k] || []; w.queue[k] = q.filter((x) => x !== jid); return q.length !== w.queue[k].length; }, stopEntry: (e) => { w.stopped.push(e.key); setTimeout(() => w.end(e, { error: 'Stopped.' }), 0); },
     sayInto: (e, text) => { if (!w.canSay.has(e.acct.engine) || e.done) return null; w.into.push([e.key, text]); return 'm' + w.into.length; },
     account: (r) => ACCTS[r] || null, label: (a) => a.id + '@example.com', prefsOf: (k) => w.prefs[k] || { accountId: { claude: 'a1', codex: 'c1', antigravity: 'g1' }[k.split(':')[0]], mode: 'full', model: '', effort: '' }, chat: (k) => w.chats[k] || null, titleOf: (k) => (w.chats[k] || {}).title || k,
-    isRepo: () => w.repo, room: (id, since) => w.roomAt > since, prepareCopy: async (f, title) => { w.copies.push(title); return w.copyError ? { error: w.copyError } : { path: path.join(dir, 'copy-' + w.copies.length), branch: 'tm/' + title.toLowerCase().replace(/\W+/g, '-') }; },
+    isRepo: () => w.repo, room: (id, since) => w.roomAt > since, branchOf: (title, id) => 'tm/' + title.toLowerCase().replace(/\W+/g, '-') + '-' + id, prepareCopy: async (f, title, id) => { w.copies.push(title); return w.copyError ? { error: w.copyError } : { path: path.join(dir, 'copy-' + w.copies.length), branch: w.d.branchOf(title, id) }; },
     freeMb: () => w.free, notify: (x) => w.notes.push(x), looking: () => w.looking, show() {}, mark: (k) => w.marks.push(k), dialog: async () => 1, viewing: () => true, changed() {}, feed: { start: async (k) => { w.feedAsked.push(k); return { items: [{ role: 'user', text: 'hi' }], pos: { n: 1 } }; }, more: async (k, pos) => (pos.n < 2 ? { items: [{ role: 'assistant', text: 'yo' }], pos: { n: 2 } } : null) } };
   Object.assign(w.d, more); w.hub = createJamHub(w.d);
   w.make = async (over = {}) => { const r = await w.handlers['jam-create']({ name: 'Faster checkout', folder: dir, seats: seats || [{ accountId: 'a1' }, { accountId: 'c1' }], ...over }); assert.ok(!r.error, r.error); w.id = r.id; w.key = r.key; return r; };
@@ -55,6 +55,20 @@ within('words to a working chat join its running turn; one that cannot take them
 within('a chat that waits for another sleeps through what that one says on the way, and gets all of it when its turn is over', {}, async (w) => {
   await w.say('Go.'); await w.answer('GPT 1', 'Read it.\nJAM: waiting @Claude 1'); const n = w.started.length; w.hub.said(w.run('Claude 1'), 'I take the cart.'); await w.pass(1500); assert.equal(w.started.length, n, 'nobody was started for it');
   await w.answer('Claude 1', 'The cart is ready.\nJAM: done'); assert.ok(w.run('GPT 1')); assert.match(w.run('GPT 1').prompt, /I take the cart\.[\s\S]*The cart is ready\./);
+});
+// Found by the second review (Dec 31, 2026): a jam in a repository without a commit filled its page without end.
+for (const [what, break_, mend, o] of [['its copy cannot be made', (w) => { w.repo = true; w.copyError = 'This repository has no commits yet.'; }, (w) => { w.copyError = ''; }, { make: { own: true } }], ['its account is not signed in', (w) => { w.refuse = 'Not signed in.'; }, (w) => { w.refuse = ''; }, {}], ['its account is gone', (w) => { w.store.setSeat(w.id, 's1', { accountId: 'gone' }); w.store.setSeat(w.id, 's2', { accountId: 'gone' }); }, (w) => { w.store.setSeat(w.id, 's1', { accountId: 'a1' }); w.store.setSeat(w.id, 's2', { accountId: 'c1' }); }, {}]]) {
+  within('a chat that cannot start says so once, and your next message tries it once more with everything it missed: ' + what, o, async (w) => {
+    const notes = () => w.page().filter((p) => /^app: Claude 1 stopped/.test(p)).length; break_(w); await w.say('Go.'); for (let i = 0; i < 6; i += 1) await w.pass(1500); assert.equal(notes(), 1); assert.equal(w.started.length, 0); assert.equal(w.jam().state, 'still');
+    await w.handlers['jam-go'](w.id, true); for (let i = 0; i < 4; i += 1) await w.pass(1500); assert.equal(notes(), 2, '"Go on" tries it once'); mend(w); await w.say('Try again.'); await w.pass(1500); assert.equal(w.started.length, 2); assert.match(w.started[0].prompt, /Go\.[\s\S]*Try again\./);
+  });
+}
+within('its account runs out after your private words: what it says on the next account stays with you too', {}, async (w) => {
+  await w.say('Go.'); const e = w.run('Claude 1'); const t = w.hub.privately(e, 'My number is 12345, is that enough?'); w.hub.onSaid(e, t); e.done = true; w.runs.delete(e.key); // the hub moves it to another account: a new run, no end of the old one
+  w.d.startRun(e.key, 'Carry on from where you stopped.', { jam: e.jam }); const e2 = w.run('Claude 1'); e2.reply = 'With 12345 it is enough.\nJAM: done'; await w.end(e2); assert.doesNotMatch(w.page().join(), /12345/); assert.match(w.run('Claude 1').prompt, /Your last message stayed in your own chat/);
+});
+within('each chat hears from the start on which branch the others work, though the copies are made one after the other', { make: { own: true } }, async (w) => {
+  w.repo = true; await w.say('Go.'); await tick(20); assert.equal(w.started.length, 2); const said = (i, name) => (new RegExp(name + ': (tm/[^;. ]+)').exec(w.started[i].prompt) || [])[1]; assert.ok(said(0, 'GPT 1'), 'the first one, which writes the plan, knows it'); assert.equal(said(0, 'GPT 1'), w.jam().seats[1].copy.branch); assert.equal(said(1, 'Claude 1'), w.jam().seats[0].copy.branch); assert.match(said(0, 'GPT 1'), /^tm\/gpt-1-/, 'the branch says whose it is');
 });
 within('a joined message the turn never read is given again', {}, async (w) => {
   await w.say('Go.'); w.hub.said(w.run('GPT 1'), '@Claude 1 stop, wrong branch.'); await tick(); const e = w.run('Claude 1'); e.reply = 'Done.\nJAM: done'; const left = w.hub.takeBack(e, [w.into[0][1], 'my own words']); assert.deepEqual(left, ['my own words'], "the user's own words stay the user's");

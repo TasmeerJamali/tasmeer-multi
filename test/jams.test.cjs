@@ -159,6 +159,10 @@ test('the wake-up message is recognised again in a chat\'s history', () => {
   const own = J.directText(store.get(jam.id), 's1', 'What do you think?', { page: 'p' }); assert.strictEqual(J.readWake(own).direct, 'What do you think?');
 });
 
+test('in the list, a chat made for a jam is named by who it is in it, never by the first line of its instructions', () => {
+  const { cleanTitle } = require('../src/history.js'); const { store, jam } = made(); store.post(jam.id, { by: 'you', text: 'Go.' }); assert.strictEqual(cleanTitle(J.wakeText(store.get(jam.id), 's1', { page: 'p', first: true })), 'Claude 1 (Faster checkout)'); assert.strictEqual(cleanTitle(J.wakeText(store.get(jam.id), 's1', { page: 'p' })), 'From the jam "Faster checkout"');
+});
+
 // ---------- who starts next ----------
 const names = (jam, o) => J.due(jam, o).map((x) => x.id);
 test('the user\'s words start everybody; words to one start that one', () => {
@@ -177,6 +181,15 @@ test('one that waits for another is not woken by what that one says in the middl
   store.post(jam.id, { by: 's2', text: 'I take the tests.', mid: true }); assert.strictEqual(up(), false, 'only words on the way');
   store.stand(jam.id, 's2', 'done'); assert.strictEqual(up(), true, 'it stopped, without a last word'); store.stand(jam.id, 's2', 'working'); assert.strictEqual(up(), false);
   store.post(jam.id, { by: 's2', text: '@' + jam.seats[2].name + ' half of them are green.', mid: true }); assert.strictEqual(up(), true, 'called');
+});
+test('a chat that could not start is not due again for the same words, only for new ones of yours', () => {
+  const { store, jam } = made(); store.post(jam.id, { by: 'you', text: 'Go.' }); for (const s of jam.seats.slice(1)) store.read(jam.id, s.id, 1); assert.deepStrictEqual(names(store.get(jam.id)), ['s1']);
+  store.stand(jam.id, 's1', 'stopped', [], 'Its copy could not be made.'); store.setSeat(jam.id, 's1', { failedAt: 1 }); assert.deepStrictEqual(names(store.get(jam.id)), []);
+  store.post(jam.id, { by: 'you', text: 'Try again.', to: ['s1'] }); assert.deepStrictEqual(names(store.get(jam.id)), ['s1']); assert.match(J.wakeText(store.get(jam.id), 's1', { page: 'p' }), /Go\.[\s\S]*Try again\./);
+});
+test('names in code are not calls for everybody or for you; a chat called in code marks is still called', () => {
+  assert.strictEqual(calls('Add the `@all` decorator to it.'), ''); assert.strictEqual(calls('Install `@user/pkg` and thank @all-contributors.'), ''); assert.strictEqual(calls('See @user/pkg.'), ''); assert.strictEqual(calls('`@GPT 1` please look.'), 's3');
+  assert.strictEqual(calls('@all: go'), 'all'); assert.strictEqual(calls('@all - go on.'), 'all'); assert.strictEqual(calls("It is @user's call."), 'user'); assert.strictEqual(calls('Ready @all.'), 'all');
 });
 test('one that said it goes on is started again; one that is done waits to be called', () => {
   const { store, jam } = made(); store.post(jam.id, { by: 'you', text: 'Go.' }); for (const s of jam.seats) { store.read(jam.id, s.id, 1); store.stand(jam.id, s.id, 'done'); }

@@ -2314,7 +2314,7 @@ handle('browser-forget-site', (_e, id, site) => { if (browsers) browsers.forgetS
 // JavaScript asked before every run until Dec 4, 2026; it now follows the site rule of every other browser tool.
 // The slot shows a Claude ask over an app ask and brings the app ask back when the Claude ask is gone (asks.js).
 function askSlot(entry) {
-  if (!entry.slot) entry.slot = createAskSlot({ render: (a) => { entry.live.ask = a; if (entry.task) projHub.onAsk(entry); pushLive(entry.key); pushSessions(); } });
+  if (!entry.slot) entry.slot = createAskSlot({ render: (a) => { entry.live.ask = a; if (entry.task) projHub.onAsk(entry); if (entry.jam) jamHub.onAsk(entry); pushLive(entry.key); pushSessions(); } });
   return entry.slot;
 }
 function askInRun(entry, req) {
@@ -2323,7 +2323,7 @@ function askInRun(entry, req) {
     entry.asks = createAskQueue({
       show: (a) => {
         askSlot(entry).appShow({ id: a.id, kind: a.kind, tool: 'Site', input: {}, detail: '', site: a.site || '', label: a.label || '', who: a.who || 'Claude' });
-        askNotify(entry.key, entry.live);
+        if (!(entry.jam && !entry.jam.direct)) askNotify(entry.key, entry.live); // (the jam says it itself)
       },
       clear: (a) => askSlot(entry).appClear(a),
     });
@@ -2650,8 +2650,8 @@ function restartApp() {
 }
 handle('restart', (_e, whenIdle) => {
   if ((runsHere().length || P.busy()) && whenIdle !== false) { restartWhenIdle = true; send('update', { ready: true, waiting: true }); return 'waiting'; }
-  for (const r of runsHere()) r.handle?.stop();
-  stopAllProcs(); killProcsNow();
+  noteRuns(); jamHub.stop(); for (const r of runsHere()) r.handle?.stop(); // (the jam first: what ends now goes on after the restart, you did not stop it)
+  stopAllProcs(); killProcsNow(); jamHub.stop();
   restartApp(); return 'now';
 });
 // Your answer to what a run asked. The reply sent to Claude Code is built here from the stored request,
@@ -3004,7 +3004,7 @@ let created = false; let started = false; let stopped = false;
 function start() { // what the desktop did once Electron was ready, before its window opened
   started = true;
   searchStart();
-  loadPrefs();
+  loadPrefs(); for (const [k, at] of Object.entries(prefs.ranAtClose || {})) if (Number(at)) lastRunEnd.set(k, at); if (prefs.ranAtClose) { delete prefs.ranAtClose; savePrefs(); }
   history.loadCache(path.join(root(), 'index-cache.json')); startCodexSync();
   mixed.init(root());
   if (!prefs.sideAsMain) { for (const m of mixed.all()) if (m.side && prefs.chat['mixed:' + m.id]) prefs.chat['mixed:' + m.id].mode = (prefs.chat[m.side.parent] || {}).mode || 'full'; prefs.sideAsMain = true; savePrefs(); } // once: the side chats made before Dec 31, 2026 could only Ask or Edit
@@ -3019,7 +3019,8 @@ function start() { // what the desktop did once Electron was ready, before its w
 function focused() { if (view) { markRead(view.key); cloudHub.opened(view.key); } if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); syncCodex({ minMs: 15000 }); } // back at the window: fresh numbers, and ChatGPT's chats as they are now
 // The window is closing: stop the runs politely and save. Only after start(): before it the settings were never
 // read, and saving them would write the defaults over the real ones.
-function closing() { if (!started) return; cloudHub.closing(); awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runsHere()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
+const noteRuns = () => { prefs.ranAtClose = Object.fromEntries(runsHere().map((r) => [r.key, Date.now()])); }; // the chats that worked when the app closed: what was written there last is ours, not another app's (Dec 31, 2026: after a restart their next message waited 40 s)
+function closing() { if (!started) return; noteRuns(); jamHub.stop(); cloudHub.closing(); awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runsHere()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
 function shutdown() { if (stopped) return; stopped = true; if (projHub) projHub.stop(); if (jamHub) jamHub.stop(); if (reviewHub) reviewHub.stopCounting(); history.unfollow(); cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
@@ -3089,7 +3090,7 @@ function startJams() {
     dropQueued: (key, jid) => { const q = queueOf(key); const keep = q.filter((x) => !(x.jam && x.jam.jid === jid && !x.jam.direct)); if (keep.length === q.length) return false; if (keep.length) prefs.queue[key] = keep; else delete prefs.queue[key]; savePrefs(); pushQueue(key); return true; },
     account: getAcct, label, prefsOf: (key) => { const s = chatOf(key); return chatPrefs(key, isMixed(key) ? 'mixed' : s ? s.engine : key.split(':')[0]); }, chat: chatOf, titleOf: titleFor, freeMb,
     room: (id, since) => { const u = (prefs.usage || {})[id]; const left = u && u.at > since ? autoswitch.roomOf(u) : null; return left != null && left > 3; }, // numbers read after that moment, with room in them
-    isRepo: (f) => { const r = repos.get(f); if (r && Date.now() - r.at < 60000) return r.is; const is = !!wt.draftState(f).repo; repos.set(f, { is, at: Date.now() }); return is; }, prepareCopy: (folder, title) => wt.prepare(folder, title, { confirm: confirmSetup }),
+    isRepo: (f) => { const r = repos.get(f); if (r && Date.now() - r.at < 60000) return r.is; const is = wt.canCopy(f); repos.set(f, { is, at: Date.now() }); return is; }, prepareCopy: (folder, title, id) => wt.prepare(folder, title, { id, confirm: confirmSetup }), branchOf: wt.branchOf,
     viewing: (key) => !!(view && view.key === key), looking: (key) => !!(host && host.isLooking() && view && view.key === key), show: showChat, mark: (key) => { if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); },
     notify: (n) => { notifyAway({ kind: n.kind || 'done', key: n.key, title: n.title, detail: n.body }); host.notify({ title: n.title, body: n.body, onClick: () => showChat(n.key) }); } });
   atStart.push(() => { refreshSessions(); jamHub.started(); });

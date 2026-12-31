@@ -194,6 +194,12 @@ test('another program holds the chat for a moment: it is tried again', async () 
   assert.ok(!end.error, end.error); assert.equal(r.calls('thread/resume').length, 3);
 });
 
+test('a server that does not come up in time (a busy PC): only this message goes through codex exec, the next one tries again; twice in a row is remembered', async () => {
+  const env = { FAKE_CODEX_MUTE: '1', TM_CODEX_START_MS: '700' }; const one = start('slow one', {}, env); assert.ok(!(await one.done()).error); assert.deepEqual(one.words(), ['ANSWER slow one']); assert.equal(codexlive.usable(), true, 'one slow start says nothing about Codex');
+  const go = async (prompt, set) => { Object.assign(process.env, set); const got = []; try { engine.run(tmp, { acct: CODEX, chat: { cwd: tmp, mode: 'edit', model: 'gpt-demo' }, prompt }, (e) => got.push(e)); await until(() => got.some((e) => e.kind === 'done'), 15000, prompt); } finally { for (const k of Object.keys(set)) delete process.env[k]; } return got; };
+  const fine = await go('fine again', {}); assert.ok(!fine.some((e) => e.kind === 'joins'), 'it can be joined again'); await go('slow two', env); assert.equal(codexlive.usable(), true, 'a good one in between starts the count anew'); await go('slow three', env); assert.equal(codexlive.usable(), false);
+});
+
 for (const [name, env] of [['does not know the calls', { FAKE_CODEX_OLD: '1' }], ['has no app server', { FAKE_CODEX_NO_SERVER: '1' }]]) {
   test(`an older Codex that ${name}: the message goes through codex exec once, and that is remembered`, async () => {
     const before = chatFiles().length;

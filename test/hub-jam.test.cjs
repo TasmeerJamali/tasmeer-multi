@@ -9,9 +9,9 @@ const { execFileSync } = require('node:child_process');
 
 const SRC = path.join(__dirname, '..', 'src'); const OLD = 'claude:0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'; const FIX = path.join(__dirname, 'fixtures');
 function clean(dir) { for (let i = 0; i < 12; i += 1) { try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250); } } }
-function inChild(replies, body, extra = {}) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-hubjam-')); const home = path.join(tmp, 'home'); const data = path.join(tmp, 'data'); const work = path.join(tmp, 'shop');
-  fs.cpSync(path.join(FIX, 'home'), home, { recursive: true }); fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(work); fs.writeFileSync(path.join(data, 'prefs.json'), JSON.stringify({ unreadFix1: true, bypassDefaulted: true, mixedChats: false }));
+function inChild(replies, body, extra = {}, was = null) { // was: { keep: true } keeps its folders for a second start of the app
+  const again = !!(was && was.tmp); const tmp = again ? was.tmp : fs.mkdtempSync(path.join(os.tmpdir(), 'tm-hubjam-')); if (was) was.tmp = tmp; const home = path.join(tmp, 'home'); const data = path.join(tmp, 'data'); const work = path.join(tmp, 'shop');
+  if (!again) { fs.cpSync(path.join(FIX, 'home'), home, { recursive: true }); fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(work); fs.writeFileSync(path.join(data, 'prefs.json'), JSON.stringify({ unreadFix1: true, bypassDefaulted: true, mixedChats: false })); }
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{}'); fs.mkdirSync(path.join(home, '.codex'), { recursive: true }); fs.writeFileSync(path.join(home, '.codex', 'auth.json'), '{}'); const script = path.join(tmp, 'replies.json'); fs.writeFileSync(script, JSON.stringify(replies));
   const code = `
     const fs = require('fs'); const path = require('path'); const { createAppHub } = require(${JSON.stringify(path.join(SRC, 'hub', 'index.js'))}); let rec = []; let menus = [];
@@ -24,7 +24,7 @@ function inChild(replies, body, extra = {}) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData', 'Local'), APPDATA: path.join(home, 'AppData', 'Roaming'), TM_CLAUDE_EXE: `node "${path.join(FIX, 'fake-claude.cjs')}"`, TM_CODEX_EXE: `node "${path.join(FIX, 'fake-codex.cjs')}"`, TM_FAKE_HOME_WRITE: '1', TM_FAKE_JAM: script, TM_BG_GRACE_MS: '300', TM_FAKE_STEP_MS: '1500', TM_FREE_MB: '9000', TM_NO_SEARCH: '1', CLAUDE_MULTI_TEST_CONFIRM: '1', ...extra };
   for (const k of Object.keys(env)) if (/^(CLAUDE_CONFIG|CLAUDE_CODE|ANTHROPIC)/.test(k)) delete env[k]; delete env.ELECTRON_RUN_AS_NODE; delete env.CODEX_HOME;
   try { const out = JSON.parse(execFileSync(process.execPath, ['-e', code], { env, encoding: 'utf8', windowsHide: true, timeout: 80000 })); if (out && out.threw) throw new Error(out.threw); return out; }
-  finally { clean(tmp); }
+  finally { if (!(was && was.keep)) clean(tmp); }
 }
 const make = (seats) => `const made = await h('jam-create', { name: 'Faster shop', folder: WORK, seats: ${JSON.stringify(seats)} }); if (made.error) throw new Error(made.error); h('open', made.key); await wait(100);`;
 
@@ -70,6 +70,24 @@ test('a turn that waits in its chat, taken out by you: nothing lands in your box
      const waits = () => (ev('queue').filter((q) => q.key === key).pop() || { items: [] }).items; await h('send', made.key, 'SECONDTASK please', [], ['s1']); await until(() => waits().length, 'the row'); const given = await h('unqueue', key, waits()[0].id); await wait(200); const dropped = [waits().length, seat('Claude 1').stand];
      await h('send', made.key, 'SECONDTASK again', [], ['s1']); await wait(300); const why = seat('Claude 1').why; await until(() => /I did the second task/.test(page()), 'the second task'); return { given, dropped, why, last: prompts().filter((p) => p.who === 'Claude 1').pop().prompt }; `, { TM_FAKE_HELPER_MS: '3500' });
   assert.equal(r.given, ''); assert.deepEqual(r.dropped, [0, 'stopped']); assert.match(r.why, /helpers/); assert.doesNotMatch(r.why, /another app/); assert.match(r.last, /SECONDTASK please[\s\S]*SECONDTASK again/);
+});
+
+test('a chat of a jam asks for your OK: one notice, from the jam, and the jam shows it until you have answered', () => {
+  const r = inChild({ 'Claude 1': [['', 'ok.\nJAM: done']], 'Claude 2': [['', 'ok.\nJAM: done']] }, `${make([{ accountId: 'main-claude', mode: 'edit' }, { accountId: 'main-claude' }])} await h('send', made.key, '[PERM] do it', [], ['s1']); const asks = await until(() => seat('Claude 1').asks, 'the question'); await wait(300);
+     const words = jam().words; const l = ev('live').filter((x) => x.live && x.live.ask).pop(); await h('answer', l.key, l.live.ask.id, { decision: 'allow' }); await until(() => !seat('Claude 1').asks, 'the answer'); await until(() => /PERM allow/.test(page()), 'the end'); return { asks, words, notes: ev('(notify)').filter((n) => /asks/.test(n.body)) }; `);
+  assert.match(r.asks, /Bash/); assert.match(r.words, /1 waits for you/); assert.equal(r.notes.length, 1, JSON.stringify(r.notes)); assert.equal(r.notes[0].title, 'Faster shop'); assert.match(r.notes[0].body, /Claude 1 asks: May it use Bash/);
+});
+
+test('a jam in a repository without a commit: no copies can be made there, so they work in its folder', () => {
+  const r = inChild({ 'Claude 1': [['', 'ok.\nJAM: done']], 'Claude 2': [['', 'ok.\nJAM: done']] }, `require('child_process').execFileSync('git', ['init', '-q'], { cwd: WORK, windowsHide: true }); const there = await h('jam-folder', WORK); const made = await h('jam-create', { name: 'Faster shop', folder: WORK, own: true, seats: [{ accountId: 'main-claude' }, { accountId: 'main-claude' }] }); h('open', made.key); await wait(100);
+     await h('send', made.key, 'Do it.'); await until(() => jam().state === 'over', 'the end'); return { there, page: page(), folders: jam().seats.map((s) => s.folder === WORK) }; `);
+  assert.equal(r.there.there, true); assert.equal(r.there.repo, false, 'the switch for own copies is not offered'); assert.doesNotMatch(r.page, /stopped/); assert.deepEqual(r.folders, [true, true]);
+});
+
+for (const [how, code] of [['closed', 'hub.closing();'], ['restarted for an update', "await h('restart', false);"]]) test('the app is ' + how + ' in the middle of a jam: open again, the ones at work carry on by themselves', () => {
+  const was = { keep: true }; const one = inChild({ 'Claude 1': [['', 'ok.\nJAM: done']], 'Claude 2': [['', 'ok.\nJAM: done']] }, `${make([{ accountId: 'main-claude' }, { accountId: 'main-claude' }])} await h('send', made.key, '[STEP] do the job', [], ['s1']); await until(() => seat('Claude 1').key.startsWith('claude:'), 'its name'); const key = seat('Claude 1').key; ${code} await wait(200); return { key }; `, { TM_FAKE_STEP_MS: '6000' }, was); was.keep = false;
+  const two = inChild({ 'Claude 1': [['app was closed', 'I went on, and it is ready.\nJAM: done']], 'Claude 2': [['', 'ok.\nJAM: done']] }, `await until(() => jam() && jam().state === 'over', 'the end'); return { page: page(), key: seat('Claude 1').key }; `, {}, was);
+  assert.match(two.page, /I went on, and it is ready\./); assert.doesNotMatch(two.page, /stopped/); assert.equal(two.key, one.key, 'the same chat');
 });
 
 test('Send now to a chat that cannot be joined: it answers you, then goes on with its part by itself', () => {
