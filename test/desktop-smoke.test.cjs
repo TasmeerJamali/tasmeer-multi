@@ -99,6 +99,32 @@ test('a project in the real window: made in the dialog, its lead starts two work
   } finally { await run.cleanup(); for (const f of [repo, argvFile]) try { fs.rmSync(f, { recursive: true, force: true }); } catch { /* git's files are read-only: the suite's own Temp folder goes as a whole */ } }
 });
 
+// A jam in the real window (Dec 31, 2026): its dialog, the message box, the page, the chats beside it and a chat on its own, through the app's real
+// preload, with a made-up Claude and a made-up GPT that answer from a script (fixtures/jam-replies.cjs).
+test('a jam in the real window: made in the dialog, both chats work on one page to the result, and what you write to one alone stays there', { skip: !process.env.TM_E2E && 'set TM_E2E=1 (starts the real app)', timeout: 120000 }, async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-smoke-jam-')); const script = path.join(work, 'replies.json'); const DONE = '\nJAM: done';
+  fs.writeFileSync(script, JSON.stringify({ 'Claude 1': [['Only between us', 'Yes, I am sure.'], ['Everybody says that the job is done', 'RESULT\nThe shop is fast.' + DONE], ['You open.', 'PLAN\n- GPT 1: the tests\n\n@GPT 1 please begin.' + DONE], ['', 'ok.' + DONE]], 'GPT 1': [['please begin', 'The tests are green.' + DONE], ['', 'I have read it.' + DONE]] }));
+  const page = `(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const $ = (s) => document.querySelector(s); const all = (s) => [...document.querySelectorAll(s)]; const seen = (s) => { const e = $(s); return !!(e && e.getClientRects().length); }; const text = (s) => ($(s) ? $(s).innerText : '').replace(/\\s+/g, ' ').trim(); const out = {};
+    const until = async (f, what) => { for (let i = 0; i < 300; i += 1) { const v = f(); if (v) return v; await wait(100); } throw new Error('timed out: ' + what + ' | ' + text('#log').slice(-300) + ' | ' + text('#jam-bar')); };
+    const say = (t) => { const box = $('#input'); box.value = t; box.dispatchEvent(new Event('input', { bubbles: true })); box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); };
+    try {
+      $('#new').click(); await until(() => seen('#wl-jam'), 'Start a jam'); $('#wl-jam').click(); await until(() => seen('#jd-form') && all('.jd-seat').length > 1, 'the dialog'); out.offered = all('.jd-seat').map((x) => x.innerText.replace(/\\s+/g, ' ').slice(0, 8));
+      for (const r of all('.jd-seat')) if (/Gemini/.test(r.innerText)) { r.querySelector('.icon-btn').click(); await wait(60); } $('#jd-name').value = 'Faster shop'; $('#jd-name').dispatchEvent(new Event('input', { bubbles: true })); $('#jd-folder').value = ${JSON.stringify(work)}; $('#jd-folder').dispatchEvent(new Event('input', { bubbles: true })); await wait(400); $('#jd-form').requestSubmit();
+      await until(() => seen('#jam-bar'), 'the jam'); out.title = text('#title'); out.box = $('#input').placeholder; say('Make the shop fast.'); await until(() => /The jam is finished/.test(text('#log')), 'the end'); await wait(1200);
+      out.page = text('#log'); out.posts = all('#log .jp').length; out.columns = all('.jc').map((c) => c.innerText.replace(/\\s+/g, ' ').slice(0, 400)); out.row = all('#chats .chat').map((x) => x.innerText.replace(/\\s+/g, ' ')).filter((x) => /Faster shop/.test(x));
+      const key = window.TMJam.list()[0].seats.find((s) => s.name === 'Claude 1').key; await window.multi.open(key); await until(() => seen('#jam-back'), 'the chat on its own'); say('Only between us: are you sure?'); await until(() => /ANSWER Only between us|Yes, I am sure/.test(text('#log')), 'its answer to you alone'); out.alone = all('#log .msg.user').map((x) => x.innerText.trim()).pop();
+      $('#jam-back').click(); await until(() => seen('#jam-bar'), 'back in the jam'); await wait(500); out.after = text('#log');
+    } catch (e) { out.error = String(e.message); } return out;
+  })()`;
+  const run = await runApp([page], { TM_CODEX_EXE: `node "${path.join(__dirname, 'fixtures', 'fake-codex.cjs')}"`, TM_FAKE_JAM: script, TM_FREE_MB: '9000', TM_BG_GRACE_MS: '300' }, (home) => { for (const [d, f] of [['.claude', '.credentials.json'], ['.codex', 'auth.json']]) { fs.mkdirSync(path.join(home, d), { recursive: true }); fs.writeFileSync(path.join(home, d, f), '{}'); } }, { ms: 100000 });
+  try {
+    assert.equal(run.how, 'done', run.out.slice(-2000)); const got = JSON.parse(run.step(0)); assert.equal(got.error, undefined, got.error + '\n' + run.out.slice(-1500));
+    assert.match(got.box, /Write to everyone in the jam/); assert.match(got.page, /Make the shop fast\.[\s\S]*The tests are green\.[\s\S]*The shop is fast\./); assert.doesNotMatch(got.page, /JAM:/); assert.equal(got.columns.length, 2, 'both chats beside the page'); assert.ok(got.columns.every((c) => c.length > 20), JSON.stringify(got.columns)); assert.equal(got.row.length, 1, 'one row in the list for all of it: ' + JSON.stringify(got.row)); assert.match(got.row[0], /Finished/);
+    assert.equal(got.alone, 'Only between us: are you sure?'); assert.doesNotMatch(got.after, /Only between us|I am sure/); assert.deepEqual(run.lines.filter((l) => l.startsWith('RENDERER-ERROR')), []);
+  } finally { await run.cleanup(); try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* the suite's own Temp folder goes as a whole */ } }
+});
+
 test('the desktop menus, export, delete and the finished notification work through the host', { skip: !process.env.TM_E2E && 'set TM_E2E=1 (starts the real app)', timeout: 90000 }, async () => {
   const first = "document.querySelector('#chats .chat').dataset.key";
   const steps = [
