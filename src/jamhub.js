@@ -115,18 +115,22 @@ function createJamHub(d) {
       settle(j);
     }
   }
+  // The copy a chat gets: named after the chat, then the jam, so that the branch says whose it is. The name is known before the copy is there:
+  // the first chat writes the plan while the copies of the others are still being made (Dec 31, 2026).
+  const needsCopy = (j, s) => !!(j.own && s.made && !s.key && !s.copy && d.isRepo(j.folder)); const copyName = (j, s) => [`${s.name} ${j.name}`, j.id.slice(0, 6)];
+  const branches = (j) => Object.fromEntries(j.seats.filter((s) => needsCopy(j, s) && d.branchOf).map((s) => [s.id, d.branchOf(...copyName(j, s))]));
   const anyWorks = () => going.size + starting.size > 0; // with nothing else at work one always goes, however little is free
   function begin(j, s) {
     const k = at(j, s); starting.add(k); push();
     const go = () => { starting.delete(k); if (stopped || !J(j.id) || j.state !== 'on' || !store.seat(j.id, s.id)) { push(); return; } launch(j, s); };
-    if (!(j.own && s.made && !s.key && !s.copy && d.isRepo(j.folder))) { go(); return; }
-    copies = copies.catch(() => {}).then(() => d.prepareCopy(j.folder, `${j.name} ${s.name}`)).then((r) => { if (r && r.path) store.setSeat(j.id, s.id, { copy: { path: r.path, branch: r.branch }, folder: r.path }); else { starting.delete(k); halt(j, s, 'Its copy of the project could not be made: ' + ((r && r.error) || 'no reason given')); return; } go(); }).catch((e) => { starting.delete(k); halt(j, s, 'Its copy of the project could not be made: ' + ((e && e.message) || e)); });
+    if (!needsCopy(j, s)) { go(); return; }
+    copies = copies.catch(() => {}).then(() => d.prepareCopy(j.folder, ...copyName(j, s))).then((r) => { if (r && r.path) store.setSeat(j.id, s.id, { copy: { path: r.path, branch: r.branch }, folder: r.path }); else { starting.delete(k); halt(j, s, 'Its copy of the project could not be made: ' + ((r && r.error) || 'no reason given')); return; } go(); }).catch((e) => { starting.delete(k); halt(j, s, 'Its copy of the project could not be made: ' + ((e && e.message) || e)); });
   }
   function launch(j, s) {
     const k = at(j, s); const acct = d.account(((s.key && d.prefsOf(s.key)) || s).accountId); const tool = acct && acct.engine === 'claude' ? keyOf(j) : ''; const say = tool ? '' : store.sayFolder(j.id, s.id); if (say) { try { fs.mkdirSync(say, { recursive: true }); } catch { /* then it speaks with its last message */ } }
     if (!acct) { halt(j, s, 'It has no account to answer with. Pick one for it.'); return; }
     if (s.key && !d.chat(s.key)) { halt(j, s, 'Its chat is gone.'); return; }
-    const first = !s.told || !s.key; if (first) store.read(j.id, s.id, 0); const was = s.read; /* no chat yet, or one that never got its name: it knows nothing */ const text = rules.wakeText(j, s.id, { page: store.pageFile(j.id), say, tool, heavy: heavy(), first, more: more.get(k) || '' });
+    const first = !s.told || !s.key; if (first) store.read(j.id, s.id, 0); const was = s.read; /* no chat yet, or one that never got its name: it knows nothing */ const text = rules.wakeText(j, s.id, { page: store.pageFile(j.id), say, tool, heavy: heavy(), branches: first ? branches(j) : {}, first, more: more.get(k) || '' });
     store.read(j.id, s.id, j.posts.length ? j.posts[j.posts.length - 1].n : 0); const opts = { jam: { jid: j.id, sid: s.id, read: was }, stay: false };
     const st = s.key ? d.startRun(s.key, text, opts) : d.startRun('new:jam' + Math.random().toString(36).slice(2, 10), text, { ...opts, newChat: { accountId: acct.id, cwd: folderOf(j, s), mode: s.mode, model: s.model, effort: s.effort, speed: s.speed, title: `${s.name} (${j.name})` } });
     if (st.error === 'busy') { store.read(j.id, s.id, was); return; } // it works in its own window: the next look starts it
@@ -142,8 +146,8 @@ function createJamHub(d) {
   // You took it out of the queue yourself: it is not given now, and comes again when something calls the chat.
   function unlined(key, x) { const s = store.seat(x.jid, x.sid); const j = J(x.jid); if (!s || !j) return; lined.delete(at(j, s)); store.read(j.id, s.id, x.read || 0); store.stand(j.id, s.id, 'stopped', [], STOPPED); push(); }
   // It cannot work now: it says why, and whoever waits for it hears so.
-  function halt(j, s, note) {
-    store.stand(j.id, s.id, 'stopped', [], note); put(j, { by: 'app', text: `${s.name} stopped: ${note}` });
+  function halt(j, s, note) { // failedAt, and no words of the app left over: it is not started again for what is there already, or one that cannot start would try without end
+    more.delete(at(j, s)); store.setSeat(j.id, s.id, { failedAt: j.posts.length ? j.posts[j.posts.length - 1].n : 0 }); store.stand(j.id, s.id, 'stopped', [], note); put(j, { by: 'app', text: `${s.name} stopped: ${note}` });
     if (note !== STOPPED) for (const o of j.seats) if (o.id !== s.id && o.stand === 'waiting' && o.waits.includes(s.id) && !going.has(at(j, o))) more.set(at(j, o), `${s.name} stopped: ${note} Decide together how to go on without it.`);
     push(); setTimeout(pump, 0);
   }
@@ -164,13 +168,13 @@ function createJamHub(d) {
   function onSaid(entry, text) { const w = place(entry); const r = w && going.get(w.k); const m = r && r.sent.find((x) => !x.taken && x.text === same(text)); if (!m) return; m.taken = true; if (m.own !== undefined) { r.alone = true; r.spoke = false; } }
   const place = (entry) => { const x = entry && entry.jam; const j = x && J(x.jid); const s = j && store.seat(j.id, x.sid); return s ? { j, s, k: at(j, s) } : null; };
   function onRunStart(entry) {
-    const w = place(entry); if (!w) return; const was = going.get(w.k); going.set(w.k, { entry, direct: !!entry.jam.direct, before: was ? was.before : { stand: w.s.stand, waits: w.s.waits, note: w.s.note }, steps: 0, sent: [] });
+    const w = place(entry); if (!w) return; const was = going.get(w.k); going.set(w.k, { entry, direct: !!entry.jam.direct, before: was ? was.before : { stand: w.s.stand, waits: w.s.waits, note: w.s.note }, steps: 0, sent: [], ...(was && !was.direct && !entry.jam.direct ? { alone: was.alone, spoke: was.spoke } : {}) }); // (was: the same turn on another account, after a limit)
     const x = entry.jam; if (x.direct) { if (x.readTo > w.s.read) store.read(w.j.id, w.s.id, x.readTo); if (x.first) store.setSeat(w.j.id, w.s.id, { told: true }); } else { lined.delete(w.k); if (w.s.stand !== 'working') store.stand(w.j.id, w.s.id, 'working'); } why.delete(w.k); asking.delete(w.k); push();
   }
   const OWN = /^(mcp__tasmeer_multi__(send_message|read_chat|list_chats)|ToolSearch|TodoWrite)$/;
   function onStep(entry, step) { const w = place(entry); const r = w && going.get(w.k); if (r && !OWN.test(step.name || '') && !String(step.detail || '').replace(/[\\/]+/g, '/').includes('jams/' + w.j.id + '/')) r.steps += 1; }
   function onAsk(entry) {
-    const w = place(entry); if (!w || !going.has(w.k)) return; const a = entry.live && entry.live.ask; const q = a ? questionOf(a) : '';
+    const w = place(entry); if (!w || !going.has(w.k)) return; if (entry.jam.direct) { push(); return; } /* the hub tells you itself */ const a = entry.live && entry.live.ask; const q = a ? questionOf(a) : '';
     if (q && asking.get(w.k) !== q) { asking.set(w.k, q); if (!d.looking(keyOf(w.j)) && !(w.s.key && d.looking(w.s.key))) d.notify({ key: keyOf(w.j), kind: 'ask', title: w.j.name, body: `${w.s.name} asks: ${q}` }); } if (!q) asking.delete(w.k); push();
   }
   // Messages that joined a turn and were never read: the jam's own are given again later, the user's go back to the user's queue.

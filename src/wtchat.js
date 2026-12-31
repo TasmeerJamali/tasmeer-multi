@@ -21,6 +21,13 @@ function createWtChats({ get, save }) {
     const main = W.mainOf(top);
     return { repo: true, on: !!(get().worktreeOn || {})[norm(main)], project: path.basename(main) };
   }
+  // A copy can be made of this folder: a git project with a commit on some branch (Dec 31, 2026, for jams). Read from its files, no git is started.
+  function canCopy(cwd) {
+    const top = cwd ? W.gitTop(cwd) : null; if (!top) return false; const git = path.join(W.mainOf(top), '.git'); const any = (dir) => { let es; try { es = fs.readdirSync(dir, { withFileTypes: true }); } catch { return false; } return es.some((e) => (e.isDirectory() ? any(path.join(dir, e.name)) : true)); };
+    try { if (!fs.statSync(git).isDirectory()) return true; } catch { return true; } // kept elsewhere: git will say
+    if (any(path.join(git, 'refs', 'heads')) || fs.existsSync(path.join(git, 'reftable'))) return true; try { return / refs\/heads\//.test(fs.readFileSync(path.join(git, 'packed-refs'), 'utf8')); } catch { return false; }
+  }
+  const branchOf = (text, id) => 'tm/' + W.slugFor(text, id); // the branch that prepare() makes for the same words and id
   function setDraft(cwd, on) {
     const top = cwd ? W.gitTop(cwd) : null; if (!top) return false;
     const p = get(); if (!p.worktreeOn) p.worktreeOn = {};
@@ -99,7 +106,7 @@ function createWtChats({ get, save }) {
       ...(files ? [{ label: 'Show worktree folder', icon: 'folder', enabled: !i.gone, click: onShow }] : []),
       { label: 'Remove worktree...', icon: 'trash', enabled: !i.gone, click: onRemove }];
   }
-  return { recordFor, draftState, setDraft, wantsOwn, prepare, envFor, info, goneNote, removeFor, menuItems };
+  return { canCopy, branchOf, recordFor, draftState, setDraft, wantsOwn, prepare, envFor, info, goneNote, removeFor, menuItems };
 }
 
 module.exports = { createWtChats, norm };

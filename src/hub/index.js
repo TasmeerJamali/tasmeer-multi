@@ -2314,7 +2314,7 @@ handle('browser-forget-site', (_e, id, site) => { if (browsers) browsers.forgetS
 // JavaScript asked before every run until Dec 4, 2026; it now follows the site rule of every other browser tool.
 // The slot shows a Claude ask over an app ask and brings the app ask back when the Claude ask is gone (asks.js).
 function askSlot(entry) {
-  if (!entry.slot) entry.slot = createAskSlot({ render: (a) => { entry.live.ask = a; if (entry.task) projHub.onAsk(entry); pushLive(entry.key); pushSessions(); } });
+  if (!entry.slot) entry.slot = createAskSlot({ render: (a) => { entry.live.ask = a; if (entry.task) projHub.onAsk(entry); if (entry.jam) jamHub.onAsk(entry); pushLive(entry.key); pushSessions(); } });
   return entry.slot;
 }
 function askInRun(entry, req) {
@@ -2323,7 +2323,7 @@ function askInRun(entry, req) {
     entry.asks = createAskQueue({
       show: (a) => {
         askSlot(entry).appShow({ id: a.id, kind: a.kind, tool: 'Site', input: {}, detail: '', site: a.site || '', label: a.label || '', who: a.who || 'Claude' });
-        askNotify(entry.key, entry.live);
+        if (!(entry.jam && !entry.jam.direct)) askNotify(entry.key, entry.live); // (the jam says it itself)
       },
       clear: (a) => askSlot(entry).appClear(a),
     });
@@ -3089,7 +3089,7 @@ function startJams() {
     dropQueued: (key, jid) => { const q = queueOf(key); const keep = q.filter((x) => !(x.jam && x.jam.jid === jid && !x.jam.direct)); if (keep.length === q.length) return false; if (keep.length) prefs.queue[key] = keep; else delete prefs.queue[key]; savePrefs(); pushQueue(key); return true; },
     account: getAcct, label, prefsOf: (key) => { const s = chatOf(key); return chatPrefs(key, isMixed(key) ? 'mixed' : s ? s.engine : key.split(':')[0]); }, chat: chatOf, titleOf: titleFor, freeMb,
     room: (id, since) => { const u = (prefs.usage || {})[id]; const left = u && u.at > since ? autoswitch.roomOf(u) : null; return left != null && left > 3; }, // numbers read after that moment, with room in them
-    isRepo: (f) => { const r = repos.get(f); if (r && Date.now() - r.at < 60000) return r.is; const is = !!wt.draftState(f).repo; repos.set(f, { is, at: Date.now() }); return is; }, prepareCopy: (folder, title) => wt.prepare(folder, title, { confirm: confirmSetup }),
+    isRepo: (f) => { const r = repos.get(f); if (r && Date.now() - r.at < 60000) return r.is; const is = wt.canCopy(f); repos.set(f, { is, at: Date.now() }); return is; }, prepareCopy: (folder, title, id) => wt.prepare(folder, title, { id, confirm: confirmSetup }), branchOf: wt.branchOf,
     viewing: (key) => !!(view && view.key === key), looking: (key) => !!(host && host.isLooking() && view && view.key === key), show: showChat, mark: (key) => { if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); },
     notify: (n) => { notifyAway({ kind: n.kind || 'done', key: n.key, title: n.title, detail: n.body }); host.notify({ title: n.title, body: n.body, onClick: () => showChat(n.key) }); } });
   atStart.push(() => { refreshSessions(); jamHub.started(); });

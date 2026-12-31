@@ -72,6 +72,18 @@ test('a turn that waits in its chat, taken out by you: nothing lands in your box
   assert.equal(r.given, ''); assert.deepEqual(r.dropped, [0, 'stopped']); assert.match(r.why, /helpers/); assert.doesNotMatch(r.why, /another app/); assert.match(r.last, /SECONDTASK please[\s\S]*SECONDTASK again/);
 });
 
+test('a chat of a jam asks for your OK: one notice, from the jam, and the jam shows it until you have answered', () => {
+  const r = inChild({ 'Claude 1': [['', 'ok.\nJAM: done']], 'Claude 2': [['', 'ok.\nJAM: done']] }, `${make([{ accountId: 'main-claude', mode: 'edit' }, { accountId: 'main-claude' }])} await h('send', made.key, '[PERM] do it', [], ['s1']); const asks = await until(() => seat('Claude 1').asks, 'the question'); await wait(300);
+     const words = jam().words; const l = ev('live').filter((x) => x.live && x.live.ask).pop(); await h('answer', l.key, l.live.ask.id, { decision: 'allow' }); await until(() => !seat('Claude 1').asks, 'the answer'); await until(() => /PERM allow/.test(page()), 'the end'); return { asks, words, notes: ev('(notify)').filter((n) => /asks/.test(n.body)) }; `);
+  assert.match(r.asks, /Bash/); assert.match(r.words, /1 waits for you/); assert.equal(r.notes.length, 1, JSON.stringify(r.notes)); assert.equal(r.notes[0].title, 'Faster shop'); assert.match(r.notes[0].body, /Claude 1 asks: May it use Bash/);
+});
+
+test('a jam in a repository without a commit: no copies can be made there, so they work in its folder', () => {
+  const r = inChild({ 'Claude 1': [['', 'ok.\nJAM: done']], 'Claude 2': [['', 'ok.\nJAM: done']] }, `require('child_process').execFileSync('git', ['init', '-q'], { cwd: WORK, windowsHide: true }); const there = await h('jam-folder', WORK); const made = await h('jam-create', { name: 'Faster shop', folder: WORK, own: true, seats: [{ accountId: 'main-claude' }, { accountId: 'main-claude' }] }); h('open', made.key); await wait(100);
+     await h('send', made.key, 'Do it.'); await until(() => jam().state === 'over', 'the end'); return { there, page: page(), folders: jam().seats.map((s) => s.folder === WORK) }; `);
+  assert.equal(r.there.there, true); assert.equal(r.there.repo, false, 'the switch for own copies is not offered'); assert.doesNotMatch(r.page, /stopped/); assert.deepEqual(r.folders, [true, true]);
+});
+
 test('Send now to a chat that cannot be joined: it answers you, then goes on with its part by itself', () => {
   const r = inChild({ 'GPT 1': [['cut your last turn', 'My part is ready.\nJAM: done'], ['do your part', 'Never said.\nJAM: done']], 'Claude 1': [['', 'ok.\nJAM: done']] },
     `${make([{ accountId: 'main-codex' }, { accountId: 'main-claude' }])} await h('send', made.key, 'Please do your part.', [], ['s1']); await until(() => seat('GPT 1').key.startsWith('codex:'), 'its name'); const key = seat('GPT 1').key; h('open', key); await wait(300); const how = await h('send-now', key, 'What is 2 plus 2?');

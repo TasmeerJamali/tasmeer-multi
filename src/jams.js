@@ -6,7 +6,7 @@
 // src/ui/jam.js. Each jam is a folder of its own in the app's data folder: jams/<id>/ jam.json, page.md (the page to read), pics/.
 //   jam:  { id, name, folder, createdAt, state: 'on'|'paused'|'still'|'over', why, untilDone, seats, gone: [seats that left], posts, turns, talk }
 //   seat: { id, name, hue, engine, key, keys, accountId, model, effort, speed, mode, made (its chat was made for the jam), copy: { path, branch },
-//           read (the last post it was given), stand: 'new'|'working'|'resting'|'waiting'|'done'|'stopped', waits: [seat ids], note, told, at }
+//           read (the last post it was given), failedAt (the last post when it could not start or stopped: older ones do not start it again), stand: 'new'|'working'|'resting'|'waiting'|'done'|'stopped', waits: [seat ids], note, told, at }
 //   post: { n, at, by: 'you'|'app'|seat id, to: [seat ids] (none and !all: said to nobody), all, user (it asks you), kind: 'say'|'plan'|'result'|'note', text, files, mid (said on the way, before its turn was over) }
 const fs = require('fs');
 const path = require('path');
@@ -45,10 +45,12 @@ function begins(text, name) {
 // real messages). Not in code blocks or quotes, not in a list ("- GPT 1: the tests" says who does what), and nobody calls itself.
 function calls(text, seats, from) {
   const out = { all: false, user: false, to: [] }; const hit = new Set(); const long = [...(seats || [])].sort((a, b) => squash(b.name).length - squash(a.name).length);
+  const code = (line, k) => (line.slice(0, k).split('`').length % 2 === 0 && line.indexOf('`', k) > 0); // inside `code`: "the `@all` decorator" calls nobody
   const body = String(text || '').replace(/\r\n?/g, '\n').replace(/^[ \t]*(`{3,}|~{3,})[\s\S]*?(^[ \t]*\1`*[ \t]*$|$(?![\s\S]))/gm, '\n').split('\n').filter((l) => !/^\s*>/.test(l));
   for (const line of body) for (let k = line.indexOf('@'); k >= 0; k = line.indexOf('@', k + 1)) {
     if (/[A-Za-z0-9._%+-]/.test(line[k - 1] || '')) continue; const rest = line.slice(k + 1).replace(/^\[/, ''); const word = (/^[A-Za-z]+/.exec(rest) || [''])[0];
     const s = long.find((x) => begins(rest, x.name)); if (s) { if (s.id !== from) hit.add(s.id); continue; }
+    if (/^[-/_\d]\S/.test(rest.slice(word.length)) || code(line, k)) continue; // "@all-contributors", "@user/pkg"
     if (EVERYBODY.test(word)) out.all = true; else if (THE_USER.test(word)) out.user = true;
   }
   if (!hit.size && !out.all) for (const line of body) {
@@ -102,8 +104,8 @@ function namesIn(text, seats, self) {
   for (let i = 0; i < t.length;) { if (!/[A-Za-z0-9]/.test(t[i]) || /[A-Za-z0-9]/.test(t[i - 1] || '')) { i += 1; continue; } const rest = t.slice(i); const s = long.find((x) => begins(rest, x.name)); if (s) { hit.add(s.id); i += begins(rest, s.name); continue; } const word = /^[A-Za-z0-9]+/.exec(rest)[0]; if (THE_USER.test(word)) hit.add('you'); else if (EVERYBODY.test(word)) for (const x of seats) hit.add(x.id); i += word.length; }
   return [...(hit.has('you') ? ['you'] : []), ...seats.map((s) => s.id).filter((id) => hit.has(id) && id !== self)];
 }
-function intro(jam, me, { page = '', say = '', tool = '', heavy = '' } = {}) {
-  const first = opener(jam); const copies = jam.seats.filter((s) => s.copy);
+function intro(jam, me, { page = '', say = '', tool = '', heavy = '', branches = {} } = {}) {
+  const first = opener(jam); const branch = (s) => (s.copy && s.copy.branch) || branches[s.id] || ''; const copies = jam.seats.filter(branch); // branches: of the copies that are still being made
   return [
     `You are "${me.name}", one of ${jam.seats.length} chats that work together as equals on one job for the user. Nobody here is anybody's helper or boss. The others:`,
     ...jam.seats.filter((s) => s.id !== me.id).map((s) => `- ${s.name} (${madeBy(s)}${s.model ? ', ' + s.model : ''}${s.folder && s.folder !== me.folder ? ', in ' + s.folder : ''})`), '',
@@ -120,7 +122,7 @@ function intro(jam, me, { page = '', say = '', tool = '', heavy = '' } = {}) {
       : `- ${first.name} writes the plan: who does what. Until it is on the page, read what you need and change nothing; then end your turn with JAM: waiting @${first.name}. If you know something that makes the plan better, say it.`,
     '- If the user only asks something, no plan is needed: answer it yourself, from what you know and checked, without waiting for the others.',
     '- Take a part by saying so, with the files or the branch you will change. What another one took is theirs: ask, do not edit it.',
-    copies.length ? `- Each of you works in a copy of the project of its own, on its own branch: ${jam.seats.map((s) => `${s.name}: ${s.copy ? s.copy.branch : 'its own folder, no copy'}`).join('; ')}. Commit there. The plan says who joins the branches.` : '- You may all be in the same folder: read a file again right before you change it, and commit only what is yours.',
+    copies.length ? `- Each of you works in a copy of the project of its own, on its own branch: ${jam.seats.map((s) => `${s.name}: ${branch(s) || 'its own folder, no copy'}`).join('; ')}. Commit there. The plan says who joins the branches.` : '- You may all be in the same folder: read a file again right before you change it, and commit only what is yours.',
     "- Check each other's work and say plainly what is wrong and how you saw it. Take being corrected the same way. Do not agree out of politeness.",
     "- What the user says on the page counts for everybody. If the user tells you something in your own chat that matters to the others, put it on the page in the user's exact words, not in yours.",
     heavy ? `- This is one PC with little memory, and it crashes when two heavy runs go at once. Start every heavy command (a whole test suite, a build, a type check, a browser) with: node "${heavy}" "your command" . It waits for its turn and for memory, runs it, and gives you its output and end code. Small runs, like one test file, go without it.`
@@ -143,9 +145,9 @@ function news(jam, me, page) {
 }
 const SHORT = (me, { say = '', tool = '' } = {}) => `(You are ${me.name}. Your last message of this turn goes on the page; @Name calls a chat; end with JAM: working, JAM: waiting @Name, or JAM: done.${tool ? ` To speak before that: send_message to "${tool}".` : say ? ` To speak before that: a new file (any name, ending in .md) in the folder "${say}".` : ''})`; // said again each time: a long work forgets its first message
 // The message that starts a chat's next turn. more: words of the app itself (go on; nobody works; write the result).
-function wakeText(jam, id, { page = '', say = '', tool = '', heavy = '', first = false, more = '' } = {}) {
+function wakeText(jam, id, { page = '', say = '', tool = '', heavy = '', branches = {}, first = false, more = '' } = {}) {
   const me = whoOf(jam, id); const n = news(jam, me, page); const from = [...new Set(n.list.map((p) => nameOf(jam, p.by)))];
-  return [`${HEAD(jam)}${from.length ? ', new on the page from: ' + from.join(', ') : ''}]`, first ? intro(jam, me, { page, say, tool, heavy }) : '', first && n.text ? 'The page so far:' : '', n.text, more, first ? '' : SHORT(me, { say, tool })].filter(Boolean).join('\n\n');
+  return [`${HEAD(jam)}${from.length ? ', new on the page from: ' + from.join(', ') : ''}]`, first ? intro(jam, me, { page, say, tool, heavy, branches }) : '', first && n.text ? 'The page so far:' : '', n.text, more, first ? '' : SHORT(me, { say, tool })].filter(Boolean).join('\n\n');
 }
 // The user wrote to a chat of the jam in its own window: it gets what is new on the page along, and answers there, not on the page.
 function directText(jam, id, prompt, o = {}) {
@@ -170,7 +172,7 @@ function due(jam) {
   if (jam.state !== 'on') return []; const busy = (id) => jam.seats.some((s) => s.id === id && s.stand === 'working');
   return jam.seats.filter((s) => {
     const fresh = jam.posts.filter((p) => p.n > s.read && p.by !== s.id && p.kind !== 'note');
-    if (fresh.some((p) => p.by === 'you' && forIt(p, s.id))) return true; if (!jam.untilDone || s.stand === 'stopped') return false;
+    if (fresh.some((p) => p.by === 'you' && forIt(p, s.id) && p.n > (s.failedAt || 0))) return true; if (!jam.untilDone || s.stand === 'stopped') return false;
     return s.stand === 'working' || fresh.some((p) => forIt(p, s.id)) || (s.stand === 'waiting' && fresh.some((p) => (s.waits || []).includes(p.by) && !(p.mid && busy(p.by))));
   });
 }
@@ -237,7 +239,7 @@ function createJams({ dir, now = Date.now, newId = () => crypto.randomBytes(5).t
   function setSeat(id, sid, x) {
     const s = seat(id, sid); if (!s) return null; const j = get(id); const was = s.name;
     if ('name' in x) s.name = cleanName(x.name, [...j.seats, ...j.gone].filter((o) => o !== s).map((o) => o.name));
-    for (const k of ['accountId', 'model', 'effort', 'speed', 'mode', 'copy', 'folder', 'told', 'note', 'engine']) if (k in x) s[k] = x[k];
+    for (const k of ['accountId', 'model', 'effort', 'speed', 'mode', 'copy', 'folder', 'told', 'note', 'engine', 'failedAt']) if (k in x) s[k] = x[k];
     if (x.key) { s.key = x.key; if (!s.keys.includes(x.key)) s.keys.push(x.key); } if (s.name !== was) writePage(j); save(id); return s;
   }
   function removeSeat(id, sid) { const j = get(id); const i = j ? j.seats.findIndex((s) => s.id === sid) : -1; if (i < 0) return null; const [s] = j.seats.splice(i, 1); const kept = { id: s.id, name: s.name, hue: s.hue, engine: s.engine }; j.gone.push(kept); for (const o of j.seats) o.waits = (o.waits || []).filter((x) => x !== sid); save(id); return s; }
