@@ -25,12 +25,16 @@ jobs:
           test/kill-tree.test.cjs
           test/side-core.test.cjs
           test/models.test.cjs
+          test/speeds.test.cjs
           test/usage-ask.test.cjs
           test/motion.test.cjs
           test/reviewhub-count.test.cjs
           test/history-quick.test.cjs
           test/treewatch.test.cjs
           test/projects.test.cjs
+          test/jams.test.cjs
+          test/jamhub.test.cjs
+          test/hub-jam.test.cjs
           test/projhub.test.cjs
           test/cloud.test.cjs
           test/cloud-chat.test.cjs

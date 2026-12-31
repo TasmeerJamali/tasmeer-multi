@@ -29,6 +29,7 @@
   Object.assign(PHONE, { 'phone-limits': 'chat-long', 'phone-limits-models': 'chat-long' }); // both limits under the box, the live model list (Dec 22, 2026)
   Object.assign(PHONE, { 'phone-slash2': 'chat-long', 'phone-slash2-codex': 'chat-long' }); // the "/" menu on the phone (Dec 21, 2026, round 2)
   Object.assign(PHONE, { 'phone-comp': 'chat-long', 'phone-comp-picker': 'chat-long' }); // the composer of the clean layout (Dec 21, 2026)
+  Object.assign(PHONE, { 'phone-comp-speed': 'chat-long', 'phone-comp-speed-pill': 'chat-long' }); // a speed and a level that keeps going (Dec 31, 2026)
   Object.assign(PHONE, { 'phone-sync-rewind-dialog': 'chat-long', 'phone-sync-rewind-refused': 'chat-long', 'phone-sync-cli-rewound': 'chat-long' }); // Dec 21, 2026, round 2 (SYNC): the phone's names must be known here, before the states below are set up
   Object.assign(PHONE, { 'phone-select': 'chat-long', 'phone-menu-sheet': 'chat-long' }); // our own menu on the phone, several chats at once (Dec 20, 2026)
   Object.assign(PHONE, { 'phone-main': 'main-chat', 'phone-main-details': 'main-details' }); // the clean layout, the HEADER (Dec 21, 2026): the conversation and the details sheet on the phone
@@ -52,27 +53,33 @@
 
   // ---------- accounts ----------
   const efforts = { default: 'max', options: [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' }] };
-  // as Claude Code 2.1.354 lists them for a login (Dec 22, 2026; src/models.js), with a made-up one that needs a newer version
+  // as Claude Code 2.1.358 and Codex 0.180 list them for a login (Dec 22 and 31, 2026; src/models.js), with a made-up one that needs a newer version
+  const fast = [{ value: 'fast', label: 'Fast', desc: 'Quicker answers. Fast mode draws from usage credits, even if your plan has usage left.' }];
+  const claude = (value, label, desc, x = {}) => ({ value, label, desc, efforts: efforts.options, speeds: [], ...x });
   const claudeModels = { default: 'opus', defaultLabel: 'Opus 5.6', efforts, options: [
-    { value: 'opus', label: 'Opus 5.6', desc: 'For complex work and everyday tasks' },
-    { value: 'claude-opus-5-5', label: 'Opus 5.5', desc: 'For complex work and everyday tasks' },
-    { value: 'fable', label: 'Fable 5.2', desc: 'For your toughest challenges' },
-    { value: 'sonnet', label: 'Sonnet 5.6', desc: 'Most efficient for simpler tasks' },
-    { value: 'haiku', label: 'Haiku 5.5', desc: 'Fastest for quick answers' },
-    { value: 'claude-sonnet-5-5', label: 'Sonnet 5.5', desc: 'Most efficient for simpler tasks', old: true },
-    { value: 'claude-opus-5', label: 'Opus 5', desc: 'For complex work and everyday tasks', old: true },
-    { value: 'claude-sonnet-4-6', label: 'Sonnet 4.6', desc: 'Most efficient for simpler tasks', old: true },
-    { value: 'claude-opus-5-5[1m]', label: 'Opus 5.5 (1M context)', desc: 'claude-opus-5-5[1m]', old: true },
-  ] };
-  if (/^(phone-)?limits-models$/.test(state)) { // a model that needs a newer Claude Code, and the quiet line about it
+    claude('opus', 'Opus 5.6', 'For complex work and everyday tasks'),
+    claude('claude-opus-5-5', 'Opus 5.5', 'For complex work and everyday tasks', { speeds: fast }),
+    claude('fable', 'Fable 5.2', 'For your toughest challenges', { speeds: fast }),
+    claude('sonnet', 'Sonnet 5.6', 'Most efficient for simpler tasks'),
+    claude('haiku', 'Haiku 5.5', 'Fastest for quick answers'),
+    claude('claude-sonnet-5-5', 'Sonnet 5.5', 'Most efficient for simpler tasks', { old: true }),
+    claude('claude-opus-5', 'Opus 5', 'For complex work and everyday tasks', { old: true, speeds: fast }),
+    claude('claude-sonnet-4-6', 'Sonnet 4.6', 'Most efficient for simpler tasks', { old: true }),
+    claude('claude-opus-5-5[1m]', 'Opus 5.5 (1M context)', 'claude-opus-5-5[1m]', { old: true }),
+  ], speeds: [] };
+  if (/^(phone-)?limits-models$/.test(q.get('demo') || '')) { // (the asked name: on the phone `state` is the screen behind it) // a model that needs a newer Claude Code, and the quiet line about it
     claudeModels.options.splice(5, 0, { value: 'cc-update-required-1', label: 'Opus 5.7', desc: 'Update to 2.1.400+ to use Opus 5.7', meta: 'needs Claude Code 2.1.400', disabled: true });
     claudeModels.note = 'Claude Code 2.1.400 is out, this computer has 2.1.354. New models can need it.';
   }
-  const codexEfforts = [{ value: 'minimal', label: 'Minimal' }, { value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }];
-  const codexModels = { default: 'gpt-5.5-codex', defaultLabel: 'GPT-5.5 Codex', efforts: { default: 'medium', options: codexEfforts }, options: [
-    { value: 'gpt-5.5-codex', label: 'GPT-5.5 Codex', efforts: codexEfforts },
-    { value: 'gpt-5.5', label: 'GPT-5.5', efforts: codexEfforts },
+  const codexEfforts = [['low', 'Low', 'Fast responses with lighter reasoning'], ['medium', 'Medium', 'Balances speed and reasoning depth for everyday tasks'], ['high', 'High', 'Greater reasoning depth for complex problems'],
+    ['xhigh', 'Extra high', 'Extra high reasoning depth for complex problems'], ['max', 'Max', 'Maximum reasoning depth for the hardest problems'], ['ultra', 'Ultra', 'Maximum reasoning with automatic task delegation'],
+    ['persistent', 'Persistent', 'Keep working on long-running tasks']].map(([value, label, desc]) => ({ value, label, desc }));
+  const gpt = (value, label, levels, speed) => ({ value, label, efforts: codexEfforts.slice(0, levels), speeds: [{ value: 'priority', label: 'Fast', desc: speed }] });
+  const codexModels = { default: 'gpt-6.3-astra', defaultLabel: 'GPT-6.3-Astra', efforts: { default: 'medium', options: codexEfforts }, options: [
+    gpt('gpt-6.3-astra', 'GPT-6.3-Astra', 7, '2x speed, increased usage'), gpt('gpt-6.2-astra', 'GPT-6.2-Astra', 6, '2x speed, increased usage'), gpt('gpt-6.2-sol', 'GPT-6.2-Sol', 6, '2x speed, increased usage'),
+    gpt('gpt-6.1-terra', 'GPT-6.1-Terra', 6, '1.5x speed'), gpt('gpt-6.1-sol', 'GPT-6.1-Sol', 6, '2x speed, increased usage'), gpt('gpt-6-luna', 'GPT-6-Luna', 5, '1.5x speed'),
   ] };
+  codexModels.speeds = codexModels.options[0].speeds;
   // Antigravity's own list and default, as its GetUserStatus named them on Dec 2, 2026 (cut to five)
   const geminiModels = { default: 'gemini-4-neon-high', defaultLabel: 'Gemini 4 Neon (High)', options: [
     { value: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', desc: 'For most deep reasoning and complex problems' },
@@ -2812,8 +2819,8 @@
       for (const s of ['.bar .dd-btn', '.bar .acct-pick', '.bar .joined', '.bar #mode', '.bar #chrome', '.bar #speaker', '.bar #usage-line']) { const n = document.querySelector(s); if (n && n.getClientRects().length) w.push(s + ' still shows in the bar'); }
       limitsCheck(w);
       // the real controls the code reads are all still in the page
-      for (const s of ['#acct', '#model', '#effort', '#mode', '#chrome', '#speaker', '#usage-line', '#mic', '#attach-btn', '#go', '#go-now', '#input']) if (!$(s)) w.push(s + ' is gone from the page');
-      for (const s of ['#acct', '#model', '#effort', '#mode']) if ($(s) && $(s).tagName !== 'SELECT') w.push(s + ' is not a select');
+      for (const s of ['#acct', '#model', '#effort', '#speed', '#mode', '#chrome', '#speaker', '#usage-line', '#mic', '#attach-btn', '#go', '#go-now', '#input']) if (!$(s)) w.push(s + ' is gone from the page');
+      for (const s of ['#acct', '#model', '#effort', '#speed', '#mode']) if ($(s) && $(s).tagName !== 'SELECT') w.push(s + ' is not a select');
       if (rect('#input').left < c.left || rect('#input').right > c.right + 0.5) w.push('the text leaves the box');
       const b = rect('.bar'); for (const s of ['#who-pill', '#go']) { const r = rect(s); if (shown(s) && (r.right > c.right + 0.5 || r.left < c.left - 0.5)) w.push(s + ' leaves the box'); }
       if (phoneNow() && c.right > innerWidth + 0.5) w.push('the box leaves the screen');
@@ -2875,6 +2882,28 @@
         for (const seg of document.querySelectorAll('#who-pop .who-seg')) { const tops = new Set([...seg.querySelectorAll('.who-item')].filter((i) => i.getClientRects().length).map((i) => Math.round(i.getBoundingClientRect().top))); if (tops.size > 1) w.push((seg.querySelector('.who-h') || seg).textContent.trim().slice(0, 12) + ' wraps onto ' + tops.size + ' lines'); }
         bad('COMP', w);
       },
+      // levels and speeds as the CLI names them (Dec 31, 2026): a GPT chat with seven levels and a speed
+      'comp-speed': async () => {
+        await open('mixed:demo'); await wait(250); const w = []; const pop = $('#who-pop'); const sec = (n) => [...pop.querySelectorAll('.who-sec')].find((x) => x.dataset.sec === n);
+        const rows = (n) => [...(sec(n) ? sec(n).querySelectorAll('.who-item') : [])].filter((x) => x.getClientRects().length); const row = (n, f) => rows(n).find((x) => f(x.textContent.trim()));
+        const pickIn = async (n, f) => { await popOpen(); const r = row(n, f); if (r) r.click(); else w.push('no row in ' + n); await wait(250); };
+        await popOpen(); await wait(100);
+        const eff = sec('Effort'); if (!eff) w.push('no Effort row'); else if (!phoneNow()) { /* the phone's sheet scrolls under a thumb */ const e = eff.getBoundingClientRect(); const p = pop.getBoundingClientRect();
+          if (e.top < p.top - 0.5 || e.bottom > p.bottom + 0.5) w.push('Effort is not on screen when the picker opens: ' + px(e.top) + ' to ' + px(e.bottom) + ' in a popover ' + px(p.top) + ' to ' + px(p.bottom)); }
+        if (rows('Model').length !== 5 || !row('Model', (t) => /^More models/.test(t))) w.push('the models are not four and "More models": ' + rows('Model').map((x) => x.textContent).join(', '));
+        if (rows('Effort').length !== 7) w.push(rows('Effort').length + ' levels, 7 expected'); if (!row('Effort', (t) => t === '\u221e Persistent')) w.push('Persistent has no infinity sign');
+        if (rows('Speed').map((x) => x.textContent).join('|') !== 'Standard|Fast') w.push('the speed row says ' + rows('Speed').map((x) => x.textContent).join(', '));
+        if (!/Fast: 2x speed, increased usage/.test(sec('Speed')?.textContent || '')) w.push('the speed row does not say what it costs');
+        if (!$('#who-bolt').hidden) w.push('the bolt shows with the normal speed');
+        await pickIn('Speed', (t) => t === 'Fast'); await pickIn('Effort', (t) => t === '\u221e Persistent');
+        if (!shown('#who-bolt') || !$('#who-bolt svg')) w.push('no bolt in the pill'); if ($('#who-eff').textContent !== '\u221e Persistent') w.push('the pill says effort "' + $('#who-eff').textContent + '"');
+        if (!(window.__calls || []).some((c) => c.fn === 'setPrefs' && c.args[1].speed === 'priority')) w.push('the speed was not saved');
+        barCheck(w); await popOpen(); if (!/Keep working on long-running tasks/.test(sec('Effort').textContent)) w.push('the level has no line of its own');
+        sec('Effort').scrollIntoView({ block: 'nearest' }); sec('Speed').scrollIntoView({ block: 'nearest' }); await wait(120); if (pop.scrollWidth > pop.clientWidth + 1) w.push('the popover scrolls sideways'); bad('COMP', w);
+      },
+      'comp-speed-pill': async () => { await STEPS['comp-speed'](); $('#who-pill').click(); await wait(300); const w = []; barCheck(w); if (shown('#who-pop')) w.push('the popover stayed open'); if (!shown('#who-bolt')) w.push('the bolt is gone'); bad('COMP', w); },
+      'phone-comp-speed': async () => { await wait(350); await STEPS['comp-speed'](); const w = []; if (!shown('#who-scrim')) w.push('no scrim behind the sheet'); for (const b of document.querySelectorAll('#who-pop button')) { if (!b.getClientRects().length) continue; const r = b.getBoundingClientRect(); if (r.height < 43.5) w.push('a tap target is ' + px(r.height) + ' px tall: ' + b.textContent.trim().slice(0, 24)); } bad('PHONE-COMP', w); },
+      'phone-comp-speed-pill': async () => { await wait(350); await STEPS['comp-speed-pill'](); },
       'comp-mode': async () => {
         await pickAccount('c-tc'); const s = $('#mode'); s.value = 'ask'; s.dispatchEvent(new Event('change', { bubbles: true })); await wait(350); const w = []; barCheck(w);
         if (!shown('#mode-chip') || !/Ask only/.test($('#mode-chip').textContent)) w.push('the mode chip says "' + $('#mode-chip').textContent + '"'); if (!$('#mode-chip').querySelector('svg')) w.push('no icon on the mode chip');
@@ -2943,10 +2972,11 @@
         await pickAccount('c-tc'); const w = []; const pop = $('#who-pop'); const sec = (n) => [...pop.querySelectorAll('.who-sec')].find((x) => x.dataset.sec === n); const item = (n, f) => [...sec(n).querySelectorAll('.who-item')].find((x) => f(x.textContent.trim()));
         $('#who-pill').click(); await wait(300);
         const names = [...sec('Model').querySelectorAll('.who-item')].filter((x) => x.getClientRects().length).map((x) => x.querySelector('.who-name').textContent);
-        if (names.join('|') !== 'Opus 5.6|Opus 5.5|Fable 5.2|Sonnet 5.6|Haiku 5.5|Opus 5.7|Older versions') w.push('the models are ' + names.join(', '));
+        if (names.join('|') !== 'Opus 5.6|Opus 5.5|Fable 5.2|Sonnet 5.6|More models|Older versions') w.push('the models are ' + names.join(', ')); // more than five: four and the rest behind one row (Dec 31, 2026)
+        item('Model', (t) => /^More models/.test(t)).click(); await wait(60);
         const up = item('Model', (t) => /^Opus 5\.7/.test(t)); if (!up || !up.disabled || !/needs Claude Code 2\.1\.400/.test(up.textContent)) w.push('the one that needs an update is not shown as such');
         if (!/2\.1\.400 is out, this computer has 2\.1\.354/.test(sec('Model').textContent)) w.push('no quiet line about the newer Claude Code');
-        const more = pop.querySelector('.who-more'); more.click(); await wait(60); if (more.getAttribute('aria-expanded') !== 'true' || !item('Model', (t) => /^Sonnet 4\.6/.test(t)).getClientRects().length) w.push('the older versions did not open');
+        const more = item('Model', (t) => /^Older versions/.test(t)); more.click(); await wait(60); if (more.getAttribute('aria-expanded') !== 'true' || !item('Model', (t) => /^Sonnet 4\.6/.test(t)).getClientRects().length) w.push('the older versions did not open');
         if (pop.querySelector('.who-default')) w.push('"Make ... the default" shows for the default itself');
         item('Effort', (t) => t === 'High').click(); await wait(250); $('#who-pill').click(); await wait(250);
         const mk = pop.querySelector('.who-default'); if (!mk || mk.textContent !== 'Make High the default') w.push('no way to make High the default: "' + (mk && mk.textContent) + '"');

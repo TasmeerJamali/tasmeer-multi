@@ -14,7 +14,7 @@ function clean(input) {
   const name = oneLine(i.name, 60); if (!name) return { error: 'Give the recipe a name.' };
   const folder = oneLine(i.folder, 500); if (!folder) return { error: 'Pick a folder for the recipe.' };
   const mode = MODES.includes(i.mode) ? i.mode : 'edit';
-  const effort = String(i.effort || '').replace(/[^a-z]/g, '').slice(0, 12);
+  const effort = String(i.effort || '').replace(/[^\w-]/g, '').slice(0, 24);
   const model = String(i.model || '').replace(/[^A-Za-z0-9._:\/\[\]-]/g, '').slice(0, 80);
   const text = String(i.text == null ? '' : i.text).replace(/\r\n?/g, '\n').trim().slice(0, 20000);
   return { recipe: { name, folder, accountId: oneLine(i.accountId, 120), model, effort, mode, text } };

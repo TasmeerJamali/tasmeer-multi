@@ -8,6 +8,7 @@ window.paintIcons();
 $('#brand-mark').innerHTML = T.brand(20);
 $('#model').dataset.heading = 'Model';
 $('#effort').dataset.heading = 'Effort';
+$('#speed').dataset.heading = 'Speed';
 $('#mode').dataset.heading = 'What it may do';
 
 let accounts = [];
@@ -1540,7 +1541,7 @@ $('#acct').ddFooter = autoSwitchPanel; // drawn under the account list of the wh
 if (window.TMPicker) {
   pickerUI = TMPicker.mount({ T, acctById, iconEl, onOpen: () => { closeStashed(); $('#slash').hidden = true; if (window.TMPlace.close) window.TMPlace.close(); },
     setDefaultEffort: (effort) => { const a = acctById($('#acct').value); if (a) M.organise({ kind: 'default-effort', engine: a.engine, effort }); } }); // "Make High the default" (Dec 22, 2026)
-  for (const id of ['#acct', '#model', '#effort', '#mode']) $(id).addEventListener('change', () => pickerUI.refresh());
+  for (const id of ['#acct', '#model', '#effort', '#speed', '#mode']) $(id).addEventListener('change', () => pickerUI.refresh());
   pickerUI.refresh();
 }
 $('#mode').addEventListener('change', (e) => M.setPrefs(key(), { mode: e.target.value }));
@@ -2333,17 +2334,32 @@ function renderEfforts(acct) {
   const sel = $('#effort'); const box = sel.closest('label');
   const info = acct?.models || {};
   let e = info.efforts;
-  if (acct?.engine === 'codex') { const m = (info.options || []).find((o) => o.value === (prefs?.model || info.default)); if (m && m.efforts && m.efforts.length) e = { default: info.efforts?.default || '', options: m.efforts }; }
+  // the picked model's own levels and speeds, as its CLI names them (Dec 31, 2026). A Claude model with no levels has no row.
+  const picked = prefs?.model || (acct?.engine === 'codex' ? info.default : '');
+  const m = picked ? (info.options || []).find((o) => o.value === picked) : null;
+  if (m && m.efforts && (m.efforts.length || acct?.engine === 'claude')) e = { default: info.efforts?.default || '', options: m.efforts };
+  renderSpeeds(m ? m.speeds : info.speeds);
   box.hidden = !e || !e.options?.length;
   sel.textContent = '';
   if (box.hidden) return;
   const defLabel = (e.options.find((o) => o.value === e.default) || {}).label || e.default;
-  const d = el('option', null, e.default ? `${defLabel} (default)` : 'Default'); d.value = ''; d.dataset.short = e.default ? defLabel : 'Effort'; sel.append(d);
+  const d = el('option', null, e.default ? `${defLabel} (default)` : 'Default'); d.value = ''; d.dataset.short = e.default ? defLabel : 'Effort'; d.dataset.of = e.default || ''; d.title = (e.options.find((o) => o.value === e.default) || {}).desc || ''; sel.append(d);
   for (const o of e.options) { const x = el('option', null, o.label); x.value = o.value; x.title = o.desc || ''; sel.append(x); }
   const want = prefs?.effort || '';
   sel.value = e.options.some((o) => o.value === want) ? want : '';
 }
 $('#effort').addEventListener('change', (e) => M.setPrefs(key(), { effort: e.target.value }));
+// ---------- speed ----------
+// '' is the CLI's normal speed; a pick the model does not offer shows (and runs) as that.
+function renderSpeeds(speeds) {
+  const sel = $('#speed'); const box = sel.closest('label'); const list = speeds || [];
+  box.hidden = !list.length; sel.textContent = '';
+  if (box.hidden) return;
+  const normal = el('option', null, 'Standard'); normal.value = ''; sel.append(normal);
+  for (const s of list) { const x = el('option', null, s.label); x.value = s.value; x.title = s.desc || ''; sel.append(x); }
+  sel.value = list.some((s) => s.value === prefs?.speed) ? prefs.speed : '';
+}
+$('#speed').addEventListener('change', (e) => M.setPrefs(key(), { speed: e.target.value }));
 
 // ---------- slash commands ----------
 // Dec 21, 2026, round 2: "/" opens the menu at the start of any word, for the engine that answers (src/ui/slash.js, slash-core.js).

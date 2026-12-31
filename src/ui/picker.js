@@ -6,13 +6,22 @@
 // popover's .who-store) and app.js reads them; a pick sets .value and dispatches 'change'. The two switches ARE the buttons
 // #chrome and #speaker, shown as switches. The limits (#usage-line) are under the box, not in here (Dec 22, 2026: "its really
 // hard to tell which limit we are approaching, weekly or 5h").
-// Pure parts (tested in test/picker.test.cjs): pillText, modeChip, minLeft, tightest, lowChip, limitWords, optionRows, step, pillLabel.
+// Levels and speeds are whatever the CLI offers (Dec 31, 2026): a Speed row only for a model that has one, with what it costs.
+// Pure parts (tested in test/picker.test.cjs and test/speeds.test.cjs): levelText, splitModels, pillText, modeChip, minLeft, tightest, lowChip, limitWords, optionRows, step, pillLabel.
 (function (root) {
   const clean = (s) => String(s == null ? '' : s).replace(/\s*\(default\)\s*$/i, '').trim();
   const OLDER = 'Older versions'; // the group app.js puts them in
 
   // what the pill says: the model and the effort word, never "(default)"
-  function pillText({ model, effort }) { return { model: clean(model) || 'Model', effort: clean(effort) }; }
+  function pillText({ model, effort, level }) { return { model: clean(model) || 'Model', effort: levelText(level, clean(effort)) }; }
+  // Persistent is the level that keeps going: its sign says so at a glance
+  function levelText(value, label) { return value === 'persistent' && label ? '\u221e ' + label : label; }
+  // more than five models: the first four and the picked one stay, the rest go behind one row, so Effort is on screen (Dec 31, 2026)
+  function splitModels(rows) {
+    if (rows.length <= 5) return { shown: rows, rest: [] };
+    const front = (r, i) => i < 4 || r.on;
+    return { shown: rows.filter(front), rest: rows.filter((r, i) => !front(r, i)) };
+  }
   // the mode as a small chip, only when it is not the chat's usual Bypass (auto)
   function modeChip(value) {
     if (value === 'edit') return { label: 'Edit files', icon: 'edit' };
@@ -51,7 +60,7 @@
   // the options of a select as rows: { group, value, label, meta, level, swatch, title, disabled, on }
   function optionRows(sel, { merge = false } = {}) {
     const rows = [];
-    const add = (o, group) => rows.push({ group, value: o.value, label: o.textContent, short: (o.dataset && o.dataset.short) || o.textContent, meta: (o.dataset && o.dataset.meta) || '', level: (o.dataset && o.dataset.level) || '', swatch: (o.dataset && o.dataset.swatch) || '', title: o.title || '', disabled: !!o.disabled, on: o.value === sel.value });
+    const add = (o, group) => rows.push({ group, value: o.value, label: o.textContent, short: (o.dataset && o.dataset.short) || o.textContent, meta: (o.dataset && o.dataset.meta) || '', level: (o.dataset && o.dataset.level) || '', swatch: (o.dataset && o.dataset.swatch) || '', title: o.title || '', disabled: !!o.disabled, on: o.value === sel.value, ...(o.dataset && o.dataset.of ? { of: o.dataset.of } : {}) });
     for (const c of Array.from(sel.children || [])) {
       if (c.tagName === 'OPTGROUP') for (const o of Array.from(c.children)) add(o, c.label || '');
       else add(c, '');
@@ -77,8 +86,8 @@
     if (key === 'ArrowUp') return i < 0 ? n - 1 : (i - 1 + n) % n;
     return i;
   }
-  function pillLabel({ account, model, effort }) {
-    return 'Who answers: ' + [account, model, effort].filter(Boolean).join(', ') + '. Open the choices.';
+  function pillLabel({ account, model, effort, speed }) {
+    return 'Who answers: ' + [account, model, effort, speed].filter(Boolean).join(', ') + '. Open the choices.';
   }
 
   // ---------- the page part ----------
@@ -91,7 +100,7 @@
     const lab = (id) => { const l = $(id).closest('label'); return !l || l.hidden; };
     const isDot = () => $('#composer').classList.contains('dot-chat');
     const isOpen = () => !pop.hidden;
-    let olderOpen = false; // the older models, shown or not: kept while the app is open
+    let olderOpen = false; let moreOpen = false; // the older models and the rest of the current ones, shown or not: kept while the app is open
 
     function head(box, text) { const h = mk('div', 'who-h', text); box.append(h); }
     function row(rowData, sel, box, kind) {
@@ -100,10 +109,10 @@
       b.dataset.value = rowData.value;
       if (kind === 'acct') { const a = ctx.acctById(rowData.value); const slot = mk('span', 'who-tok'); if (a) slot.append(ctx.T.make(a, 16)); b.append(slot); }
       if (kind === 'mode') { const m = rowData.value === 'edit' ? 'edit' : rowData.value === 'ask' ? 'shield' : 'spark'; const slot = mk('span', 'who-ico'); slot.append(ctx.iconEl(m, 14)); b.append(slot); }
-      const t = mk('span', 'who-name', kind === 'mode' || kind === 'effort' ? rowData.short : clean(rowData.label)); t.title = rowData.label; b.append(t);
+      const t = mk('span', 'who-name', kind === 'effort' ? levelText(rowData.of || rowData.value, rowData.short) : kind === 'mode' || kind === 'speed' ? rowData.short : clean(rowData.label)); t.title = rowData.label; b.append(t);
       const own = kind === 'acct' ? ctx.acctById(rowData.value) : null; const limits = own && own.signedIn !== false ? limitWords(own.usage) : [];
       if (limits.length) { const m = mk('span', 'who-meta who-limits'); for (const l of limits) m.append(mk('span', l.level || null, l.text)); b.append(m); } // which limit, not just "22% left" (Dec 22, 2026)
-      else if (rowData.meta && kind !== 'effort') b.append(mk('span', 'who-meta' + (rowData.level ? ' ' + rowData.level : ''), rowData.meta));
+      else if (rowData.meta && kind !== 'effort' && kind !== 'speed') b.append(mk('span', 'who-meta' + (rowData.level ? ' ' + rowData.level : ''), rowData.meta));
       b.addEventListener('click', () => pick(sel, rowData.twin ? '' : rowData.value));
       box.append(b); return b;
     }
@@ -130,14 +139,18 @@
       }
       const model = $('#model'); const ms = section('Model');
       const mrows = optionRows(model, { merge: true }); const older = mrows.filter((r) => r.group === OLDER);
-      for (const r of mrows) if (r.group !== OLDER) row(r, model, ms, 'model');
-      if (older.length) { // the older versions sit behind one row (Dec 22, 2026: the list is Claude Code's own now, about 15 long)
+      const fold = (name, rows, open, keep) => { // some models behind one row
         const box = mk('div', 'who-older'); const t = mk('button', 'who-item who-more'); t.type = 'button';
-        const show = (want) => { olderOpen = want; box.hidden = !want; t.setAttribute('aria-expanded', String(want)); };
-        t.append(mk('span', 'who-name', OLDER), mk('span', 'who-meta', String(older.length))); t.addEventListener('click', () => show(!olderOpen));
-        for (const r of older) row(r, model, box, 'model');
-        ms.append(t, box); show(olderOpen || older.some((r) => r.on));
-      }
+        const show = (want) => { keep(want); box.hidden = !want; t.setAttribute('aria-expanded', String(want)); };
+        t.append(mk('span', 'who-name', name), mk('span', 'who-meta', String(rows.length))); t.addEventListener('click', () => show(box.hidden));
+        for (const r of rows) row(r, model, box, 'model');
+        ms.append(t, box); show(open || rows.some((r) => r.on));
+      };
+      const { shown, rest } = splitModels(mrows.filter((r) => r.group !== OLDER));
+      for (const r of shown) row(r, model, ms, 'model');
+      if (rest.length) fold('More models', rest, moreOpen, (v) => { moreOpen = v; });
+      // the older versions sit behind one row (Dec 22, 2026: the list is Claude Code's own now, about 15 long)
+      if (older.length) fold(OLDER, older, olderOpen, (v) => { olderOpen = v; });
       if (model.disabled) { const n = $('#model').closest('label'); if (n && n.title) ms.append(mk('div', 'who-note', n.title)); }
       const who = ctx.acctById(acct.value); if (who && who.models && who.models.note) ms.append(mk('div', 'who-note', who.models.note)); // a newer CLI is out (src/models.js)
       if (!lab('#effort')) {
@@ -149,6 +162,12 @@
           b.title = 'New chats, and chats where you picked no effort, then run on ' + name; b.addEventListener('click', () => { ctx.setDefaultEffort(picked.value); close(true); });
           es.querySelector('.who-h').append(b);
         }
+        if (picked && picked.title) es.append(mk('div', 'who-note who-level', picked.title)); // the CLI's own line about this level (Dec 31, 2026)
+      }
+      if (!lab('#speed')) {
+        const sp = $('#speed'); const ss = section('Speed'); ss.classList.add('who-seg');
+        const srows = optionRows(sp); for (const r of srows) row(r, sp, ss, 'speed');
+        for (const r of srows) if (r.value && r.title) ss.append(mk('div', 'who-note who-cost', r.label + ': ' + r.title)); // what it costs, before it is picked
       }
       if (!lab('#mode')) {
         const md = $('#mode'); const ss = section('Mode'); ss.classList.add('who-seg');
@@ -166,9 +185,11 @@
       const a = ctx.acctById($('#acct').value);
       const msel = $('#model'); const esel = $('#effort');
       const mo = msel.options[msel.selectedIndex]; const eo = esel.options[esel.selectedIndex];
-      const txt = pillText({ model: mo ? (mo.dataset.short || mo.textContent) : '', effort: lab('#effort') || !eo ? '' : (eo.dataset.short || eo.textContent) });
+      const txt = pillText({ model: mo ? (mo.dataset.short || mo.textContent) : '', effort: lab('#effort') || !eo ? '' : (eo.dataset.short || eo.textContent), level: eo ? (eo.dataset.of || eo.value) : '' });
+      const ssel = $('#speed'); const fast = !dot && !lab('#speed') && ssel.value ? ssel.options[ssel.selectedIndex].textContent : ''; // a speed is on: the bolt (Dec 31, 2026)
+      const bolt = $('#who-bolt'); bolt.hidden = !fast; bolt.title = fast ? fast + ' is on' : ''; if (fast && !bolt.firstChild) bolt.append(ctx.iconEl('bolt', 13));
       $('#who-model').textContent = txt.model; const we = $('#who-eff'); we.textContent = txt.effort; we.hidden = !txt.effort;
-      pill.setAttribute('aria-label', pillLabel({ account: a ? a.label : '', model: txt.model, effort: txt.effort }));
+      pill.setAttribute('aria-label', pillLabel({ account: a ? a.label : '', model: txt.model, effort: txt.effort, speed: fast }));
       pill.title = 'Who answers: account, model, effort and mode for this chat';
       pill.setAttribute('aria-expanded', String(isOpen()));
       const mc = modeChip(lab('#mode') || dot ? 'full' : $('#mode').value); const mb = $('#mode-chip');
@@ -224,6 +245,6 @@
     return { refresh, close, open, isOpen };
   }
 
-  const api = { pillText, modeChip, minLeft, tightest, lowChip, limitWords, optionRows, step, pillLabel, mount, OLDER };
+  const api = { levelText, splitModels, pillText, modeChip, minLeft, tightest, lowChip, limitWords, optionRows, step, pillLabel, mount, OLDER };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TMPicker = api;
 })(typeof window !== 'undefined' ? window : globalThis);

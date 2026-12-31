@@ -167,6 +167,20 @@ function mcpConfigFile(bridge) {
   return f;
 }
 const quoted = (p) => `"${String(p).replace(/"/g, '')}"`; // the run goes through cmd.exe: paths with spaces need quotes
+// A file, not the JSON itself on the command line: cmd.exe and sh quote it differently. In the data folder, which Claude Code
+// can always read (the app's own folder may be inside app.asar).
+function fastModeFile(root) {
+  const f = path.join(root, 'claude-fast-mode.json');
+  if (!fs.existsSync(f)) { fs.mkdirSync(root, { recursive: true }); fs.writeFileSync(f, JSON.stringify({ fastMode: true })); }
+  return f;
+}
+// The speed a run of this model really gets: the picked one when the CLI offers it for this model, else '' (the normal one).
+function offeredSpeed(root, acct, model, speed) {
+  if (!speed || acct.byok || acct.engine === 'antigravity') return '';
+  const info = accountModels(root, acct); const row = model ? info.options.find((o) => o.value === model) : null;
+  const list = (model ? row && row.speeds : info.speeds) || [];
+  return list.some((s) => s.value === speed) ? speed : '';
+}
 
 // ---------- the browser tools in a run (Nov 30, 2026) ----------
 // Claude: pre-allowed, so no approval card stops a browser step in any chat mode (Tasmeer: "full access in
@@ -209,7 +223,9 @@ function codexArgs(root, acct, chat) {
   const cm = byok.cleanModel(chat.model) || byok.cleanModel(codexDefaultModel(root, acct)); // a plain name only: it goes on a shell command line
   if (cm) args.push('-m', cm);
   if (chat.ephemeral && !chat.sessionId) args.push('--ephemeral'); // a helper's one-off task: no chat saved
-  if (chat.effort && !foreignModel(acct)) args.push('-c', `model_reasoning_effort="${String(chat.effort).replace(/[^a-z]/g, '')}"`);
+  if (chat.effort && !foreignModel(acct)) args.push('-c', `model_reasoning_effort="${String(chat.effort).replace(/[^\w-]/g, '')}"`);
+  // The speed (Dec 31, 2026): the tier's id from Codex's own list. -c, because `exec resume` does not take --service-tier.
+  const speed = offeredSpeed(root, acct, cm, chat.speed); if (speed) args.push('-c', `service_tier="${speed}"`);
   if (chat.browserTools && chat.bridge) args.push(...codexMcpArgs(chat.bridge));
   const cn = notesLib.codexNotes(chat.notes); if (cn.arg) args.push('-c', cn.arg); // the shared notes (Dec 18, 2026; see src/notes.js)
   if (acct.byok) args.push(...byok.codexConfig(acct.byok)); // a key account's service (its key goes by environment only)
@@ -282,8 +298,11 @@ function runOnce(root, { acct, chat, prompt }, on) {
     args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--input-format', 'stream-json', '--replay-user-messages', '--permission-prompt-tool', 'stdio', ...MODES.claude[chat.mode || 'edit']];
     const model = byok.cleanModel(chat.model) || byok.cleanModel(defaultClaudeModel(root, acct)); // a plain name only: it goes on a shell command line
     if (model) args.push('--model', model);
-    const effort = foreignModel(acct) ? '' : String(chat.effort || defaultClaudeEffort(root, acct) || '').replace(/[^a-z]/g, '').slice(0, 12);
+    const effort = foreignModel(acct) ? '' : String(chat.effort || defaultClaudeEffort(root, acct) || '').replace(/[^\w-]/g, '').slice(0, 24);
     if (effort) args.push('--effort', effort);
+    // Fast mode (Dec 31, 2026): a headless run has it off ("sdk_opt_in_required") until it is given the setting; checked with
+    // `initialize` only on 2.1.358. It is billed from usage credits, so only for a chat that picked it.
+    if (offeredSpeed(root, acct, chat.model, chat.speed) === 'fast') args.push('--settings', quoted(fastModeFile(root)));
     // Claude in Chrome: without --chrome, a headless Claude Code run does not load the browser tools.
     args.push(chat.chrome === false ? '--no-chrome' : '--chrome');
     // Thinking in words, as the Claude app shows it: a headless run gets its thinking with no words unless
@@ -572,6 +591,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
       const asks = [];
       if (c.model) asks.push({ subtype: 'set_model', model: c.model });
       if (c.effort) asks.push({ subtype: 'apply_flag_settings', settings: { effortLevel: c.effort } });
+      if (c.speed) asks.push({ subtype: 'apply_flag_settings', settings: { fastMode: c.speed === 'fast' } });
       if (c.mode) { const pm = (MODES.claude[c.mode] || [])[1]; if (!pm) return Promise.resolve(false); asks.push({ subtype: 'set_permission_mode', mode: pm }); }
       if (!asks.length) return Promise.resolve(true);
       return Promise.all(asks.map((request) => ask(request, 5000))).then((answers) => answers.every((a, i) => a && !a.error && (asks[i].subtype !== 'set_permission_mode' || !a.mode || a.mode === asks[i].mode)));
@@ -728,11 +748,13 @@ function accountModels(root, acct, seenModels = []) {
   if (acct.engine === 'claude') {
     const cj = readJson(claudeJsonFor(root, acct)) || {};
     const settings = readJson(path.join(acct.main ? MAIN.claude : accountDir(root, acct), 'settings.json')) || {};
-    const effortsOf = () => ({ default: settings.effortLevel || '', options: ['low', 'medium', 'high', 'xhigh', 'max'].map((v) => ({ value: v, label: v === 'xhigh' ? 'Extra high' : v[0].toUpperCase() + v.slice(1) })) });
+    const effortsOf = (m) => ({ default: settings.effortLevel || '', options: modelLists.claudeEfforts(m) });
     // Dec 22, 2026: Claude Code's own list for this login (src/models.js), once it has been read; without one, as before
     const kept = modelLists.official(root, acct.id);
     const rows = kept && modelLists.claudeOptions({ official: kept.models, seen: seenModels, cache: cj.additionalModelOptionsCache, installed: claudeInstalled(root, acct) });
-    if (rows) return { default: settings.model || '', defaultLabel: modelLists.defaultLabel(kept.models, settings.model || ''), options: rows, efforts: effortsOf() };
+    // efforts and speeds of the account are those of the model a run with no pick gets; each row has its own (Dec 31, 2026)
+    const usual = rows && modelLists.findModel(kept.models, settings.model || 'opus');
+    if (rows) return { default: settings.model || '', defaultLabel: modelLists.defaultLabel(kept.models, settings.model || ''), options: rows, efforts: effortsOf(usual), speeds: modelLists.claudeSpeeds(usual) };
     // Exact versions: the ones your chats were really answered by, plus extras Claude Code cached for this login.
     const ids = new Set(seenModels);
     for (const o of cj.additionalModelOptionsCache || []) if (o?.value) ids.add(o.value);
@@ -752,8 +774,7 @@ function accountModels(root, acct, seenModels = []) {
     if (!options.length) for (const f of ['opus', 'sonnet', 'haiku']) options.push({ value: f, label: f[0].toUpperCase() + f.slice(1) + ' (latest)', desc: f });
     const d = settings.model || '';
     const dId = newest[d] || d;
-    const eff = settings.effortLevel || '';
-    return { default: d, defaultLabel: d ? nice(dId) : '', options, efforts: { default: eff, options: ['low', 'medium', 'high', 'xhigh', 'max'].map((v) => ({ value: v, label: v === 'xhigh' ? 'Extra high' : v[0].toUpperCase() + v.slice(1) })) } };
+    return { default: d, defaultLabel: d ? nice(dId) : '', options, efforts: effortsOf(), speeds: [] };
   }
   const home = accountDir(root, acct);
   const cache = readJson(path.join(home, 'models_cache.json')) || readJson(path.join(MAIN.codex, 'models_cache.json'));
@@ -761,7 +782,8 @@ function accountModels(root, acct, seenModels = []) {
   const options = (Array.isArray(list) ? list : Object.values(list))
     .filter((m) => m && m.slug && m.visibility !== 'hide')
     .sort((a, b) => (a.priority ?? 99) - (b.priority ?? 99))
-    .map((m) => ({ value: m.slug, label: m.display_name || m.slug, desc: m.description || '', efforts: (m.supported_reasoning_levels || []).map((e) => ({ value: e.effort, label: e.effort === 'xhigh' ? 'Extra high' : e.effort[0].toUpperCase() + e.effort.slice(1), desc: e.description || '' })) }));
+    .map((m) => ({ value: m.slug, label: m.display_name || m.slug, desc: m.description || '', efforts: (m.supported_reasoning_levels || []).map((e) => ({ value: e.effort, label: modelLists.levelLabel(e.effort), desc: e.description || '' })),
+      speeds: (m.service_tiers || []).filter((t) => t && /^[\w-]+$/.test(String(t.id || ''))).map((t) => ({ value: t.id, label: t.name || modelLists.levelLabel(t.id), desc: t.description || '' })) }));
   let def = '';
   try { def = (fs.readFileSync(path.join(home, 'config.toml'), 'utf8').match(/^\s*model\s*=\s*"([^"]+)"/m) || [])[1] || ''; } catch { /* none */ }
   let defEff = '';
@@ -770,7 +792,8 @@ function accountModels(root, acct, seenModels = []) {
   let runs = ''; try { runs = pickCodexModel(root, acct, new Set(), { default: def, options }); } catch { /* none */ }
   const now = runs || def;
   const base = (options.find((o) => o.value === now) || options[0] || {}).efforts || ['low', 'medium', 'high'].map((v) => ({ value: v, label: v[0].toUpperCase() + v.slice(1) }));
-  return { default: now, defaultLabel: now ? (options.find((o) => o.value === now) || {}).label || now : '', options, efforts: { default: defEff, options: base } };
+  const speeds = (options.find((o) => o.value === now) || {}).speeds || [];
+  return { default: now, defaultLabel: now ? (options.find((o) => o.value === now) || {}).label || now : '', options, efforts: { default: defEff, options: base }, speeds };
 }
 
 const claudeSettings = (root, acct) => readJson(path.join(acct.main ? MAIN.claude : accountDir(root, acct), 'settings.json')) || {};
@@ -1084,5 +1107,5 @@ function rewindClaude(root, acct, { cwd, sessionId, at, timeoutMs = 60000 }) {
     child.stdin.end('/context tm-rewind\n');
   });
 }
-module.exports = { probeClaudeModels, installedVersion, rewindClaude, codexArgs, codexMcpArgs, codexItemEvent, claudeBrowserArgs, mcpConfigFile, envFor, parseUsageText, probeUsage, codexUsage, codexLimits, codexLimitsFrom, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal,
+module.exports = { offeredSpeed, probeClaudeModels, installedVersion, rewindClaude, codexArgs, codexMcpArgs, codexItemEvent, claudeBrowserArgs, mcpConfigFile, envFor, parseUsageText, probeUsage, codexUsage, codexLimits, codexLimitsFrom, probeCommands, commandList, accountEmail, accountModels, prepare, run, openSignIn, isSignedIn, accountDir, looksLikeLimit, MAIN, codexDefaultModel, isModelRefusal,
   codexResets, codexUseReset, claudeResets, claudeUseReset };

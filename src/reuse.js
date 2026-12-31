@@ -4,7 +4,7 @@
 // mode, effort, browser tools, folder), the message waits for the process to end rather than killing the
 // helpers; "send now" is the one way to force a restart.
 const path = require('path');
-const KEYS = ['accountId', 'mode', 'model', 'effort', 'chrome', 'browserTools', 'cwd', 'unattended']; // unattended: a run that nobody started at the screen has its own never-allow list (Dec 18, 2026)
+const KEYS = ['accountId', 'mode', 'model', 'effort', 'speed', 'chrome', 'browserTools', 'cwd', 'unattended', 'jam']; // jam: its page tools need no card (Dec 31, 2026). unattended: a run that nobody started at the screen has its own never-allow list (Dec 18, 2026)
 // The same folder written two ways: a new chat's draft says "C:\Work\Repo\", Claude's own file says "c:/work/repo".
 function normCwd(c, win = process.platform === 'win32') {
   if (!c) return '';
@@ -17,7 +17,7 @@ function sameSettings(a, b) {
   if (!a || !b) return false;
   return !changedKeys(a, b).length;
 }
-const WORDS = { accountId: 'the account', mode: 'the mode', model: 'the model', effort: 'the effort', chrome: 'the browser tools', browserTools: 'the browser tools', cwd: 'the folder', unattended: 'who started it' };
+const WORDS = { accountId: 'the account', mode: 'the mode', model: 'the model', effort: 'the effort', speed: 'the speed', chrome: 'the browser tools', browserTools: 'the browser tools', cwd: 'the folder', unattended: 'who started it', jam: 'its place in a jam' };
 const listOf = (changed) => {
   const what = [...new Set(changed.map((k) => WORDS[k] || k))];
   return what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'the settings';
@@ -40,8 +40,9 @@ function decideStart({ canTake, held, want, force }) {
 // 2.1.331's set_model, apply_flag_settings and set_permission_mode; the next message ran on the new model), so a
 // message no longer waits for the helpers over those. The account, the folder and the browser tools cannot change
 // in place, nor can a switch to full access (bypassPermissions needs a process started with it), nor a switch back
-// to "Default" (there is no name to switch to). -> { model?, effort?, mode? } to change, or null.
-const IN_PLACE = ['model', 'effort', 'mode'];
+// to "Default" (there is no name to switch to). -> { model?, effort?, speed?, mode? } to change, or null.
+// The speed too (Dec 31, 2026): apply_flag_settings fastMode, seen to take in a live process.
+const IN_PLACE = ['model', 'effort', 'speed', 'mode'];
 function inPlaceChange(held, want) {
   if (!held || !want) return null;
   const changed = changedKeys(held, want);

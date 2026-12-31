@@ -170,7 +170,7 @@
           <div class="bar-r">
             <button type="button" id="mode-chip" class="mode-chip" hidden></button>
             <button type="button" id="low-chip" class="low-chip" hidden></button>
-            <button type="button" id="who-pill" class="who-pill" aria-haspopup="true" aria-expanded="false" aria-controls="who-pop" title="Who answers: account, model, effort and mode for this chat"><span id="acct-seat" class="seat-slot"></span><span id="who-model" class="who-model"></span><span id="who-eff" class="who-eff"></span><span class="who-dotlab">Options</span><span class="who-chev" data-icon="chevronDown" data-size="12"></span></button>
+            <button type="button" id="who-pill" class="who-pill" aria-haspopup="true" aria-expanded="false" aria-controls="who-pop" title="Who answers: account, model, effort and mode for this chat"><span id="acct-seat" class="seat-slot"></span><span id="who-model" class="who-model"></span><span id="who-eff" class="who-eff"></span><span id="who-bolt" class="who-bolt" hidden></span><span class="who-dotlab">Options</span><span class="who-chev" data-icon="chevronDown" data-size="12"></span></button>
             <button type="button" id="mic" class="icon-btn" title="Talk to type (or double-click the message box). Right-click: microphone and words" aria-label="Talk"><span data-icon="mic"></span></button>
             <button type="button" id="go-now" class="ghost-btn send-now" hidden>Send now</button>
             <button id="go" class="send" type="submit" title="Send (Enter)" aria-label="Send"></button>
@@ -190,6 +190,7 @@
             <div class="joined">
               <label class="select" title="Model for this chat"><select id="model"></select></label>
               <label class="select" title="Effort: how hard the model thinks"><select id="effort"></select></label>
+              <label class="select" title="Speed: how fast it answers" hidden><select id="speed"></select></label>
             </div>
             <label class="select" title="What it may do"><select id="mode">
               <option value="full">Bypass (auto)</option>
