@@ -52,7 +52,7 @@
 .low-chip:hover { filter: brightness(1.12); }
 
 /* ---------- the popover: one, above the box, 12 px radius, --raise, a hairline, --float ---------- */
-#who-pop.pop { position: absolute; right: 0; left: auto; bottom: calc(100% + 8px); z-index: 50; width: 340px; max-width: 100%; max-height: min(600px, calc(100vh - 190px)); padding: 6px; gap: 0; border-color: var(--line-2); border-radius: var(--r-pop); }
+#who-pop.pop { position: absolute; right: 0; left: auto; bottom: calc(100% + 8px); z-index: 50; width: 340px; max-width: 100%; max-height: min(700px, calc(100vh - 170px)); padding: 6px; gap: 0; border-color: var(--line-2); border-radius: var(--r-pop); }
 .who-lists { display: flex; flex-direction: column; flex: none; }
 .who-sec { display: flex; flex-direction: column; gap: 1px; flex: none; }
 .who-sec + .who-sec, .who-lists + .who-sec, .who-lists > .who-foot, .who-lists > .who-sec + .who-sec { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
@@ -142,6 +142,7 @@ html.phone #mode-chip { order: 1; } html.phone #low-chip { order: 2; } html.phon
 html.phone #stashbar { order: 9; flex: 1 0 100%; margin: 0; }
 html.phone .bar .icon-btn { width: 44px; height: 44px; }
 html.phone .who-pill { height: 44px; padding: 0 8px 0 6px; font-size: 14px; border-radius: 12px; }
+@media (max-width: 379px) { html.phone .who-pill { gap: 4px; } html.phone .who-chev { display: none; } } /* room for the bolt and "∞ Persistent" beside send (Dec 31, 2026) */
 html.phone .mode-chip, html.phone .low-chip { height: 44px; padding: 0 10px; font-size: 13px; border-radius: 12px; border-color: transparent; position: relative; isolation: isolate; background: transparent; }
 html.phone .mode-chip::before, html.phone .low-chip::before { content: ""; position: absolute; z-index: -1; inset: 9px 0; border-radius: 13px; border: 1px solid var(--line-2); pointer-events: none; }
 html.phone .low-chip::before { border-color: transparent; background: color-mix(in srgb, var(--warn) 14%, transparent); }
