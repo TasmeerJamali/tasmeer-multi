@@ -270,6 +270,8 @@ result. They talk on **one shared page**, and you read along.
 - **Take one out or add one** at any time. The chats are ordinary chats: open one on its own and write to it there, and it still knows the jam. What you
   write there stays between you and that chat, also in the middle of its work. Deleting the jam keeps the chats.
 
+<img src="docs/jam-new.png" width="560" alt="New jam: how many of Claude, GPT and Gemini, and account, model, effort, speed and mode for each of them">
+
 A jam uses your plans faster than one chat does: every chat in it is a full one, on the account you gave it. **Stop all** ends every turn at once, and
 **Go on** lets them carry on from there.
 
