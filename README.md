@@ -426,8 +426,10 @@ through Codex itself. Gemini and accounts on your own API key have none.
 
 A reply in progress is one block: everything it did so far, in order, and a last line that always says
 what it is doing (thinking with its own words, writing a step, running a command, a helper agent's
-current step, writing the answer). Type while it works and your message waits in a queue (top picture),
-or press **Send now** (Ctrl+Enter) and Claude reads it after the step it is on.
+current step, writing the answer). Type while it works and your message goes into that reply: Claude or GPT
+reads it after the step it is on (with a setting changed since the reply started, it waits in a queue, top
+picture). **Send now** (Ctrl+Enter) makes Claude stop that step and read it at once. A GPT reply can also
+rest and look again later: its last line says when, and writing to it wakes it.
 
 When Claude starts helper agents, a box at the end of the run lists each one with its task, its current
 step and how long it has run, and marks one that failed or went quiet; the chat's row in the list says how
