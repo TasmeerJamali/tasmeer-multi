@@ -172,7 +172,7 @@
   }
 
   // ---------- the message box: whom it is for ----------
-  const toOf = () => { const j = here(); if (!j) return undefined; const t = (S.to[j.id] || []).filter((id) => j.seats.some((s) => s.id === id)); return t.length && t.length < j.seats.length ? t : undefined; };
+  const toOf = (key) => { const j = key ? jamOf(key) : here(); if (!j) return undefined; const t = (S.to[j.id] || []).filter((id) => j.seats.some((s) => s.id === id)); return t.length && t.length < j.seats.length ? t : undefined; };
   function renderTo() {
     const j = here(); const b = $('#jam-to'); b.hidden = !j; $('#composer').classList.toggle('jam-chat', !!j); if (!j) return; const t = toOf(); b.textContent = ''; const names = t ? t.map((id) => nameOf(j, id)) : []; b.append(el('span', null, t ? 'To ' + (names.length > 2 ? names.length + ' of them' : names.join(', ')) : 'To everyone'), ic('chevronDown', 12)); b.classList.toggle('some', !!t); b.title = t ? 'Only for ' + names.join(', ') + '. The others can read it on the page.' : 'Everybody in the jam gets it. Click to pick.';
     const ph = idle(); const i = $('#input'); i.dataset.idle = ph; if (!/^Switched account/.test(i.placeholder)) i.placeholder = ph;

@@ -1622,7 +1622,7 @@ function submit(opts = {}) { // opts.now: while a reply runs, send into it inste
 function sendDraftOf(k) {
   if (k === 'new') return; let text = ''; try { text = (localStorage.getItem(draftKey(k)) || '').trim(); } catch { /* storage off */ } const files = loadFiles(k); if (!text && !files.length) return;
   const out = slash.outgoing(text); if (out.error) return; try { localStorage.removeItem(draftKey(k)); } catch { /* storage off */ } saveFiles(k, []); talkUI.sent(k, text);
-  const back = () => { wordsBack(k, text); filesBack(k, files); }; M.send(k, out.text, files.map((x) => x.path)).then((r) => { if (r === 'refused') back(); }, back);
+  const back = () => { wordsBack(k, text); filesBack(k, files); }; const to = window.TMJam && window.TMJam.to(k); M.send(k, out.text, files.map((x) => x.path), ...(to ? [to] : [])).then((r) => { if (r === 'refused') back(); else if (window.TMJam) window.TMJam.sent(k); }, back);
 }
 // Words that did not go: back in the box when their chat is open (above anything typed since), else kept as that
 // chat's draft (above its draft). Never dropped. Returns 'box' or 'draft'.
