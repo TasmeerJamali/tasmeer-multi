@@ -130,7 +130,7 @@ function createJamHub(d) {
     const k = at(j, s); const acct = d.account(((s.key && d.prefsOf(s.key)) || s).accountId); const tool = acct && acct.engine === 'claude' ? keyOf(j) : ''; const say = tool ? '' : store.sayFolder(j.id, s.id); if (say) { try { fs.mkdirSync(say, { recursive: true }); } catch { /* then it speaks with its last message */ } }
     if (!acct) { halt(j, s, 'It has no account to answer with. Pick one for it.'); return; }
     if (s.key && !d.chat(s.key)) { halt(j, s, 'Its chat is gone.'); return; }
-    const first = !s.told || !s.key; if (first) store.read(j.id, s.id, 0); const was = s.read; /* no chat yet, or one that never got its name: it knows nothing */ const text = rules.wakeText(j, s.id, { page: store.pageFile(j.id), say, tool, heavy: heavy(), branches: first ? branches(j) : {}, first, more: more.get(k) || '' });
+    const first = !s.told || !s.key; if (first) store.read(j.id, s.id, 0); const was = s.read; /* no chat yet, or one that never got its name: it knows nothing */ const text = rules.wakeText(j, s.id, { page: store.pageFile(j.id), say, tool, heavy: heavy(), branches: first ? branches(j) : {}, first, more: [more.get(k), s.owes ? rules.OWES : ''].filter(Boolean).join('\n\n') });
     store.read(j.id, s.id, j.posts.length ? j.posts[j.posts.length - 1].n : 0); const opts = { jam: { jid: j.id, sid: s.id, read: was }, stay: false };
     const st = s.key ? d.startRun(s.key, text, opts) : d.startRun('new:jam' + Math.random().toString(36).slice(2, 10), text, { ...opts, newChat: { accountId: acct.id, cwd: folderOf(j, s), mode: s.mode, model: s.model, effort: s.effort, speed: s.speed, title: `${s.name} (${j.name})` } });
     if (st.error === 'busy') { store.read(j.id, s.id, was); return; } // it works in its own window: the next look starts it
@@ -165,10 +165,10 @@ function createJamHub(d) {
   // 1: you write to it alone while it works for the jam. What goes into its turn; the rest is kept until the turn has really read it.
   function privately(entry, prompt) { const w = place(entry); const r = w && going.get(w.k); if (!r || r.direct) return prompt; const text = rules.midText(w.j, prompt, speaks(w.j, w.s)); r.sent.push({ text: text.trim(), own: prompt, read: w.s.read }); return text; }
   const same = (t) => String(t).replace(/\r\n/g, '\n').trim();
-  function onSaid(entry, text) { const w = place(entry); const r = w && going.get(w.k); const m = r && r.sent.find((x) => !x.taken && x.text === same(text)); if (!m) return; m.taken = true; if (m.own !== undefined) { r.alone = true; r.spoke = false; } }
+  function onSaid(entry, text) { const w = place(entry); const r = w && going.get(w.k); const m = r && r.sent.find((x) => !x.taken && x.text === same(text)); if (!m) return; m.taken = true; if (m.own !== undefined) { r.alone = true; r.spoke = false; store.setSeat(w.j.id, w.s.id, { owes: true }); } }
   const place = (entry) => { const x = entry && entry.jam; const j = x && J(x.jid); const s = j && store.seat(j.id, x.sid); return s ? { j, s, k: at(j, s) } : null; };
   function onRunStart(entry) {
-    const w = place(entry); if (!w) return; const was = going.get(w.k); going.set(w.k, { entry, direct: !!entry.jam.direct, before: was ? was.before : { stand: w.s.stand, waits: w.s.waits, note: w.s.note }, steps: 0, sent: [], ...(was && !was.direct && !entry.jam.direct ? { alone: was.alone, spoke: was.spoke } : {}) }); // (was: the same turn on another account, after a limit)
+    const w = place(entry); if (!w) return; const was = going.get(w.k); going.set(w.k, { entry, direct: !!entry.jam.direct, before: was ? was.before : { stand: w.s.stand, waits: w.s.waits, note: w.s.note }, steps: 0, sent: [], ...(!entry.jam.direct && w.s.owes ? { alone: true, spoke: !!(was && was.spoke) } : {}) }); // (owes: your words to it alone came into a turn that was cut, by you, an error, a limit or the end of the app: this one answers them, and stays with you)
     const x = entry.jam; if (x.direct) { if (x.readTo > w.s.read) store.read(w.j.id, w.s.id, x.readTo); if (x.first) store.setSeat(w.j.id, w.s.id, { told: true }); } else { lined.delete(w.k); if (w.s.stand !== 'working') store.stand(w.j.id, w.s.id, 'working'); } why.delete(w.k); asking.delete(w.k); push();
   }
   const OWN = /^(mcp__tasmeer_multi__(send_message|read_chat|list_chats)|ToolSearch|TodoWrite)$/;
@@ -200,7 +200,7 @@ function createJamHub(d) {
   // goes on the page by itself, as soon as it is there.
   function onTurn(entry) { const w = place(entry); const r = w && going.get(w.k); if (!r || r.entry !== entry || !String(entry.reply || '').trim()) return; r.turns = (r.turns || 0) + 1; endTurn(w.j, w.s, w.k, r, entry.reply); r.steps = 0; push(); setTimeout(pump, 0); }
   function endTurn(j, s, k, r, reply) {
-    const end = rules.readEnd(reply);
+    const end = rules.readEnd(reply); if (s.owes) store.setSeat(j.id, s.id, { owes: false });
     let stands = end.state; const waits = stands === 'waiting' ? rules.namesIn(end.rest, j.seats, s.id) : [];
     if (stands === 'working' && !r.steps) { idle.set(k, (idle.get(k) || 0) + 1); if (idle.get(k) >= 2) stands = 'resting'; } else idle.delete(k); // it says it goes on, and does nothing
     if (stands || !r.direct) store.stand(j.id, s.id, stands || 'resting', waits); if (r.direct) return; // (without a JAM line a private answer changes nothing)

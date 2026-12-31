@@ -63,6 +63,12 @@ for (const [what, break_, mend, o] of [['its copy cannot be made', (w) => { w.re
     await w.handlers['jam-go'](w.id, true); for (let i = 0; i < 4; i += 1) await w.pass(1500); assert.equal(notes(), 2, '"Go on" tries it once'); mend(w); await w.say('Try again.'); await w.pass(1500); assert.equal(w.started.length, 2); assert.match(w.started[0].prompt, /Go\.[\s\S]*Try again\./);
   });
 }
+within('Stop comes before your private words are answered: with "Go on" it answers them first, to you alone, also after the app was closed', {}, async (w) => {
+  await w.say('Go.'); const e = w.run('Claude 1'); const t = w.hub.privately(e, 'My number is 12345, is that enough?'); w.hub.onSaid(e, t); await w.handlers['jam-go'](w.id, false); await tick(20); assert.equal(w.seat('Claude 1').stand, 'stopped');
+  w.store.saveAll(); assert.equal(JSON.parse(fs.readFileSync(path.join(w.store.folder(w.id), 'jam.json'), 'utf8')).seats[0].owes, true, 'kept through a restart');
+  await w.handlers['jam-go'](w.id, true); await tick(); const e2 = w.run('Claude 1'); assert.match(e2.prompt, /not answered yet what the user wrote to you alone/); await w.answer('Claude 1', 'With 12345 it is enough.\nJAM: done'); assert.doesNotMatch(w.page().join(), /12345/); assert.match(w.run('Claude 1').prompt, /Your last message stayed in your own chat/);
+  await w.answer('Claude 1', 'My part is ready.\nJAM: done'); assert.match(w.page().join(), /My part is ready\./, 'and from then on as always'); assert.ok(!w.seat('Claude 1').owes);
+});
 within('its account runs out after your private words: what it says on the next account stays with you too', {}, async (w) => {
   await w.say('Go.'); const e = w.run('Claude 1'); const t = w.hub.privately(e, 'My number is 12345, is that enough?'); w.hub.onSaid(e, t); e.done = true; w.runs.delete(e.key); // the hub moves it to another account: a new run, no end of the old one
   w.d.startRun(e.key, 'Carry on from where you stopped.', { jam: e.jam }); const e2 = w.run('Claude 1'); e2.reply = 'With 12345 it is enough.\nJAM: done'; await w.end(e2); assert.doesNotMatch(w.page().join(), /12345/); assert.match(w.run('Claude 1').prompt, /Your last message stayed in your own chat/);

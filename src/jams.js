@@ -6,7 +6,7 @@
 // src/ui/jam.js. Each jam is a folder of its own in the app's data folder: jams/<id>/ jam.json, page.md (the page to read), pics/.
 //   jam:  { id, name, folder, createdAt, state: 'on'|'paused'|'still'|'over', why, untilDone, seats, gone: [seats that left], posts, turns, talk }
 //   seat: { id, name, hue, engine, key, keys, accountId, model, effort, speed, mode, made (its chat was made for the jam), copy: { path, branch },
-//           read (the last post it was given), failedAt (the last post when it could not start or stopped: older ones do not start it again), stand: 'new'|'working'|'resting'|'waiting'|'done'|'stopped', waits: [seat ids], note, told, at }
+//           read (the last post it was given), failedAt (the last post when it could not start or stopped: older ones do not start it again), owes (it has not answered yet what you wrote to it alone), stand: 'new'|'working'|'resting'|'waiting'|'done'|'stopped', waits: [seat ids], note, told, at }
 //   post: { n, at, by: 'you'|'app'|seat id, to: [seat ids] (none and !all: said to nobody), all, user (it asks you), kind: 'say'|'plan'|'result'|'note', text, files, mid (said on the way, before its turn was over) }
 const fs = require('fs');
 const path = require('path');
@@ -95,6 +95,7 @@ const pageText = (jam) => [`# ${jam.name}`, `The shared page of ${jam.seats.leng
 const HEAD = (jam) => `[Tasmeer Multi jam "${oneLine(jam.name, 80).replace(/["\]]/g, "'")}"`;
 const DIRECT = '[The user writes to you alone, in your own chat. The others do not see this:]';
 const REPORT = 'Your last message stayed in your own chat, because the user had written to you alone. Put on the page what the others must know of your work, and nothing of what the user said to you alone. If there is nothing, write only your JAM line.';
+const OWES = 'You have not answered yet what the user wrote to you alone. Answer that first, here in this chat: the last message of this turn stays here too. What the others must know, say on the page yourself, and nothing of what the user said to you alone.';
 const madeBy = (s) => NAME[s.engine] || 'Chat';
 // The one that writes the plan and the result: the first of those your last words were for (one you left out is never woken for it).
 const opener = (jam) => { const p = jam.posts.filter((x) => x.by === 'you').pop(); return (p && !p.all && jam.seats.find((s) => p.to.includes(s.id))) || jam.seats[0]; };
@@ -239,7 +240,7 @@ function createJams({ dir, now = Date.now, newId = () => crypto.randomBytes(5).t
   function setSeat(id, sid, x) {
     const s = seat(id, sid); if (!s) return null; const j = get(id); const was = s.name;
     if ('name' in x) s.name = cleanName(x.name, [...j.seats, ...j.gone].filter((o) => o !== s).map((o) => o.name));
-    for (const k of ['accountId', 'model', 'effort', 'speed', 'mode', 'copy', 'folder', 'told', 'note', 'engine', 'failedAt']) if (k in x) s[k] = x[k];
+    for (const k of ['accountId', 'model', 'effort', 'speed', 'mode', 'copy', 'folder', 'told', 'note', 'engine', 'failedAt', 'owes']) if (k in x) s[k] = x[k];
     if (x.key) { s.key = x.key; if (!s.keys.includes(x.key)) s.keys.push(x.key); } if (s.name !== was) writePage(j); save(id); return s;
   }
   function removeSeat(id, sid) { const j = get(id); const i = j ? j.seats.findIndex((s) => s.id === sid) : -1; if (i < 0) return null; const [s] = j.seats.splice(i, 1); const kept = { id: s.id, name: s.name, hue: s.hue, engine: s.engine }; j.gone.push(kept); for (const o of j.seats) o.waits = (o.waits || []).filter((x) => x !== sid); save(id); return s; }
@@ -278,4 +279,4 @@ function createJams({ dir, now = Date.now, newId = () => crypto.randomBytes(5).t
   return { touched, list: () => load().slice(), get, seat, byChat, create, set, addSeat, setSeat, removeSeat, read, stand, turnEnded, post, takeForeign, remove, saveNow, saveAll, folder, pageFile, sayFolder: (id, sid) => path.join(folder(id), 'say', sid), home };
 }
 
-module.exports = { nameFor, cleanName, namesIn, opener, midText, forIt, MANY, REPORT, calls, readEnd, saysNothing, kindOf, whoOf, nameOf, toWords, postText, pageText, intro, wakeText, directText, readWake, due, standing, talkLimit, onlyTalk, words, createJams, NAME, PICTURE };
+module.exports = { nameFor, cleanName, namesIn, opener, midText, forIt, MANY, REPORT, OWES, calls, readEnd, saysNothing, kindOf, whoOf, nameOf, toWords, postText, pageText, intro, wakeText, directText, readWake, due, standing, talkLimit, onlyTalk, words, createJams, NAME, PICTURE };
