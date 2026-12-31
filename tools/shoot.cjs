@@ -36,6 +36,10 @@ for (const s of ['chg-open', 'chg-binary', 'chg-huge', 'chg-many', 'chg-branch',
 for (const s of ['chg-open', 'chg-comment', 'chg-commit', 'watch']) STEPS_REVIEW.push([s, 1100, 860]);
 STATES.push(...STEPS_REVIEW);
 for (const s of ['phone-chg-open', 'phone-chg-comment', 'phone-chg-chip', 'phone-chg-chip-list', 'phone-chg-commit', 'phone-chg-pr', 'phone-watch', 'phone-watch-strip', 'phone-chg-norepo', 'phone-chg-many', 'phone-chg-empty']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// a jam (Dec 31, 2026): the page with its lanes, the chats beside it, the row, the dialog
+for (const s of ['jam-page', 'jam-top', 'jam-plan', 'jam-two', 'jam-none', 'jam-empty', 'jam-asks', 'jam-done', 'jam-still', 'jam-memory', 'jam-rests', 'jam-many', 'jam-long', 'jam-to', 'jam-who', 'jam-menu', 'jam-list', 'jam-chat', 'jam-new', 'jam-new-many', 'jam-new-find', 'jam-new-error', 'jam-add', 'jam-welcome', 'jam-test']) STATES.push([s, 1600, 900]);
+for (const s of ['jam-page', 'jam-two', 'jam-empty', 'jam-new', 'jam-new-many']) STATES.push([s, 1180, 800]);
+for (const s of ['phone-jam-page', 'phone-jam-empty', 'phone-jam-asks', 'phone-jam-done', 'phone-jam-still', 'phone-jam-many', 'phone-jam-long', 'phone-jam-to', 'phone-jam-new', 'phone-jam-new-many', 'phone-jam-who', 'phone-jam-one']) for (const [w, h] of [[360, 780], [390, 844]]) STATES.push([s, w, h]);
 // projects (Dec 24, 2026): the Tasks panel, one task, the project's own page, the dialog, the lead in the list
 for (const s of ['proj-tasks', 'proj-done', 'proj-task', 'proj-error', 'proj-review', 'proj-long', 'proj-working', 'proj-cloud', 'proj-other', 'proj-unsent', 'proj-queued', 'proj-ask', 'proj-empty', 'proj-context', 'proj-context-end', 'proj-menu', 'proj-list', 'proj-new', 'proj-new-error', 'proj-start', 'proj-worker', 'proj-test']) STATES.push([s, 1280, 860]);
 for (const s of ['proj-tasks', 'proj-task', 'proj-long']) STATES.push([s, 1100, 860]);

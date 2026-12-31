@@ -25,6 +25,7 @@
   Object.assign(PHONE, Object.fromEntries(['notes', 'notes-over', 'remember-card', 'remember-many', 'learn-intro', 'learn-proposal', 'learn-diff', 'learn-saved', 'learn-offer', 'recipes-list', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'import', 'notes-test', 'recipes-test', 'learn-test'].map((k) => ['phone-' + k, 'chat-long'])), { 'phone-recipes-new': 'recipes-new', 'phone-settings-memory': 'chat-long' });
   Object.assign(PHONE, Object.fromEntries(['tasks', 'task', 'review', 'long', 'context', 'empty', 'new', 'test', 'other', 'unsent'].map((k) => ['phone-proj-' + k, 'chat-long']))); // projects (Dec 24, 2026; src/demo/projects.js)
   Object.assign(PHONE, Object.fromEntries(['pc', 'panel', 'shot', 'big', 'lack', 'login', 'login-change', 'shared', 'still', 'deleted', 'none', 'working', 'lead', 'cloud', 'back', 'back-working', 'back-failed', 'back-copy', 'new', 'low', 'low-many', 'test'].map((k) => ['phone-place-' + k, 'chat-long']))); // this PC or Claude's cloud (Dec 29, 2026; src/demo/place.js)
+  Object.assign(PHONE, Object.fromEntries(['page', 'empty', 'asks', 'done', 'still', 'many', 'long', 'to', 'new', 'new-many', 'who', 'one'].map((k) => ['phone-jam-' + k, 'chat-long']))); // a jam (Dec 31, 2026; src/demo/jam.js)
   Object.assign(PHONE, { 'phone-limits': 'chat-long', 'phone-limits-models': 'chat-long' }); // both limits under the box, the live model list (Dec 22, 2026)
   Object.assign(PHONE, { 'phone-slash2': 'chat-long', 'phone-slash2-codex': 'chat-long' }); // the "/" menu on the phone (Dec 21, 2026, round 2)
   Object.assign(PHONE, { 'phone-comp': 'chat-long', 'phone-comp-picker': 'chat-long' }); // the composer of the clean layout (Dec 21, 2026)
@@ -3854,6 +3855,7 @@
   }
   if (window.demoPlace) window.demoPlace({ emit, on, STEPS, wait, chats: () => sessions, now, prefsBy, sayPlace: (key, p) => { placeBy[key] = p; } }); // this PC or Claude's cloud (Dec 29, 2026): src/demo/place.js
   if (window.demoTalk && !phone && q.get('where') !== 'server') window.demoTalk({ emit, on, STEPS, wait, now }); // talk to type (Dec 30, 2026): src/demo/talk.js
+  if (window.demoJam) window.demoJam({ emit, on, STEPS, wait, chats: () => sessions, now }); // a jam (Dec 31, 2026): src/demo/jam.js
   if (window.demoProjects) window.demoProjects({ emit, on, STEPS, wait, chats: () => sessions, now, prefsBy }); // projects (Dec 24, 2026): src/demo/projects.js
   window.addEventListener('load', () => setTimeout(async () => { try { await (STEPS[phone || state] || (() => {}))(); } catch (e) { console.error('demo step', e); } window.__demoReady = true; }, 350));
 })();

@@ -71,7 +71,7 @@ contextBridge.exposeInMainWorld('multi', {
   placeInfo: (key, o) => ipcRenderer.invoke('place-info', key, o), placeCloud: (key, o) => ipcRenderer.invoke('place-cloud', key, o), placePc: (key, o) => ipcRenderer.invoke('place-pc', key, o), placeAsk: (keys) => ipcRenderer.invoke('place-ask', keys), placeLogin: (id) => ipcRenderer.invoke('place-login', id), memoryNow: () => ipcRenderer.invoke('memory-now'), onPlaceShow: on('place-show'), onMemory: on('memory'), // this PC or Claude's cloud (Dec 29, 2026)
   projectWatch: (id) => ipcRenderer.invoke('project-watch', id),
   projectTask: (id, task, what, arg) => ipcRenderer.invoke('project-task', id, task, what, arg),
-  jams: () => ipcRenderer.invoke('jams'), jamCreate: (o) => ipcRenderer.invoke('jam-create', o), jamSet: (id, x) => ipcRenderer.invoke('jam-set', id, x), jamGo: (id, go) => ipcRenderer.invoke('jam-go', id, go), // a jam (Dec 31, 2026)
+  jams: () => ipcRenderer.invoke('jams'), jamCreate: (o) => ipcRenderer.invoke('jam-create', o), jamSet: (id, x) => ipcRenderer.invoke('jam-set', id, x), jamGo: (id, go) => ipcRenderer.invoke('jam-go', id, go), jamFolder: (f) => ipcRenderer.invoke('jam-folder', f), // a jam (Dec 31, 2026)
   jamSeatAdd: (id, o) => ipcRenderer.invoke('jam-seat-add', id, o), jamSeatSet: (id, sid, x) => ipcRenderer.invoke('jam-seat-set', id, sid, x), jamSeatRemove: (id, sid) => ipcRenderer.invoke('jam-seat-remove', id, sid), jamWatch: (id, sids) => ipcRenderer.invoke('jam-watch', id, sids),
   onJams: on('jams'), onJamItems: on('jam-items'), onJamNew: on('jam-new'),
   onProjects: on('projects'),

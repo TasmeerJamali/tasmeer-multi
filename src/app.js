@@ -23,7 +23,7 @@ const liveTextAt = {};   // key -> when streamed words were last on screen
 const stashes = {};      // chat key -> its parked drafts [{ id, label, at }] (the prompt stash, Dec 18, 2026)
 const ctxs = {};         // chat key -> its context reading { tokens, window, engine, chip } (shown from 80 %, Dec 18, 2026)
 
-const ENGINE_NAME = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', mixed: 'Claude and GPT', dot: 'Dot' };
+const ENGINE_NAME = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', mixed: 'Claude and GPT', dot: 'Dot', jam: 'Jam' };
 // the engine answering a chat right now: in a chat Claude and GPT share, whichever account the run is on
 const runEngine = (k) => (lives[k] && lives[k].engine) || (cur && cur.key === k ? cur.engine : '');
 // an account's name where it can be ambiguous: a shared chat may have the same address on Claude and on Codex
@@ -127,7 +127,7 @@ function chatFacts(s, where) {
     'Right-click: pin, star, rename, folders, delete. Drag to move.',
   ].filter(Boolean).join('\n');
   const fresh = done && freshDone[s.key] && performance.now() - freshDone[s.key] < 1700 ? freshDone[s.key] : 0; // the done dot's one-time spring
-  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0, org.folderNames === false, s.project ? [s.project.words, s.project.waits] : 0, !!s.cloud]); // + Folder names off (Dec 21, 2026, round 2)
+  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0, org.folderNames === false, s.project ? [s.project.words, s.project.waits] : 0, !!s.cloud, s.jam ? [s.jam.words, s.jam.asks] : 0, s.seat ? s.seat.jam : '']); // + Folder names off (Dec 21, 2026, round 2)
   return { mt, working, done, draft, tip, sig };
 }
 function chatRow(s, where, facts = chatFacts(s, where)) {
@@ -146,6 +146,7 @@ function chatRow(s, where, facts = chatFacts(s, where)) {
   if (where === 'needs') right.append(el('span', 'need-why', !s.asking && !s.limited ? 'Task' : s.asking ? ({ question: 'Question', plan: 'Plan', permission: 'Permission' }[s.askKind] || 'Question') : 'Limit')); // what it waits for (Dec 18, 2026)
   if (s.agents > 0) { const ag = el('span', 'ag-mark'); ag.append(el('i', 'ag-pulse'), el('span', null, `${s.agents} agent${s.agents === 1 ? '' : 's'}`)); line3.append(ag); } // helper agents working in the background
   if (s.project) { const pm = el('span', 'pj-mark' + (s.project.waits ? ' waits' : '')); pm.append(iconEl('tasks', 12), el('span', null, s.project.words)); pm.title = `Leads the project "${s.project.name}": ${s.project.words}`; line3.prepend(pm); } // how its project stands (Dec 24, 2026)
+  if (s.jam) { const jm = el('span', 'jam-mark' + (s.jam.asks ? ' waits' : '')); jm.append(el('span', null, s.jam.words)); line3.prepend(jm); } else if (s.seat) { const jm = el('span', 'jam-mark'); jm.append(iconEl('jam', 12), el('span', null, s.seat.jam)); jm.title = `Sits in the jam "${s.seat.jam}"`; line3.prepend(jm); } // (Dec 31, 2026)
   if (s.archivedFile) { const a = el('span', 'arch'); a.append(iconEl('archive', 13)); right.append(a); }
   if (s.cloud) { const c = el('span', 'cloud-mark'); c.append(iconEl('cloud', 14)); right.append(c); } // it runs in Claude's cloud (Dec 29, 2026)
   if (isStarred(s)) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
@@ -256,7 +257,7 @@ function renderSide() {
     return bar;
   }));
   const q = query.toLowerCase();
-  const match = (s) => (!s.worker || !!q) && inFilter(s) && (!q || /* a project's workers are in its panel; a search finds them */ titleOf(s).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
+  const match = (s) => (!s.worker || !!q) && !(s.seat && s.seat.made && !q) && inFilter(s) && (!q || /* a project's workers are in its panel; a search finds them */ titleOf(s).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
   const list = sessions.filter(match);
   const byKey = new Map(list.map((s) => [s.key, s]));
   const placed = new Set();
@@ -647,6 +648,7 @@ function attachedNode(files) {
 }
 // A message of yours as the chat shows it: what you attached, then your words (cls: its bubble's classes)
 function userNodes(text, cls) {
+  { const jw = window.TMJam && window.TMJam.wakeNode(text); if (jw) return jw.direct ? [jw.node, ...userNodes(jw.direct, cls)] : [jw.node]; }
   const a = splitAttached(text); const out = [];
   if (a.files.length) out.push(attachedNode(a.files));
   if (a.text || !a.files.length) { const m = el('div', cls, a.text.length > 6000 ? a.text.slice(0, 6000) + '\n...' : a.text); m.dataset.fit = ''; out.push(m); }
@@ -823,6 +825,7 @@ function partNode(p) { // one piece of a reply: steps, files, a question, a plan
   const d = el('div', 'body'); d.innerHTML = window.renderMarkdown(p.text); return d;
 }
 function blockNode(b, mixedChat = !!(cur && cur.engine === 'mixed')) { // mixedChat: a side chat passes true (it is one)
+  if (b.kind === 'post') return window.TMJam ? window.TMJam.postNode(b) : el('div', 'note-row blk', b.post.text); // a message on a jam's page (Dec 31, 2026)
   if (b.kind === 'note') {
     if (b.voice) { // a line the Antigravity voice assistant spoke
       const n = el('div', 'voice-line blk'); n.append(iconEl('speaker', 15));
@@ -835,8 +838,9 @@ function blockNode(b, mixedChat = !!(cur && cur.engine === 'mixed')) { // mixedC
     n.append(s); return n;
   }
   if (b.kind === 'user') {
-    const rel = relayOf(b.text); const text = rel ? rel.body : b.text;
-    const w = el('div', 'user-wrap blk' + (rel ? ' relay-in' : ''));
+    const jw = window.TMJam && window.TMJam.wakeNode(b.text); if (jw && !jw.direct) { const w = el('div', 'user-wrap blk jam-in'); w.append(jw.node); return w; } // the jam woke this chat: one quiet line (Dec 31, 2026)
+    const rel = relayOf(b.text); const text = jw ? jw.direct : rel ? rel.body : b.text;
+    const w = el('div', 'user-wrap blk' + (rel ? ' relay-in' : '')); if (jw) w.append(jw.node);
     if (rel) w.append(relayFrom(rel));
     w.append(...userNodes(text, 'msg user'));
     const via = rel || b.midRun ? '' : b.via; // a message from another chat says so above it, not "sent from headless"
@@ -1105,6 +1109,7 @@ function saidNodes(k) {
   });
 }
 function liveNodes() {
+  if (cur && cur.engine === 'jam') return window.TMJam ? window.TMJam.tail() : []; // who works at what, at the end of the page (Dec 31, 2026)
   const k = cur && cur.key; const live = k ? lives[k] : null; const out = [];
   const h = k && held[k] && Date.now() - held[k].at < 6000 ? held[k] : null;
   if (!live) { // finished: keep its last words up until the chat file has them
@@ -1333,6 +1338,7 @@ let pickTok = null; // the seat token in the message box: springs when the accou
 let pickerUI = null; // the who-answers pill and its popover (src/ui/picker.js, Dec 21, 2026: the clean layout)
 // Dec 21, 2026, round 2: the box's empty text, with ", / for ..." only for what the answering engine really has.
 function idleText(acct, isNew) {
+  if (inJam()) return (window.TMJam && window.TMJam.idle()) || 'Write to everyone in the jam'; // (Dec 31, 2026)
   const slashOk = window.TMSlashCore.hint(acct?.engine, typeof commands === 'undefined' ? [] : commands);
   if (window.TMPlace && window.TMPlace.there && window.TMPlace.there()) return isNew ? "Ask Claude anything, in its cloud" : `Reply as ${seatName(acct?.label || '', 'claude')}, in Claude's cloud`; // Dec 29, 2026
   return isNew ? `Ask ${ENGINE_NAME[acct?.engine] || 'Claude'} anything${slashOk}` : `Reply as ${seatName(acct?.label || '', acct?.engine)}${slashOk}`;
@@ -1346,6 +1352,7 @@ function renderPicker() {
   const dotChat = !!(cur && cur.key !== 'new' && cur.engine === 'dot');
   $('#composer').classList.toggle('dot-chat', dotChat);
   if (dotChat) { renderDotBox(); return; }
+  if (inJam()) { $('#usage-line').hidden = true; $('#notice').hidden = true; $('#wt-row').hidden = true; renderCrumbMark(); renderSend(); return; } // each of its chats has its own account and model (Dec 31, 2026)
   const sel = $('#acct'); sel.textContent = '';
   const isNew = isNewChat();
   // an existing chat continues on accounts of its own kind; a mixed chat on any Claude or Codex account
@@ -1409,7 +1416,8 @@ function renderDotBox() {
 }
 // While a reply is being written, the button stops it; once you type, it queues your message instead
 // (it goes the moment the reply finishes, like the Claude app's queue).
-const isRunning = () => !!(cur && lives[cur.key] && !lives[cur.key].done && !lives[cur.key].error);
+const inJam = () => !!(cur && cur.engine === 'jam');
+const isRunning = () => (inJam() ? !!(window.TMJam && window.TMJam.working()) : isRunningHere()); const isRunningHere = () => !!(cur && lives[cur.key] && !lives[cur.key].done && !lives[cur.key].error);
 // Helper agents still working in this chat's process with no reply running: the button stops them (Dec 2, 2026).
 const idleAgents = () => { if (!cur || cur.key === 'new' || isRunning()) return 0; const s = sessions.find((x) => x.key === cur.key); return s && s.agents > 0 ? s.agents : 0; };
 function renderSend() {
@@ -1418,7 +1426,7 @@ function renderSend() {
   const go = $('#go'); const want = stop ? 'stop' : 'send';
   go.classList.toggle('stop', stop);
   // While Claude works, Enter puts the message into its reply (read after the step it is on); Codex and Gemini queue it
-  const claudeRun = !!(running && cur && runEngine(cur.key) === 'claude');
+  const claudeRun = !!(running && cur && runEngine(cur.key) === 'claude'); if (inJam()) { go.title = stop ? 'Stop all its chats' : 'Send (Enter): it is on the page at once'; if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); } go.disabled = !running && !typed; if ($('#go-now')) $('#go-now').hidden = true; if (!/^Switched account/.test(input.placeholder) && input.dataset.idle) input.placeholder = input.dataset.idle; renderStash(); renderCtx(); return; } // (Dec 31, 2026)
   const dotRun = !!(running && cur && runEngine(cur.key) === 'dot'); // a Dot takes a message at once, every time
   go.title = stop ? (running ? (dotRun ? 'Stop waiting for the answer (it still shows when it comes)' : 'Stop') : `Stop the ${helpers} helper agent${helpers === 1 ? '' : 's'}`) : claudeRun ? 'Send: Claude reads it after the step it is on (Enter). Ctrl+Enter: Claude reads it now.' : dotRun ? 'Send (Enter): it goes now, and the Dot reads it with the rest' : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? (running ? 'Stop' : 'Stop the helper agents') : running && !claudeRun && !dotRun ? 'Queue' : 'Send');
   // Send now, next to it while a reply runs: into that reply, where Claude stops the step it is on and reads it (Claude),
@@ -1591,9 +1599,9 @@ function submit(opts = {}) { // opts.now: while a reply runs, send into it inste
   const sent = attachments; const files = sent.map((x) => x.path);
   if (!running) { lastSent[k] = text; lastFiles[k] = sent; } // to give them back if the send is refused before it starts
   attachments = []; renderAttach(); saveFiles(k, []);
-  const go = running && opts.now && M.sendNow ? M.sendNow : M.send;
+  const go = running && opts.now && M.sendNow ? M.sendNow : M.send; const to = inJam() && window.TMJam ? window.TMJam.to() : undefined; if (inJam() && window.TMJam) window.TMJam.sent(); // to: in a jam, the ones it is for
   const giveBack = () => { if (cur && cur.key === k && !input.value.trim()) { input.value = text; grow(); saveDraft(); } filesBack(k, sent); };
-  go(k, out.text, files).then((r) => { if (r === 'refused') giveBack(); }, (e) => {
+  go(k, out.text, files, ...(to ? [to] : [])).then((r) => { if (r === 'refused') giveBack(); }, (e) => {
     // the phone's link (the desktop never fails here): never sent -> the words come back (wordsBack); sent but the
     // link dropped before the answer -> it may have arrived, so it is not sent again and the box stays empty
     if (e && e.code === 'lost') { if (window.tmUI) window.tmUI.toast('The connection dropped while sending. Check the chat before you send it again.'); return; }
@@ -2454,7 +2462,7 @@ function showScreen(name) {
   if (!isPhone()) return;
   const d = document.documentElement.dataset;
   if (d.screen === name) return;
-  if (name === 'chat' || name === 'sidechat' || name === 'changes' || name === 'terminal' || name === 'tasks') history.pushState({ tmScreen: name }, ''); // back returns from it (the Changes panel is a screen too, Dec 18, 2026)
+  if (name === 'chat' || name === 'sidechat' || name === 'changes' || name === 'terminal' || name === 'tasks' || name === 'jam') history.pushState({ tmScreen: name }, ''); // back returns from it (the Changes panel is a screen too, Dec 18, 2026)
   d.screen = name;
 }
 window.addEventListener('tm-show-chat', () => showScreen('chat')); // a notification's Open on the phone
@@ -2532,7 +2540,7 @@ function sideLeft(exp, running) { // "deletes in 1 h 59 m"
 }
 function renderSideButton() {
   const b = $('#side-chat'); const k = cur && cur.key;
-  const can = !!k && k !== 'new' && cur.engine !== 'antigravity' && cur.engine !== 'dot' && !sides.some((s) => s.key === k);
+  const can = !!k && k !== 'new' && cur.engine !== 'antigravity' && cur.engine !== 'dot' && cur.engine !== 'jam' && !sides.some((s) => s.key === k);
   b.hidden = !can;
   const n = can ? sidesOf(k).length : 0; const c = $('#side-count'); c.hidden = !n; c.textContent = String(n);
   b.classList.toggle('on', !!(sideCur && sideCur.parent === k));

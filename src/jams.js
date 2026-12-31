@@ -14,7 +14,7 @@ const crypto = require('crypto');
 
 const MAX_JAMS = 80; const MAX_POSTS = 4000; const PIC_MB = 25;
 const NAME = { claude: 'Claude', codex: 'GPT', antigravity: 'Gemini' };
-const HUES = { claude: 4, codex: 4, antigravity: 2 }; // the account colours of src/app.css, reused: two chats of one maker still look different
+const HUES = { claude: 4, codex: 4, antigravity: 2 }; // how many colours each maker has (src/ui/jam.css): two chats of one maker still look different
 const STANDS = ['new', 'working', 'resting', 'waiting', 'done', 'stopped'];
 const PICTURE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 
@@ -204,8 +204,8 @@ function createJams({ dir, now = Date.now, newId = () => crypto.randomBytes(5).t
     const i = input || {}; const engine = NAME[i.engine] ? i.engine : 'claude'; const key = String(i.key || ''); const other = byChat(key);
     if (key && other) return { error: `That chat is already in the jam "${other.jam.name}". Take it out there first.` };
     const all = [...j.seats, ...(j.gone || [])]; const taken = all.map((s) => s.name); const own = oneLine(i.name, 60); let n = 1; while (all.some((s) => s.id === 's' + n)) n += 1;
-    const same = all.filter((s) => s.engine === engine).length; const order = [0, 2, 1, 3]; const k = HUES[engine]; // the hues that differ most come first
-    return { seat: { id: 's' + n, name: own ? cleanName(own, taken) : nameFor(engine, taken), hue: `${engine}-${k === 4 ? order[same % 4] : same % k}`, engine, key, keys: key ? [key] : [], accountId: oneLine(i.accountId, 60), model: oneLine(i.model, 80), effort: oneLine(i.effort, 16), speed: oneLine(i.speed, 24), mode: ['full', 'edit', 'ask'].includes(i.mode) ? i.mode : 'full',
+    const same = all.filter((s) => s.engine === engine).length;
+    return { seat: { id: 's' + n, name: own ? cleanName(own, taken) : nameFor(engine, taken), hue: `${engine}-${same % HUES[engine]}`, engine, key, keys: key ? [key] : [], accountId: oneLine(i.accountId, 60), model: oneLine(i.model, 80), effort: oneLine(i.effort, 16), speed: oneLine(i.speed, 24), mode: ['full', 'edit', 'ask'].includes(i.mode) ? i.mode : 'full',
       made: !key, folder: oneLine(i.folder, 400), copy: null, read: 0, stand: 'new', waits: [], note: '', told: false, at: now() } };
   }
   function create(input) {

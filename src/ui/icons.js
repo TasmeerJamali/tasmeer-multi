@@ -58,6 +58,9 @@
     arrowDown: '<path d="M8 3v9.75M4.25 9L8 12.75 11.75 9"/>',
     // projects (Dec 24, 2026): the list of tasks, where one runs, a pull request, and the four states a task can rest in
     tasks: '<path d="M2.5 4.4l1.2 1.2 2-2.3M8.25 4.5h5.25M2.5 10.9l1.2 1.2 2-2.3M8.25 11h5.25"/>',
+    jam: '<path d="M3.25 2.5v11M8 2.5v11M12.75 2.5v11M3.25 5.25c0 3.2 9.5 1.4 9.5 5.2"/>', // three lanes and a call from one to another: a jam (Dec 31, 2026)
+    play: '<path d="M5.25 3.4l7 4.6-7 4.6z"/>',
+    bolt: '<path d="M8.9 1.9L3.9 9h3.5l-.6 5.1 5-7.1H8.3z"/>',
     cloud: '<path d="M4.9 12.5a2.9 2.9 0 0 1-.35-5.78 3.75 3.75 0 0 1 7.2 1.03 2.4 2.4 0 0 1-.4 4.75z"/>',
     pc: '<rect x="2.25" y="3" width="11.5" height="7.75" rx="1.5"/><path d="M8 10.75v2.5M5.75 13.25h4.5"/>',
     pr: '<circle cx="4.5" cy="3.9" r="1.5"/><circle cx="4.5" cy="12.1" r="1.5"/><circle cx="11.5" cy="12.1" r="1.5"/><path d="M4.5 5.4v5.2M11.5 10.6V6.4a1.75 1.75 0 0 0-1.75-1.75H7.75M9.4 2.9L7.65 4.65 9.4 6.4"/>',

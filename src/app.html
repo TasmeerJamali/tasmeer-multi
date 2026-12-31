@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="ui/slash.css"><!-- the "/" menu of every engine (Dec 21, 2026, round 2) -->
 <link rel="stylesheet" href="ui/talk.css"><!-- talk to type (Dec 30, 2026) -->
 <link rel="stylesheet" href="ui/place.css"><!-- this PC or Claude's cloud: the switch in the message box (Dec 29, 2026) -->
+<link rel="stylesheet" href="ui/jam.css"><!-- a jam: several chats, one shared page (Dec 31, 2026) -->
 <link rel="stylesheet" href="ui/projects.css"><!-- projects: the Tasks panel beside a lead chat (Dec 24, 2026) -->
 <link rel="stylesheet" href="ui/motion.css"><!-- the endless motions, drawn only when they moved (Dec 22, 2026; tools/motion-steps.cjs writes it) -->
 </head>
@@ -120,12 +121,20 @@
 
     <div id="cpstrip" class="prw cpstrip" hidden data-fit role="status"><span id="cps-text" class="prw-text"></span><button id="cps-act" class="prw-act" type="button">Redo</button></div><!-- "Rewound to 3:41 PM. Redo" (checkpoints, Dec 18, 2026): src/ui/checkpoints.js -->
 
+    <div id="jam-bar" hidden data-fit><!-- a jam: who is in and how each stands (Dec 31, 2026): src/ui/jam.js -->
+      <div id="jam-seats" role="group" aria-label="The chats of this jam"></div>
+      <button id="jam-plan-btn" class="ghost-btn jam-act" type="button" aria-expanded="false" title="Who does what, as they agreed on the page" hidden>Plan</button>
+      <button id="jam-go" class="ghost-btn jam-act" type="button" hidden></button>
+      <label id="jam-autob" title="On: they wake each other and work on until all of them say it is done. Off: each one answers what you write, once."><button id="jam-auto" class="switch" type="button" role="switch" aria-checked="true" aria-label="They keep going until the job is done"></button><span>Until it is done</span></label>
+    </div>
+    <section id="jam-plan" hidden aria-label="The plan"></section>
+
     <section id="welcome" hidden data-fit>
       <h1>New chat</h1>
       <p>Pick who answers. You can switch accounts in the middle of a chat.</p>
       <div id="seats" class="seats"></div>
       <div id="wl-proj" class="wl-proj" hidden data-fit></div>
-      <button id="wl-start" class="wl-start" type="button" title="One lead chat that gives the work to several workers, here and in Claude's cloud"><span data-icon="tasks" data-size="15"></span>Start a project</button>
+      <div class="wl-ways"><button id="wl-jam" class="wl-start" type="button" title="Several chats, of any maker, do one job together as equals and talk on one shared page"><span data-icon="jam" data-size="15"></span>Start a jam</button><button id="wl-start" class="wl-start" type="button" title="One lead chat that gives the work to several workers, here and in Claude's cloud"><span data-icon="tasks" data-size="15"></span>Start a project</button></div>
     </section>
 
     <section id="log" aria-live="polite"></section>
@@ -151,6 +160,7 @@
           <div class="bar-l">
             <button type="button" id="attach-btn" class="icon-btn" title="Attach files (or paste, or drop them here)"><span data-icon="clip"></span></button>
             <button type="button" id="place-btn" class="place-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="place-pop" hidden></button><!-- where this chat runs: this PC or Claude's cloud (Dec 29, 2026) -->
+            <button type="button" id="jam-to" aria-haspopup="true" hidden></button><!-- in a jam: whom the message is for (Dec 31, 2026) -->
             <span id="dot-who" class="dot-who" hidden></span>
             <div id="stashbar" class="stashbar" hidden><!-- prompt stash (Dec 18, 2026): park the box, bring it back -->
               <button type="button" id="stash-btn" class="stash-btn" title="Park what is in the box and its files, to bring back later (Ctrl+Shift+S)" hidden>Stash</button>
@@ -219,6 +229,8 @@
     </footer>
     <div id="ch-dlg" class="ch-dlg" hidden></div>
   </aside>
+  <div id="jam-resizer" hidden title="Drag to give the page or the chats more room. Double-click to reset."></div>
+  <aside id="jam" hidden aria-label="The chats of this jam"><div class="jam-cols"></div></aside><!-- a jam's chats side by side, each live (Dec 31, 2026): src/ui/jam.js -->
   <aside id="tasks" hidden aria-label="Tasks of this project"><!-- a project's tasks, one worker each (Dec 24, 2026): src/ui/projects.js -->
     <header id="tk-top" data-fit>
       <button id="tk-close" class="icon-btn" type="button" title="Close the tasks" aria-label="Close the tasks"><span class="sc-x" data-icon="close" data-size="15"></span><span class="sc-back" data-icon="chevronLeft" data-size="22"></span></button>
@@ -318,6 +330,22 @@
     <div class="k-field"><span>Its workers start</span><div id="pj-where" class="tk-seg" role="group" aria-label="Where its workers start"><button type="button" data-v="pc"><span data-icon="pc" data-size="14"></span>On this PC</button><button type="button" data-v="cloud"><span data-icon="cloud" data-size="14"></span>In Claude's cloud</button></div></div>
     <p id="pj-msg" role="status" hidden></p>
     <div class="row end"><button type="button" id="pj-cancel" class="ghost-btn">Cancel</button><button type="submit" class="primary" id="pj-ok">Create</button></div>
+  </form>
+</div>
+<!-- a new jam, or one more chat in it (Dec 31, 2026): src/ui/jam.js -->
+<div id="jamdlg" hidden>
+  <form id="jd-form" class="dialog" data-fit autocomplete="off" role="dialog" aria-modal="true" aria-labelledby="jd-title">
+    <h2 id="jd-title">New jam</h2>
+    <p id="jd-help"></p>
+    <div id="jd-steps" class="jd-steps" role="group" aria-label="How many of which"></div>
+    <div id="jd-seats" class="jd-seats"></div>
+    <div class="k-field jd-findbox"><span>One of your chats</span><input id="jd-find" placeholder="Type its name to add it" spellcheck="false"><div id="jd-found" class="pop" hidden></div></div>
+    <div class="jd-two jd-only"><label class="k-field"><span>Name</span><input id="jd-name" maxlength="80" placeholder="Optional: your first words name it"></label><label class="k-field"><span>Folder they work in</span><input id="jd-folder" list="jd-folders" spellcheck="false"></label><datalist id="jd-folders"></datalist></div>
+    <div class="jd-sw jd-only"><button id="jd-until" class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="jd-until-b"></button><b id="jd-until-b">They keep going until the job is done</b><p id="jd-until-h"></p></div>
+    <div id="jd-own-row" class="jd-sw" hidden><button id="jd-own" class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="jd-own-b"></button><b id="jd-own-b">Each new chat gets its own copy of the project</b><p id="jd-own-h"></p></div>
+    <p id="jd-mem" hidden></p>
+    <p id="jd-msg" role="status" hidden></p>
+    <div class="row end"><button type="button" id="jd-cancel" class="ghost-btn">Cancel</button><button type="submit" class="primary" id="jd-ok">Start</button></div>
   </form>
 </div>
 <!-- an account with your own API key, any model (Dec 5, 2026): the key stays on the computer that runs the agent -->
@@ -434,6 +462,7 @@
 <script src="net/ui.js"></script>
 <script src="group.js"></script>
 <script src="ui/changes.js"></script>
+<script src="ui/jam.js"></script><!-- a jam (Dec 31, 2026) -->
 <script src="ui/projects.js"></script><!-- projects (Dec 24, 2026) -->
 <script src="dictation/words.js"></script><script src="ui/talk.js"></script><!-- talk to type (Dec 30, 2026) -->
 <script src="ui/place.js"></script><!-- this PC or Claude's cloud (Dec 29, 2026) -->

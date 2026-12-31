@@ -216,6 +216,7 @@ function createJamHub(d) {
     const i = input || {}; const seats = []; for (const s of Array.isArray(i.seats) ? i.seats : []) { const r = seatFrom(s); if (r.error) return r; seats.push(r.seat); }
     const r = store.create({ ...i, seats }); if (r.error) return r; push(); d.changed(); return { id: r.jam.id, key: keyOf(r.jam) };
   });
+  d.handle('jam-folder', (_e, f) => { const folder = String(f || '').trim(); let there = false; try { there = fs.statSync(folder).isDirectory(); } catch { /* not there */ } return { there, repo: there && d.isRepo(folder), freeMb: Math.round(d.freeMb()) }; });
   d.handle('jam-set', (_e, id, x) => { const j = J(id); if (!j) return false; const p = {}; if (x && 'name' in x) p.name = x.name; if (x && 'untilDone' in x) p.untilDone = !!x.untilDone; store.set(j.id, p); push(); d.changed(); pump(); return true; });
   d.handle('jam-go', (_e, id, on) => {
     const j = J(id); if (!j) return false;

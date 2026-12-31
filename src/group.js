@@ -7,7 +7,8 @@ function groupItems(items) {
   for (const it of items) {
     if (it.role === 'model') continue;
     const t = tsOf(it);
-    if (it.role === 'note') { block = null; out.push({ kind: 'note', text: it.text, ts: it.ts, voice: !!it.voice }); }
+    if (it.role === 'post') { block = null; out.push({ kind: 'post', post: it, ts: it.ts }); } // a message on a jam's page (Dec 31, 2026)
+    else if (it.role === 'note') { block = null; out.push({ kind: 'note', text: it.text, ts: it.ts, voice: !!it.voice }); }
     else if (it.role === 'user') { block = null; out.push({ kind: 'user', text: it.text, ts: it.ts, via: it.via, midRun: !!it.midRun, caughtUp: !!it.caughtUp }); }
     else {
       if (!block || it.own) { block = { kind: 'assistant', parts: [], who: it.who || null }; out.push(block); } // `own`: a message that stands alone (a Dot's, Dec 11, 2026)
