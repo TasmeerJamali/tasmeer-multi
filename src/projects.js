@@ -137,7 +137,7 @@ function createProjects({ dir, now = Date.now, newId = () => crypto.randomBytes(
     const title = oneLine(i.title, 120); if (!title) return { error: 'Give the task a short title.' }; const brief = block(i.brief, 16000); if (!brief) return { error: 'Write the brief: what the worker should do, on its own.' };
     if (p.tasks.length >= MAX_TASKS) return { error: `This project already has ${MAX_TASKS} tasks. Remove some that are done first.` };
     const known = new Set(p.tasks.map((t) => t.id)); const t0 = now();
-    const task = { id: newId(), title, brief, state: 'queued', where: placeOf(i.where || p.where), key: '', keys: [], cloudId: '', cloudUrl: '', accountId: String(i.accountId || ''), model: oneLine(i.model, 80), effort: oneLine(i.effort, 12), own: i.own !== false, copy: null,
+    const task = { id: newId(), title, brief, state: 'queued', where: placeOf(i.where || p.where), key: '', keys: [], cloudId: '', cloudUrl: '', accountId: String(i.accountId || ''), model: oneLine(i.model, 80), effort: oneLine(i.effort, 24), own: i.own !== false, copy: null,
       steps: cleanSteps(i.steps) || [], note: '', question: '', outputs: [], after: (Array.isArray(i.after) ? i.after : []).filter((x) => known.has(x)), createdAt: t0, startedAt: 0, stateAt: t0 };
     p.tasks.push(task); save(); return { task };
   }

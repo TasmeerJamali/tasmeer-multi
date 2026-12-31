@@ -20,6 +20,10 @@ function inChild(body, { prefs = {}, env: extra = {} } = {}) {
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{}'); fs.writeFileSync(path.join(home, '.codex', 'auth.json'), '{}');
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'opus', effortLevel: 'xhigh' })); // the login's own setting, as on his computer
   fs.writeFileSync(path.join(home, '.codex', 'config.toml'), 'model = "gpt-6-sol"\nmodel_reasoning_effort = "xhigh"\n');
+  fs.writeFileSync(path.join(home, '.codex', 'models_cache.json'), JSON.stringify({ models: [ // made up, shaped like Codex's own (Dec 31, 2026)
+    { slug: 'gpt-6-sol', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'xhigh' }] },
+    { slug: 'gpt-9-astra', visibility: 'list', priority: 2, service_tiers: [{ id: 'priority', name: 'Fast', description: '2x speed, increased usage' }], supported_reasoning_levels: [{ effort: 'low' }] },
+    { slug: 'gpt-9-luna', visibility: 'list', priority: 3, supported_reasoning_levels: [{ effort: 'low' }] }] }));
   fs.writeFileSync(path.join(data, 'prefs.json'), JSON.stringify({ unreadFix1: true, bypassDefaulted: true, ...prefs }));
   const script = `
     const fs = require('fs'); const path = require('path');
@@ -102,4 +106,19 @@ test('a Claude Code that gives no list leaves the picker as it was', () => {
   const got = inChild(`await wait(2500); const m = acct('main-claude').models; return { n: m.options.length, file: fs.existsSync(path.join(DATA, 'claude-models.json')), eff: m.efforts.default };`,
     { env: { TM_MODELS_EXE: `node "${path.join(FIX, 'fake-claude-models.cjs')}"`, TM_FAKE_MODELS: 'none', TM_MODELS_FIRST_MS: '200' } });
   assert.ok(got.n >= 1); assert.equal(got.file, false); assert.equal(got.eff, 'max');
+});
+
+test('a picked speed is kept with the chat like the effort, reaches a model that has it, and goes with the account\'s model lists', () => {
+  const got = inChild(`
+    const pk = acct('main-codex').id; const kept = () => JSON.parse(fs.readFileSync(path.join(DATA, 'prefs.json'), 'utf8')).draft;
+    const tier = async () => { const x = argvs().pop(); return x.argv.filter((s) => /service_tier/.test(s)); };
+    await say('hello', { accountId: pk, model: 'gpt-9-astra', speed: 'priority' }); const fast = await tier(); await wait(400); const draft = kept().speed;
+    await say('hello', { model: 'gpt-9-luna' }); const slow = await tier();
+    await hub.handlers['set-prefs'](null, 'new', { speed: 'pri"ority & x' }); await wait(400); const odd = kept().speed;
+    await hub.handlers['set-prefs'](null, 'new', { speed: 'priority' }); await hub.handlers['set-prefs'](null, 'new', { accountId: 'main-claude' }); await wait(400);
+    return { fast, slow, draft, odd, other: kept().speed, rows: acct(pk).models.speeds };`);
+  assert.deepEqual(got.fast, ['service_tier=priority']); // (the shell takes the quotes off, and Codex reads it as words) assert.equal(got.draft, 'priority');
+  assert.deepEqual(got.slow, [], 'a model without that speed runs at the normal one');
+  assert.match(got.odd, /^[\w-]*$/, 'it goes on a command line'); assert.equal(got.other, '', 'another engine: cleared');
+  assert.deepEqual(got.rows, [], 'the account\'s own are its default model\'s: none here');
 });

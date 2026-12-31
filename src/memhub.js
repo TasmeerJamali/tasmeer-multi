@@ -182,10 +182,10 @@ function createMemHub(d) {
     const acct = d.getAcct(r.accountId) || d.getAcct(d.prefs().lastAccount.claude);
     if (!acct) return { error: 'No account to answer it. Pick one in the recipe.' };
     if (!r.text) {
-      Object.assign(d.prefs().draft, { cwd: r.folder, accountId: acct.id, mode: r.mode, model: r.model, effort: r.effort }); d.save(); d.openNew();
+      Object.assign(d.prefs().draft, { cwd: r.folder, accountId: acct.id, mode: r.mode, model: r.model, effort: r.effort, speed: '' }); d.save(); d.openNew();
       return { ok: true, opened: 'new' };
     }
-    const st = d.startRun('new:' + d.newId(), r.text, { newChat: { accountId: acct.id, cwd: r.folder, mode: r.mode, model: r.model, effort: r.effort, title: r.name }, stay: true });
+    const st = d.startRun('new:' + d.newId(), r.text, { newChat: { accountId: acct.id, cwd: r.folder, mode: r.mode, model: r.model, effort: r.effort, speed: '', title: r.name }, stay: true });
     if (st.error) return { error: st.error };
     const key = await new Promise((res) => { st.entry.waiters.push(res); setTimeout(() => res(null), 25000); });
     if (key) d.showChat(key);

@@ -25,6 +25,7 @@ jobs:
           test/kill-tree.test.cjs
           test/side-core.test.cjs
           test/models.test.cjs
+          test/speeds.test.cjs
           test/usage-ask.test.cjs
           test/motion.test.cjs
           test/reviewhub-count.test.cjs

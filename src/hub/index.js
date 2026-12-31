@@ -159,16 +159,16 @@ const accountsOut = () => prefs.accounts.map((a) => ({ ...a, email: engine.accou
   resets: (prefs.resets || {})[a.id] || null })); // { count (held), usable (this minute), soonest, at }: the account row's "3 resets" (Dec 8, 2026)
 function chatPrefs(key, eng) {
   if (key === 'new') return { ...prefs.draft, worktree: wt.draftState(prefs.draft.cwd) }; // worktree: the "Own worktree" switch of the new-chat box (Dec 18, 2026)
-  if (eng === 'dot' || isDotKey(key)) return { accountId: '', mode: 'full', model: '', effort: '', browsers: false, dot: true }; // the Dot answers itself: nothing to pick
+  if (eng === 'dot' || isDotKey(key)) return { accountId: '', mode: 'full', model: '', effort: '', speed: '', browsers: false, dot: true }; // the Dot answers itself: nothing to pick
   const p = prefs.chat[key] || {};
   if (isMixed(key)) { // any Claude or Codex account answers a mixed chat
     let a = getAcct(p.accountId);
     if (!a || !mixed.ENGINES.includes(a.engine)) a = getAcct(prefs.lastAccount.claude) || getAcct('main-claude');
-    return { accountId: a.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '', browsers: p.browsers !== false };
+    return { accountId: a.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '', speed: p.speed || '', browsers: p.browsers !== false };
   }
   let acct = getAcct(p.accountId);
   if (!acct || acct.engine !== eng) acct = getAcct(prefs.lastAccount[eng]) || getAcct(`main-${eng}`);
-  return { accountId: acct.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '', browsers: p.browsers !== false };
+  return { accountId: acct.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '', speed: p.speed || '', browsers: p.browsers !== false };
 }
 // Two logins reporting the exact same limits at the same moment are almost certainly one account.
 function pushAccounts() {
@@ -283,7 +283,7 @@ function newMixedChat(prompt, cwd, cloud = null) { // cwd: the chat's own worktr
   const a = cloud || getAcct(prefs.draft.accountId); if (!a || !mixed.ENGINES.includes(a.engine)) return null; // Gemini: an ordinary Antigravity chat
   const m = mixed.create({ cwd: cwd || prefs.draft.cwd || os.homedir(), title: titleOf(prompt) });
   const mk = 'mixed:' + m.id;
-  prefs.chat[mk] = { accountId: a.id, mode: prefs.draft.mode || 'full', model: prefs.draft.model || '', effort: prefs.draft.effort || '' };
+  prefs.chat[mk] = { accountId: a.id, mode: prefs.draft.mode || 'full', model: prefs.draft.model || '', effort: prefs.draft.effort || '', speed: prefs.draft.speed || '' };
   prefs.lastAccount[a.engine] = a.id; savePrefs();
   refreshSessions();
   return mk;
@@ -866,14 +866,16 @@ handle('more', () => {
 // A model or effort picked for one account means nothing to another engine, or to or from a key account (its service
 // has its own model names): switching clears them, so the next run uses the new account's own default (review, Dec 5).
 const freshPicks = (was, now) => !was || !now || was.engine !== now.engine || ((!!was.byok || !!now.byok) && was.id !== now.id);
-const cleanEffort = (v) => String(v || '').replace(/[^a-z]/g, '').slice(0, 12);
+const cleanEffort = (v) => String(v || '').replace(/[^\w-]/g, '').slice(0, 24);
+const cleanSpeed = (v) => String(v || '').replace(/[^\w-]/g, '').slice(0, 24); // '' is the normal speed, else the id the CLI gave (Dec 31, 2026)
 handle('set-prefs', (_e, key, patch) => {
   if (key === 'new') {
-    if ('accountId' in patch && getAcct(patch.accountId)) { if (freshPicks(getAcct(prefs.draft.accountId), getAcct(patch.accountId))) { prefs.draft.model = ''; prefs.draft.effort = ''; } prefs.draft.accountId = patch.accountId; view = { key: 'new', engine: getAcct(patch.accountId).engine }; }
+    if ('accountId' in patch && getAcct(patch.accountId)) { if (freshPicks(getAcct(prefs.draft.accountId), getAcct(patch.accountId))) { prefs.draft.model = ''; prefs.draft.effort = ''; prefs.draft.speed = ''; } prefs.draft.accountId = patch.accountId; view = { key: 'new', engine: getAcct(patch.accountId).engine }; }
     if ('mode' in patch) prefs.draft.mode = patch.mode;
     if ('cwd' in patch) prefs.draft.cwd = patch.cwd;
-    if ('projectId' in patch) { if (patch.projectId) { prefs.draft.projectId = String(patch.projectId).slice(0, 40); const a = getAcct(prefs.draft.accountId); if (!a || a.engine !== 'claude') { const c = getAcct(prefs.lastAccount.claude) || getAcct('main-claude'); if (c) { prefs.draft.accountId = c.id; prefs.draft.model = ''; prefs.draft.effort = ''; } } /* only Claude gets the tools a lead needs */ } else delete prefs.draft.projectId; } // the next new chat leads this project (Dec 24, 2026)
+    if ('projectId' in patch) { if (patch.projectId) { prefs.draft.projectId = String(patch.projectId).slice(0, 40); const a = getAcct(prefs.draft.accountId); if (!a || a.engine !== 'claude') { const c = getAcct(prefs.lastAccount.claude) || getAcct('main-claude'); if (c) { prefs.draft.accountId = c.id; prefs.draft.model = ''; prefs.draft.effort = ''; prefs.draft.speed = ''; } } /* only Claude gets the tools a lead needs */ } else delete prefs.draft.projectId; } // the next new chat leads this project (Dec 24, 2026)
     if ('effort' in patch) prefs.draft.effort = cleanEffort(patch.effort);
+    if ('speed' in patch) prefs.draft.speed = cleanSpeed(patch.speed);
     if ('model' in patch) prefs.draft.model = byok.cleanModel(patch.model); // it goes on a shell command line: a plain name only
     if ('browsers' in patch) prefs.draft.browsers = !!patch.browsers; // this chat's globe: the browser tools on or off
     if ('worktree' in patch) wt.setDraft(prefs.draft.cwd, patch.worktree); // "Own worktree": remembered for this project (Dec 18, 2026)
@@ -884,12 +886,13 @@ handle('set-prefs', (_e, key, patch) => {
   if ('accountId' in patch) {
     const a = getAcct(patch.accountId);
     if (!a || (s.engine === 'mixed' ? !mixed.ENGINES.includes(a.engine) : a.engine !== s.engine)) { pushPrefsFor(key, s.engine); return false; }
-    if (freshPicks(getAcct(cur.accountId), a)) { cur.model = ''; cur.effort = ''; }
+    if (freshPicks(getAcct(cur.accountId), a)) { cur.model = ''; cur.effort = ''; cur.speed = ''; }
     cur.accountId = a.id; prefs.lastAccount[a.engine] = a.id;
   }
   if ('mode' in patch) cur.mode = patch.mode;
   if ('browsers' in patch) cur.browsers = !!patch.browsers;
   if ('effort' in patch) cur.effort = cleanEffort(patch.effort);
+  if ('speed' in patch) cur.speed = cleanSpeed(patch.speed);
   if ('model' in patch) cur.model = byok.cleanModel(patch.model); // OpenRouter-style names (google/gemini-3-pro) kept whole
   prefs.chat[key] = cur; savePrefs(); pushPrefsFor(key, s.engine);
   return true;
@@ -1436,7 +1439,7 @@ async function createSide(parentKey, minutes) {
     forkOf, turns: pm ? pm.turns.filter((t) => !t.pending).map((t) => ({ ...t })) : [] });
   for (const [eng, sid] of Object.entries(own)) mixed.setSession(m, eng, sid);
   const key = 'mixed:' + m.id; const pp = chatPrefs(parentKey, s.engine);
-  prefs.chat[key] = { accountId: pp.accountId, mode: pp.mode, model: pp.model || '', effort: pp.effort || '', browsers: pp.browsers !== false }; // the mode too (Tasmeer, Dec 31: "always asks alot of allows, make sure its running on the same default bypass modes as main chat"; from Dec 3 on it was always Ask)
+  prefs.chat[key] = { accountId: pp.accountId, mode: pp.mode, model: pp.model || '', effort: pp.effort || '', speed: pp.speed || '', browsers: pp.browsers !== false }; // the mode too (Tasmeer, Dec 31: "always asks alot of allows, make sure its running on the same default bypass modes as main chat"; from Dec 3 on it was always Ask)
   cloudHub.copyPart(parentKey, key); // and what the chat did in Claude's cloud (Dec 29, 2026)
   savePrefs(); refreshSessions(); pushSides();
   return { key };
@@ -1732,7 +1735,7 @@ function chatSettingsNow(key) {
   else { const s = sessions.find((x) => x.key === key); if (!s) return null; p = chatPrefs(key, s.engine); cwd = s.cwd; }
   const acct = getAcct(p.accountId); if (!acct) return null;
   const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: chromeOn() });
-  return { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: effortFor(p, acct), chrome: bset.chrome, browserTools: bset.tools, cwd: runCwd(cwd) };
+  return { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: effortFor(p, acct), speed: engine.offeredSpeed(root(), acct, p.model, p.speed), chrome: bset.chrome, browserTools: bset.tools, cwd: runCwd(cwd) };
 }
 // The folder a Claude run really works in: the chat's, or the home folder when that one is gone (engine runOnce). A chat
 // whose folder was moved is then recorded under the home folder, and must not read as "you changed the folder".
@@ -1938,6 +1941,7 @@ function startRun(key, prompt, opts = {}) {
   // and every Claude or GPT chat follows its own globe switch (src/browsers/policy.js).
   const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: chromeOn() });
   chat.chrome = bset.chrome; chat.browserTools = bset.tools; chat.effort = effortFor(p, acct); // no pick: the app's default (Dec 22, 2026)
+  chat.speed = engine.offeredSpeed(root(), acct, p.model, p.speed); // one the model does not offer runs at the normal speed (Dec 31, 2026)
   // A chat in its own worktree (Dec 18, 2026): its ports go to every run (TM_PORT_BASE); a removed folder is said, not guessed around
   const wtr = wt.recordFor(chat.cwd);
   if (wtr && !fs.existsSync(wtr.path)) return fail(wt.goneNote(wt.info(chat.cwd)));
@@ -1955,7 +1959,7 @@ function startRun(key, prompt, opts = {}) {
   const part = projHub ? projHub.partOf(key, { fresh, projectId: p.projectId, task: opts.task }) : null; // its part in a project: the lead, or a worker (Dec 24, 2026)
   if (part && part.role === 'lead' && acct.engine === 'claude') chat.project = projHub.leadNote(part.pid);
   if (fresh && p.teleport) chat.teleport = p.teleport;
-  const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: chat.effort, chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd), ...(unattended ? { unattended: true } : {}), ...(part ? { project: part.role + ':' + part.pid } : {}) }; // only when true: a run you watch has the same settings as the chat
+  const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: chat.effort, speed: chat.speed, chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd), ...(unattended ? { unattended: true } : {}), ...(part ? { project: part.role + ':' + part.pid } : {}) }; // only when true: a run you watch has the same settings as the chat
   let decision = decideStart({ canTake: !!(pinfo && prev.canTake && prev.canTake()), held: pinfo && pinfo.settings, want: settings, force: !!opts.force || forceNew });
   if (decision === 'queue') {
     P.block(key);
@@ -2100,7 +2104,7 @@ function onRunEvent(entry, ev) {
 // A new chat got its id: find its history file, then show it like any other chat.
 function adoptNewChat(entry, id) {
   const eng = entry.acct.engine; const temp = entry.key; const want = `${eng}:${id}`; const p = entry.p;
-  prefs.chat[want] = { accountId: entry.acct.id, mode: p.mode, model: p.model, effort: p.effort || '' };
+  prefs.chat[want] = { accountId: entry.acct.id, mode: p.mode, model: p.model, effort: p.effort || '', speed: p.speed || '' };
   if (temp === 'new') prefs.lastAccount[eng] = entry.acct.id;
   if (p.title) { metaOf(want).title = String(p.title).slice(0, 120); pushOrg(); }
   savePrefs();
@@ -2460,7 +2464,7 @@ async function startChatTool(entry, args) {
   const same = acct.engine === entry.acct.engine;
   const me = renamed.get(entry.key) || entry.key; const fromTitle = titleFor(me);
   const reportBack = args.report_back !== false;
-  const newChat = { accountId: acct.id, cwd, mode: (entry.p && entry.p.mode) || 'edit', model: same ? (entry.p && entry.p.model) || '' : '', effort: same ? (entry.p && entry.p.effort) || '' : '', title: String(args.title || '').trim() };
+  const newChat = { accountId: acct.id, cwd, mode: (entry.p && entry.p.mode) || 'edit', model: same ? (entry.p && entry.p.model) || '' : '', effort: same ? (entry.p && entry.p.effort) || '' : '', speed: same ? (entry.p && entry.p.speed) || '' : '', title: String(args.title || '').trim() };
   const head = `[Tasmeer Multi: message from the chat "${headTitle(fromTitle)}" (${me}), which started this chat for this task.${reportBack ? ' Your final reply goes back to it automatically when you finish.' : ''}]`;
   relays.push(Date.now());
   const st = startRun('new:' + newId(), head + '\n\n' + prompt, { newChat, from: { key: me, title: fromTitle }, hop: entry.hop + 1, reportBack, message: prompt.slice(0, 300), stay: !!args.account }); // a named account is kept
@@ -3062,7 +3066,7 @@ function startProjects() {
     answerAsk: (k, text) => { const r = runs.get(k); const a = r && r.live && r.live.ask; const qs = a && a.kind === 'question' && a.input && Array.isArray(a.input.questions) ? a.input.questions : []; return qs.length === 1 && handlers.answer(null, k, a.id, { decision: 'allow', answers: { [qs[0].question]: text } }) !== false; },
     say: (k, text) => handlers.send(null, k, text),
     keyOf: (entry) => (/^new(:|$)/.test(entry.key) ? new Promise((ok) => { entry.waiters.push(ok); setTimeout(() => ok(null), 25000); }) : Promise.resolve(entry.key)),
-    lead: (key) => { const s = key && sessions.find((x) => x.key === key); if (!s) return null; const p = chatPrefs(key, s.engine); const acct = getAcct(p.accountId); return acct ? { acct, mode: p.mode, model: p.model, effort: effortFor(p, acct) } : null; },
+    lead: (key) => { const s = key && sessions.find((x) => x.key === key); if (!s) return null; const p = chatPrefs(key, s.engine); const acct = getAcct(p.accountId); return acct ? { acct, mode: p.mode, model: p.model, effort: effortFor(p, acct), speed: p.speed || '' } : null; },
     account: (ref) => getAcct(ref) || findAccount(ref), label, envFor: (acct) => engine.envFor(root(), acct),
     // the account of the same kind with the most of its plan left (the one asked for when nothing is known, or switching is off)
     roomy: (from) => { if (!autoSwitchOn() || !from || from.byok) return from; const room = (a) => autoswitch.roomOf((prefs.usage || {})[a.id]); let best = from; for (const a of prefs.accounts) if (a.engine === from.engine && !a.byok && engine.isSignedIn(root(), a) && room(a) != null && (room(best) == null || room(a) > room(best))) best = a; return best; },

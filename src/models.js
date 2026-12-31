@@ -12,6 +12,8 @@
 //           growing distances (Dec 22, 2026: one account said "Opus 5.6" and the other just "Opus", and would have for 6 hours).
 //   Codex:  Codex keeps its own list fresh (models_cache.json); the app reads it (src/engine.js accountModels).
 //   Gemini: Antigravity's own list (src/agy.js), asked again when it is older than 6 hours.
+// Levels and speeds are the CLI's own too (Dec 31, 2026; Tasmeer: "whenever an update comes, the system in Multi doesn't have to
+// update itself"): each Claude model says its effort levels (supportedEffortLevels) and whether it has fast mode (supportsFastMode).
 // Nothing here starts a process or installs anything: src/hub/index.js asks, this file keeps and shapes the answers.
 const fs = require('fs');
 const path = require('path');
@@ -58,12 +60,27 @@ function needUpdate(cache, installed) {
   return out;
 }
 
+// The effort levels to offer for a model. LEVELS only when Claude Code did not say (a list kept before Dec 31, 2026).
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// a level this app has never heard of reads as words by itself
+const levelLabel = (v) => (v === 'xhigh' ? 'Extra high' : String(v).charAt(0).toUpperCase() + String(v).slice(1).replace(/[-_]+/g, ' '));
+const claudeEfforts = (m) => (m && m.supportsEffort === false ? [] : (m && m.supportedEffortLevels && m.supportedEffortLevels.length ? m.supportedEffortLevels : LEVELS).map((v) => ({ value: v, label: levelLabel(v) })));
+// Fast mode may be billed on top of the plan, so its row always says so (Claude Code's own words: "Fast mode draws from usage
+// credits, even if your plan has usage left").
+const FAST_NOTE = 'Quicker answers. Fast mode draws from usage credits, even if your plan has usage left.';
+const claudeSpeeds = (m) => (m && m.supportsFastMode ? [{ value: 'fast', label: 'Fast', desc: FAST_NOTE }] : []);
+// The entry of Claude Code's list that a model name runs, or null.
+function findModel(official, want) {
+  const list = (official || []).filter((m) => m.value !== 'default'); const base = String(want || '').replace(/\[1m\]$/, '');
+  return list.find((m) => m.value === want) || list.find((m) => m.value === base) || list.find((m) => m.resolvedModel === base) || null;
+}
+
 // The rows of the Claude model picker, or null when Claude Code gave no list (the caller then does what it did before).
 // Order: what Claude Code offers up front, then what needs an update, then the older ones (`old`), your own past models last.
 function claudeOptions({ official = [], seen = [], cache = [], installed = '' } = {}) {
   const list = (official || []).filter((m) => m && m.value && m.value !== 'default');
   if (!list.length) return null;
-  const row = (m) => { const name = nameOf(m); return { value: m.value, label: name, desc: helpOf(m, name), ...(m.overflow ? { old: true } : {}) }; };
+  const row = (m) => { const name = nameOf(m); return { value: m.value, label: name, desc: helpOf(m, name), efforts: claudeEfforts(m), speeds: claudeSpeeds(m), ...(m.overflow ? { old: true } : {}) }; };
   const now = list.filter((m) => !m.overflow).map(row); const old = list.filter((m) => m.overflow).map(row);
   const labels = new Set([...now, ...old].map((o) => o.label)); const ids = new Set(list.flatMap((m) => [m.value, m.resolvedModel]));
   const needs = needUpdate(cache, installed).filter((o) => !labels.has(o.label));
@@ -118,7 +135,11 @@ const forget = () => { mem = null; asked.clear(); };
 function official(root, id) { const r = all(root)[id]; return r && Array.isArray(r.models) && r.models.length ? r : null; }
 // Keep an answer (null: there was none): true when the window has something new to show.
 function keep(root, id, answer, now = Date.now()) {
-  const models = ((answer && answer.models) || []).filter((m) => m && m.value).map((m) => ({ value: String(m.value), resolvedModel: String(m.resolvedModel || ''), displayName: String(m.displayName || ''), description: String(m.description || ''), ...(m.overflow ? { overflow: true } : {}) }));
+  // Claude Code leaves supportsEffort out for a model without it (Haiku 4.5), so beside models that say true, silence means no
+  const says = ((answer && answer.models) || []).some((m) => m && m.supportsEffort === true);
+  const effortFlag = (m) => (m.supportsEffort === true ? { supportsEffort: true } : m.supportsEffort === false || says ? { supportsEffort: false } : {});
+  const models = ((answer && answer.models) || []).filter((m) => m && m.value).map((m) => ({ value: String(m.value), resolvedModel: String(m.resolvedModel || ''), displayName: String(m.displayName || ''), description: String(m.description || ''), ...(m.overflow ? { overflow: true } : {}),
+    ...(Array.isArray(m.supportedEffortLevels) ? { supportedEffortLevels: m.supportedEffortLevels.map((v) => String(v).replace(/[^\w-]/g, '')).filter(Boolean) } : {}), ...(m.supportsFastMode ? { supportsFastMode: true } : {}), ...effortFlag(m) }));
   const short = isShort(models); if (short) asked.set(id, { at: now, tries: ((asked.get(id) || {}).tries || 0) + 1 }); else asked.delete(id);
   const version = String((answer && answer.claude_code_version) || ''); const data = all(root); const was = data[id];
   if (!models.length || (short && was && !isShort(was.models))) return false; // what is there is better
@@ -133,4 +154,4 @@ function due(root, id, { now = Date.now(), version = '' } = {}) {
   return !r || isShort(r.models) || now - r.at > FRESH_MS || !!(version && r.version && version !== r.version && now - r.at > 10 * 60 * 1000); // (10 minutes: a CLI that says another version than its folder is not asked every minute)
 }
 
-module.exports = { niceId, newer, needUpdate, claudeOptions, defaultLabel, defaultEffort, cliNote, official, keep, due, forget, FRESH_MS, AGAIN_MS };
+module.exports = { LEVELS, levelLabel, claudeEfforts, claudeSpeeds, findModel, niceId, newer, needUpdate, claudeOptions, defaultLabel, defaultEffort, cliNote, official, keep, due, forget, FRESH_MS, AGAIN_MS };
