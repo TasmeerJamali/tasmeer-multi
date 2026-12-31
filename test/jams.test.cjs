@@ -73,7 +73,7 @@ test('the JAM line says how a chat stands and is taken out of what goes on the p
 });
 test('words that say nothing do not go on the page', () => {
   for (const t of ['', 'Nothing to add.', 'Noted.', 'No reply needed', 'Understood, standing by.', 'OK', '(nothing new)']) assert.ok(J.saysNothing(t), t);
-  for (const t of ['Noted: the price is wrong in two places.', 'OK, I take the cart page and the tests for it.', 'The build fails.']) assert.ok(!J.saysNothing(t), t);
+  for (const t of ['Read the code.', 'Agreed, I take the header.', 'Done with the cart.', 'Noted: the price is wrong in two places.', 'OK, I take the cart page and the tests for it.', 'The build fails.']) assert.ok(!J.saysNothing(t), t);
 });
 test('a plan and a result are known by their first word', () => {
   assert.strictEqual(J.kindOf('PLAN\n1. ...'), 'plan');

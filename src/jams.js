@@ -72,8 +72,9 @@ function readEnd(text) { // { text without it, state, rest }: only near the end,
   }
   return { text: lines.join('\n').trim(), state: '', rest: '' };
 }
-const NOTHING = /^(nothing (new|to add|more|further)|no (reply|answer|change|changes|action|further)|noted|read|ok|okay|understood|acknowledged|standing by|got it|thanks?|agreed)\b/i;
-const saysNothing = (t) => { const s = oneLine(String(t || '').replace(/[()[\]*_`]+/g, ' '), 400); return !s || (NOTHING.test(s) && s.split(/\s+/).length <= 6 && !/[:?]/.test(s)); };
+const PHRASE = '(?:ok|okay|done|noted|read(?: it)?|understood|acknowledged|agreed|got it|thanks?(?: you)?|standing by|waiting|nothing(?: new| to add| more| further| else)?(?: from me)?(?: here)?(?: for now)?|no (?:reply|answer|changes?|action)(?: is| are)?(?: needed| required)?(?: from me)?)';
+const NOTHING = new RegExp(`^${PHRASE}(?:[\\s,.;!-]+(?:and )?${PHRASE})*[\\s.!]*$`, 'i'); // the whole message is made of such phrases ("Read the code." is not)
+const saysNothing = (t) => { const s = oneLine(String(t || '').replace(/[()[\]*_`]+/g, ' '), 400); return !s || NOTHING.test(s); };
 const kindOf = (t) => { const m = /^[\s*_#`]*(PLAN|RESULT)(?=[\s*_`]*([:.\-\n]|$))/i.exec(String(t || '')); return m ? m[1].toLowerCase() : 'say'; };
 
 // ---------- the page as a file ----------

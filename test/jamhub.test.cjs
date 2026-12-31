@@ -1,0 +1,147 @@
+// A jam, the hub's side (Dec 31, 2026; src/jamhub.js) in a made-up world: chats and accounts are stand-ins that record what they were
+// asked to do. The rules themselves are tested in jams.test.cjs, the real hub in hub-jam.test.cjs.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createJams } = require('../src/jams.js');
+const { createJamHub } = require('../src/jamhub.js');
+
+const tick = (ms = 5) => new Promise((r) => { setTimeout(r, ms); });
+const ACCTS = { a1: { id: 'a1', engine: 'claude' }, a2: { id: 'a2', engine: 'claude' }, c1: { id: 'c1', engine: 'codex' }, g1: { id: 'g1', engine: 'antigravity' } };
+function world({ seats, free = 9000, ...more } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-jamhub-')); let n = 0;
+  const w = { t: 1e12, dir, handlers: {}, sent: [], runs: new Map(), started: [], notes: [], free, repo: false, copies: [], ticks: [], into: [], canSay: new Set(['claude']), looking: false, prefs: {}, chats: { 'claude:old': { key: 'claude:old', engine: 'claude', cwd: dir, title: 'Shop design' } }, marks: [], stopped: [], feedAsked: [] };
+  w.store = createJams({ dir: () => dir, now: () => (w.t += 1000) });
+  w.d = { store: w.store, now: () => w.t, send: (c, x) => w.sent.push([c, JSON.parse(JSON.stringify(x === undefined ? null : x))]), handle: (c, f) => { w.handlers[c] = (...a) => f(null, ...a); }, every: (f, ms) => w.ticks.push([ms, f]), log() {},
+    startRun(key, prompt, opts) {
+      if (w.refuse) return { error: w.refuse }; const acct = ACCTS[opts.newChat ? opts.newChat.accountId : (w.prefs[key] || {}).accountId || 'a1']; const real = key.startsWith('new:') ? `${acct.engine}:n${n += 1}` : key;
+      const entry = { key: real, prompt, opts, acct, live: { steps: 0, startedAt: w.t }, reply: '', jam: opts.jam || null, done: false }; if (opts.newChat) w.chats[real] = { key: real, engine: acct.engine, cwd: opts.newChat.cwd, title: opts.newChat.title };
+      w.runs.set(real, entry); w.started.push(entry); w.hub.onRunStart(entry); return { entry };
+    },
+    runOf: (k) => w.runs.get(k) || null, busyElsewhere: (k) => w.elsewhere === k, stopEntry: (e) => { w.stopped.push(e.key); setTimeout(() => w.end(e, { error: 'Stopped.' }), 0); }, keyOf: async (e) => e.key,
+    sayInto: (e, text) => { if (!w.canSay.has(e.acct.engine) || e.done) return null; w.into.push([e.key, text]); return 'm' + w.into.length; },
+    account: (r) => ACCTS[r] || null, label: (a) => a.id + '@example.com', prefsOf: (k) => w.prefs[k] || { accountId: { claude: 'a1', codex: 'c1', antigravity: 'g1' }[k.split(':')[0]], mode: 'full', model: '', effort: '' }, chat: (k) => w.chats[k] || null, titleOf: (k) => (w.chats[k] || {}).title || k,
+    isRepo: () => w.repo, prepareCopy: async (f, title) => { w.copies.push(title); return w.copyError ? { error: w.copyError } : { path: path.join(dir, 'copy-' + w.copies.length), branch: 'tm/' + title.toLowerCase().replace(/\W+/g, '-') }; },
+    freeMb: () => w.free, notify: (x) => w.notes.push(x), looking: () => w.looking, show() {}, mark: (k) => w.marks.push(k), dialog: async () => 1, viewing: () => true, changed() {}, feed: { start: async (k) => { w.feedAsked.push(k); return { items: [{ role: 'user', text: 'hi' }], pos: { n: 1 } }; }, more: async (k, pos) => (pos.n < 2 ? { items: [{ role: 'assistant', text: 'yo' }], pos: { n: 2 } } : null) } };
+  Object.assign(w.d, more); w.hub = createJamHub(w.d);
+  w.make = async (over = {}) => { const r = await w.handlers['jam-create']({ name: 'Faster checkout', folder: dir, seats: seats || [{ accountId: 'a1' }, { accountId: 'c1' }], ...over }); assert.ok(!r.error, r.error); w.id = r.id; w.key = r.key; return r; };
+  w.jam = () => w.store.get(w.id); w.seat = (name) => w.jam().seats.find((s) => s.name === name); w.say = async (text, to, files) => { const r = w.hub.userSays(w.key, text, files, to); await tick(); return r; };
+  w.run = (name) => w.runs.get(w.seat(name).key) || w.started.filter((e) => !e.done && e.jam && e.jam.sid === w.seat(name).id).pop() || null;
+  w.end = async (e, ev = {}) => { if (e.done) return; e.done = true; w.runs.delete(e.key); w.hub.onRunEnd(e, ev); await tick(); };
+  w.answer = async (name, reply, steps = 1) => { const e = w.run(name); assert.ok(e, name + ' is not working'); for (let i = 0; i < steps; i += 1) w.hub.onStep(e, { name: 'Bash', detail: 'npm test' }); e.reply = reply; await w.end(e); };
+  w.pass = async (ms) => { w.t += ms; for (const [, f] of w.ticks) await f(); await tick(); }; w.page = () => w.jam().posts.map((p) => `${p.by}: ${p.text}`); w.view = () => w.hub.view().find((x) => x.id === w.id);
+  w.done = () => { w.hub.stop(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); }; return w;
+}
+const within = (name, o, f) => test(name, async () => { const w = world(o); try { await w.make(o && o.make); await f(w); } finally { w.done(); } });
+
+within('nothing runs until the user writes; then everybody starts, each told who it is and what the user said', {}, async (w) => {
+  assert.equal(w.started.length, 0); assert.equal(await w.say('Make the checkout faster.'), 'sent'); assert.equal(w.started.length, 2);
+  const [a, b] = w.started; assert.match(a.prompt, /You are "Claude 1"/); assert.match(a.prompt, /Make the checkout faster\./); assert.match(a.prompt, new RegExp(`send_message with to: "${w.key}"`)); assert.match(b.prompt, /You are "GPT 1"/); assert.match(b.prompt, /say[\\/]s2/);
+  assert.equal(a.opts.newChat.accountId, 'a1'); assert.equal(a.opts.newChat.title, 'Claude 1 (Faster checkout)'); assert.equal(w.seat('Claude 1').key, 'claude:n1'); assert.ok(fs.existsSync(w.store.sayFolder(w.id, 's2')), 'its folder to speak through is there');
+});
+within('the last message of a turn is on the page, without its JAM line, and wakes the one it calls', {}, async (w) => {
+  await w.say('Go.'); await w.answer('GPT 1', 'Read the code.\n\nJAM: waiting @Claude 1'); assert.deepEqual(w.page().slice(1), ['s2: Read the code.']); assert.equal(w.seat('GPT 1').stand, 'waiting'); assert.equal(w.run('GPT 1'), null);
+  await w.answer('Claude 1', 'PLAN\n- GPT 1: tests\n\n@all go.\n\nJAM: working'); assert.ok(w.run('GPT 1'), 'called by @all'); assert.match(w.run('GPT 1').prompt, /new on the page from: Claude 1/); assert.doesNotMatch(w.run('GPT 1').prompt, /You are "GPT 1", one of/, 'the long introduction comes once');
+  assert.ok(w.run('Claude 1'), 'it said it goes on'); assert.equal(w.view().plan, 3);
+});
+within('words to a working chat join its running turn; one that cannot take them gets them when its turn ends', { seats: [{ accountId: 'a1' }, { accountId: 'c1' }, { accountId: 'g1' }] }, async (w) => {
+  await w.say('Go.'); const c = w.started.length; w.hub.said(w.run('GPT 1') && { ...w.run('GPT 1') }, '@Claude 1 @Gemini 1 the cart test is wrong.'); await tick();
+  assert.equal(w.into.length, 1); assert.match(w.into[0][1], /the cart test is wrong/); assert.equal(w.started.length, c, 'nobody is started twice');
+  await w.answer('Claude 1', 'Fixed.\nJAM: done'); assert.equal(w.run('Claude 1'), null, 'it has read it already'); await w.answer('Gemini 1', 'Looked.\nJAM: done'); assert.ok(w.run('Gemini 1'), 'it had not'); assert.match(w.run('Gemini 1').prompt, /the cart test is wrong/);
+});
+within('a joined message the turn never read is given again', {}, async (w) => {
+  await w.say('Go.'); w.hub.said(w.run('GPT 1'), '@Claude 1 stop, wrong branch.'); await tick(); const e = w.run('Claude 1'); e.reply = 'Done.\nJAM: done'; const left = w.hub.takeBack(e, [w.into[0][1], 'my own words']); assert.deepEqual(left, ['my own words'], "the user's own words stay the user's");
+  await w.end(e); assert.ok(w.run('Claude 1')); assert.match(w.run('Claude 1').prompt, /wrong branch/);
+});
+within('GPT speaks in the middle of its work by putting a file into its folder', {}, async (w) => {
+  await w.say('Go.'); const f = path.join(w.store.sayFolder(w.id, 's2'), 'one.md'); fs.writeFileSync(f, 'I take the tests.'); fs.utimesSync(f, new Date(Date.now() - 5000), new Date(Date.now() - 5000));
+  await w.pass(1000); assert.ok(w.page().includes('s2: I take the tests.')); assert.ok(!fs.existsSync(f)); assert.ok(w.run('GPT 1'), 'it goes on working');
+});
+within('several calls while a chat works become one message', {}, async (w) => {
+  w.canSay.clear(); await w.say('Go.'); w.hub.said(w.run('GPT 1'), '@Claude 1 one'); w.hub.said(w.run('GPT 1'), '@Claude 1 two'); await tick(); const c = w.started.length; await w.answer('Claude 1', 'x\nJAM: done'); assert.equal(w.started.length, c + 1); assert.match(w.run('Claude 1').prompt, /one[\s\S]*two/);
+});
+within('empty words are not put on the page', {}, async (w) => {
+  await w.say('Go.'); await w.answer('GPT 1', 'Nothing to add.\nJAM: done'); assert.equal(w.page().length, 1); assert.equal(w.seat('GPT 1').stand, 'done');
+});
+
+// ---------- the end ----------
+within('when everybody is done the first one writes the result for the user, then it is over', {}, async (w) => {
+  await w.say('Go.'); await w.answer('GPT 1', 'Tests are green.\nJAM: done'); await w.answer('Claude 1', 'The cart is faster.\nJAM: done');
+  const e = w.run('Claude 1'); assert.ok(e); assert.match(e.prompt, /RESULT/); assert.equal(w.jam().state, 'on'); await w.answer('Claude 1', 'RESULT\nThe checkout takes 0.4 s, before 1.9 s.\nJAM: done'); assert.equal(w.jam().state, 'over'); assert.equal(w.view().result, w.jam().posts.find((p) => p.kind === 'result').n);
+  const n = w.notes.at(-1); assert.match(n.title, /Faster checkout/); assert.match(n.body, /takes 0\.4 s/); assert.deepEqual(w.marks, [w.key]); await w.pass(60000); assert.equal(w.runs.size, 0, 'and stays quiet');
+  await w.say('One more thing: the footer.'); assert.equal(w.jam().state, 'on'); assert.equal(w.runs.size, 2);
+});
+within('a question to everybody ends without a wrap-up', { make: { untilDone: false } }, async (w) => {
+  await w.say('Which name is better?'); await w.answer('GPT 1', 'The short one. @Claude 1 agree?'); await w.answer('Claude 1', 'The long one.\nJAM: working'); assert.equal(w.runs.size, 0); assert.match(w.notes.at(-1).body, /2 chats answered/); assert.equal(w.jam().state, 'on');
+});
+within('when nobody works and it is not finished they are asked twice, then the user is told why it stands still', {}, async (w) => {
+  await w.say('Go.'); await w.answer('GPT 1', 'I need the key.\nJAM: waiting @Claude 1'); await w.answer('Claude 1', 'I need the tests.\nJAM: waiting @GPT 1'); assert.equal(w.runs.size, 2, 'each waited for the other, and each has said something the other has not read');
+  for (let i = 0; i < 8 && w.runs.size; i += 1) { for (const e of [...w.runs.values()]) { e.reply = `Still waiting ${i}.\nJAM: waiting ${e.jam.sid === 's1' ? '@GPT 1' : '@Claude 1'}`; await w.end(e); } }
+  assert.equal(w.runs.size, 0); assert.equal(w.jam().state, 'still'); assert.match(w.notes.at(-1).body, /stands still|only talked/i); const c = w.started.length; await w.handlers['jam-go'](w.id, true); await tick(); assert.equal(w.jam().state, 'on'); assert.ok(w.started.length > c, '"Go on" starts them again');
+});
+within('two that only thank each other are stopped, and it costs few turns', {}, async (w) => {
+  await w.say('Go.'); let turns = 0; for (; turns < 60 && w.runs.size; turns += 1) { const e = [...w.runs.values()][0]; e.reply = e.jam.sid === 's1' ? '@GPT 1 you are right, thank you for the kind words today.' : '@Claude 1 no, thank you, it was a pleasure to work with you.'; await w.end(e); }
+  assert.ok(turns <= 14, String(turns)); assert.equal(w.jam().state, 'still'); assert.match(w.jam().why, /only talked/);
+});
+
+// ---------- the user ----------
+within('words to one chat start only that one, and the others can read them', {}, async (w) => {
+  await w.say('Only you: check the cart.', ['s2']); assert.equal(w.started.length, 1); assert.equal(w.started[0].jam.sid, 's2'); assert.match(w.started[0].prompt, /You, to GPT 1/);
+});
+within('the user writes to a chat in its own window: it knows the jam, answers there, and nothing goes on the page', {}, async (w) => {
+  await w.say('Go.'); await w.answer('GPT 1', 'Tests are green.\nJAM: done'); await w.answer('Claude 1', 'ok\nJAM: waiting @GPT 1'); const before = w.page().length; for (const e of [...w.runs.values()]) { e.reply = 'x\nJAM: done'; await w.end(e); }
+  const key = w.seat('GPT 1').key; const r = w.hub.before(key, 'What did you test?'); assert.match(r.prompt, /What did you test\?$/); assert.equal(r.jam.direct, true); const p = w.page().length;
+  const e = { key, acct: ACCTS.c1, jam: r.jam, live: { steps: 0 }, reply: 'The cart and the footer.', done: false }; w.runs.set(key, e); w.hub.onRunStart(e); assert.equal(w.seat('GPT 1').stand, 'working'); await w.end(e); assert.equal(w.page().length, p); assert.equal(w.seat('GPT 1').stand, 'done', 'it stands as before'); assert.ok(before);
+  assert.equal(w.hub.before('claude:nobody', 'x'), null);
+});
+within('a chat that was there before joins with its own settings, and its name is its title', { seats: [{ key: 'claude:old' }, { accountId: 'c1' }] }, async (w) => {
+  assert.equal(w.jam().seats[0].name, 'Shop design'); w.prefs['claude:old'] = { accountId: 'a2', mode: 'edit', model: 'sonnet', effort: 'low' }; await w.say('Go.'); const e = w.started[0]; assert.equal(e.key, 'claude:old'); assert.equal(e.opts.newChat, undefined); const v = w.view().seats[0]; assert.deepEqual([v.accountId, v.mode, v.model, v.effort, v.made], ['a2', 'edit', 'sonnet', 'low', false]);
+});
+within('a question for the user is said out loud; the answer goes to everybody', {}, async (w) => {
+  await w.say('Go.'); w.hub.said(w.run('Claude 1'), '@user two colours fit, I would take the green one. Which one?'); await tick(); assert.match(w.notes.at(-1).body, /Claude 1 asks you: .*green/); assert.equal(w.view().asked, true); await w.say('Green.'); assert.equal(w.view().asked, false);
+});
+within('a card that waits for an OK is shown on the jam, and said once', {}, async (w) => {
+  await w.say('Go.'); const e = w.run('Claude 1'); e.live.ask = { kind: 'permission', tool: 'Bash', detail: 'npm test' }; w.hub.onAsk(e); w.hub.onAsk(e); await tick(80); assert.match(w.view().seats[0].asks, /Bash/); assert.equal(w.notes.length, 1); assert.equal(w.hub.facts(w.key).jam.asks, 1); e.live.ask = null; w.hub.onAsk(e); assert.equal(w.view().seats[0].asks, '');
+});
+
+// ---------- stop, errors, memory ----------
+within('Stop ends every turn and starts none; Go on lets the same ones carry on', {}, async (w) => {
+  await w.say('Go.'); await w.handlers['jam-go'](w.id, false); await tick(20); assert.equal(w.runs.size, 0); assert.equal(w.jam().state, 'paused'); await w.pass(5000); assert.equal(w.runs.size, 0); await w.handlers['jam-go'](w.id, true); await tick(); assert.equal(w.runs.size, 2); assert.match(w.started.at(-1).prompt, /stopped you|go on/i);
+});
+within('a chat that runs out of usage is named to the ones that wait for it, and the rest goes on', {}, async (w) => {
+  await w.say('Go.'); await w.answer('Claude 1', 'x\nJAM: waiting @GPT 1'); const e = w.run('GPT 1'); await w.end(e, { error: 'You have hit your limit', limit: true }); assert.equal(w.seat('GPT 1').stand, 'stopped'); assert.match(w.seat('GPT 1').note, /usage limit/); assert.ok(w.run('Claude 1')); assert.match(w.run('Claude 1').prompt, /GPT 1 stopped/);
+});
+within('an error is tried once more, then it stops and says so', {}, async (w) => {
+  await w.say('Go.'); await w.end(w.run('GPT 1'), { error: 'API error 500' }); assert.equal(w.run('GPT 1'), null); await w.pass(40000); assert.ok(w.run('GPT 1'), 'once more after half a minute'); await w.end(w.run('GPT 1'), { error: 'API error 500' }); await w.pass(40000); assert.equal(w.run('GPT 1'), null); assert.match(w.seat('GPT 1').note, /API error 500/);
+});
+within('with little memory they start one after the other, and it says why one waits', { free: 1300 }, async (w) => {
+  await w.say('Go.'); assert.equal(w.runs.size, 1); await tick(80); assert.match(w.view().seats[1].why, /memory/i); await w.pass(2000); assert.equal(w.runs.size, 1); w.free = 6000; await w.pass(70000); assert.equal(w.runs.size, 2);
+});
+within('each new chat gets a copy of the project of its own, when that is picked and the folder is a git project', { make: { own: true } }, async (w) => {
+  w.repo = true; await w.say('Go.'); await tick(20); assert.equal(w.copies.length, 2); assert.match(w.started[0].opts.newChat.cwd, /copy-1/); assert.match(w.started[0].prompt, /tm\//); assert.equal(w.view().seats[0].copy.branch, w.jam().seats[0].copy.branch);
+});
+within('a restart of the app: the ones that were at work carry on', {}, async (w) => {
+  await w.say('Go.'); await w.answer('GPT 1', 'x\nJAM: done'); w.runs.clear(); w.store.saveAll(); const h2 = createJamHub({ ...w.d, handle() {}, every() {} }); w.hub.stop(); w.hub = h2; const c = w.started.length; h2.started(); await tick(); assert.equal(w.started.length, c + 1); assert.match(w.started.at(-1).prompt, /app was closed/i); assert.equal(w.started.at(-1).jam.sid, 's1');
+});
+within('a jam that was left long ago does not start by itself with the app', {}, async (w) => {
+  await w.say('Go.'); w.runs.clear(); const h2 = createJamHub({ ...w.d, handle() {}, every() {} }); w.hub.stop(); w.hub = h2; w.t += 5 * 3600 * 1000; const c = w.started.length; h2.started(); await tick(); assert.equal(w.started.length, c); assert.equal(w.jam().state, 'paused');
+});
+
+// ---------- who is in, and what the window gets ----------
+within('a chat can be added while they work, and taken out again', {}, async (w) => {
+  await w.say('Go.'); const r = await w.handlers['jam-seat-add'](w.id, { accountId: 'g1' }); assert.equal(r.sid, 's3'); await tick(); assert.ok(w.run('Gemini 1'), 'it reads the page and joins in'); assert.match(w.run('Gemini 1').prompt, /The page so far/); assert.match(w.page().at(-1), /^app: Gemini 1 joined/);
+  await w.handlers['jam-seat-remove'](w.id, 's3'); await tick(20); assert.equal(w.jam().seats.length, 2); assert.equal(w.hub.facts('antigravity:n3').seat, undefined, 'it is a chat like any other again');
+});
+within('the list knows a jam from its chats, and hides the chats made for it', { seats: [{ key: 'claude:old' }, { accountId: 'c1' }] }, async (w) => {
+  await w.say('Go.'); assert.equal(w.hub.facts(w.key).jam.words, '2 of 2 working'); assert.deepEqual(w.hub.facts(w.key).jam.engines, ['claude', 'codex']); assert.deepEqual(w.hub.facts('claude:old').seat, { jid: w.id, sid: 's1', jam: 'Faster checkout', made: false }); assert.equal(w.hub.facts('codex:n1').seat.made, true); assert.deepEqual(w.hub.facts('claude:other'), {});
+  const rows = w.hub.rows(); assert.equal(rows[0].key, w.key); assert.equal(rows[0].engine, 'jam'); assert.equal(rows[0].title, 'Faster checkout');
+});
+within('the window gets the page as items, and what the open chats do', {}, async (w) => {
+  await w.say('Go.'); const it = w.hub.items(w.id); assert.equal(it[0].role, 'post'); assert.equal(it[0].by, 'you'); assert.equal(it[0].all, true); assert.ok(it[0].ts); const app = w.sent.filter(([c]) => c === 'append'); assert.ok(app.length); assert.equal(app[0][1].key, w.key);
+  await w.handlers['jam-watch'](w.id, ['s1', 's2']); await tick(); const fed = w.sent.filter(([c]) => c === 'jam-items'); assert.equal(fed.length, 2); assert.ok(fed[0][1].reset); await w.pass(1000); assert.equal(w.sent.filter(([c]) => c === 'jam-items').length, 4, 'and what is new');
+});
+within('a jam can be deleted: its chats stay', {}, async (w) => {
+  await w.say('Go.'); const key = w.seat('Claude 1').key; await w.hub.remove(w.id); await tick(20); assert.equal(w.store.get(w.id), null); assert.equal(w.runs.size, 0); assert.ok(w.chats[key]); assert.deepEqual(w.hub.facts(key), {});
+});
