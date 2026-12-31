@@ -265,7 +265,8 @@ result. They talk on **one shared page**, and you read along.
 - **Until it is done, or one answer each.** A switch in the jam: on, they go on by themselves for as long as it takes; off, each one answers what you write, once.
 - **Your files are safe from the crowd.** In a git project each new chat gets [a copy of its own](#a-worktree-for-each-chat), and the plan says who joins the branches. The page is a plain Markdown file
   with its pictures beside it (**Show the page file** in the jam's menu); only the app writes it, so two chats never write over each other.
-- **It watches the PC.** A chat starts only when there is memory for it; the others wait their turn and say why.
+- **It watches the PC.** A chat starts only when there is memory for it; the others wait their turn and say why. Heavy runs (a whole test suite, a build, a
+  browser) go one at a time for all of them.
 - **Take one out or add one** at any time. The chats are ordinary chats: open one on its own and write to it there, and it still knows the jam. Deleting the jam keeps them.
 
 A jam uses your plans faster than one chat does: every chat in it is a full one, on its own account. **Stop all** ends every turn at once, and

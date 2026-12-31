@@ -40,6 +40,7 @@ within('nothing runs until the user writes; then everybody starts, each told who
   assert.equal(w.started.length, 0); assert.equal(await w.say('Make the checkout faster.'), 'sent'); assert.equal(w.started.length, 2);
   const [a, b] = w.started; assert.match(a.prompt, /You are "Claude 1"/); assert.match(a.prompt, /Make the checkout faster\./); assert.match(a.prompt, new RegExp(`send_message with to: "${w.key}"`)); assert.match(b.prompt, /You are "GPT 1"/); assert.match(b.prompt, /say[\\/]s2/);
   assert.equal(a.opts.newChat.accountId, 'a1'); assert.equal(a.opts.newChat.title, 'Claude 1 (Faster checkout)'); assert.equal(w.seat('Claude 1').key, 'claude:n1'); assert.ok(fs.existsSync(w.store.sayFolder(w.id, 's2')), 'its folder to speak through is there');
+  const heavy = /Start every heavy command[^\n]*node "([^"]+heavy\.cjs)"/.exec(b.prompt); assert.ok(heavy && fs.existsSync(heavy[1]), 'the one-at-a-time script is there');
 });
 within('the last message of a turn is on the page, without its JAM line, and wakes the one it calls', {}, async (w) => {
   await w.say('Go.'); await w.answer('GPT 1', 'Read the code.\n\nJAM: waiting @Claude 1'); assert.deepEqual(w.page().slice(1), ['s2: Read the code.']); assert.equal(w.seat('GPT 1').stand, 'waiting'); assert.equal(w.run('GPT 1'), null);

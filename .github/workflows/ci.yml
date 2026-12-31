@@ -35,6 +35,7 @@ jobs:
           test/jams.test.cjs
           test/jamhub.test.cjs
           test/hub-jam.test.cjs
+          test/heavy.test.cjs
           test/projhub.test.cjs
           test/cloud.test.cjs
           test/cloud-chat.test.cjs

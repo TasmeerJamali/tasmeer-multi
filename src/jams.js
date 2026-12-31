@@ -94,7 +94,7 @@ const HEAD = (jam) => `[Tasmeer Multi jam "${oneLine(jam.name, 80).replace(/["\]
 const DIRECT = '[The user writes to you alone, in your own chat. The others do not see this:]';
 const madeBy = (s) => NAME[s.engine] || 'Chat';
 const opener = (jam) => jam.seats[0];
-function intro(jam, me, { page = '', say = '', tool = '' } = {}) {
+function intro(jam, me, { page = '', say = '', tool = '', heavy = '' } = {}) {
   const first = opener(jam); const copies = jam.seats.filter((s) => s.copy);
   return [
     `You are "${me.name}", one of ${jam.seats.length} chats that work together as equals on one job for the user. Nobody here is anybody's helper or boss. The others:`,
@@ -115,7 +115,8 @@ function intro(jam, me, { page = '', say = '', tool = '' } = {}) {
     copies.length ? `- Each of you works in a copy of the project of its own, on its own branch: ${jam.seats.map((s) => `${s.name}: ${s.copy ? s.copy.branch : 'its own folder, no copy'}`).join('; ')}. Commit there. The plan says who joins the branches.` : '- You may all be in the same folder: read a file again right before you change it, and commit only what is yours.',
     "- Check each other's work and say plainly what is wrong and how you saw it. Take being corrected the same way. Do not agree out of politeness.",
     "- What the user says on the page counts for everybody. If the user tells you something in your own chat that matters to the others, put it on the page in the user's exact words, not in yours.",
-    '- This is one PC with little memory: one heavy run at a time for all of you (a whole test suite, a build, a type check, a browser). Say on the page that you take the PC, and that it is free again.',
+    heavy ? `- This is one PC with little memory, and it crashes when two heavy runs go at once. Start every heavy command (a whole test suite, a build, a type check, a browser) with: node "${heavy}" "your command" . It waits for its turn and for memory, runs it, and gives you its output and end code. Small runs, like one test file, go without it.`
+      : '- This is one PC with little memory: one heavy run at a time for all of you (a whole test suite, a build, a type check, a browser). Say on the page that you take the PC, and that it is free again.',
     '- Merge, publish, send or delete something outside your folders only if the user asked for it.', '',
     'End every turn with one last line of its own. The app reads it and takes it away:',
     'JAM: working   (you have more to do: the app starts your next turn at once)',
@@ -134,9 +135,9 @@ function news(jam, me, page) {
 }
 const SHORT = (me, { say = '', tool = '' } = {}) => `(You are ${me.name}. Your last message of this turn goes on the page; @Name calls a chat; end with JAM: working, JAM: waiting @Name, or JAM: done.${tool ? ` To speak before that: send_message to "${tool}".` : say ? ` To speak before that: a new file (any name, ending in .md) in the folder ${say} .` : ''})`; // said again each time: a long work forgets its first message
 // The message that starts a chat's next turn. more: words of the app itself (go on; nobody works; write the result).
-function wakeText(jam, id, { page = '', say = '', tool = '', first = false, more = '' } = {}) {
+function wakeText(jam, id, { page = '', say = '', tool = '', heavy = '', first = false, more = '' } = {}) {
   const me = whoOf(jam, id); const n = news(jam, me, page); const from = [...new Set(n.list.map((p) => nameOf(jam, p.by)))];
-  return [`${HEAD(jam)}${from.length ? ', new on the page from: ' + from.join(', ') : ''}]`, first ? intro(jam, me, { page, say, tool }) : '', first && n.text ? 'The page so far:' : '', n.text, more, first ? '' : SHORT(me, { say, tool })].filter(Boolean).join('\n\n');
+  return [`${HEAD(jam)}${from.length ? ', new on the page from: ' + from.join(', ') : ''}]`, first ? intro(jam, me, { page, say, tool, heavy }) : '', first && n.text ? 'The page so far:' : '', n.text, more, first ? '' : SHORT(me, { say, tool })].filter(Boolean).join('\n\n');
 }
 // The user wrote to a chat of the jam in its own window: it gets what is new on the page along, and answers there, not on the page.
 function directText(jam, id, prompt, o = {}) {
@@ -258,7 +259,7 @@ function createJams({ dir, now = Date.now, newId = () => crypto.randomBytes(5).t
     const i = load().findIndex((j) => j.id === id); if (i < 0) return false; clearTimeout(timers.get(id)); timers.delete(id); items.splice(i, 1); wrote.delete(id);
     if (/^[\w-]+$/.test(id)) { try { fs.rmSync(folder(id), { recursive: true, force: true }); } catch { /* open somewhere: only its page is left */ } } return true;
   }
-  return { list: () => load().slice(), get, seat, byChat, create, set, addSeat, setSeat, removeSeat, read, stand, turnEnded, post, takeForeign, remove, saveNow, saveAll, folder, pageFile, sayFolder: (id, sid) => path.join(folder(id), 'say', sid) };
+  return { list: () => load().slice(), get, seat, byChat, create, set, addSeat, setSeat, removeSeat, read, stand, turnEnded, post, takeForeign, remove, saveNow, saveAll, folder, pageFile, sayFolder: (id, sid) => path.join(folder(id), 'say', sid), home };
 }
 
 module.exports = { nameFor, cleanName, calls, readEnd, saysNothing, kindOf, whoOf, nameOf, toWords, postText, pageText, intro, wakeText, directText, readWake, due, standing, talkLimit, onlyTalk, words, createJams, NAME, PICTURE };

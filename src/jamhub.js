@@ -25,6 +25,8 @@ function createJamHub(d) {
   const starting = new Set(); const why = new Map(); const fails = new Map(); const idle = new Map(); const retry = new Map(); const asking = new Map(); const holds = [];
   const more = new Map(); // words of the app for a chat's next turn
   let copies = Promise.resolve(); let watch = null; let feeds = new Map(); let feeding = false; let stopped = false;
+  // The script that lets one heavy run go at a time (src/heavy.cjs), where every chat's own Node can read it. '' when it cannot be put there.
+  let heavyAt = null; const heavy = () => { if (heavyAt === null) { heavyAt = ''; try { const to = path.join(store.home(), 'heavy.cjs'); const code = fs.readFileSync(path.join(__dirname, 'heavy.cjs'), 'utf8'); let has = ''; try { has = fs.readFileSync(to, 'utf8'); } catch { /* the first time */ } if (has !== code) { fs.mkdirSync(store.home(), { recursive: true }); fs.writeFileSync(to, code); } heavyAt = to; } catch { /* then they are asked to say it on the page */ } } return heavyAt; };
   const J = (id) => store.get(String(id || '').replace(/^jam:/, '')); const keyOf = (j) => 'jam:' + j.id;
   const engineOf = (s) => { const p = s.key ? d.prefsOf(s.key) : s; const a = d.account(p && p.accountId); return a ? a.engine : s.engine; };
   const folderOf = (j, s) => { const c = s.key && d.chat(s.key); return (c && c.cwd) || (s.copy && s.copy.path) || j.folder; };
@@ -111,7 +113,7 @@ function createJamHub(d) {
     const k = at(j, s); const acct = d.account(((s.key && d.prefsOf(s.key)) || s).accountId); const tool = acct && acct.engine === 'claude' ? keyOf(j) : ''; const say = tool ? '' : store.sayFolder(j.id, s.id); if (say) { try { fs.mkdirSync(say, { recursive: true }); } catch { /* then it speaks with its last message */ } }
     if (!acct) { halt(j, s, 'It has no account to answer with. Pick one for it.'); return; }
     if (s.key && !d.chat(s.key)) { halt(j, s, 'Its chat is gone.'); return; }
-    const was = s.read; const first = !s.told; const text = rules.wakeText(j, s.id, { page: store.pageFile(j.id), say, tool, first, more: more.get(k) || '' });
+    const was = s.read; const first = !s.told; const text = rules.wakeText(j, s.id, { page: store.pageFile(j.id), say, tool, heavy: heavy(), first, more: more.get(k) || '' });
     store.read(j.id, s.id, j.posts.length ? j.posts[j.posts.length - 1].n : 0); const opts = { jam: { jid: j.id, sid: s.id }, stay: false };
     const st = s.key ? d.startRun(s.key, text, opts) : d.startRun('new:jam' + Math.random().toString(36).slice(2, 10), text, { ...opts, newChat: { accountId: acct.id, cwd: folderOf(j, s), mode: s.mode, model: s.model, effort: s.effort, speed: s.speed, title: `${s.name} (${j.name})` } });
     if (st.error === 'busy') { store.read(j.id, s.id, was); return; } // it works in its own window: the next look starts it
@@ -129,7 +131,7 @@ function createJamHub(d) {
   // ---------- a chat works, asks and stops ----------
   // A message the user writes to a chat of a jam in its own window (hub: startRun): what goes in front of it, or null for any other chat.
   function before(key, prompt) {
-    const w = store.byChat(key); if (!w) return null; const { jam: j, seat: s } = w; const tool = engineOf(s) === 'claude' ? keyOf(j) : ''; const text = rules.directText(j, s.id, prompt, { page: store.pageFile(j.id), say: tool ? '' : store.sayFolder(j.id, s.id), tool, first: !s.told && j.posts.length > 0 });
+    const w = store.byChat(key); if (!w) return null; const { jam: j, seat: s } = w; const tool = engineOf(s) === 'claude' ? keyOf(j) : ''; const text = rules.directText(j, s.id, prompt, { page: store.pageFile(j.id), say: tool ? '' : store.sayFolder(j.id, s.id), tool, heavy: heavy(), first: !s.told && j.posts.length > 0 });
     if (text !== prompt) { store.setSeat(j.id, s.id, { told: s.told || j.posts.length > 0 }); store.read(j.id, s.id, j.posts.length ? j.posts[j.posts.length - 1].n : 0); } return { prompt: text, jam: { jid: j.id, sid: s.id, direct: true } };
   }
   const place = (entry) => { const x = entry && entry.jam; const j = x && J(x.jid); const s = j && store.seat(j.id, x.sid); return s ? { j, s, k: at(j, s) } : null; };
