@@ -8,6 +8,7 @@ window.paintIcons();
 $('#brand-mark').innerHTML = T.brand(20);
 $('#model').dataset.heading = 'Model';
 $('#effort').dataset.heading = 'Effort';
+$('#speed').dataset.heading = 'Speed';
 $('#mode').dataset.heading = 'What it may do';
 
 let accounts = [];
@@ -23,7 +24,7 @@ const liveTextAt = {};   // key -> when streamed words were last on screen
 const stashes = {};      // chat key -> its parked drafts [{ id, label, at }] (the prompt stash, Dec 18, 2026)
 const ctxs = {};         // chat key -> its context reading { tokens, window, engine, chip } (shown from 80 %, Dec 18, 2026)
 
-const ENGINE_NAME = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', mixed: 'Claude and GPT', dot: 'Dot' };
+const ENGINE_NAME = { claude: 'Claude', codex: 'Codex', antigravity: 'Gemini', mixed: 'Claude and GPT', dot: 'Dot', jam: 'Jam' };
 // the engine answering a chat right now: in a chat Claude and GPT share, whichever account the run is on
 const runEngine = (k) => (lives[k] && lives[k].engine) || (cur && cur.key === k ? cur.engine : '');
 // an account's name where it can be ambiguous: a shared chat may have the same address on Claude and on Codex
@@ -127,7 +128,7 @@ function chatFacts(s, where) {
     'Right-click: pin, star, rename, folders, delete. Drag to move.',
   ].filter(Boolean).join('\n');
   const fresh = done && freshDone[s.key] && performance.now() - freshDone[s.key] < 1700 ? freshDone[s.key] : 0; // the done dot's one-time spring
-  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0, org.folderNames === false, s.project ? [s.project.words, s.project.waits] : 0, !!s.cloud]); // + Folder names off (Dec 21, 2026, round 2)
+  const sig = JSON.stringify([s.key, titleOf(s), s.engine, !!(cur && s.key === cur.key), working, done, !!s.asking, s.askKind || '', !!s.limited, s.cont ? [s.cont.on, s.cont.at] : 0, s.wt ? s.wt.branch + (s.wt.gone ? '!' : '') : '', isStarred(s), isArchived(s), !!s.archivedFile, draft, ago(s.updated), where, tip, fresh, s.agents || 0, org.folderNames === false, s.project ? [s.project.words, s.project.waits] : 0, !!s.cloud, s.jam ? [s.jam.words, s.jam.asks] : 0, s.seat ? s.seat.jam : '']); // + Folder names off (Dec 21, 2026, round 2)
   return { mt, working, done, draft, tip, sig };
 }
 function chatRow(s, where, facts = chatFacts(s, where)) {
@@ -146,6 +147,7 @@ function chatRow(s, where, facts = chatFacts(s, where)) {
   if (where === 'needs') right.append(el('span', 'need-why', !s.asking && !s.limited ? 'Task' : s.asking ? ({ question: 'Question', plan: 'Plan', permission: 'Permission' }[s.askKind] || 'Question') : 'Limit')); // what it waits for (Dec 18, 2026)
   if (s.agents > 0) { const ag = el('span', 'ag-mark'); ag.append(el('i', 'ag-pulse'), el('span', null, `${s.agents} agent${s.agents === 1 ? '' : 's'}`)); line3.append(ag); } // helper agents working in the background
   if (s.project) { const pm = el('span', 'pj-mark' + (s.project.waits ? ' waits' : '')); pm.append(iconEl('tasks', 12), el('span', null, s.project.words)); pm.title = `Leads the project "${s.project.name}": ${s.project.words}`; line3.prepend(pm); } // how its project stands (Dec 24, 2026)
+  if (s.jam) { const jm = el('span', 'jam-mark' + (s.jam.asks ? ' waits' : '')); jm.append(el('span', null, s.jam.words)); line3.prepend(jm); } else if (s.seat) { const jm = el('span', 'jam-mark'); jm.append(iconEl('jam', 12), el('span', null, s.seat.jam)); jm.title = `Sits in the jam "${s.seat.jam}"`; line3.prepend(jm); } // (Dec 31, 2026)
   if (s.archivedFile) { const a = el('span', 'arch'); a.append(iconEl('archive', 13)); right.append(a); }
   if (s.cloud) { const c = el('span', 'cloud-mark'); c.append(iconEl('cloud', 14)); right.append(c); } // it runs in Claude's cloud (Dec 29, 2026)
   if (isStarred(s)) { const st = el('span', 'star'); st.append(iconEl('starFill', 12)); right.append(st); }
@@ -256,7 +258,7 @@ function renderSide() {
     return bar;
   }));
   const q = query.toLowerCase();
-  const match = (s) => (!s.worker || !!q) && inFilter(s) && (!q || /* a project's workers are in its panel; a search finds them */ titleOf(s).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
+  const match = (s) => (!s.worker || !!q) && !(s.seat && s.seat.made && !q) && inFilter(s) && (!q || /* a project's workers are in its panel; a search finds them */ titleOf(s).toLowerCase().includes(q) || s.cwd.toLowerCase().includes(q));
   const list = sessions.filter(match);
   const byKey = new Map(list.map((s) => [s.key, s]));
   const placed = new Set();
@@ -647,6 +649,7 @@ function attachedNode(files) {
 }
 // A message of yours as the chat shows it: what you attached, then your words (cls: its bubble's classes)
 function userNodes(text, cls) {
+  { const jw = window.TMJam && window.TMJam.wakeNode(text); if (jw) return jw.direct ? [jw.node, ...userNodes(jw.direct, cls)] : [jw.node]; }
   const a = splitAttached(text); const out = [];
   if (a.files.length) out.push(attachedNode(a.files));
   if (a.text || !a.files.length) { const m = el('div', cls, a.text.length > 6000 ? a.text.slice(0, 6000) + '\n...' : a.text); m.dataset.fit = ''; out.push(m); }
@@ -823,6 +826,7 @@ function partNode(p) { // one piece of a reply: steps, files, a question, a plan
   const d = el('div', 'body'); d.innerHTML = window.renderMarkdown(p.text); return d;
 }
 function blockNode(b, mixedChat = !!(cur && cur.engine === 'mixed')) { // mixedChat: a side chat passes true (it is one)
+  if (b.kind === 'post') return window.TMJam ? window.TMJam.postNode(b) : el('div', 'note-row blk', b.post.text); // a message on a jam's page (Dec 31, 2026)
   if (b.kind === 'note') {
     if (b.voice) { // a line the Antigravity voice assistant spoke
       const n = el('div', 'voice-line blk'); n.append(iconEl('speaker', 15));
@@ -835,8 +839,9 @@ function blockNode(b, mixedChat = !!(cur && cur.engine === 'mixed')) { // mixedC
     n.append(s); return n;
   }
   if (b.kind === 'user') {
-    const rel = relayOf(b.text); const text = rel ? rel.body : b.text;
-    const w = el('div', 'user-wrap blk' + (rel ? ' relay-in' : ''));
+    const jw = window.TMJam && window.TMJam.wakeNode(b.text); if (jw && !jw.direct) { const w = el('div', 'user-wrap blk jam-in'); w.append(jw.node); return w; } // the jam woke this chat: one quiet line (Dec 31, 2026)
+    const rel = relayOf(b.text); const text = jw ? jw.direct : rel ? rel.body : b.text;
+    const w = el('div', 'user-wrap blk' + (rel ? ' relay-in' : '')); if (jw) w.append(jw.node);
     if (rel) w.append(relayFrom(rel));
     w.append(...userNodes(text, 'msg user'));
     const via = rel || b.midRun ? '' : b.via; // a message from another chat says so above it, not "sent from headless"
@@ -937,7 +942,8 @@ function activityNodes(live, k = cur && cur.key) { // k: the chat it is for (the
       if (live.subSteps > 1) s.append(el('span', 'act-more', `${live.subSteps} steps inside`));
       out.push(s);
     }
-  } else if (!run.length && bg && ph !== 'thinking' && ph !== 'writing' && ph !== 'preparing') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${bg} agent${bg === 1 ? '' : 's'}`));
+  } else if (ph === 'resting') { a.classList.add('words', 'rest'); a.append(el('span', 'act-verb', restWords(live.until))); } // GPT asleep inside its turn (Dec 31, 2026): calm, no motion
+  else if (!run.length && bg && ph !== 'thinking' && ph !== 'writing' && ph !== 'preparing') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${bg} agent${bg === 1 ? '' : 's'}`));
   else if (ph === 'setup') { a.classList.add('words'); a.append(el('span', 'act-verb', live.setup || 'Setting up the worktree...')); } // a new chat in its own worktree, before its first message (Dec 18, 2026)
   else if (ph === 'preparing') { a.append(el('span', 'act-verb', 'Writing a step')); if (live.prep) a.append(el('span', 'act-name', niceTool(live.prep))); }
   else if (ph === 'writing') a.append(el('span', 'act-verb', 'Writing'));
@@ -956,6 +962,9 @@ function activityNodes(live, k = cur && cur.key) { // k: the chat it is for (the
   return out;
 }
 const actSaid = {}; // chat key -> the words last shown on its activity line
+const restWords = (until) => `Resting${until ? ', looks again at ' + new Date(until).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''}. Write to it and it wakes.`;
+// Who reads what you type while a reply runs: 'Claude' or 'GPT' when it can join that reply, '' when it must wait (Gemini, an older Codex).
+const joinsReply = (k) => { const e = runEngine(k); return e === 'claude' ? 'Claude' : e === 'codex' && !(lives[k] && lives[k].joins === false) ? 'GPT' : ''; };
 const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
 // What a running step is, in plain words: "Reading app.js", "Running Bash: npm test", "Searching the web".
 function toolSay(st) {
@@ -1047,21 +1056,21 @@ function agentsNodes(k) {
 function queueNodes(k) { // your messages (and other chats') waiting for this chat to be free
   const out = [];
   for (const q of queues[k] || []) {
-    const rel = relayOf(q.text);
+    const rel = relayOf(q.text); const jw = window.TMJam && window.TMJam.wakeNode(q.text); // (a chat of a jam, Dec 31, 2026)
     const w = el('div', 'user-wrap live-part queued');
     const row = el('div', 'q-label');
-    row.append(el('span', null, q.note ? q.note : rel && rel.kind === 'scheduled' ? 'Scheduled: ' + rel.title + '. Goes when this chat is free.' : q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
+    row.append(el('span', null, q.jam ? `The jam "${q.jam}" wakes it. ${q.note || 'Goes when this chat is free'}` : q.note ? q.note : rel && rel.kind === 'scheduled' ? 'Scheduled: ' + rel.title + '. Goes when this chat is free.' : q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
     const x = el('button', 'icon-btn q-drop'); x.type = 'button'; x.append(iconEl('close', 12));
-    x.title = q.by === 'you' ? 'Take it back: it goes back in the message box' : 'Remove it: that chat is not told';
+    x.title = q.jam ? 'Not now: this chat stops there until something calls it again' : q.by === 'you' ? 'Take it back: it goes back in the message box' : 'Remove it: that chat is not told';
     x.onclick = async () => { x.disabled = true; const t = await M.unqueue(k, q.id); if (t && cur && cur.key === k && !input.value.trim()) { input.value = t; grow(); saveDraft(); input.focus(); } };
     if (M.queueSendNow) { // or send it now, into the reply that is running
       const now = el('button', 'q-now', 'Send now'); now.type = 'button';
-      now.title = q.note ? 'Stop the helpers and send it now' : runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude stops the step it is on and reads it now' : 'Stop this reply and send it now';
+      now.title = q.note ? 'Stop the helpers and send it now' : runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude stops the step it is on and reads it now' : joinsReply(k) ? 'Send it into the reply that is running: GPT reads it after the step it is on, at once if it rests' : 'Stop this reply and send it now';
       now.onclick = async () => { now.disabled = true; x.disabled = true; await M.queueSendNow(k, q.id); };
       row.append(now);
     }
     row.append(x);
-    w.append(row, ...userNodes(rel ? rel.body : q.text, 'msg user pending'));
+    w.append(row); if (jw) w.append(jw.node); if (!jw || jw.direct) w.append(...userNodes(jw ? jw.direct : rel ? rel.body : q.text, 'msg user pending'));
     out.push(w);
   }
   return out;
@@ -1074,12 +1083,13 @@ function saidNodes(k) {
   const live = lives[k]; if (!live || live.done || live.error || !live.said || !live.said.length || !cur) return [];
   const landed = (m) => cur.items.some((it) => it.role === 'user' && it.text.trim() === m.text.trim() && (tsOf(it) || 0) >= m.at - 2000);
   const firstWaiting = live.said.find((m) => !m.taken && !m.now); // "Read it now" once: it stops the step for all of them
+  const gpt = live.engine === 'codex'; const who = gpt ? 'GPT' : 'Claude'; // (GPT has no "Read it now" or "Take back": it reads at its next step, at once when it rests)
   return live.said.filter((m) => !landed(m)).map((m) => {
     const w = el('div', 'user-wrap live-part said');
     const row = el('div', 'stamp said-row');
-    row.append(el('span', 'said-words', m.taken ? 'Claude has it' : live.reading ? 'Stopping the step it is on: Claude reads it now' : m.now ? 'Sent now: Claude stops the step it is on and reads it' : 'Sent: Claude reads it after the step it is on'));
+    row.append(el('span', 'said-words', m.taken ? who + ' has it' : live.reading ? 'Stopping the step it is on: Claude reads it now' : m.now && !gpt ? 'Sent now: Claude stops the step it is on and reads it' : `Sent${m.now ? ' now' : ''}: ${who} reads it after the step it is on`));
     const acts = el('span', 'said-acts'); // the two buttons stay together when the row wraps
-    if (!m.taken && m.id) {
+    if (!m.taken && m.id && !gpt) {
       if (m === firstWaiting && !live.reading && M.readNow) {
         const rd = el('button', 'q-now said-read', 'Read it now'); rd.type = 'button';
         rd.title = 'Stops the step Claude is on (its command, or a helper it waits for) so Claude reads your message now';
@@ -1099,12 +1109,13 @@ function saidNodes(k) {
       }
     }
     if (acts.childNodes.length) row.append(acts);
-    w.append(...userNodes(m.text, 'msg user pending'), row);
+    w.append(...userNodes(m.show || m.text, 'msg user pending'), row); // (show: your own words, when the app put something around them)
     enterOnce(w, 's:' + k + ':' + m.at, 'arrive', 500);
     return w;
   });
 }
 function liveNodes() {
+  if (cur && cur.engine === 'jam') return window.TMJam ? window.TMJam.tail() : []; // who works at what, at the end of the page (Dec 31, 2026)
   const k = cur && cur.key; const live = k ? lives[k] : null; const out = [];
   const h = k && held[k] && Date.now() - held[k].at < 6000 ? held[k] : null;
   if (!live) { // finished: keep its last words up until the chat file has them
@@ -1121,10 +1132,10 @@ function liveNodes() {
     const noTimes = !cur.items.some((i) => i.ts);
     const saved = start != null || (noTimes && (cur.appended || 0) > p.appended);
     if (!saved) {
-      const rel = relayOf(live.user);
-      const w = el('div', 'user-wrap live-part' + (rel ? ' relay-in' : ''));
-      if (rel) w.append(relayFrom(rel));
-      w.append(...userNodes(rel ? rel.body : live.user, 'msg user pending'));
+      const rel = relayOf(live.user); const jw = window.TMJam && window.TMJam.wakeNode(live.user); // woken by its jam: one quiet line, not the page's news as your words (Dec 31, 2026)
+      const w = el('div', 'user-wrap live-part' + (rel ? ' relay-in' : '') + (jw && !jw.direct ? ' jam-in' : ''));
+      if (rel) w.append(relayFrom(rel)); if (jw) w.append(jw.node);
+      if (!jw || jw.direct) w.append(...userNodes(jw ? jw.direct : rel ? rel.body : live.user, 'msg user pending'));
       enterOnce(w, 'u:' + k + ':' + live.user, 'arrive', 500); landed = live.user.trim();
       out.push(w);
     }
@@ -1333,6 +1344,7 @@ let pickTok = null; // the seat token in the message box: springs when the accou
 let pickerUI = null; // the who-answers pill and its popover (src/ui/picker.js, Dec 21, 2026: the clean layout)
 // Dec 21, 2026, round 2: the box's empty text, with ", / for ..." only for what the answering engine really has.
 function idleText(acct, isNew) {
+  if (inJam()) return (window.TMJam && window.TMJam.idle()) || 'Write to everyone in the jam'; // (Dec 31, 2026)
   const slashOk = window.TMSlashCore.hint(acct?.engine, typeof commands === 'undefined' ? [] : commands);
   if (window.TMPlace && window.TMPlace.there && window.TMPlace.there()) return isNew ? "Ask Claude anything, in its cloud" : `Reply as ${seatName(acct?.label || '', 'claude')}, in Claude's cloud`; // Dec 29, 2026
   return isNew ? `Ask ${ENGINE_NAME[acct?.engine] || 'Claude'} anything${slashOk}` : `Reply as ${seatName(acct?.label || '', acct?.engine)}${slashOk}`;
@@ -1346,6 +1358,7 @@ function renderPicker() {
   const dotChat = !!(cur && cur.key !== 'new' && cur.engine === 'dot');
   $('#composer').classList.toggle('dot-chat', dotChat);
   if (dotChat) { renderDotBox(); return; }
+  if (inJam()) { $('#usage-line').hidden = true; $('#notice').hidden = true; $('#wt-row').hidden = true; renderCrumbMark(); renderSend(); return; } // each of its chats has its own account and model (Dec 31, 2026)
   const sel = $('#acct'); sel.textContent = '';
   const isNew = isNewChat();
   // an existing chat continues on accounts of its own kind; a mixed chat on any Claude or Codex account
@@ -1409,7 +1422,8 @@ function renderDotBox() {
 }
 // While a reply is being written, the button stops it; once you type, it queues your message instead
 // (it goes the moment the reply finishes, like the Claude app's queue).
-const isRunning = () => !!(cur && lives[cur.key] && !lives[cur.key].done && !lives[cur.key].error);
+const inJam = () => !!(cur && cur.engine === 'jam');
+const isRunning = () => (inJam() ? !!(window.TMJam && window.TMJam.working()) : isRunningHere()); const isRunningHere = () => !!(cur && lives[cur.key] && !lives[cur.key].done && !lives[cur.key].error);
 // Helper agents still working in this chat's process with no reply running: the button stops them (Dec 2, 2026).
 const idleAgents = () => { if (!cur || cur.key === 'new' || isRunning()) return 0; const s = sessions.find((x) => x.key === cur.key); return s && s.agents > 0 ? s.agents : 0; };
 function renderSend() {
@@ -1417,22 +1431,22 @@ function renderSend() {
   const helpers = idleAgents(); const stop = (running || helpers > 0) && !typed;
   const go = $('#go'); const want = stop ? 'stop' : 'send';
   go.classList.toggle('stop', stop);
-  // While Claude works, Enter puts the message into its reply (read after the step it is on); Codex and Gemini queue it
-  const claudeRun = !!(running && cur && runEngine(cur.key) === 'claude');
+  if (inJam()) { go.title = stop ? 'Stop all its chats' : 'Send (Enter): it is on the page at once'; if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); } go.disabled = !running && !typed; if ($('#go-now')) $('#go-now').hidden = true; if (!/^Switched account/.test(input.placeholder) && input.dataset.idle) input.placeholder = input.dataset.idle; renderStash(); renderCtx(); return; } // (Dec 31, 2026)
+  // While Claude or GPT works, Enter puts the message into its reply (read after the step it is on); Gemini queues it
+  const joins = running && cur ? joinsReply(cur.key) : '';
   const dotRun = !!(running && cur && runEngine(cur.key) === 'dot'); // a Dot takes a message at once, every time
-  go.title = stop ? (running ? (dotRun ? 'Stop waiting for the answer (it still shows when it comes)' : 'Stop') : `Stop the ${helpers} helper agent${helpers === 1 ? '' : 's'}`) : claudeRun ? 'Send: Claude reads it after the step it is on (Enter). Ctrl+Enter: Claude reads it now.' : dotRun ? 'Send (Enter): it goes now, and the Dot reads it with the rest' : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? (running ? 'Stop' : 'Stop the helper agents') : running && !claudeRun && !dotRun ? 'Queue' : 'Send');
-  // Send now, next to it while a reply runs: into that reply, where Claude stops the step it is on and reads it (Claude),
-  // or stop the reply and send (Codex, Gemini)
+  go.title = stop ? (running ? (dotRun ? 'Stop waiting for the answer (it still shows when it comes)' : 'Stop') : `Stop the ${helpers} helper agent${helpers === 1 ? '' : 's'}`) : joins ? `Send: ${joins} reads it after the step it is on (Enter). Ctrl+Enter: ${joins} reads it now.` : dotRun ? 'Send (Enter): it goes now, and the Dot reads it with the rest' : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? (running ? 'Stop' : 'Stop the helper agents') : running && !joins && !dotRun ? 'Queue' : 'Send');
+  // Send now, next to it while a reply runs: into that reply (Claude stops the step it is on and reads it; GPT reads it
+  // after its step, and wakes at once when it rests), or stop the reply and send (Gemini, an older Codex)
   const now = $('#go-now');
   if (now) {
-    const claude = !!(cur && runEngine(cur.key) === 'claude');
     now.hidden = !(running && typed && cur && cur.key !== 'new' && M.sendNow && !dotRun);
-    now.textContent = claude ? 'Send now' : 'Stop and send';
-    now.title = claude ? 'Claude stops the step it is on and reads it now (Ctrl+Enter)' : 'Stops this reply and sends yours right away (Ctrl+Enter)';
+    now.textContent = joins ? 'Send now' : 'Stop and send';
+    now.title = joins === 'Claude' ? 'Claude stops the step it is on and reads it now (Ctrl+Enter)' : joins ? 'Goes into this reply: GPT reads it after the step it is on, at once if it rests (Ctrl+Enter)' : 'Stops this reply and sends yours right away (Ctrl+Enter)';
   }
   if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); }
   go.disabled = !running && !typed && !helpers;
-  const ph = claudeRun ? 'Working. Claude reads your message after this step...' : dotRun ? input.dataset.idle : running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
+  const ph = joins ? `Working. ${joins} reads your message after this step...` : dotRun ? input.dataset.idle : running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
   if (ph && input.placeholder !== ph && !/^Switched account/.test(input.placeholder)) input.placeholder = ph;
   renderStash(); renderCtx(); // the stash buttons follow what is typed; Compact waits while a reply runs (Dec 18, 2026)
 }
@@ -1532,7 +1546,7 @@ $('#acct').ddFooter = autoSwitchPanel; // drawn under the account list of the wh
 if (window.TMPicker) {
   pickerUI = TMPicker.mount({ T, acctById, iconEl, onOpen: () => { closeStashed(); $('#slash').hidden = true; if (window.TMPlace.close) window.TMPlace.close(); },
     setDefaultEffort: (effort) => { const a = acctById($('#acct').value); if (a) M.organise({ kind: 'default-effort', engine: a.engine, effort }); } }); // "Make High the default" (Dec 22, 2026)
-  for (const id of ['#acct', '#model', '#effort', '#mode']) $(id).addEventListener('change', () => pickerUI.refresh());
+  for (const id of ['#acct', '#model', '#effort', '#speed', '#mode']) $(id).addEventListener('change', () => pickerUI.refresh());
   pickerUI.refresh();
 }
 $('#mode').addEventListener('change', (e) => M.setPrefs(key(), { mode: e.target.value }));
@@ -1591,9 +1605,9 @@ function submit(opts = {}) { // opts.now: while a reply runs, send into it inste
   const sent = attachments; const files = sent.map((x) => x.path);
   if (!running) { lastSent[k] = text; lastFiles[k] = sent; } // to give them back if the send is refused before it starts
   attachments = []; renderAttach(); saveFiles(k, []);
-  const go = running && opts.now && M.sendNow ? M.sendNow : M.send;
+  const go = running && opts.now && M.sendNow ? M.sendNow : M.send; const to = inJam() && window.TMJam ? window.TMJam.to() : undefined; const jam = inJam() ? window.TMJam : null; // to: in a jam, the ones it is for
   const giveBack = () => { if (cur && cur.key === k && !input.value.trim()) { input.value = text; grow(); saveDraft(); } filesBack(k, sent); };
-  go(k, out.text, files).then((r) => { if (r === 'refused') giveBack(); }, (e) => {
+  go(k, out.text, files, ...(to ? [to] : [])).then((r) => { if (r === 'refused') giveBack(); else if (jam) jam.sent(k); }, (e) => {
     // the phone's link (the desktop never fails here): never sent -> the words come back (wordsBack); sent but the
     // link dropped before the answer -> it may have arrived, so it is not sent again and the box stays empty
     if (e && e.code === 'lost') { if (window.tmUI) window.tmUI.toast('The connection dropped while sending. Check the chat before you send it again.'); return; }
@@ -1608,7 +1622,7 @@ function submit(opts = {}) { // opts.now: while a reply runs, send into it inste
 function sendDraftOf(k) {
   if (k === 'new') return; let text = ''; try { text = (localStorage.getItem(draftKey(k)) || '').trim(); } catch { /* storage off */ } const files = loadFiles(k); if (!text && !files.length) return;
   const out = slash.outgoing(text); if (out.error) return; try { localStorage.removeItem(draftKey(k)); } catch { /* storage off */ } saveFiles(k, []); talkUI.sent(k, text);
-  const back = () => { wordsBack(k, text); filesBack(k, files); }; M.send(k, out.text, files.map((x) => x.path)).then((r) => { if (r === 'refused') back(); }, back);
+  const back = () => { wordsBack(k, text); filesBack(k, files); }; const to = window.TMJam && window.TMJam.to(k); M.send(k, out.text, files.map((x) => x.path), ...(to ? [to] : [])).then((r) => { if (r === 'refused') back(); else if (window.TMJam) window.TMJam.sent(k); }, back);
 }
 // Words that did not go: back in the box when their chat is open (above anything typed since), else kept as that
 // chat's draft (above its draft). Never dropped. Returns 'box' or 'draft'.
@@ -2325,17 +2339,32 @@ function renderEfforts(acct) {
   const sel = $('#effort'); const box = sel.closest('label');
   const info = acct?.models || {};
   let e = info.efforts;
-  if (acct?.engine === 'codex') { const m = (info.options || []).find((o) => o.value === (prefs?.model || info.default)); if (m && m.efforts && m.efforts.length) e = { default: info.efforts?.default || '', options: m.efforts }; }
+  // the picked model's own levels and speeds, as its CLI names them (Dec 31, 2026). A Claude model with no levels has no row.
+  const picked = prefs?.model || (acct?.engine === 'codex' ? info.default : '');
+  const m = picked ? (info.options || []).find((o) => o.value === picked) : null;
+  if (m && m.efforts && (m.efforts.length || acct?.engine === 'claude')) e = { default: info.efforts?.default || '', options: m.efforts };
+  renderSpeeds(m ? m.speeds : info.speeds);
   box.hidden = !e || !e.options?.length;
   sel.textContent = '';
   if (box.hidden) return;
   const defLabel = (e.options.find((o) => o.value === e.default) || {}).label || e.default;
-  const d = el('option', null, e.default ? `${defLabel} (default)` : 'Default'); d.value = ''; d.dataset.short = e.default ? defLabel : 'Effort'; sel.append(d);
+  const d = el('option', null, e.default ? `${defLabel} (default)` : 'Default'); d.value = ''; d.dataset.short = e.default ? defLabel : 'Effort'; d.dataset.of = e.default || ''; d.title = (e.options.find((o) => o.value === e.default) || {}).desc || ''; sel.append(d);
   for (const o of e.options) { const x = el('option', null, o.label); x.value = o.value; x.title = o.desc || ''; sel.append(x); }
   const want = prefs?.effort || '';
   sel.value = e.options.some((o) => o.value === want) ? want : '';
 }
 $('#effort').addEventListener('change', (e) => M.setPrefs(key(), { effort: e.target.value }));
+// ---------- speed ----------
+// '' is the CLI's normal speed; a pick the model does not offer shows (and runs) as that.
+function renderSpeeds(speeds) {
+  const sel = $('#speed'); const box = sel.closest('label'); const list = speeds || [];
+  box.hidden = !list.length; sel.textContent = '';
+  if (box.hidden) return;
+  const normal = el('option', null, 'Standard'); normal.value = ''; sel.append(normal);
+  for (const s of list) { const x = el('option', null, s.label); x.value = s.value; x.title = s.desc || ''; sel.append(x); }
+  sel.value = list.some((s) => s.value === prefs?.speed) ? prefs.speed : '';
+}
+$('#speed').addEventListener('change', (e) => M.setPrefs(key(), { speed: e.target.value }));
 
 // ---------- slash commands ----------
 // Dec 21, 2026, round 2: "/" opens the menu at the start of any word, for the engine that answers (src/ui/slash.js, slash-core.js).
@@ -2454,7 +2483,7 @@ function showScreen(name) {
   if (!isPhone()) return;
   const d = document.documentElement.dataset;
   if (d.screen === name) return;
-  if (name === 'chat' || name === 'sidechat' || name === 'changes' || name === 'terminal' || name === 'tasks') history.pushState({ tmScreen: name }, ''); // back returns from it (the Changes panel is a screen too, Dec 18, 2026)
+  if (name === 'chat' || name === 'sidechat' || name === 'changes' || name === 'terminal' || name === 'tasks' || name === 'jam') history.pushState({ tmScreen: name }, ''); // back returns from it (the Changes panel is a screen too, Dec 18, 2026)
   d.screen = name;
 }
 window.addEventListener('tm-show-chat', () => showScreen('chat')); // a notification's Open on the phone
@@ -2532,7 +2561,7 @@ function sideLeft(exp, running) { // "deletes in 1 h 59 m"
 }
 function renderSideButton() {
   const b = $('#side-chat'); const k = cur && cur.key;
-  const can = !!k && k !== 'new' && cur.engine !== 'antigravity' && cur.engine !== 'dot' && !sides.some((s) => s.key === k);
+  const can = !!k && k !== 'new' && cur.engine !== 'antigravity' && cur.engine !== 'dot' && cur.engine !== 'jam' && !sides.some((s) => s.key === k);
   b.hidden = !can;
   const n = can ? sidesOf(k).length : 0; const c = $('#side-count'); c.hidden = !n; c.textContent = String(n);
   b.classList.toggle('on', !!(sideCur && sideCur.parent === k));

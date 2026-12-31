@@ -29,6 +29,7 @@
     refreshUsage: 'refresh-usage', commands: 'commands', organise: 'organise', chatMenu: 'chat-menu', folderMenu: 'folder-menu',
     chatsMenu: 'chats-menu', deleteChats: 'delete-chats', archiveChats: 'archive-chats', // several chats at once (Dec 20, 2026)
     changes: 'changes', changesFile: 'changes-file', changesRefresh: 'changes-refresh', changesCommit: 'changes-commit', changesPush: 'changes-push', changesPrCreate: 'changes-pr-create', changesPr: 'changes-pr', changesDraft: 'changes-draft', projects: 'projects', projectCreate: 'project-create', projectUpdate: 'project-update', projectRemove: 'project-remove', projectLead: 'project-lead', projectRemember: 'project-remember', projectForget: 'project-forget', projectWatch: 'project-watch', projectTask: 'project-task', // the review loop (Dec 18, 2026)
+    jams: 'jams', jamCreate: 'jam-create', jamSet: 'jam-set', jamGo: 'jam-go', jamFolder: 'jam-folder', jamSeatAdd: 'jam-seat-add', jamSeatSet: 'jam-seat-set', jamSeatRemove: 'jam-seat-remove', jamWatch: 'jam-watch', // a jam (Dec 31, 2026)
     termOpen: 'term-open', termNew: 'term-new', termBuffer: 'term-buffer', termRun: 'term-run', termInput: 'term-input', termEof: 'term-eof', termStop: 'term-stop', termClose: 'term-close', termClear: 'term-clear', termShell: 'term-shell', // the terminal (Dec 19, 2026)
     placeInfo: 'place-info', placeCloud: 'place-cloud', placePc: 'place-pc', placeAsk: 'place-ask', placeLogin: 'place-login', memoryNow: 'memory-now', // this PC or Claude's cloud (Dec 29, 2026)
     reviewAdd: 'review-add', reviewRemove: 'review-remove', reviewClear: 'review-clear', prWatch: 'pr-watch', prWatchDismiss: 'pr-watch-dismiss',
@@ -54,7 +55,7 @@
     onPrefs: 'chat-prefs', onAsk: 'ask', onSelect: 'select', onCollapsed: 'collapsed', onCommands: 'commands', onUsageDone: 'usage-done',
     onTerm: 'term', onTermStatus: 'term-status', onTermShow: 'term-show', // the terminal (Dec 19, 2026)
     onSelectMode: 'select-mode', // several chats at once (Dec 20, 2026)
-    onChangesCount: 'changes-count', onReview: 'review', onPrWatch: 'pr-watch', onProjects: 'projects', onProjectShow: 'project-show', // the review loop (Dec 18, 2026)
+    onChangesCount: 'changes-count', onReview: 'review', onPrWatch: 'pr-watch', onProjects: 'projects', onProjectShow: 'project-show', onJams: 'jams', onJamItems: 'jam-items', onJamNew: 'jam-new', // the review loop (Dec 18, 2026)
     onPlaceShow: 'place-show', onMemory: 'memory', // Dec 29, 2026
     onUndoToast: 'undo-toast', onStash: 'stash', onContext: 'context', onSchedules: 'schedules', onReach: 'reach', onCheckpoints: 'checkpoints', // Dec 18, 2026
     onRemember: 'remember', onLearnOffer: 'learn-offer', // notes waiting for Keep, the quiet skill offer (Dec 18, 2026)

@@ -44,6 +44,7 @@ const { createSearch, redact: redactSecrets } = require('../search'); // search 
 const { createWtChats } = require('../wtchat'); // a worktree for each chat (Dec 18, 2026)
 const { createTermHub } = require('../termhub'); // a terminal for each chat, pipes not a PTY (Dec 19, 2026)
 const { createProjects } = require('../projects'); const { createProjHub } = require('../projhub'); const { createCloud } = require('../cloud'); const changesLib = require('../changes'); const ghLib = require('../gh'); const treesLib = require('../worktrees'); // projects: a lead chat and its workers (Dec 24, 2026)
+const { createJams, readWake } = require('../jams'); const { createJamHub } = require('../jamhub'); // several chats on one job, one shared page (Dec 31, 2026)
 const { createCloudHub } = require('../cloudhub'); const cloudChat = require('../cloudchat'); const cloudCopy = require('../cloudcopy'); // any chat to Claude's cloud and back (Dec 29, 2026)
 const { createReviewHub } = require('../reviewhub'); // the Changes panel, review comments, commit / push / PR, Watch this PR (Dec 18, 2026)
 const { createCheckpointHub } = require('../checkpointhub'); // a copy of the folder before each message, rewind to here, undo (Dec 18, 2026)
@@ -53,7 +54,7 @@ const unattendedRules = require('../unattended');
 const { localCallOk } = require('../localguard'); // who may call a local server (Dec 18, 2026 audit)
 const { createReach } = require('../reach'); // Telegram and push messages when you are away (Dec 18, 2026)
 const { createTelegram } = require('../telegram'); // the Telegram bot link: token, code, send (Dec 18, 2026)
-const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:');
+const isMixed = (k) => typeof k === 'string' && k.startsWith('mixed:'); const isJam = (k) => typeof k === 'string' && k.startsWith('jam:'); let jamHub = null;
 const isDotKey = (k) => typeof k === 'string' && k.startsWith('dot:');
 const freeMb = () => Number(process.env.TM_FREE_MB) || os.freemem() / 1048576; // (tests say how much: they must not depend on what else runs on this PC)
 const envMs = (name, dflt) => { const n = Number(process.env[name]); return Number.isFinite(n) && n > 0 ? n : dflt; }; // test runs only
@@ -159,16 +160,17 @@ const accountsOut = () => prefs.accounts.map((a) => ({ ...a, email: engine.accou
   resets: (prefs.resets || {})[a.id] || null })); // { count (held), usable (this minute), soonest, at }: the account row's "3 resets" (Dec 8, 2026)
 function chatPrefs(key, eng) {
   if (key === 'new') return { ...prefs.draft, worktree: wt.draftState(prefs.draft.cwd) }; // worktree: the "Own worktree" switch of the new-chat box (Dec 18, 2026)
-  if (eng === 'dot' || isDotKey(key)) return { accountId: '', mode: 'full', model: '', effort: '', browsers: false, dot: true }; // the Dot answers itself: nothing to pick
+  if (isJam(key)) return { accountId: '', mode: 'full', model: '', effort: '', speed: '', browsers: false, jam: true }; // each chat in it has its own (Dec 31, 2026)
+  if (eng === 'dot' || isDotKey(key)) return { accountId: '', mode: 'full', model: '', effort: '', speed: '', browsers: false, dot: true }; // the Dot answers itself: nothing to pick
   const p = prefs.chat[key] || {};
   if (isMixed(key)) { // any Claude or Codex account answers a mixed chat
     let a = getAcct(p.accountId);
     if (!a || !mixed.ENGINES.includes(a.engine)) a = getAcct(prefs.lastAccount.claude) || getAcct('main-claude');
-    return { accountId: a.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '', browsers: p.browsers !== false };
+    return { accountId: a.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '', speed: p.speed || '', browsers: p.browsers !== false };
   }
   let acct = getAcct(p.accountId);
   if (!acct || acct.engine !== eng) acct = getAcct(prefs.lastAccount[eng]) || getAcct(`main-${eng}`);
-  return { accountId: acct.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '', browsers: p.browsers !== false };
+  return { accountId: acct.id, mode: p.mode || 'full', model: p.model || '', effort: p.effort || '', speed: p.speed || '', browsers: p.browsers !== false };
 }
 // Two logins reporting the exact same limits at the same moment are almost certainly one account.
 function pushAccounts() {
@@ -190,19 +192,19 @@ function pushSessions() {
   const out = sessions.filter((s) => !isSideKey(s.key)).map((s) => { // side chats show beside their chat, never in the list
     const recent = Date.now() - (s.mtime || s.updated) < 40000; // the file was written lately (cheap check first)
     // Gemini: Antigravity says itself whether a chat is running. Others: a real message in the last 40 s.
-    const active = runs.has(s.key) || (s.engine === 'mixed' || s.engine === 'dot' ? false : s.engine === 'antigravity' ? !!s.agyRunning : (recent && Date.now() - history.lastTalk(s.engine, s.file, s.mtime || s.updated) < 40000));
+    const jam = jamHub ? jamHub.facts(s.key) : {}; const active = runs.has(s.key) || !!(jam.jam && jam.jam.working) || (s.engine === 'mixed' || s.engine === 'dot' || s.engine === 'jam' ? false : s.engine === 'antigravity' ? !!s.agyRunning : (recent && Date.now() - history.lastTalk(s.engine, s.file, s.mtime || s.updated) < 40000));
     if (active) nowActive.add(s.key);
-    const askLive = runs.get(s.key) && runs.get(s.key).live && runs.get(s.key).live.ask; const asking = !!askLive; // waiting for your answer
+    const askLive = runs.get(s.key) && runs.get(s.key).live && runs.get(s.key).live.ask; const asking = !!askLive || !!(jam.jam && jam.jam.asks); // waiting for your answer
     // "Needs you" (Dec 18, 2026): what it waits for (a question, a permission, a plan) and whether a usage limit stopped it; wt: its own worktree
     const askKind = askLive ? (askLive.kind === 'question' ? 'question' : askLive.kind === 'plan' ? 'plan' : 'permission') : '';
     const limited = !!(prefs.limited && prefs.limited[s.key]) && !runs.has(s.key); const cont = limited ? sched.contView(s.key) : null; const wtree = wt.info(s.cwd); // "Continue at reset": cont (Dec 18, 2026)
-    return { key: s.key, engine: s.engine, title: s.title, cwd: s.cwd, updated: s.updated, running: runs.has(s.key), active, asking, askKind, limited, ...(cont ? { cont } : {}), ...(wtree ? { wt: wtree } : {}), done: !!prefs.unread[s.key], ...(cloudHub && cloudHub.away(s.key) ? { cloud: true } : {}), archivedFile: !!s.archivedFile, archived: !!s.archived, starred: !!s.starred, record: !!s.record, agents: P.agentsOf(s.key), ...(projHub ? projHub.facts(s.key) : {}), ...(s.engines ? { engines: s.engines } : {}) };
+    return { key: s.key, engine: s.engine, title: s.title, cwd: s.cwd, updated: s.updated, running: runs.has(s.key), active, asking, askKind, limited, ...(cont ? { cont } : {}), ...(wtree ? { wt: wtree } : {}), done: !!prefs.unread[s.key], ...(cloudHub && cloudHub.away(s.key) ? { cloud: true } : {}), archivedFile: !!s.archivedFile, archived: !!s.archived, starred: !!s.starred, record: !!s.record, agents: P.agentsOf(s.key), ...(projHub ? projHub.facts(s.key) : {}), ...jam, ...(s.engines ? { engines: s.engines } : {}) };
   });
   wasActive = nowActive;
   if (changed) savePrefs();
-  const sig = JSON.stringify(out.map((s) => [s.key, s.title, s.running, s.active, s.asking, s.askKind, s.limited, s.cont && [s.cont.on, s.cont.at], s.wt && [s.wt.branch, s.wt.gone, s.wt.note], s.done, s.updated, s.agents, s.archived, s.starred, s.project, s.worker, s.cloud]));
+  const sig = JSON.stringify(out.map((s) => [s.key, s.title, s.running, s.active, s.asking, s.askKind, s.limited, s.cont && [s.cont.on, s.cont.at], s.wt && [s.wt.branch, s.wt.gone, s.wt.note], s.done, s.updated, s.agents, s.archived, s.starred, s.project, s.worker, s.cloud, s.jam, s.seat]));
   if (sig !== lastPushed) { lastPushed = sig; send('sessions', out); }
-  const n = out.filter((s) => s.done && !s.worker).length; const q = out.filter((s) => (s.asking && !s.worker) || (s.project && s.project.waits)).length;
+  const n = out.filter((s) => s.done && !s.worker && !(s.seat && s.seat.made)).length; const q = out.filter((s) => (s.asking && !s.worker) || (s.project && s.project.waits)).length;
   if (host) host.attention({ waiting: q, done: n });
   pushSides(); // whether a side chat is answering (sent only when something changed)
   syncAwake();
@@ -283,7 +285,8 @@ function newMixedChat(prompt, cwd, cloud = null) { // cwd: the chat's own worktr
   const a = cloud || getAcct(prefs.draft.accountId); if (!a || !mixed.ENGINES.includes(a.engine)) return null; // Gemini: an ordinary Antigravity chat
   const m = mixed.create({ cwd: cwd || prefs.draft.cwd || os.homedir(), title: titleOf(prompt) });
   const mk = 'mixed:' + m.id;
-  prefs.chat[mk] = { accountId: a.id, mode: prefs.draft.mode || 'full', model: prefs.draft.model || '', effort: prefs.draft.effort || '' };
+  prefs.chat[mk] = { accountId: a.id, mode: prefs.draft.mode || 'full', model: prefs.draft.model || '', effort: prefs.draft.effort || '', speed: prefs.draft.speed || '' };
+  if (a.engine === 'claude') prefs.draft.speed = ''; // its fast mode is paid from credits: only for the chat it was picked for (Dec 31, 2026)
   prefs.lastAccount[a.engine] = a.id; savePrefs();
   refreshSessions();
   return mk;
@@ -300,12 +303,13 @@ async function checkOriginPending() {
   if (changed) { savePrefs(); history.forgetAppChats(); }
 }
 let searchedFor = null; let searchedAt = 0; // the list the search index was last told about, and when
+const allRows = (base) => withMixed([...base, ...agySessions, ...dotSessions, ...(jamHub ? jamHub.rows() : [])]);
 const cloudTimes = (list) => (cloudHub ? list.map((s) => { const at = cloudHub.at(s.key); return at > (s.updated || 0) ? { ...s, updated: at } : s; }) : list); // a chat in the cloud is as new as what was written there
 let cloudWatched = false;
 function refreshSessions(quick) { // quick === true: the check every 3 s; anything else: everything is looked at
   let base = [];
   try { base = history.list({ quick: quick === true }); } catch (e) { console.error('list failed', e); }
-  sessions = cloudTimes(withMixed([...base, ...agySessions, ...dotSessions]));
+  sessions = cloudTimes(allRows(base));
   if (!cloudWatched && cloudHub && sessions.length) { cloudWatched = true; cloudHub.started(); } // what still works in the cloud since the app was last open
   if (srch && (base !== searchedFor || Date.now() - searchedAt > 2 * 60 * 1000)) { searchedFor = base; searchedAt = Date.now(); searchSync(); } // Dec 18, 2026: the search index picks up new and changed chat files (Dec 22: when the list is the very same one, only every 2 minutes, for a file it could not read)
   checkOriginPending().catch(() => {});
@@ -313,7 +317,7 @@ function refreshSessions(quick) { // quick === true: the check every 3 s; anythi
   pushSessions();
   if (!agyBusy && agy.installed()) {
     agyBusy = true;
-    agy.list().then((l) => { if (agyReady && JSON.stringify(l) === JSON.stringify(agySessions)) return; if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = cloudTimes(withMixed([...base, ...agySessions, ...dotSessions])); agyReady = true; searchSync(); if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
+    agy.list().then((l) => { if (agyReady && JSON.stringify(l) === JSON.stringify(agySessions)) return; if (!agySessions.length && l.length) usageLog('Gemini list: ' + l.length + ' chats'); agySessions = l; sessions = cloudTimes(allRows(base)); agyReady = true; searchSync(); if (keepListOrder()) pushOrg(); pushSessions(); }).catch((e) => { usageLog('Gemini list FAILED: ' + (e && e.stack || e)); }).finally(() => { agyBusy = false; agyReady = true; });
   }
 }
 // ---------- Dot (Dec 11, 2026) ----------
@@ -499,7 +503,7 @@ function pushLiveSoon(entry) {
 // Messages waiting for a chat to be free (yours, typed while it worked, or another chat's): shown under
 // the chat as "Queued" and sent, in order, the moment it is free.
 function queueOf(key) { return (prefs.queue && prefs.queue[key]) || []; }
-function pushQueue(key) { send('queue', { key, items: queueOf(key).map((i) => ({ id: i.id, text: i.prompt, by: i.by, from: i.from || null, at: i.at, note: i.note || '' })) }); }
+function pushQueue(key) { send('queue', { key, items: queueOf(key).map((i) => ({ id: i.id, text: i.prompt, by: i.by, from: i.from || null, at: i.at, note: i.note || '', ...(i.jam && !i.jam.direct ? { jam: (jamHub && jamHub.nameOf('jam:' + i.jam.jid)) || 'the jam' } : {}) })) }); } // jam: its own wake-up, not words of yours (Dec 31, 2026)
 
 // ---------- prompt stash (Dec 18, 2026; idea from T3 Code) ----------
 // "Stash" parks the message box (words and attached files) for its chat and empties the box; "Stashed (n)" brings one back
@@ -573,6 +577,11 @@ async function unpackAway(list) { // chats, or parts of a shared one; throws in 
 }
 const withFiles = async (s) => ((await unpackAway([s, ...(s.parts || [])])) ? sessions.find((x) => x.key === s.key) || s : s); // the chat as it is once every file of it can be read
 function openChatBase(key) {
+  if (isJam(key)) {
+    const j = jamHub.open(key); if (!j) return; view = { key, engine: 'jam' };
+    send('view', { key, engine: 'jam', cwd: j.folder, title: titleFor(key), items: jamHub.items(j.id), more: false }); pushPrefsFor(key, 'jam'); pushLive(key); pushQueue(key); return;
+  }
+  jamHub.shut();
   if (isMixed(key)) {
     const s = sessions.find((x) => x.key === key); const m = mixedOf(key); if (!s || !m) return;
     const show = (x, why) => { const r = readMixed(x); view = { key, engine: 'mixed', files: r.files }; send('view', { key, engine: 'mixed', cwd: m.cwd, title: prefs.meta[key]?.title || x.title, items: withCloud(key, why ? [{ role: 'note', text: why }, ...r.items] : r.items), more: false }); };
@@ -614,6 +623,7 @@ function openChatBase(key) {
 // Follow the open file: anything written by this app, Orca, a terminal or the desktop app shows up here.
 let agyFollow = false;
 every(() => {
+  if (view && view.engine === 'jam') return; // its page comes as it is written (src/jamhub.js)
   if (view && view.engine === 'dot') { followDot(view); return; }
   if (view && view.engine === 'antigravity' && view.file && !agyFollow) {
     const v = view; let mt = 0; try { mt = fs.statSync(v.file).mtimeMs; try { mt = Math.max(mt, fs.statSync(v.file + '-wal').mtimeMs); } catch { /* no wal */ } } catch { return; }
@@ -866,14 +876,16 @@ handle('more', () => {
 // A model or effort picked for one account means nothing to another engine, or to or from a key account (its service
 // has its own model names): switching clears them, so the next run uses the new account's own default (review, Dec 5).
 const freshPicks = (was, now) => !was || !now || was.engine !== now.engine || ((!!was.byok || !!now.byok) && was.id !== now.id);
-const cleanEffort = (v) => String(v || '').replace(/[^a-z]/g, '').slice(0, 12);
+const cleanEffort = (v) => String(v || '').replace(/[^\w-]/g, '').slice(0, 24);
+const cleanSpeed = (v) => String(v || '').replace(/[^\w-]/g, '').slice(0, 24); // '' is the normal speed, else the id the CLI gave (Dec 31, 2026)
 handle('set-prefs', (_e, key, patch) => {
   if (key === 'new') {
-    if ('accountId' in patch && getAcct(patch.accountId)) { if (freshPicks(getAcct(prefs.draft.accountId), getAcct(patch.accountId))) { prefs.draft.model = ''; prefs.draft.effort = ''; } prefs.draft.accountId = patch.accountId; view = { key: 'new', engine: getAcct(patch.accountId).engine }; }
+    if ('accountId' in patch && getAcct(patch.accountId)) { if (freshPicks(getAcct(prefs.draft.accountId), getAcct(patch.accountId))) { prefs.draft.model = ''; prefs.draft.effort = ''; prefs.draft.speed = ''; } prefs.draft.accountId = patch.accountId; view = { key: 'new', engine: getAcct(patch.accountId).engine }; }
     if ('mode' in patch) prefs.draft.mode = patch.mode;
     if ('cwd' in patch) prefs.draft.cwd = patch.cwd;
-    if ('projectId' in patch) { if (patch.projectId) { prefs.draft.projectId = String(patch.projectId).slice(0, 40); const a = getAcct(prefs.draft.accountId); if (!a || a.engine !== 'claude') { const c = getAcct(prefs.lastAccount.claude) || getAcct('main-claude'); if (c) { prefs.draft.accountId = c.id; prefs.draft.model = ''; prefs.draft.effort = ''; } } /* only Claude gets the tools a lead needs */ } else delete prefs.draft.projectId; } // the next new chat leads this project (Dec 24, 2026)
+    if ('projectId' in patch) { if (patch.projectId) { prefs.draft.projectId = String(patch.projectId).slice(0, 40); const a = getAcct(prefs.draft.accountId); if (!a || a.engine !== 'claude') { const c = getAcct(prefs.lastAccount.claude) || getAcct('main-claude'); if (c) { prefs.draft.accountId = c.id; prefs.draft.model = ''; prefs.draft.effort = ''; prefs.draft.speed = ''; } } /* only Claude gets the tools a lead needs */ } else delete prefs.draft.projectId; } // the next new chat leads this project (Dec 24, 2026)
     if ('effort' in patch) prefs.draft.effort = cleanEffort(patch.effort);
+    if ('speed' in patch) prefs.draft.speed = cleanSpeed(patch.speed);
     if ('model' in patch) prefs.draft.model = byok.cleanModel(patch.model); // it goes on a shell command line: a plain name only
     if ('browsers' in patch) prefs.draft.browsers = !!patch.browsers; // this chat's globe: the browser tools on or off
     if ('worktree' in patch) wt.setDraft(prefs.draft.cwd, patch.worktree); // "Own worktree": remembered for this project (Dec 18, 2026)
@@ -884,12 +896,13 @@ handle('set-prefs', (_e, key, patch) => {
   if ('accountId' in patch) {
     const a = getAcct(patch.accountId);
     if (!a || (s.engine === 'mixed' ? !mixed.ENGINES.includes(a.engine) : a.engine !== s.engine)) { pushPrefsFor(key, s.engine); return false; }
-    if (freshPicks(getAcct(cur.accountId), a)) { cur.model = ''; cur.effort = ''; }
+    if (freshPicks(getAcct(cur.accountId), a)) { cur.model = ''; cur.effort = ''; cur.speed = ''; }
     cur.accountId = a.id; prefs.lastAccount[a.engine] = a.id;
   }
   if ('mode' in patch) cur.mode = patch.mode;
   if ('browsers' in patch) cur.browsers = !!patch.browsers;
   if ('effort' in patch) cur.effort = cleanEffort(patch.effort);
+  if ('speed' in patch) cur.speed = cleanSpeed(patch.speed);
   if ('model' in patch) cur.model = byok.cleanModel(patch.model); // OpenRouter-style names (google/gemini-3-pro) kept whole
   prefs.chat[key] = cur; savePrefs(); pushPrefsFor(key, s.engine);
   return true;
@@ -961,6 +974,7 @@ async function changeChat(op) {
 // organise() wraps organiseNow() to offer Undo (below, Dec 18, 2026); organiseNow() is the change itself.
 function organiseNow(op) {
   const { key } = op;
+  if (isJam(key) && ['rename', 'archive', 'star'].includes(op.kind)) { if (op.kind === 'rename') jamHub.rename(key, op.name !== undefined ? op.name : op.title); else metaOf(key)[op.kind === 'star' ? 'star' : 'archived'] = !!op.on; cleanMeta(key); savePrefs(); pushOrg(); refreshSessions(); return { ok: true }; }
   if (op.kind === 'rename' || op.kind === 'archive' || op.kind === 'star') return changeChat(op);
   if (op.kind === 'pin') setPin(key, op.on, op.index);
   else if (op.kind === 'move') { // drop target: 'pinned', a folder id, or 'project' (back to its folder group)
@@ -1124,13 +1138,14 @@ handle('settings-menu', () => {
 // and the one item that destroys the chat is red (danger) and last.
 handle('chat-menu', (_e, key) => chatMenu(key));
 function chatMenu(key) {
-  const s = sessions.find((x) => x.key === key); if (!s) return;
+  const s = sessions.find((x) => x.key === key); if (!s) return; if (s.engine === 'jam') return jamMenu(key);
   const mt = prefs.meta[key] || {};
   const archived = !!(s.archived || mt.archived); const starred = !!(s.starred || mt.star); // the chat's own app says, or this list
   const folderItems = prefs.folders.map((f) => ({ label: f.name, type: 'radio', checked: mt.folder === f.id, click: () => organise({ kind: 'move', key, to: f.id }) }));
   const exportErr = (r) => { if (r && r.error) host.message({ type: 'error', message: 'Could not export it.', detail: r.error }); };
   host.menu([
     { label: 'Open', icon: 'open', click: () => act.open(key) },
+    ...jamItems(s, key), // a jam: put this chat into one, or back to the one it sits in (Dec 31, 2026)
     ...projectItems(s, key), // a project: its tasks, or make this chat the lead of a new one (Dec 24, 2026)
     ...placeItems(key), // to Claude's cloud, or back to this PC (Dec 29, 2026)
     ...(canSide(s) ? [{ label: 'Side chat', icon: 'sidechat', submenu: keepItems((min) => act.side(key, min)) }] : []), // how long to keep it
@@ -1190,6 +1205,7 @@ handle('chats-menu', (_e, keys) => {
       { label: 'Back to their projects', enabled: list.some((s) => { const mt = prefs.meta[s.key] || {}; return !!(mt.folder || mt.pin); }), click: () => moveMany(ks, 'project') },
     ] },
     { label: allPinned ? `Unpin ${word}` : `Pin ${word} to top`, icon: 'pin', click: () => pinMany(ks, !allPinned) },
+    ...(list.every((s) => !['jam', 'dot'].includes(s.engine) && !jamHub.facts(s.key).seat && !cloudHub.away(s.key)) ? [{ label: `Start a jam with ${word}...`, icon: 'jam', click: () => { send('select-mode', { clear: true }); send('jam-new', { keys: ks }); } }] : []), // (Dec 31, 2026)
     ...placeManyItems(ks), // several chats to Claude's cloud in one go (Dec 29, 2026)
     { type: 'separator' },
     { label: 'Clear selection', icon: 'close', accel: 'Esc', click: () => send('select-mode', { clear: true }) },
@@ -1215,7 +1231,7 @@ const archiveMany = (keys, on) => manyAtOnce(keys, (key) => ({ kind: 'archive', 
 const pinMany = (keys, on) => manyAtOnce(keys, (key) => ({ kind: 'pin', key, on }), (n) => `${on ? 'Pinned' : 'Unpinned'} ${chatsWord(n)}`);
 const moveMany = (keys, to) => manyAtOnce(keys, (key) => ({ kind: 'move', key, to }), (n) => (to === 'project' ? `Moved ${chatsWord(n)} back to their projects` : `Moved ${chatsWord(n)} to "${(prefs.folders.find((f) => f.id === to) || {}).name || 'a folder'}"`));
 async function deleteMany(keys) {
-  const list = listedOf(keys);
+  const list = listedOf(keys).filter((s) => s.engine !== 'jam'); // a jam is deleted on its own: its question is another one
   const dots = list.filter((s) => s.engine === 'dot'); // nothing of a Dot is on this PC: its messages live in ChatGPT
   const busy = list.filter((s) => s.engine !== 'dot' && runs.has(s.key));
   const go = list.filter((s) => s.engine !== 'dot' && !runs.has(s.key));
@@ -1274,6 +1290,7 @@ handle('remove-worktree', (_e, key) => removeWorktree(String(key || '')));
 async function deleteChat(key) {
   const s = sessions.find((x) => x.key === key); if (!s) return;
   if (s.engine === 'dot') return; // nothing of it is on this PC: its messages live in ChatGPT
+  if (s.engine === 'jam') return deleteJam(key);
   if (s.engine === 'mixed') return deleteMixed(s);
   const name = prefs.meta[key]?.title || s.title;
   if (runs.has(key)) { host.message({ type: 'info', message: 'This chat is running right now.', detail: 'Stop it first, then delete it.' }); return; }
@@ -1333,6 +1350,7 @@ async function eraseChat(s) {
 // what this list kept about a deleted chat: its title, its settings, its pin and its place in a folder
 const cloudStays = (key) => (cloudHub && cloudHub.items(key).length ? '\n\nThe part that was answered in Claude\'s cloud is erased here too. Its session stays on claude.ai/code until you delete it there.' : '');
 function forgetChat(key) {
+  if (jamHub && !isJam(key)) jamHub.chatGone(key);
   if (cloudHub) cloudHub.forget(key);
   delete prefs.meta[key]; delete prefs.chat[key];
   prefs.pinOrder = prefs.pinOrder.filter((k) => k !== key);
@@ -1358,7 +1376,7 @@ handle('export-chat', (_e, key) => exportChat(key));
 async function exportChat(key) {
   const s = sessions.find((x) => x.key === key); if (!s) return;
   const name = prefs.meta[key]?.title || s.title;
-  const safe = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 80).trim() || 'chat';
+  const safe = name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '').slice(0, 80).trim() || 'chat'; if (s.engine === 'jam') { await host.saveText(safe + '.md', jamHub.pageText(key)); return; }
   let items;
   try { const f = await withFiles(s); items = s.engine === 'dot' ? await dotItems(s) : s.engine === 'mixed' ? withCloud(key, readMixed(f).items) : s.engine === 'antigravity' ? (await agy.items(s.file)).items : withCloud(key, await history.readAll(s.engine, f.file)); }
   catch (e) { host.message({ type: 'error', message: 'Could not export it.', detail: e.message }); return; }
@@ -1436,7 +1454,7 @@ async function createSide(parentKey, minutes) {
     forkOf, turns: pm ? pm.turns.filter((t) => !t.pending).map((t) => ({ ...t })) : [] });
   for (const [eng, sid] of Object.entries(own)) mixed.setSession(m, eng, sid);
   const key = 'mixed:' + m.id; const pp = chatPrefs(parentKey, s.engine);
-  prefs.chat[key] = { accountId: pp.accountId, mode: pp.mode, model: pp.model || '', effort: pp.effort || '', browsers: pp.browsers !== false }; // the mode too (Tasmeer, Dec 31: "always asks alot of allows, make sure its running on the same default bypass modes as main chat"; from Dec 3 on it was always Ask)
+  prefs.chat[key] = { accountId: pp.accountId, mode: pp.mode, model: pp.model || '', effort: pp.effort || '', speed: pp.speed || '', browsers: pp.browsers !== false }; // the mode too (Tasmeer, Dec 31: "always asks alot of allows, make sure its running on the same default bypass modes as main chat"; from Dec 3 on it was always Ask)
   cloudHub.copyPart(parentKey, key); // and what the chat did in Claude's cloud (Dec 29, 2026)
   savePrefs(); refreshSessions(); pushSides();
   return { key };
@@ -1660,7 +1678,8 @@ function promptOf(text, files) { // your words, plus the paths of anything you a
   if (paths.length) prompt = (prompt || 'Look at the attached file' + (paths.length > 1 ? 's' : '') + '.') + '\n\nAttached file' + (paths.length > 1 ? 's' : '') + ' (open from these paths):\n' + paths.map((f) => '- ' + f).join('\n');
   return prompt;
 }
-handle('send', (_e, key, text, files) => {
+handle('send', (_e, key, text, files, to) => {
+  if (isJam(key)) return jamHub.userSays(key, text, files, to); // on its page, to everybody or to the ones picked
   if (isDotKey(key)) return dotSend(key, text, files); // a Dot: it goes at once, every time
   const there = key === 'new' ? cloudHub.state('new').place === 'cloud' && !prefs.draft.projectId && !runs.has('new') && cloudHub.state('new').can : cloudHub.away(key); if (there && refusedThere(files)) return 'refused';
   const prompt = there ? promptThere(text, files) : promptOf(text, files);
@@ -1673,10 +1692,10 @@ handle('send', (_e, key, text, files) => {
   if (key === 'new' && !runs.has('new')) { const pid = prefs.draft.projectId; const mk = newMixedChat(prompt); if (mk) { if (pid) { projHub.adopt(pid, mk); delete prefs.draft.projectId; savePrefs(); } startRun(mk, prompt, { fromDraft: true }); openChat(mk); send('select', mk); return 'sent'; } }
   if (runs.has(key) || queueOf(key).length) {
     if (key === 'new') return;
-    // Claude is working (Dec 3, 2026, Tasmeer: "new mesg and a force msg claude ona curent task it should and must read
-    // that"): the message goes into that reply at once and Claude reads it after the step it is on, as Claude Code
-    // itself takes a message typed while it works. It waits for the reply to end only behind messages already waiting,
-    // when the chat's settings changed since the reply started (it then runs with the new ones), or for Codex and Gemini.
+    // Claude or GPT is working (Dec 3, 2026, Tasmeer: "new mesg and a force msg claude ona curent task it should and must read
+    // that"): the message goes into that reply at once and it is read after the step it is on, as Claude Code and
+    // Codex themselves take a message typed while they work (GPT too since Dec 31, 2026). It waits for the reply to end only behind messages already waiting,
+    // when the chat's settings changed since the reply started (it then runs with the new ones), or for Gemini.
     const r = runs.get(key);
     if (r && !queueOf(key).length && runMatchesChat(key, r) && sayInto(key, r, prompt, false)) return 'sent-in';
     const q = enqueue(key, { prompt, by: 'you', hop: 0 });
@@ -1732,39 +1751,43 @@ function chatSettingsNow(key) {
   else { const s = sessions.find((x) => x.key === key); if (!s) return null; p = chatPrefs(key, s.engine); cwd = s.cwd; }
   const acct = getAcct(p.accountId); if (!acct) return null;
   const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: chromeOn() });
-  return { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: effortFor(p, acct), chrome: bset.chrome, browserTools: bset.tools, cwd: runCwd(cwd) };
+  return { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: effortFor(p, acct), speed: engine.offeredSpeed(root(), acct, p.model, p.speed), chrome: bset.chrome, browserTools: bset.tools, cwd: runCwd(cwd) };
 }
 // The folder a Claude run really works in: the chat's, or the home folder when that one is gone (engine runOnce). A chat
 // whose folder was moved is then recorded under the home folder, and must not read as "you changed the folder".
 function runCwd(c) { return c && fs.existsSync(c) ? c : os.homedir(); }
 function runMatchesChat(key, entry) {
   if (entry.cloud) return !!entry.began && chatAccountOf(key) === entry.acct.id; // its session takes a message at any time (Dec 29, 2026)
-  const held = entry.proc && entry.proc.settings; const want = chatSettingsNow(key);
+  const held = entry.proc ? entry.proc.settings : entry.settings; const want = chatSettingsNow(key); // (a GPT run has no process that outlives it: its own, Dec 31, 2026)
   return !!(held && want && !changedKeys(held, want).length);
 }
-// A message into the reply that runs (Claude only): without `now` Claude reads it after the step it is on; with `now`
-// (Send now) Claude Code cuts that step if it has not ended 5 s later, and Claude reads it at once. Returns its id, or
-// null when this reply cannot take one (Codex, Gemini, a reply that just ended).
-function sayInto(key, entry, prompt, now) {
+// A message into the reply that runs (Claude and GPT): without `now` it is read after the step it is on. With `now`
+// (Send now) Claude Code cuts that step if it has not ended 5 s later, and Claude reads it at once; a resting GPT turn
+// wakes at once either way. Returns its id, or null when this reply cannot take one (Gemini, a reply that just ended,
+// a Codex too old to be joined).
+function sayInto(key, entry, prompt, now, ofJam = false) {
   if (!(entry.handle && entry.handle.say && !entry.done)) return null;
-  const id = entry.handle.say(prompt, { now });
-  if (!id) return null;
+  const words = entry.jam && !entry.jam.direct && !ofJam ? jamHub.privately(entry, prompt) : prompt; // it works for a jam: you write to it alone, and the page must not get it (Dec 31, 2026)
+  const id = entry.handle.say(words, { now });
+  if (!id) { if (words !== prompt) jamHub.takeBack(entry, [words]); return null; }
   if (entry.turn) entry.turn.user = (entry.turn.user + '\n\n(sent while it worked) ' + prompt).slice(0, 8000);
-  entry.live.said = [...(entry.live.said || []), { id, text: prompt, at: Date.now(), taken: false, now: !!now }].slice(-10);
+  entry.live.said = [...(entry.live.said || []), { id, text: words, ...(words !== prompt ? { show: prompt } : {}), at: Date.now(), taken: false, now: !!now }].slice(-10);
   pushLive(key); return id;
 }
-// "Send now": the message goes into the reply that is running and Claude reads it now (sayInto with `now`). Codex and
-// Gemini cannot take a message mid-reply: their reply stops, and this message goes first.
+// "Send now": the message goes into the reply that is running (sayInto with `now`). A reply that cannot take one
+// (Gemini, an older Codex) stops, and this message goes first.
 function sayNow(key, entry, prompt) {
   if (sayInto(key, entry, prompt, true)) return 'sent-now';
   if (entry.cloud) return enqueue(key, { prompt, by: 'you', hop: 0 }).error ? 'refused' : 'queued'; // it is just being moved: the words go as soon as it is there
   if (!prefs.queue) prefs.queue = {};
   (prefs.queue[key] = prefs.queue[key] || []).unshift({ id: newId(), at: Date.now(), by: 'you', prompt, from: null, hop: 0, reportBack: false, message: '' });
   savePrefs(); pushQueue(key);
+  if (entry.jam && !entry.jam.direct) entry.cut = true; // it goes on with its jam after it has answered you
   if (!entry.done) entry.handle?.stop();
   return 'stopping';
 }
-handle('send-now', (_e, key, text, files) => {
+handle('send-now', (_e, key, text, files, to) => {
+  if (isJam(key)) return jamHub.userSays(key, text, files, to);
   if (isDotKey(key)) return dotSend(key, text, files);
   if (cloudHub.away(key) && refusedThere(files)) return 'refused'; const prompt = cloudHub.away(key) ? promptThere(text, files) : promptOf(text, files); if (!prompt) return;
   const r = runs.get(key);
@@ -1777,6 +1800,7 @@ handle('queue-send-now', (_e, key, id) => { // a waiting message goes now
   savePrefs(); pushQueue(key);
   const r = runs.get(key);
   if (!r) { const st = startRun(key, it.prompt, { ...it, force: true }); return st.error ? 'refused' : 'sent'; }
+  if (it.jam) { (prefs.queue[key] = prefs.queue[key] || []).unshift(it); savePrefs(); pushQueue(key); if (!r.done) r.handle?.stop(); return 'stopping'; } // a jam's wake-up is a turn of its own: never words inside another one
   return sayNow(key, r, it.prompt);
 });
 // "Read it now": a message sent into the reply waits for the step Claude is on (his Dec 2 message waited 9.5 minutes
@@ -1793,15 +1817,15 @@ handle('take-back', async (_e, key, id) => {
   const m = (r.live.said || []).find((x) => x.id === id && !x.taken); if (!m) return null;
   if (!(await r.handle.takeBack(id))) return null;
   r.live.said = (r.live.said || []).filter((x) => x.id !== id);
-  if (r.turn) r.turn.user = r.turn.user.replace('\n\n(sent while it worked) ' + m.text, '');
-  pushLive(key); return m.text;
+  if (r.turn) r.turn.user = r.turn.user.replace('\n\n(sent while it worked) ' + (m.show || m.text), '');
+  pushLive(key); if (r.jam && !r.jam.direct) { const own = jamHub.takeBack(r, [m.text]); return own[0] || ''; } return m.text;
 });
 handle('unqueue', (_e, key, id) => { // take back a message that is still waiting
   const q = queueOf(key); const i = q.findIndex((x) => x.id === id); if (i < 0) return null;
   const [it] = q.splice(i, 1); if (!q.length && prefs.queue) delete prefs.queue[key];
-  savePrefs(); pushQueue(key); return it.by === 'you' ? it.prompt : '';
+  savePrefs(); pushQueue(key); if (it.jam && !it.jam.direct) { jamHub.unlined(key, it.jam); return ''; } return it.by !== 'you' ? '' : (it.jam && (readWake(it.prompt) || {}).direct) || it.prompt; // (direct: your words, without the page's news around them)
 });
-handle('stop', (_e, key) => { runs.get(key)?.handle?.stop(); for (const rec of P.forKey(renamed.get(key) || key)) stopProc(rec); }); // the reply that runs, and helpers working between turns
+handle('stop', (_e, key) => { if (isJam(key)) { handlers['jam-go'](null, key, false); return; } runs.get(key)?.handle?.stop(); for (const rec of P.forKey(renamed.get(key) || key)) stopProc(rec); }); // the reply that runs, and helpers working between turns
 
 // ---------- runs ----------
 // One run = one message answered in one chat: one you typed, one from the queue, or one another chat
@@ -1867,8 +1891,8 @@ function moveAfterLimit(entry) {
   const untouched = !live.steps && !live.subSteps && !String(entry.reply || '').trim() && !String(live.text || '').trim()
     && !(live.said || []).some((m) => m.taken) && !!String(live.user || '').trim();
   const moved = { from: label(acct), to: label(to), why: 'limit', window: '', left: 0, resetsAt: 0, resent: true, carry: !untouched };
-  const prompt = untouched ? live.user : carryNote(moved);
-  const opts = { from: entry.from, hop: entry.hop, reportBack: entry.reportBack, message: entry.message, tried, moved, fromDraft: !!entry.fromDraft, schedule: entry.schedule, unattended: entry.unattended };
+  const prompt = untouched ? (entry.jam && entry.asked) || live.user : carryNote(moved); // (a chat of a jam: with the page's news that went along)
+  const opts = { ...(entry.jam ? { jam: entry.jam } : {}), from: entry.from, hop: entry.hop, reportBack: entry.reportBack, message: entry.message, tried, moved, fromDraft: !!entry.fromDraft, schedule: entry.schedule, unattended: entry.unattended };
   const busy = P.helpersOf(key);
   usageLog(`auto-switch: ${label(acct)} (${acct.id}) hit its limit; chat ${key} moves to ${label(to)} (${to.id}), ${untouched ? 'message sent again' : 'carries on'}${busy ? ' once its agents end' : ''}`);
   if (busy) {
@@ -1895,6 +1919,7 @@ function startRun(key, prompt, opts = {}) {
   else if (isMixed(key)) { mx = mixedOf(key); if (!mx) return { error: 'That chat is not in the list any more.' }; p = chatPrefs(key, 'mixed'); }
   else { s = sessions.find((x) => x.key === key); if (!s) return { error: 'That chat is not in the list any more.' }; if (s.engine === 'dot') return startDotRun(key, s, prompt, opts); p = chatPrefs(key, s.engine); }
   if (!fresh && cloudHub.away(key)) return cloudHub.start(key, prompt, opts); // the chat is in Claude's cloud (Dec 29, 2026)
+  const typed = prompt; let jam = opts.jam || null; if (!jam && !fresh) { const b = jamHub.before(key, prompt, { typed: !opts.from && !opts.schedule && !opts.contRan && !opts.contAgain }); if (b) { jam = b.jam; prompt = b.prompt; } } // a chat of a jam: what is new on the page goes along with what you write to it (Dec 31, 2026)
   let acct = getAcct(p.accountId); if (!acct) return { error: 'No account is set for this chat.' };
   // Near a limit (Dec 6, 2026): the chat moves to the account of its kind with the most room before this message goes.
   // Not while the chat's live process can take the message (its agents still work between turns): it goes into that run
@@ -1920,7 +1945,7 @@ function startRun(key, prompt, opts = {}) {
   // phase / step / running / steps let the window say what a long run is doing right now
   // ("Running Bash: node ...", "Thinking", 31m, 112 steps), `from` who sent it when it was another chat, and `moved`
   // which account the chat just moved off and why.
-  const live = { user: prompt, text: '', thinking: '', phase: 'starting', prep: '', account: label(acct), engine: acct.engine, error: null, suggest: null, startedAt: Date.now(), step: null, running: [], sub: null, steps: 0, subSteps: 0, said: [], from: opts.from ? { key: opts.from.key, title: opts.from.title } : null, moved };
+  const live = { user: typed, text: '', thinking: '', phase: 'starting', prep: '', account: label(acct), engine: acct.engine, error: null, suggest: null, startedAt: Date.now(), step: null, running: [], sub: null, steps: 0, subSteps: 0, said: [], from: opts.from ? { key: opts.from.key, title: opts.from.title } : null, moved };
   const fail = (msg) => { live.error = msg; runs.set(key, { live, handle: null, key }); pushLive(key); runs.delete(key); return { error: msg }; };
   if (s && s.legacyPb) return fail('This older Antigravity chat can only be continued in Antigravity itself.');
   if (!engine.isSignedIn(root(), acct)) return fail(`${label(acct)} is not signed in yet. Right-click it under Accounts and choose "Sign in".`);
@@ -1938,6 +1963,7 @@ function startRun(key, prompt, opts = {}) {
   // and every Claude or GPT chat follows its own globe switch (src/browsers/policy.js).
   const bset = runBrowserSetup({ engine: acct.engine, inUse: !!(browsers && browsers.inUse()), chatOn: p.browsers !== false, chromePref: chromeOn() });
   chat.chrome = bset.chrome; chat.browserTools = bset.tools; chat.effort = effortFor(p, acct); // no pick: the app's default (Dec 22, 2026)
+  chat.speed = engine.offeredSpeed(root(), acct, p.model, p.speed); // one the model does not offer runs at the normal speed (Dec 31, 2026)
   // A chat in its own worktree (Dec 18, 2026): its ports go to every run (TM_PORT_BASE); a removed folder is said, not guessed around
   const wtr = wt.recordFor(chat.cwd);
   if (wtr && !fs.existsSync(wtr.path)) return fail(wt.goneNote(wt.info(chat.cwd)));
@@ -1955,7 +1981,7 @@ function startRun(key, prompt, opts = {}) {
   const part = projHub ? projHub.partOf(key, { fresh, projectId: p.projectId, task: opts.task }) : null; // its part in a project: the lead, or a worker (Dec 24, 2026)
   if (part && part.role === 'lead' && acct.engine === 'claude') chat.project = projHub.leadNote(part.pid);
   if (fresh && p.teleport) chat.teleport = p.teleport;
-  const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: chat.effort, chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd), ...(unattended ? { unattended: true } : {}), ...(part ? { project: part.role + ':' + part.pid } : {}) }; // only when true: a run you watch has the same settings as the chat
+  const settings = { accountId: acct.id, mode: p.mode || 'edit', model: p.model || '', effort: chat.effort, speed: chat.speed, chrome: chat.chrome, browserTools: chat.browserTools, cwd: runCwd(chat.cwd), ...(unattended ? { unattended: true } : {}), ...(part ? { project: part.role + ':' + part.pid } : {}), ...(jam && (p.mode || 'edit') !== 'full' ? { jam: true } : {}) }; // only when true: a run you watch has the same settings as the chat
   let decision = decideStart({ canTake: !!(pinfo && prev.canTake && prev.canTake()), held: pinfo && pinfo.settings, want: settings, force: !!opts.force || forceNew });
   if (decision === 'queue') {
     P.block(key);
@@ -1975,14 +2001,14 @@ function startRun(key, prompt, opts = {}) {
     }
     if (opts.id) return { error: 'busy' }; // a message already waiting: it stays where it is
     const note = moved && moved.why === 'low' && changed.includes('accountId') ? movedQueueNote(moved) : inPlace && pinfo.switching ? inPlaceNote(changed) : queueNote(changed);
-    const q = enqueue(key, { prompt, by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note, tried: opts.tried, moved: opts.moved, fromDraft: opts.fromDraft });
+    const mine = jam && jam.direct && !opts.jam; const q = enqueue(key, { prompt: mine ? typed : prompt, ...(jam && !mine ? { jam } : {}), by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note, tried: opts.tried, moved: opts.moved, fromDraft: opts.fromDraft });
     return q.error ? { error: q.error } : { queued: true };
   }
   P.unblock(key);
   if (fresh) browserTabs.delete(key); // a new chat starts without another new chat's last tab
-  const entry = { live, handle: null, key, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: opts.tried || [], fromDraft: !!opts.fromDraft,
+  const entry = { live, handle: null, key, settings, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: opts.tried || [], fromDraft: !!opts.fromDraft,
     ...(part ? (part.role === 'lead' ? { project: part } : { task: { pid: part.pid, tid: part.tid } }) : {}),
-    ...(news ? { news: acct.engine } : {}), unattended, schedule: opts.schedule || null, contAgain: !!opts.contAgain, contN: opts.contN || 0, contText: opts.contText || '', contRan: !!opts.contRan };
+    ...(jam ? { jam, asked: prompt } : {}), ...(news ? { news: acct.engine } : {}), unattended, schedule: opts.schedule || null, contAgain: !!opts.contAgain, contN: opts.contN || 0, contText: opts.contText || '', contRan: !!opts.contRan };
   if (mx) { // the turn is logged now (so its replies know who wrote them) and completed when the run ends
     entry.mixed = { id: mx.id, engine: acct.engine, sid: chat.sessionId };
     entry.turn = { at: live.startedAt, engine: acct.engine, accountId: acct.id, account: label(acct), model: p.model || (acct.engine === 'codex' ? engine.codexDefaultModel(root(), acct) : ''), sid: chat.sessionId, user: prompt.slice(0, 6000), reply: '', steps: [], stepCount: 0, pending: true };
@@ -2009,7 +2035,9 @@ function startRun(key, prompt, opts = {}) {
     const cf = s && s.engine === 'claude' ? s.file : mx ? (((sessions.find((x) => x.key === key) || {}).parts || []).find((x) => x.engine === 'claude') || {}).file : null;
     cph.beforeSend({ key, entry, cwd: chat.cwd, prompt, claudeFile: cf || null, turnAt: entry.turn ? entry.turn.at : 0 });
   }
-  runs.set(key, entry); if (part) projHub.onRunStart(entry); pushLive(key); pushSessions();
+  if (jam && acct.engine === 'claude') chat.jam = true; // the two tools it speaks and reads with need no card
+  if (jam && acct.engine === 'codex') chat.addDirs = [jamHub.folderOf(jam.jid)]; // GPT speaks by putting a file there, also in Edit mode
+  runs.set(key, entry); if (part) projHub.onRunStart(entry); if (jam) jamHub.onRunStart(entry); pushLive(key); pushSessions();
   if (key === 'new' && prefs.draft.projectId) { delete prefs.draft.projectId; savePrefs(); }
   if (decision === 'reuse') {
     const was = pinfo.entry; entry.handle = prev; pinfo.entry = entry;
@@ -2042,7 +2070,7 @@ function onRunEvent(entry, ev) {
       if (!entry.mixed.sid) { entry.mixed.sid = ev.id; const m = mixed.get(entry.mixed.id); if (m) { mixed.setSession(m, acct.engine, ev.id); if (entry.turn) { entry.turn.sid = ev.id; mixed.save(m); } } setTimeout(refreshSessions, 1200); }
       return;
     }
-    if (entry.key === 'new' || entry.key.startsWith('new:')) adoptNewChat(entry, ev.id);
+    if (entry.key === 'new' || entry.key.startsWith('new:')) { entry.sid = ev.id; adoptNewChat(entry, ev.id); }
     return;
   }
   if (ev.kind === 'retired') { if (!prefs.hiddenChats) prefs.hiddenChats = {}; prefs.hiddenChats[ev.engine + ':' + ev.id] = Date.now(); savePrefs(); return; } // a refused attempt's empty thread
@@ -2051,7 +2079,7 @@ function onRunEvent(entry, ev) {
   if (ev.kind === 'usage') { mergeRunUsage(acct.id, ev.usage); return; } // the limits this run reports, folded in live
   if (ev.kind === 'ask') { // Claude Code asks you something (a question, a permission, a plan): show it, ping you if you are elsewhere
     askSlot(entry).claude({ id: ev.id, tool: ev.tool, input: ev.input, detail: ev.detail, kind: ev.tool === 'AskUserQuestion' ? 'question' : ev.tool === 'ExitPlanMode' ? 'plan' : 'permission' });
-    if (!entry.task) askNotify(entry.key, live); if (!entry.task && !entry.project) sched.watchAsk(entry, ev.id, ev.tool === 'AskUserQuestion' ? 'a question' : ev.tool); return; // unattended: denied after a while (Dec 18, 2026)
+    if (!entry.task && !(entry.jam && !entry.jam.direct)) askNotify(entry.key, live); if (!entry.task && !entry.project) sched.watchAsk(entry, ev.id, ev.tool === 'AskUserQuestion' ? 'a question' : ev.tool); return; // unattended: denied after a while (Dec 18, 2026)
   }
   if (ev.kind === 'ask-cancel') { askSlot(entry).claudeDone(ev.id); sched.clearAsk(entry, ev.id); return; }
   if (ev.kind === 'done') {
@@ -2060,20 +2088,21 @@ function onRunEvent(entry, ev) {
     if (entry.naming && ev.error && engine.looksLikeLimit(ev.error)) { entry.waiters.push(() => finishRun(entry, entry.halted ? { ...ev, error: 'Stopped.' } : ev)); return; }
     finishRun(entry, ev); return;
   }
-  if (ev.kind === 'handback') { // Claude Code never took these (the engine withdrew them): they go after this reply
-    const back = (ev.untaken || []).filter((t) => typeof t === 'string' && t.trim());
-    live.said = (live.said || []).filter((m) => m.taken || !back.includes(m.text));
+  if (ev.kind === 'rest') { live.phase = ev.until ? 'resting' : 'thinking'; live.until = ev.until || 0; if (ev.until) { live.text = ''; live.thinking = ''; } pushLive(entry.key); return; } // GPT asleep inside its turn, until then or until written to (Dec 31, 2026)
+  if (ev.kind === 'joins') { live.joins = ev.on; pushLive(entry.key); return; } // false: an older Codex, this reply cannot be joined
+  if (ev.kind === 'handback') { // never taken (the engine withdrew them, or the turn refused them): they go after this reply
+    let back = (ev.untaken || []).filter((t) => typeof t === 'string' && t.trim()); live.said = (live.said || []).filter((m) => m.taken || !back.includes(m.text)); if (entry.jam && back.length) back = jamHub.takeBack(entry, back);
     if (entry.turn) for (const t of back) entry.turn.user = entry.turn.user.replace('\n\n(sent while it worked) ' + t, '');
     if (back.length) requeueUnread(entry.key, back);
     pushLive(entry.key); return;
   }
-  if (ev.kind === 'said') { // Claude took a message sent into this reply: that very message (the engine matched its echo)
+  if (ev.kind === 'said') { // Claude or GPT took a message sent into this reply: that very message (the engine matched its echo)
     const said = live.said || []; const same = (t) => String(t || '').replace(/\r\n/g, '\n').trim() === String(ev.text || '').trim();
-    const m = said.find((x) => !x.taken && same(x.text)) || said.find((x) => !x.taken); if (m) m.taken = true;
+    const m = said.find((x) => !x.taken && same(x.text)) || said.find((x) => !x.taken); if (m) m.taken = true; if (entry.jam) jamHub.onSaid(entry, m ? m.text : ev.text);
     if (!said.some((x) => !x.taken)) live.reading = false; // "Read it now" is done: Claude has them all
     pushLive(entry.key); return;
   }
-  if (ev.kind === 'turn-end') { live.phase = 'thinking'; pushLive(entry.key); return; } // it answered; a message sent late comes next
+  if (ev.kind === 'turn-end') { live.phase = 'thinking'; if (entry.jam) { jamHub.onTurn(entry); entry.reply = ''; } pushLive(entry.key); return; } // it answered; a message sent late comes next
   if (ev.kind === 'thinking') { live.phase = 'thinking'; live.thinking = String(ev.text || ''); pushLiveSoon(entry); return; }
   if (ev.kind === 'text') {
     if (ev.partial) { live.text = ev.text; live.phase = 'writing'; pushLiveSoon(entry); return; }
@@ -2086,7 +2115,7 @@ function onRunEvent(entry, ev) {
     live.text = ''; live.thinking = '';
     if (ev.sub) { live.sub = step; live.subSteps += 1; } // a helper agent's step, shown under its Agent step
     else {
-      live.step = step; live.steps += 1; entry.reply = ''; if (entry.task) projHub.onStep(entry);
+      live.step = step; live.steps += 1; entry.reply = ''; if (entry.task) projHub.onStep(entry); if (entry.jam) jamHub.onStep(entry, step);
       if (cph) cph.onStep(entry, step); // a risky command saves a copy first, when the setting says so (Dec 18, 2026)
       if (entry.turn) { entry.turn.stepCount += 1; if (entry.turn.steps.length < 40) entry.turn.steps.push((step.name + ' ' + step.detail.slice(0, 80)).trim()); }
       if (!ev.done) { live.running = [...live.running.filter((x) => !step.id || x.id !== step.id), step].slice(-8); live.phase = 'tool'; }
@@ -2100,8 +2129,8 @@ function onRunEvent(entry, ev) {
 // A new chat got its id: find its history file, then show it like any other chat.
 function adoptNewChat(entry, id) {
   const eng = entry.acct.engine; const temp = entry.key; const want = `${eng}:${id}`; const p = entry.p;
-  prefs.chat[want] = { accountId: entry.acct.id, mode: p.mode, model: p.model, effort: p.effort || '' };
-  if (temp === 'new') prefs.lastAccount[eng] = entry.acct.id;
+  prefs.chat[want] = { accountId: entry.acct.id, mode: p.mode, model: p.model, effort: p.effort || '', speed: p.speed || '' };
+  if (temp === 'new') { prefs.lastAccount[eng] = entry.acct.id; if (eng === 'claude') prefs.draft.speed = ''; }
   if (p.title) { metaOf(want).title = String(p.title).slice(0, 120); pushOrg(); }
   savePrefs();
   let tries = 0; entry.naming = true;
@@ -2111,11 +2140,11 @@ function adoptNewChat(entry, id) {
     const found = sessions.find((x) => x.key === want);
     if (!found && tries <= 40) return;
     clearInterval(find); entry.naming = false;
-    if (!found) { for (const w of entry.waiters.splice(0)) w(null); return; }
-    renamed.set(temp, found.key);
+    if (!found) { if (entry.jam) jamHub.named(entry, ''); for (const w of entry.waiters.splice(0)) w(null); return; }
+    renamed.set(temp, found.key); if (lastRunEnd.has(temp)) lastRunEnd.set(found.key, lastRunEnd.get(temp)); // its first answer was over before it had its name: what was just written there is ours, not another app's (Dec 31, 2026: its next message waited 40 s)
     if (cph && entry.cpTag) cph.adopt(entry.cpTag, found.key); // the first message's checkpoint belongs to the chat now
     if (runs.get(temp) === entry) runs.delete(temp);
-    entry.key = found.key; if (entry.project) projHub.adopt(entry.project.pid, found.key); if (entry.task) projHub.named(entry, found.key);
+    entry.key = found.key; if (entry.project) projHub.adopt(entry.project.pid, found.key); if (entry.task) projHub.named(entry, found.key); if (entry.jam) jamHub.named(entry, found.key);
     if (!entry.done) runs.set(found.key, entry);
     P.adopt(temp, found.key); send('agent-live', { key: temp, tasks: [] }); // the window forgets what it kept under the temporary key
     const woke = entry.proc && entry.proc.entry; // a turn the process started by itself before the chat had its name
@@ -2139,7 +2168,7 @@ function wakeRun(old) {
   if (!info || !h || !h.rebind || info.handle !== h || runs.has(key)) return;
   const o = old.live;
   const live = { user: '', text: '', thinking: '', phase: 'thinking', prep: '', account: o.account, engine: o.engine, error: null, suggest: null, startedAt: Date.now(), step: null, running: [], sub: null, steps: 0, subSteps: 0, said: (o.said || []).filter((x) => !x.taken), /* a message still waiting carries over */ from: null };
-  const entry = { live, handle: h, key, acct: old.acct, p: old.p, cwd: old.cwd, from: null, reportBack: false, hop: 0, message: '', reply: '', waiters: [], done: false, proc: info, helpers: old.helpers, token: old.token, mcpFile: old.mcpFile, woke: true, ...(old.task ? { task: old.task } : {}), ...(old.project ? { project: old.project } : {}) };
+  const entry = { live, handle: h, key, acct: old.acct, p: old.p, cwd: old.cwd, from: null, reportBack: false, hop: 0, message: '', reply: '', waiters: [], done: false, proc: info, helpers: old.helpers, token: old.token, mcpFile: old.mcpFile, woke: true, ...(old.task ? { task: old.task } : {}), ...(old.project ? { project: old.project } : {}), ...(old.jam ? { jam: old.jam } : {}) };
   if (old.mixed) {
     const mx = mixed.get(old.mixed.id);
     if (mx) {
@@ -2151,7 +2180,7 @@ function wakeRun(old) {
   if (entry.token) runTokens.set(entry.token, entry);
   info.entry = entry;
   h.rebind((ev) => onRunEvent(entry, ev));
-  runs.set(entry.key, entry); if (entry.task || entry.project) projHub.onRunStart(entry); pushLive(entry.key); pushSessions();
+  runs.set(entry.key, entry); if (entry.task || entry.project) projHub.onRunStart(entry); if (entry.jam) jamHub.onRunStart(entry); pushLive(entry.key); pushSessions();
 }
 // What the process says about its background work, and its end.
 function procEvent(entry, ev) {
@@ -2191,7 +2220,7 @@ function finishRun(entry, ev) {
   if (entry.forkLost) ev = { ...ev, error: 'Claude did not make a copy of the chat, so this side chat stopped. Delete it from its menu and open a new one.' };
   // Messages sent into this reply that Claude never read (it was stopped, it failed, its process ended): the engine had
   // Claude Code drop its copy; they go back to the front of the queue and are sent next (Dec 3, 2026).
-  const untaken = Array.isArray(ev.untaken) ? ev.untaken.filter((t) => typeof t === 'string' && t.trim()) : [];
+  let untaken = Array.isArray(ev.untaken) ? ev.untaken.filter((t) => typeof t === 'string' && t.trim()) : []; if (entry.jam && untaken.length) untaken = jamHub.takeBack(entry, untaken);
   if (entry.turn) {
     for (const t of untaken) entry.turn.user = entry.turn.user.replace('\n\n(sent while it worked) ' + t, ''); // each goes as a turn of its own
     Object.assign(entry.turn, { reply: String(entry.reply || '').slice(0, 8000), error: ev.error === 'Stopped.' ? 'stopped by the user' : ev.error ? String(ev.error).slice(0, 500) : '', pending: false, ended: Date.now() });
@@ -2238,13 +2267,14 @@ function finishRun(entry, ev) {
     send('live', { key, live: { ...live, user: null, text: '', thinking: '', running: [], done: true } });
   } else send('live', { key, live: null });
   refreshSessions();
-  if (!live.error && prefs.readAloud) { if (entry.dot || entry.cloud) voice.speak(entry.reply); else readLastReply(key); } // a Dot's answer is the run's own words
+  if (!live.error && prefs.readAloud && !(entry.jam && !entry.jam.direct)) { if (entry.dot || entry.cloud) voice.speak(entry.reply); else readLastReply(key); } // a Dot's answer is the run's own words
   const looking = host.isLooking() && (view?.key === key || sideView?.key === key); // a side chat is read in its panel
   // "done" mark: only for a run started here (by you or by another chat), and only if you were not looking at it
-  if (!looking && !entry.task && !entry.movedThere) { if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); pushSessions(); } // (a project's worker: the panel says how it ended, src/projhub.js)
+  const quietJam = !!(entry.jam && !entry.jam.direct); // the jam says when something needs you, not each of its turns
+  if (!looking && !entry.task && !entry.movedThere && !quietJam) { if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); pushSessions(); } // (a project's worker: the panel says how it ended, src/projhub.js)
   if (acct.engine === 'claude') setTimeout(() => engine.probeUsage(root(), acct).then((u) => { if (u && u.windows) { setUsage(acct.id, u); usageLog(label(acct) + ' after a reply: ' + u.windows.map((w) => w.label + ' ' + w.used + '%').join('; ')); } }), 1500);
-  if (entry.task) projHub.onRunEnd(entry, { ...ev, limit: limitHit });
-  if (!looking && !entry.task && !entry.movedThere) { // (movedThere: it goes on in Claude's cloud, Dec 29, 2026)
+  if (entry.task) projHub.onRunEnd(entry, { ...ev, limit: limitHit }); if (entry.jam) jamHub.onRunEnd(entry, { ...ev, limit: limitHit });
+  if (!looking && !entry.task && !entry.movedThere && !quietJam) { // (movedThere: it goes on in Claude's cloud, Dec 29, 2026)
     const title = titleFor(key);
     // Telegram and push (Dec 18, 2026): the same moment as the desktop notice, with the chat's name in the words
     if (limitHit) notifyAway({ kind: 'limit', key, title, detail: `${label(acct) || 'The account'} reached its usage limit.` });
@@ -2284,7 +2314,7 @@ handle('browser-forget-site', (_e, id, site) => { if (browsers) browsers.forgetS
 // JavaScript asked before every run until Dec 4, 2026; it now follows the site rule of every other browser tool.
 // The slot shows a Claude ask over an app ask and brings the app ask back when the Claude ask is gone (asks.js).
 function askSlot(entry) {
-  if (!entry.slot) entry.slot = createAskSlot({ render: (a) => { entry.live.ask = a; if (entry.task) projHub.onAsk(entry); pushLive(entry.key); pushSessions(); } });
+  if (!entry.slot) entry.slot = createAskSlot({ render: (a) => { entry.live.ask = a; if (entry.task) projHub.onAsk(entry); if (entry.jam) jamHub.onAsk(entry); pushLive(entry.key); pushSessions(); } });
   return entry.slot;
 }
 function askInRun(entry, req) {
@@ -2293,7 +2323,7 @@ function askInRun(entry, req) {
     entry.asks = createAskQueue({
       show: (a) => {
         askSlot(entry).appShow({ id: a.id, kind: a.kind, tool: 'Site', input: {}, detail: '', site: a.site || '', label: a.label || '', who: a.who || 'Claude' });
-        askNotify(entry.key, entry.live);
+        if (!(entry.jam && !entry.jam.direct)) askNotify(entry.key, entry.live); // (the jam says it itself)
       },
       clear: (a) => askSlot(entry).appClear(a),
     });
@@ -2362,7 +2392,7 @@ const clipText = (t, n) => { t = String(t || '').trim(); return t.length > n ? t
 const usDate = (ms) => (ms ? new Date(ms).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'unknown');
 const lastRunEnd = new Map(); // chat key -> when a run of ours there ended (its own last writes are not "someone else")
 function busyElsewhere(s) { // written to lately by something other than this app (the Claude app, a terminal, Antigravity)
-  if (!s || runs.has(s.key) || s.engine === 'mixed' || s.engine === 'dot') return false;
+  if (!s || runs.has(s.key) || s.engine === 'mixed' || s.engine === 'dot' || s.engine === 'jam') return false;
   if (s.engine === 'antigravity') return !!s.agyRunning;
   let mt = s.mtime || s.updated; try { mt = fs.statSync(s.file).mtimeMs; } catch { /* gone */ }
   const ours = lastRunEnd.get(s.key); if (ours && mt <= ours + 5000) return false;
@@ -2399,6 +2429,7 @@ function listChatsText(entry, args) {
 }
 async function readChatText(args) {
   const r = resolveChat(args.chat); if (r.error) throw new Error(r.error);
+  if (r.s.engine === 'jam') return clipText(jamHub.pageText(r.s.key), 60000);
   const s = await withFiles(r.s); const n = Math.max(1, Math.min(60, Number(args.last) || 12));
   const part = s.engine === 'claude' || s.engine === 'codex' ? history.readBefore(s.engine, s.file) : null;
   const items = s.engine === 'dot' ? await dotItems(s, 3) : s.engine === 'mixed' ? withCloud(s.key, readMixed(s).items) : part ? withCloud(s.key, part.items, part.start) : (await agy.items(s.file)).items;
@@ -2426,6 +2457,7 @@ function relayCheck(entry) {
 }
 function sendMessageTool(entry, args) {
   const msg = String(args.message || '').trim(); if (!msg) return { error: 'The message is empty.' };
+  if (isJam(String(args.to || '').trim())) return entry.jam && String(args.to).trim() === 'jam:' + entry.jam.jid ? jamHub.said(entry, msg) : { error: 'Only the chats that sit in that jam write on its page.' };
   const r = resolveChat(args.to); if (r.error) return { error: r.error };
   const s = r.s; const me = renamed.get(entry.key) || entry.key;
   if (s.key === me) return { error: 'That is this chat itself.' };
@@ -2460,7 +2492,7 @@ async function startChatTool(entry, args) {
   const same = acct.engine === entry.acct.engine;
   const me = renamed.get(entry.key) || entry.key; const fromTitle = titleFor(me);
   const reportBack = args.report_back !== false;
-  const newChat = { accountId: acct.id, cwd, mode: (entry.p && entry.p.mode) || 'edit', model: same ? (entry.p && entry.p.model) || '' : '', effort: same ? (entry.p && entry.p.effort) || '' : '', title: String(args.title || '').trim() };
+  const newChat = { accountId: acct.id, cwd, mode: (entry.p && entry.p.mode) || 'edit', model: same ? (entry.p && entry.p.model) || '' : '', effort: same ? (entry.p && entry.p.effort) || '' : '', speed: same ? (entry.p && entry.p.speed) || '' : '', title: String(args.title || '').trim() };
   const head = `[Tasmeer Multi: message from the chat "${headTitle(fromTitle)}" (${me}), which started this chat for this task.${reportBack ? ' Your final reply goes back to it automatically when you finish.' : ''}]`;
   relays.push(Date.now());
   const st = startRun('new:' + newId(), head + '\n\n' + prompt, { newChat, from: { key: me, title: fromTitle }, hop: entry.hop + 1, reportBack, message: prompt.slice(0, 300), stay: !!args.account }); // a named account is kept
@@ -2555,7 +2587,7 @@ function enqueue(key, item) {
     // auto-switch (Dec 6, 2026): the accounts this message already ran out on, the note for the window, the new-chat picker
     ...(Array.isArray(item.tried) && item.tried.length ? { tried: item.tried.slice(0, 20) } : {}), ...(item.moved ? { moved: item.moved } : {}), ...(item.fromDraft ? { fromDraft: true } : {}),
     // a message a schedule sends, and runs that go without you (Dec 18, 2026)
-    ...(item.schedule ? { schedule: item.schedule } : {}), ...(item.unattended ? { unattended: true } : {}), ...(item.project ? { project: item.project } : {}) }; // project: news from its workers, one message for all (Dec 24, 2026)
+    ...(item.schedule ? { schedule: item.schedule } : {}), ...(item.unattended ? { unattended: true } : {}), ...(item.project ? { project: item.project } : {}), ...(item.jam ? { jam: item.jam } : {}) }; // project: news from its workers, one message for all (Dec 24, 2026)
   q.push(it); savePrefs(); pushQueue(key); pushSessions(); setTimeout(pumpQueue, 50);
   return { queued: q.length, item: it };
 }
@@ -2618,8 +2650,8 @@ function restartApp() {
 }
 handle('restart', (_e, whenIdle) => {
   if ((runsHere().length || P.busy()) && whenIdle !== false) { restartWhenIdle = true; send('update', { ready: true, waiting: true }); return 'waiting'; }
-  for (const r of runsHere()) r.handle?.stop();
-  stopAllProcs(); killProcsNow();
+  noteRuns(); jamHub.stop(); for (const r of runsHere()) r.handle?.stop(); // (the jam first: what ends now goes on after the restart, you did not stop it)
+  stopAllProcs(); killProcsNow(); jamHub.stop();
   restartApp(); return 'now';
 });
 // Your answer to what a run asked. The reply sent to Claude Code is built here from the stored request,
@@ -2972,7 +3004,7 @@ let created = false; let started = false; let stopped = false;
 function start() { // what the desktop did once Electron was ready, before its window opened
   started = true;
   searchStart();
-  loadPrefs();
+  loadPrefs(); for (const [k, at] of Object.entries(prefs.ranAtClose || {})) if (Number(at)) lastRunEnd.set(k, at); if (prefs.ranAtClose) { delete prefs.ranAtClose; savePrefs(); }
   history.loadCache(path.join(root(), 'index-cache.json')); startCodexSync();
   mixed.init(root());
   if (!prefs.sideAsMain) { for (const m of mixed.all()) if (m.side && prefs.chat['mixed:' + m.id]) prefs.chat['mixed:' + m.id].mode = (prefs.chat[m.side.parent] || {}).mode || 'full'; prefs.sideAsMain = true; savePrefs(); } // once: the side chats made before Dec 31, 2026 could only Ask or Edit
@@ -2987,9 +3019,10 @@ function start() { // what the desktop did once Electron was ready, before its w
 function focused() { if (view) { markRead(view.key); cloudHub.opened(view.key); } if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); syncCodex({ minMs: 15000 }); } // back at the window: fresh numbers, and ChatGPT's chats as they are now
 // The window is closing: stop the runs politely and save. Only after start(): before it the settings were never
 // read, and saving them would write the defaults over the real ones.
-function closing() { if (!started) return; cloudHub.closing(); awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runsHere()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
+const noteRuns = () => { prefs.ranAtClose = Object.fromEntries(runsHere().map((r) => [r.key, Date.now()])); }; // the chats that worked when the app closed: what was written there last is ours, not another app's (Dec 31, 2026: after a restart their next message waited 40 s)
+function closing() { if (!started) return; noteRuns(); jamHub.stop(); cloudHub.closing(); awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runsHere()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
-function shutdown() { if (stopped) return; stopped = true; if (projHub) projHub.stop(); if (reviewHub) reviewHub.stopCounting(); history.unfollow(); cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
+function shutdown() { if (stopped) return; stopped = true; if (projHub) projHub.stop(); if (jamHub) jamHub.stop(); if (reviewHub) reviewHub.stopCounting(); history.unfollow(); cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
 function resync(key) {
   pushAccounts(); pushOrg(); send('collapsed', prefs.collapsed || {}); send('commands', allCommands());
@@ -3040,8 +3073,49 @@ function startReviewHub() {
 startReviewHub();
 // ---------- projects: a lead chat and its workers, here and in Claude's cloud (Dec 24, 2026; src/projhub.js, src/projects.js, src/cloud.js) ----------
 startProjects();
+// ---------- a jam: several chats on one job, talking on one shared page (Dec 31, 2026; src/jamhub.js, src/jams.js) ----------
+startJams();
+function startJams() {
+  const repos = new Map(); const chatOf = (key) => sessions.find((s) => s.key === key) || null;
+  const tail = (key) => { const s = chatOf(key); if (!s) return null; if (s.engine === 'mixed') { const r = readMixed(s); return { items: r.items, pos: { files: r.files, parts: (s.parts || []).length } }; } if (s.engine === 'antigravity') return agy.items(s.file).then((r) => ({ items: r.items, pos: { n: r.items.length } })); if (packedAway(s)) return null; const r = history.readTail(s.engine, s.file, 3 * 1024 * 1024); return { items: r.items, pos: { file: s.file, end: r.end } }; };
+  const feed = { // what a chat of the open jam shows: its newest part, then whatever is added
+    start: async (key) => { const r = await tail(key); return r && { ...r, items: r.items.slice(-120) }; },
+    more: async (key, pos) => {
+      const s = chatOf(key); if (!s) return null; if (s.engine === 'antigravity') { if (!runs.has(key) && !s.agyRunning) return null; const r = await agy.items(s.file); return r.items.length > pos.n ? { items: r.items.slice(pos.n), pos: { n: r.items.length } } : null; }
+      if (s.engine === 'mixed') { if ((s.parts || []).length !== pos.parts) return { again: true }; const m = mixedOf(key); const out = []; let grew = false; for (const fl of pos.files) { const r = history.readAfter(fl.engine, fl.file, fl.end); if (r.end > fl.end) { fl.end = r.end; grew = true; if (m) out.push(...mixedItems(m, fl.engine, r.items)); } } return grew ? { items: byTime(out), pos } : null; }
+      if (s.file !== pos.file) return { again: true }; const r = history.readAfter(s.engine, s.file, pos.end); return r.end > pos.end ? { items: r.items, pos: { file: s.file, end: r.end } } : null;
+    } };
+  jamHub = createJamHub({ store: createJams({ dir: root }), send, handle, every, now: Date.now, log: usageLog, changed: () => { if (started) refreshSessions(true); }, feed,
+    startRun, runOf: (k) => runs.get(k) || null, busyElsewhere: (k) => busyElsewhere(chatOf(k)), blocked: (k) => P.isBlocked(k), stopEntry: (e) => { if (e && e.handle) e.handle.stop(); }, sayInto: (e, text) => sayInto(e.key, e, text, false, true), queued: (k) => queueOf(k).length,
+    dropQueued: (key, jid) => { const q = queueOf(key); const keep = q.filter((x) => !(x.jam && x.jam.jid === jid && !x.jam.direct)); if (keep.length === q.length) return false; if (keep.length) prefs.queue[key] = keep; else delete prefs.queue[key]; savePrefs(); pushQueue(key); return true; },
+    account: getAcct, label, prefsOf: (key) => { const s = chatOf(key); return chatPrefs(key, isMixed(key) ? 'mixed' : s ? s.engine : key.split(':')[0]); }, chat: chatOf, titleOf: titleFor, freeMb,
+    room: (id, since) => { const u = (prefs.usage || {})[id]; const left = u && u.at > since ? autoswitch.roomOf(u) : null; return left != null && left > 3; }, // numbers read after that moment, with room in them
+    isRepo: (f) => { const r = repos.get(f); if (r && Date.now() - r.at < 60000) return r.is; const is = wt.canCopy(f); repos.set(f, { is, at: Date.now() }); return is; }, prepareCopy: (folder, title, id) => wt.prepare(folder, title, { id, confirm: confirmSetup }), branchOf: wt.branchOf,
+    viewing: (key) => !!(view && view.key === key), looking: (key) => !!(host && host.isLooking() && view && view.key === key), show: showChat, mark: (key) => { if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); },
+    notify: (n) => { notifyAway({ kind: n.kind || 'done', key: n.key, title: n.title, detail: n.body }); host.notify({ title: n.title, body: n.body, onClick: () => showChat(n.key) }); } });
+  atStart.push(() => { refreshSessions(); jamHub.started(); });
+}
+function jamItems(s, key) { // in a chat's menu: put it into a jam, or back to the one it sits in
+  if (s.engine === 'dot' || isSideKey(key) || cloudHub.away(key)) return []; const f = jamHub.facts(key).seat; if (f) return [{ label: `Back to the jam "${f.jam}"`, icon: 'jam', click: () => showChat('jam:' + f.jid) }, { label: 'Take it out of the jam', click: () => handlers['jam-seat-remove'](null, f.jid, f.sid) }];
+  const open = jamHub.view(); return [{ label: 'Jam', icon: 'jam', submenu: [{ label: 'New jam with this chat...', click: () => send('jam-new', { keys: [key] }) }, ...open.slice(0, 12).map((j) => ({ label: `Add it to "${j.name}"`, click: async () => { const r = await handlers['jam-seat-add'](null, j.id, { key }); if (r.error) host.message({ type: 'info', message: 'It could not be added.', detail: r.error }); else showChat(j.key); } }))] }];
+}
+function jamMenu(key) {
+  const j = jamHub.jam(key); if (!j) return; const mt = prefs.meta[key] || {}; const on = j.state === 'on';
+  const folderItems = prefs.folders.map((f) => ({ label: f.name, type: 'radio', checked: mt.folder === f.id, click: () => organise({ kind: 'move', key, to: f.id }) }));
+  host.menu([{ label: 'Open', icon: 'open', click: () => act.open(key) }, { label: 'Add a chat...', icon: 'plus', click: () => { showChat(key); send('jam-new', { add: j.id }); } }, { label: on ? 'Stop all its chats' : 'Go on', icon: on ? 'stop' : 'play', click: () => handlers['jam-go'](null, j.id, !on) }, { label: 'They keep going until it is done', type: 'checkbox', checked: j.untilDone, click: () => handlers['jam-set'](null, j.id, { untilDone: !j.untilDone }) }, { type: 'separator' },
+    { label: mt.pin ? 'Unpin' : 'Pin to top', icon: 'pin', click: () => act.pin(key) }, { label: mt.star ? 'Remove star' : 'Star', icon: 'star', click: () => act.star(key) }, { label: 'Rename...', icon: 'edit', accel: 'F2', click: () => act.rename(key) },
+    { label: 'Move to folder', icon: 'folder', submenu: [...folderItems, ...(folderItems.length ? [{ type: 'separator' }] : []), { label: 'New folder...', click: () => send('ask', { kind: 'new-folder', key }) }, { label: 'Back to the list', enabled: !!(mt.folder || mt.pin), click: () => organise({ kind: 'move', key, to: 'project' }) }] },
+    { label: mt.archived ? 'Unarchive' : 'Archive', icon: 'archive', click: () => act.archive(key) }, { type: 'separator' }, { label: 'Save the page as Markdown...', icon: 'export', click: () => act.export(key) },
+    ...(host.caps.files ? [{ label: 'Show the page file', icon: 'file', click: () => host.reveal(jamHub.view().find((x) => x.id === j.id).page) }, { label: 'Open its folder', icon: 'folder', enabled: fs.existsSync(j.folder), click: () => host.openPath(j.folder) }] : []),
+    { type: 'separator' }, { label: 'Delete the jam...', icon: 'trash', danger: true, accel: 'Del', click: () => deleteJam(key) }]);
+}
+async function deleteJam(key) {
+  const j = jamHub.jam(key); if (!j) return false; const made = j.seats.filter((s) => s.made && s.key).length; const r = process.env.CLAUDE_MULTI_TEST_CONFIRM ? { response: 1 } : await host.message({ type: 'warning', buttons: ['Cancel', 'Delete the jam'], defaultId: 0, cancelId: 0, noLink: true, message: `Delete the jam "${j.name}"?`,
+    detail: `Its page and the pictures on it are deleted from this PC. It cannot be undone.\n\nIts chats stay${made ? `: ${made === 1 ? 'the one that was made for it comes' : `the ${made} that were made for it come`} into your list` : ' in your list'}. What they changed in your files stays too.` });
+  if (r.response !== 1) return false; await jamHub.remove(j.id); forgetChat(key); savePrefs(); pushOrg(); refreshSessions(); if (view && view.key === key) { openChat('new'); send('select', 'new'); } return true;
+}
 function projectItems(s, key) {
-  if (s.engine === 'antigravity' || s.engine === 'dot' || s.engine === 'codex') return []; const f = projHub.facts(key); // the lead is a Claude chat: it needs the project tools
+  if (s.engine === 'antigravity' || s.engine === 'dot' || s.engine === 'codex' || s.engine === 'jam') return []; const f = projHub.facts(key); // the lead is a Claude chat: it needs the project tools
   if (f.project) return [{ label: 'Tasks of its project', icon: 'tasks', click: () => { showChat(key); send('project-show', { pid: f.project.id }); } }];
   if (f.worker) { const p = projHub.view().find((x) => x.id === f.worker.pid); return p && p.leadKey ? [{ label: 'Back to its project', icon: 'tasks', click: () => { showChat(p.leadKey); send('project-show', f.worker); } }] : []; }
   const lost = projHub.view().filter((x) => !sessions.some((y) => y.key === x.leadKey)); // its lead chat was deleted: this one can take over
@@ -3062,7 +3136,7 @@ function startProjects() {
     answerAsk: (k, text) => { const r = runs.get(k); const a = r && r.live && r.live.ask; const qs = a && a.kind === 'question' && a.input && Array.isArray(a.input.questions) ? a.input.questions : []; return qs.length === 1 && handlers.answer(null, k, a.id, { decision: 'allow', answers: { [qs[0].question]: text } }) !== false; },
     say: (k, text) => handlers.send(null, k, text),
     keyOf: (entry) => (/^new(:|$)/.test(entry.key) ? new Promise((ok) => { entry.waiters.push(ok); setTimeout(() => ok(null), 25000); }) : Promise.resolve(entry.key)),
-    lead: (key) => { const s = key && sessions.find((x) => x.key === key); if (!s) return null; const p = chatPrefs(key, s.engine); const acct = getAcct(p.accountId); return acct ? { acct, mode: p.mode, model: p.model, effort: effortFor(p, acct) } : null; },
+    lead: (key) => { const s = key && sessions.find((x) => x.key === key); if (!s) return null; const p = chatPrefs(key, s.engine); const acct = getAcct(p.accountId); return acct ? { acct, mode: p.mode, model: p.model, effort: effortFor(p, acct), speed: p.speed || '' } : null; },
     account: (ref) => getAcct(ref) || findAccount(ref), label, envFor: (acct) => engine.envFor(root(), acct),
     // the account of the same kind with the most of its plan left (the one asked for when nothing is known, or switching is off)
     roomy: (from) => { if (!autoSwitchOn() || !from || from.byok) return from; const room = (a) => autoswitch.roomOf((prefs.usage || {})[a.id]); let best = from; for (const a of prefs.accounts) if (a.engine === from.engine && !a.byok && engine.isSignedIn(root(), a) && room(a) != null && (room(best) == null || room(a) > room(best))) best = a; return best; },
@@ -3078,7 +3152,7 @@ function startProjects() {
 }
 // ---------- any chat to Claude's cloud, and back (Dec 29, 2026; src/cloudhub.js, src/cloudchat.js, src/cloudcopy.js) ----------
 startCloudHub();
-function placeItems(key) { const p = cloudHub.state(key); if (!p.can) return []; return [p.place === 'cloud' ? { label: 'Bring back to this PC...', icon: 'pc', click: () => act.place(key) } : { label: "Move to Claude's cloud...", icon: 'cloud', click: () => act.place(key) }]; }
+function placeItems(key) { const p = cloudHub.state(key); if (!p.can || isJam(key) || jamHub.facts(key).seat) return []; /* its jam could not wake it there */ return [p.place === 'cloud' ? { label: 'Bring back to this PC...', icon: 'pc', click: () => act.place(key) } : { label: "Move to Claude's cloud...", icon: 'cloud', click: () => act.place(key) }]; }
 const canGo = (keys) => keys.filter((k) => { const p = cloudHub.state(k); return p.can && p.place === 'pc'; }); const placeManyItems = (keys) => { const go = canGo(keys); return go.length ? [{ label: `Move ${chatsWord(go.length)} to Claude's cloud...`, icon: 'cloud', click: () => askMany(go) }] : []; };
 async function askMany(keys) { // from the list's menu, and from the line that says that memory runs low
     const go = canGo(keys); if (!go.length) return { moved: 0 }; if (!cloudHub.login()) { act.place(go[0]); return { moved: 0 }; } /* first the login that only you use is named, in the panel of one of them */ const word = go.length === 1 ? `"${titleFor(go[0])}"` : chatsWord(go.length); const r = process.env.CLAUDE_MULTI_TEST_CONFIRM ? { response: 1 } : await host.message({ type: 'question', buttons: ['Cancel', 'Move them'], defaultId: 1, cancelId: 0, noLink: true, message: `Move ${word} to Claude's cloud?`, detail: 'Each goes with its conversation and the project it works on, as it is on this PC now, and goes on there without using this PC. A chat that is working is stopped here and carries on there. You can bring each one back at any time.' });
@@ -3090,7 +3164,7 @@ function startCloudHub() {
   cloudHub = createCloudHub({ store, cloud: cloudCli, copy: cloudCopy, runs, send, handle, every, now: Date.now, log: usageLog, root, lookMs: Number(process.env.TM_CLOUD_LOOK_MS) || 0, skip: () => (process.env.TM_COPY_SKIP === 'none' ? [] : [os.tmpdir(), root()]), // (tests work in the temp folder)
     account: getAcct, claude: claudePlan, label, signedIn: (a) => engine.isSignedIn(root(), a), envFor: (a) => engine.envFor(root(), a), prefsOf: (key) => (key === 'new' ? prefs.draft : chatPrefs(key, engineOf(key))), setAccount: (key, id) => handlers['set-prefs'](null, key, { accountId: id }), draft: () => prefs.draft, setDraft: (x) => { Object.assign(prefs.draft, x); savePrefs(); pushPrefsFor('new'); },
     own: (id) => { if (id) { prefs.cloudWith = id; savePrefs(); } return prefs.cloudWith || ''; }, logins: () => prefs.accounts.filter((a) => a.engine === 'claude' && !a.byok), always: (on) => { if (on !== undefined) { if (on) prefs.cloudNew = true; else delete prefs.cloudNew; savePrefs(); } return !!prefs.cloudNew; }, side: isSideKey, helpers: (key) => P.agentsOf(key), commands: (key) => P.helpersOf(key) - P.agentsOf(key), elsewhere: (key) => busyElsewhere(sessions.find((x) => x.key === key)),
-    session: (key) => sessions.find((x) => x.key === key), part: (key) => { const p = projHub.partOf(key, {}); return p ? p.role : ''; }, filesOf: (key) => { const s = sessions.find((x) => x.key === key); return s ? partFiles(s) : []; }, folderOf: (key) => (sessions.find((x) => x.key === key) || {}).cwd || '', titleOf: (key) => titleFor(key),
+    session: (key) => sessions.find((x) => x.key === key), part: (key) => { const p = projHub.partOf(key, {}); return p ? p.role : jamHub.facts(key).seat ? 'jam' : ''; }, filesOf: (key) => { const s = sessions.find((x) => x.key === key); return s ? partFiles(s) : []; }, folderOf: (key) => (sessions.find((x) => x.key === key) || {}).cwd || '', titleOf: (key) => titleFor(key),
     modelOf: (p, a) => (a && a.engine === 'claude' && !a.byok ? byok.cleanModel(p.model) : ''), effortOf: (p, a) => effortFor(p, a) || '', isLimit: (t) => engine.looksLikeLimit(t), date: usDate, redact: redactSecrets, askMany,
     rulesOf: (a) => { const read = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return ''; } }; return [read(path.join(engine.accountDir(root(), a), 'CLAUDE.md')) || read(path.join(os.homedir(), '.claude', 'CLAUDE.md')), mem.textForRun()].filter(Boolean).join('\n\n'); }, // what Claude Code and this app tell every chat on this PC
     // what goes along of the talk: everything since Claude Code last summarized the chat, and that summary

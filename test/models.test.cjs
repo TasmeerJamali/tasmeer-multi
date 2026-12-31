@@ -108,7 +108,7 @@ test('the list is kept per login, with no account details, and asked again after
     assert.equal(M.keep(root, 'a', answer, t), true); assert.equal(M.keep(root, 'a', answer, t + 1000), false, 'the same list: nothing new to show');
     M.forget(); // a new start reads it from the disk
     const r = M.official(root, 'a'); assert.equal(r.version, '2.1.354'); assert.equal(r.models.length, OFFICIAL.length);
-    assert.ok(!/example\.com|supportsEffort|"pid"/.test(fs.readFileSync(path.join(root, 'claude-models.json'), 'utf8')), 'only the models and the version are kept');
+    assert.ok(!/example\.com|"pid"|account/.test(fs.readFileSync(path.join(root, 'claude-models.json'), 'utf8')), 'only the models and the version are kept');
     assert.equal(M.official(root, 'b'), null);
     assert.equal(M.due(root, 'a', { now: t + 1800e3 }), false); assert.equal(M.due(root, 'a', { now: t + 3700e3 }), true);
     assert.equal(M.due(root, 'a', { now: t + 1800e3, version: '2.1.360' }), true, 'Claude Code was updated');

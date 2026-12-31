@@ -32,6 +32,7 @@ const ALLOWED = new Set(['refresh-usage', 'commands', 'init', 'open', 'agent-liv
   'checkpoints', 'checkpoint-info', 'rewind', 'rewind-redo', 'checkpoint-now', 'checkpoint-mode', // checkpoints and rewind (Dec 18, 2026)
   'review-add', 'review-remove', 'review-clear', 'pr-watch', 'pr-watch-dismiss', // review comments and Watch this PR
   'projects', 'project-create', 'project-update', 'project-remove', 'project-lead', 'project-remember', 'project-forget', 'project-watch', 'project-task', // projects (Dec 24, 2026): a lead chat and its workers
+  'jams', 'jam-create', 'jam-set', 'jam-go', 'jam-folder', 'jam-seat-add', 'jam-seat-set', 'jam-seat-remove', 'jam-watch', // a jam (Dec 31, 2026): several chats, one shared page
   'place-info', 'place-cloud', 'place-pc', 'place-ask', 'place-login', 'memory-now', // a chat to Claude's cloud and back (Dec 29, 2026)
   'chats-menu', 'delete-chats', 'archive-chats', // several chats at once (Dec 20, 2026)
   'organise', 'undo', 'stash-add', 'stash-pick', 'stash-drop', 'chat-menu', // undo toast, prompt stash (Dec 18, 2026); the keep-awake menu is the desktop's only

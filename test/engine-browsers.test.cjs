@@ -31,6 +31,11 @@ test('codexMcpArgs gives nothing for a path that cmd.exe or TOML would break', (
   }
 });
 
+test('a GPT chat of a jam in Edit mode may write into the jam\'s folder; in Ask it may not, in Bypass it need not be said', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-root-')); const acct = { id: 'main-codex', engine: 'codex', main: true };
+  const at = (mode, dirs) => engine.codexArgs(root, acct, { model: 'gpt-x', mode, addDirs: dirs }).filter((a) => /writable_roots/.test(a));
+  assert.deepEqual(at('edit', ['C:\\data\\jams\\a1']), [`"sandbox_workspace_write.writable_roots=['C:\\data\\jams\\a1']"`]); assert.deepEqual(at('full', ['C:\\x']), []); assert.deepEqual(at('ask', ['C:\\x']), []); assert.deepEqual(at('edit', ["C:\\it's"]), [], 'a path that would break the command line is left out');
+});
 test('codexArgs adds the MCP server only when the chat has browser tools and a bridge', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-root-'));
   const acct = { id: 'main-codex', engine: 'codex', main: true };

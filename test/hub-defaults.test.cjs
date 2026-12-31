@@ -20,6 +20,10 @@ function inChild(body, { prefs = {}, env: extra = {} } = {}) {
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{}'); fs.writeFileSync(path.join(home, '.codex', 'auth.json'), '{}');
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ model: 'opus', effortLevel: 'xhigh' })); // the login's own setting, as on his computer
   fs.writeFileSync(path.join(home, '.codex', 'config.toml'), 'model = "gpt-6-sol"\nmodel_reasoning_effort = "xhigh"\n');
+  fs.writeFileSync(path.join(home, '.codex', 'models_cache.json'), JSON.stringify({ models: [ // made up, shaped like Codex's own (Dec 31, 2026)
+    { slug: 'gpt-6-sol', visibility: 'list', priority: 1, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'xhigh' }] },
+    { slug: 'gpt-9-astra', visibility: 'list', priority: 2, service_tiers: [{ id: 'priority', name: 'Fast', description: '2x speed, increased usage' }], supported_reasoning_levels: [{ effort: 'low' }] },
+    { slug: 'gpt-9-luna', visibility: 'list', priority: 3, supported_reasoning_levels: [{ effort: 'low' }] }] }));
   fs.writeFileSync(path.join(data, 'prefs.json'), JSON.stringify({ unreadFix1: true, bypassDefaulted: true, ...prefs }));
   const script = `
     const fs = require('fs'); const path = require('path');
@@ -31,7 +35,7 @@ function inChild(body, { prefs = {}, env: extra = {} } = {}) {
     const until = async (f, ms = 15000, what = 'it') => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('timed out waiting for ' + what); await wait(25); } };
     const ev = (ch) => rec.filter(([c]) => c === ch).map(([, d]) => d);
     const ARGV = ${JSON.stringify(argvFile)}; const DATA = ${JSON.stringify(data)};
-    const argvs = () => { try { return fs.readFileSync(ARGV, 'utf8').trim().split('\\n').filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+    const argvs = () => { try { return fs.readFileSync(ARGV, 'utf8').trim().split('\\n').filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.argv); } catch { return []; } }; // the runs (a GPT turn logs its other calls too)
     const effortOf = (x) => { const i = x.argv.indexOf('--effort'); return i < 0 ? '' : x.argv[i + 1]; };
     const acct = (id) => ((ev('accounts').pop() || {}).accounts || []).find((a) => a.id === id);
     const say = async (text, patch) => { const n = argvs().length; if (patch) await hub.handlers['set-prefs'](null, 'new', patch); await hub.handlers.send(null, 'new', text); await until(() => argvs().length > n, 15000, 'a run'); return effortOf(argvs().pop()); };
@@ -102,4 +106,24 @@ test('a Claude Code that gives no list leaves the picker as it was', () => {
   const got = inChild(`await wait(2500); const m = acct('main-claude').models; return { n: m.options.length, file: fs.existsSync(path.join(DATA, 'claude-models.json')), eff: m.efforts.default };`,
     { env: { TM_MODELS_EXE: `node "${path.join(FIX, 'fake-claude-models.cjs')}"`, TM_FAKE_MODELS: 'none', TM_MODELS_FIRST_MS: '200' } });
   assert.ok(got.n >= 1); assert.equal(got.file, false); assert.equal(got.eff, 'max');
+});
+
+test('Claude\'s fast mode is paid from credits: it stays with the chat it was picked for, the next new chat is at the normal speed again', () => {
+  const got = inChild(`
+    const kept = () => JSON.parse(fs.readFileSync(path.join(DATA, 'prefs.json'), 'utf8')); await say('hello', { accountId: 'main-claude', speed: 'fast' }); await wait(700); const p = kept(); return { draft: p.draft.speed, chats: Object.values(p.chat).map((c) => c.speed || '') };`);
+  assert.equal(got.draft, ''); assert.ok(got.chats.includes('fast'), JSON.stringify(got));
+});
+test('a picked speed is kept with the chat like the effort, reaches a model that has it, and goes with the account\'s model lists', () => {
+  const got = inChild(`
+    const pk = acct('main-codex').id; const kept = () => JSON.parse(fs.readFileSync(path.join(DATA, 'prefs.json'), 'utf8')).draft;
+    const tier = async () => { const x = argvs().filter((l) => l.method === 'turn/start').pop(); return [x.params.serviceTier || 'normal', ...x.argv.filter((s) => /service_tier/.test(s))]; }; // (a GPT turn goes through Codex's app server since Dec 31, 2026)
+    await say('hello', { accountId: pk, model: 'gpt-9-astra', speed: 'priority' }); const fast = await tier(); await wait(400); const draft = kept().speed;
+    await say('hello', { model: 'gpt-9-luna' }); const slow = await tier();
+    await hub.handlers['set-prefs'](null, 'new', { speed: 'pri"ority & x' }); await wait(400); const odd = kept().speed;
+    await hub.handlers['set-prefs'](null, 'new', { speed: 'priority' }); await hub.handlers['set-prefs'](null, 'new', { accountId: 'main-claude' }); await wait(400);
+    return { fast, slow, draft, odd, other: kept().speed, rows: acct(pk).models.speeds };`);
+  assert.equal(got.fast[0], 'priority'); assert.equal(got.draft, 'priority');
+  assert.deepEqual(got.slow, ['normal'], 'a model without that speed runs at the normal one');
+  assert.match(got.odd, /^[\w-]*$/, 'it goes on a command line'); assert.equal(got.other, '', 'another engine: cleared');
+  assert.deepEqual(got.rows, [], 'the account\'s own are its default model\'s: none here');
 });

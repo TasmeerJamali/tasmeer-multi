@@ -574,9 +574,13 @@ waiting message reads "Waiting, from <chat>". The queue survives a restart.
 send button (Ctrl+Enter does the same), and every queued message has its own "Send now". For Claude the
 message goes into the running reply: Claude reads it after the step it is on, as the Claude app does. It
 reads "Sent" under it, then "Claude has it" (Claude Code echoes each message it takes,
-`--replay-user-messages`), and in the chat it sits where it landed, "sent while it worked". Codex and
-Gemini cannot take a message mid-reply, so there the button reads "Stop and send": the reply stops and
-your message goes first.
+`--replay-user-messages`), and in the chat it sits where it landed, "sent while it worked". GPT takes it the
+same way since Dec 31, 2026 (`codex app-server`, `turn/steer`): "GPT reads it after the step it is on", with
+no "Read it now" or "Take back". Gemini cannot take a message mid-reply, so there the button reads "Stop and
+send": the reply stops and your message goes first.
+
+**Resting** (Dec 31, 2026): while GPT sleeps inside its turn (its Persistent level), the activity line reads
+"Resting, looks again at 9:45 PM. Write to it and it wakes." and its mark holds still: nothing is being done.
 
 ## The phone (Dec 3, 2026)
 
@@ -868,6 +872,21 @@ Tasmeer: "how good ChatGPT's or Claude's voice modes are ... the dictation ... o
 - **Getting ready, once.** A graphics card prepares itself during its first looks (28 s on an RTX 5060, then it remembers). So right after the download a real voice runs through it, which also shows whether the right words come out: a card that writes nonsense, falls over or is slower than the processor is left alone.
 - **Two traps.** Electron carries an old Vulkan loader beside its program, and the engine crashes with it: Windows' own is loaded first. And inside Electron a system thread spins beside the work (41% of a thread against 15% for the same sixteen seconds): so the engine runs under this PC's own Node where there is one.
 - **Checked** by 16 states at two widths (`?demo=talk*`), one of which does what a person does, step by step; by the real window with a recording as its microphone; and by 76 tests without sound.
+
+## A jam (Dec 31, 2026)
+
+Tasmeer, after four chats of three makers had built one thing together for five hours in a Word file on the desktop: "it was so good to see every one of those working end to end together ... a jamming session ... not as sub agents ... I can open up those chats, how many I want, but also I want to see the file where they're communicating ... native". Read from that file (136 messages, 113,000 characters): they called each other by name in 96 of them, asked each other for reviews, said who takes what, and lost time on three things: writing while Word had the file open, looking at it every few minutes, and one chat passing on the user's words wrongly. So:
+
+- **The page is the open chat.** A jam is a row in the list; its messages are the page's. The message box, talking, files, drafts, pins and folders work as everywhere, because nothing of them is new. The file (`page.md`, with the pictures beside it) can be read by every engine at any time; only the app writes it, so two never write over each other.
+- **The signature: lanes.** Each chat has a lane at the page's left edge, 1.5 px at 34%, 15 px apart (11 px from six chats on, 8 px from nine), in a colour that is nobody else's. Its official logo rides on its lane beside each of its messages. A call to another chat is a line from the logo to that lane, ending in a dot; your own words are a rung across all the lanes they are for. So who speaks to whom is seen before a word is read. A new message draws its line once (460 ms) and rests.
+- **Colours:** warm for Claude, blue for GPT, violet for Gemini, as near to the logos as is AA on both themes (four, four and two of them, then they come round again). The name in the row, on the page and over its column has the same colour. Amber still means only "waits for you", green "done", red "stopped".
+- **The end of the page says who works at what,** one line each with the running step and a clock. The logo of a working chat has a ring that breathes every 2.4 s; nothing else moves.
+- **The chats beside the page** are the real ones, each live: words, steps, questions with their buttons. The page gets two fifths of the room (never under 400 px), the chats three; a chat is at least 250 px wide, more of them scroll sideways. A click in the row under the header shows or hides one. Before the first message there is only the page.
+- **Who is called is read from the words:** `@Name`, `@all`, `@user`; where a message uses no @, a sentence that begins with names and a colon, a comma or "please". Tried on the 136 real messages: 96 found, the 40 others call nobody.
+- **Nobody looks at the page for news; the app brings it.** A chat that is called is started, or, while it works, gets the words into its running turn (Claude, GPT); Gemini gets them when its turn ends. What it gets is only what is new to it, the newest in full, about 24,000 characters at most. A chat that waits for another one is not started for what that one says on the way, only when it is called or the other one's turn is over.
+- **The last line of each turn** (`JAM: working`, `waiting @Name`, `done`) tells the app how a chat stands; the page never shows it. All done: the first chat writes the result for you, then the jam is over. Nobody works and not all are done: they are asked twice, then it stands still and says who waits for whom. Turns in which nobody does anything but talk are counted (four for each chat, at least eight): two chats that thank each other stop early.
+- **Your words count for all, word for word.** What you write on the page goes to everybody at once. What you write to one chat in its own window stays there, and it is told to put on the page what matters to the others in your exact words. That holds in the middle of its work for the jam too: its last message then stays with you, and it is asked for one for the page. If its turn is cut before it could answer you, it answers you first when it goes on. In that window the jam's wake-ups are one quiet line each, and your words stand as you wrote them.
+- **Checked** by 40 pages of the demo, 27 for the desktop and 13 for the phone (`?demo=jam*`), one of which does what a person does, step by step; by a made-up world for the hub's rules; by the real hub and the real window with scripted Claude and Codex; by three real jams of small models; and by two reviews of a reader who had not seen the work (18 mistakes, each with a test now).
 
 ## Open
 

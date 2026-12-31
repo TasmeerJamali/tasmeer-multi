@@ -21,6 +21,7 @@
     chevronRight: '<path d="M6.25 4.5L9.75 8l-3.5 3.5"/>',
     chevronLeft: '<path d="M9.75 4.5L6.25 8l3.5 3.5"/>',
     copy: '<rect x="5.25" y="5.25" width="8.5" height="8.5" rx="1.75"/><path d="M10.75 5.25V4a1.75 1.75 0 0 0-1.75-1.75H4A1.75 1.75 0 0 0 2.25 4v5A1.75 1.75 0 0 0 4 10.75h1.25"/>',
+    bolt: '<path fill="currentColor" d="M8.75 1.75L3.5 9h3.75L7 14.25 12.5 7H8.75z"/>', // a speed is on (Dec 31, 2026)
     check: '<path d="M3.5 8.5l3 3 6-7"/>',
     clip: '<path d="M11.5 7.25L7.1 11.65a2.4 2.4 0 0 1-3.4-3.4l4.9-4.9a1.6 1.6 0 0 1 2.25 2.25L6.1 10.35a.8.8 0 0 1-1.15-1.15l4.15-4.15"/>',
     mic: '<rect x="5.75" y="2" width="4.5" height="7.5" rx="2.25"/><path d="M3.5 7.75a4.5 4.5 0 0 0 9 0M8 12.25V14"/>',
@@ -58,6 +59,8 @@
     arrowDown: '<path d="M8 3v9.75M4.25 9L8 12.75 11.75 9"/>',
     // projects (Dec 24, 2026): the list of tasks, where one runs, a pull request, and the four states a task can rest in
     tasks: '<path d="M2.5 4.4l1.2 1.2 2-2.3M8.25 4.5h5.25M2.5 10.9l1.2 1.2 2-2.3M8.25 11h5.25"/>',
+    jam: '<path d="M3.25 2.5v11M8 2.5v11M12.75 2.5v11M3.25 5.25c0 3.2 9.5 1.4 9.5 5.2"/>', // three lanes and a call from one to another: a jam (Dec 31, 2026)
+    play: '<path d="M5.25 3.4l7 4.6-7 4.6z"/>',
     cloud: '<path d="M4.9 12.5a2.9 2.9 0 0 1-.35-5.78 3.75 3.75 0 0 1 7.2 1.03 2.4 2.4 0 0 1-.4 4.75z"/>',
     pc: '<rect x="2.25" y="3" width="11.5" height="7.75" rx="1.5"/><path d="M8 10.75v2.5M5.75 13.25h4.5"/>',
     pr: '<circle cx="4.5" cy="3.9" r="1.5"/><circle cx="4.5" cy="12.1" r="1.5"/><circle cx="11.5" cy="12.1" r="1.5"/><path d="M4.5 5.4v5.2M11.5 10.6V6.4a1.75 1.75 0 0 0-1.75-1.75H7.75M9.4 2.9L7.65 4.65 9.4 6.4"/>',

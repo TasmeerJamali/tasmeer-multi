@@ -12,6 +12,13 @@ and the same chat carries on.
 
 **December 31, 2026**
 
+- **[A jam](#a-jam-several-chats-one-page).** Put Claude, GPT and Gemini chats on one job, as many as you like, new ones or chats you already have. They
+  work as equals and talk on one shared page that you see live and write on too. You see every chat beside it, each with its own model,
+  effort and speed, and they go on until the job is done.
+- **GPT can be joined while it works.** A message you send during a GPT reply now goes into it, as with Claude, instead of waiting for its end. That makes
+  Codex's **Persistent** mode usable here: it works on for hours, rests, wakes itself, and wakes at once when you write.
+- **[Levels and speeds](#the-message-box-one-bar-one-pill) come from the CLIs themselves.** Whatever Claude Code or Codex offers for a model (Max, Ultra, Persistent,
+  Fast, and whatever comes next) shows in the picker by itself.
 - **[Side chats](#side-chats) may do what their main chat may.** Next to a chat on Bypass a side chat works without asking you, too. Until now it always
   started in Ask, and Bypass could not be picked there.
 
@@ -237,6 +244,37 @@ a hidden helper but a chat of its own, with its own history, that you can open a
 A project uses your plan faster than one chat does: each worker is a full chat, and the lead reads what they report. A cloud worker is looked
 at every few minutes with a tiny run on the smallest model (about 3,000 tokens), because Claude Code has no free way to ask.
 
+### A jam: several chats, one page
+
+Four chats on one job, and nobody is the boss: each has its own model and its own strengths, they split the work, check each other and join the
+result. They talk on **one shared page**, and you read along.
+
+<img src="docs/jam.png" width="820" alt="A jam: the shared page with one coloured lane for each of four chats, and beside it three of the chats, live">
+
+- **Start one** with **Start a jam** on the new-chat screen, from the command palette, or by picking several chats in the list and
+  **Start a jam with 3 chats...** in their right-click menu. Say how many of Claude, GPT and Gemini you want, pick account, model, effort, speed and mode for each, and add
+  chats you already have: they come with everything they know. Several chats of one maker are spread over your accounts, so that they do not eat one plan's limit.
+- **The page** is the open chat. Write your job into the message box, with pictures and files, and all of them get it at once. Every chat has a lane
+  at the left edge with its logo; a line shows whom a message calls, your own words cross all the lanes. **To everyone** beside the box picks one or
+  some of them instead, and so does a message that begins with `@` and a name.
+- **The chats beside it** are the real ones, live, with their steps and their questions. Show or hide each with a click on its logo above the page. The
+  end of the page says who works at what right now.
+- **They wake each other.** When a chat calls another one, the app starts it, or gives it the words in the middle of its work. Nobody has to look at the page
+  for news. When all of them say they are done, the first one writes the **Result** for you: what was made, what was checked, what is open. If they get stuck, the jam says
+  who waits for whom, and if they only chat with each other, it stops them.
+- **Until it is done, or one answer each.** A switch in the jam: on, they go on by themselves for as long as it takes; off, each one answers what you write, once.
+- **Your files are safe from the crowd.** In a git project each new chat gets [a copy of its own](#a-worktree-for-each-chat), and the plan says who joins the branches. The page is a plain Markdown file
+  with its pictures beside it (**Show the page file** in the jam's menu); only the app writes it, so two chats never write over each other.
+- **It watches the PC.** A chat starts only when there is memory for it; the others wait their turn and say why. Heavy runs (a whole test suite, a build, a
+  browser) go one at a time for all of them.
+- **Take one out or add one** at any time. The chats are ordinary chats: open one on its own and write to it there, and it still knows the jam. What you
+  write there stays between you and that chat, also in the middle of its work. Deleting the jam keeps the chats.
+
+<img src="docs/jam-new.png" width="560" alt="New jam: how many of Claude, GPT and Gemini, and account, model, effort, speed and mode for each of them">
+
+A jam uses your plans faster than one chat does: every chat in it is a full one, on the account you gave it. **Stop all** ends every turn at once, and
+**Go on** lets them carry on from there.
+
 ### Any chat to Claude's cloud, and back
 
 <img src="docs/cloud-move.png" width="820" alt="The panel of the switch: this conversation and the project shop-api with its 3 changed files go along; browsers, logins and other folders stay; one button moves the chat">
@@ -292,7 +330,7 @@ runs and you typed something).
 The **pill** shows the account's seat token (with its usage ring), the model and the effort word. One click (or
 Enter, Space or the down arrow on it) opens ONE popover above the box, in sections: **Account** (every account with
 its seat token, name and both limits by name, "5h 85%  week 22%"; "Auto-switch near a limit" under the list), **Model**,
-**Effort**, **Mode**, and two switches, **Browser in this chat** (or "Claude in Chrome" before any browser is plugged in)
+**Effort**, **Speed** (only for a model whose maker offers a faster one; the faster one can cost extra, and the row says so), **Mode**, and two switches, **Browser in this chat** (or "Claude in Chrome" before any browser is plugged in)
 and **Read replies aloud** (right-click its switch to read the last reply now). A pick closes it; so do Esc and a click outside. The arrow keys move through the rows, Enter picks. On the
 phone the popover is a sheet from the bottom with 44 px rows; the browser and read-aloud switches are not on the
 phone, as before. A Dot's box has no account, model or files; its pill says "Options" and holds only Read replies
@@ -426,8 +464,10 @@ through Codex itself. Gemini and accounts on your own API key have none.
 
 A reply in progress is one block: everything it did so far, in order, and a last line that always says
 what it is doing (thinking with its own words, writing a step, running a command, a helper agent's
-current step, writing the answer). Type while it works and your message waits in a queue (top picture),
-or press **Send now** (Ctrl+Enter) and Claude reads it after the step it is on.
+current step, writing the answer). Type while it works and your message goes into that reply: Claude or GPT
+reads it after the step it is on (with a setting changed since the reply started, it waits in a queue, top
+picture). **Send now** (Ctrl+Enter) makes Claude stop that step and read it at once. A GPT reply can also
+rest and look again later: its last line says when, and writing to it wakes it.
 
 When Claude starts helper agents, a box at the end of the run lists each one with its task, its current
 step and how long it has run, and marks one that failed or went quiet; the chat's row in the list says how
@@ -570,7 +610,7 @@ manage, so it ignores this.
 message. The numbers are the CLI's own, never our guess: for Claude, the latest reply's input, cache-read and
 cache-creation tokens against the model's window (200,000, or 1,000,000 for a model whose name ends "[1m]"); for
 Codex, its own `token_count` events, which carry the window. An idle chat shows it as soon as you open it. Codex has
-no compact command this app can send (`codex exec` has no slash commands), so for Codex the chip warns without the
+no compact command this app sends, so for Codex the chip warns without the
 button; Compact waits while a reply is running.
 
 <img src="docs/context-warn.png" width="880" alt="The amber context chip with Compact, in the header">
@@ -1043,7 +1083,8 @@ there (your browser handles the password, the app never sees it).
 - **Accounts:** every extra login lives in `%APPDATA%\Tasmeer Multi\accounts\<engine>\<id>`. Inside it,
   links point back to your normal `~/.claude` or `~/.codex` (history, skills, settings); only the login
   file is per account. A Claude chat continues on any Claude account, a Codex chat on any Codex account.
-- **Runs:** each message starts `claude -p` (or `codex exec`) with `--resume`. For Claude the app keeps
+- **Runs:** each message starts `claude -p` with `--resume` (or `codex app-server`, one process for the turn, so
+  a message can join it; `codex exec` for one-off helpers and an older Codex). For Claude the app keeps
   a two-way channel open (`--input-format stream-json --permission-prompt-tool stdio`), which is how
   questions, permissions and plans reach the window, and asks for thinking summaries
   (`--thinking-display summarized`).

@@ -26,7 +26,7 @@
 
 /* a Dot's box: it answers as itself, so no file, account, model, mode or browser; the pill is only "Options" (read aloud) */
 #composer.dot-chat #attach-btn, #composer.dot-chat #mode-chip, #composer.dot-chat #low-chip, #composer.dot-chat #go-now,
-#composer.dot-chat .who-seat-model, #composer.dot-chat #acct-seat, #composer.dot-chat #who-model, #composer.dot-chat #who-eff { display: none; }
+#composer.dot-chat .who-seat-model, #composer.dot-chat #acct-seat, #composer.dot-chat #who-model, #composer.dot-chat #who-eff, #composer.dot-chat #who-bolt { display: none; }
 .who-dotlab { display: none; }
 #composer.dot-chat .who-dotlab { display: inline; }
 #composer.dot-chat #who-lists, #composer.dot-chat .who-usage, #composer.dot-chat .who-sw[data-sw="chrome"] { display: none; }
@@ -39,6 +39,7 @@
 .who-pill .seat-slot { width: 23px; height: 23px; }
 .who-model { min-width: 32px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
 .who-eff { flex: none; color: var(--fg-3); font-weight: 400; white-space: nowrap; }
+.who-bolt { flex: none; display: grid; place-items: center; color: var(--fg-2); } .who-bolt[hidden] { display: none; }
 .who-chev { flex: none; display: grid; place-items: center; color: var(--fg-3); transition: transform 160ms var(--ease-out); }
 .who-pill.open .who-chev { transform: rotate(180deg); }
 /* the mode, only when it is not the usual one; and the warning when the answering account runs low */
@@ -51,7 +52,7 @@
 .low-chip:hover { filter: brightness(1.12); }
 
 /* ---------- the popover: one, above the box, 12 px radius, --raise, a hairline, --float ---------- */
-#who-pop.pop { position: absolute; right: 0; left: auto; bottom: calc(100% + 8px); z-index: 50; width: 340px; max-width: 100%; max-height: min(600px, calc(100vh - 190px)); padding: 6px; gap: 0; border-color: var(--line-2); border-radius: var(--r-pop); }
+#who-pop.pop { position: absolute; right: 0; left: auto; bottom: calc(100% + 8px); z-index: 50; width: 340px; max-width: 100%; max-height: min(700px, calc(100vh - 170px)); padding: 6px; gap: 0; border-color: var(--line-2); border-radius: var(--r-pop); }
 .who-lists { display: flex; flex-direction: column; flex: none; }
 .who-sec { display: flex; flex-direction: column; gap: 1px; flex: none; }
 .who-sec + .who-sec, .who-lists + .who-sec, .who-lists > .who-foot, .who-lists > .who-sec + .who-sec { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
@@ -69,6 +70,7 @@
 .who-meta { flex: none; color: var(--fg-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .who-meta.low { color: var(--warn); } .who-meta.crit { color: var(--err); }
 .who-note { padding: 4px 10px 6px; color: var(--fg-3); font-size: 12px; line-height: 1.4; }
+.who-seg > .who-note { flex: 1 0 100%; padding: 2px 6px 0; } /* the level's own line, and what a speed costs (Dec 31, 2026) */
 /* effort and mode are short words: a row of choices, not a list */
 .who-seg { flex-direction: row; flex-wrap: wrap; gap: 4px; padding: 0 4px 6px; }
 .who-seg .who-h { flex: 1 0 100%; padding-left: 6px; }
@@ -140,6 +142,7 @@ html.phone #mode-chip { order: 1; } html.phone #low-chip { order: 2; } html.phon
 html.phone #stashbar { order: 9; flex: 1 0 100%; margin: 0; }
 html.phone .bar .icon-btn { width: 44px; height: 44px; }
 html.phone .who-pill { height: 44px; padding: 0 8px 0 6px; font-size: 14px; border-radius: 12px; }
+@media (max-width: 379px) { html.phone .who-pill { gap: 4px; } html.phone .who-chev { display: none; } } /* room for the bolt and "∞ Persistent" beside send (Dec 31, 2026) */
 html.phone .mode-chip, html.phone .low-chip { height: 44px; padding: 0 10px; font-size: 13px; border-radius: 12px; border-color: transparent; position: relative; isolation: isolate; background: transparent; }
 html.phone .mode-chip::before, html.phone .low-chip::before { content: ""; position: absolute; z-index: -1; inset: 9px 0; border-radius: 13px; border: 1px solid var(--line-2); pointer-events: none; }
 html.phone .low-chip::before { border-color: transparent; background: color-mix(in srgb, var(--warn) 14%, transparent); }

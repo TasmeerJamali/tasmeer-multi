@@ -17,7 +17,7 @@ const STATES = [ // [state, width, height]
   ['dot', 720, 860], ['dot-waiting', 1280, 860], ['dot', 1280, 860], // Dot chats (Dec 11, 2026; 1280 last: the README's cut)
   ['resets', 720, 860], ['resets', 1280, 860], ['resets-test', 1280, 860], // limit resets (Dec 8, 2026; 1280 last: the README's cut)
   ['autoswitch', 720, 860], ['autoswitch', 1280, 860], ['autoswitch-test', 1280, 860], // ...set in the account switcher (Dec 7, 2026; 1280 last: the README's cut)
-  ['sidechat', 1100, 860], ['sidechat', 1440, 900], ['readnow', 1280, 860], ['readnow', 720, 860], ['byok', 1280, 860], ['byok', 720, 860], // your own API key, any model (Dec 5, 2026) // a message waiting for a long step: Read it now, Take back (Dec 3, 2026) // side chats (Dec 3, 2026): the chat at its narrowest next to the panel, then roomy (the picture kept)
+  ['sidechat', 1100, 860], ['sidechat', 1440, 900], ['readnow', 1280, 860], ['readnow', 720, 860], ['resting', 720, 860], ['resting', 1280, 860], ['byok', 1280, 860], ['byok', 720, 860], // your own API key, any model (Dec 5, 2026) // a message waiting for a long step: Read it now, Take back (Dec 3, 2026) // side chats (Dec 3, 2026): the chat at its narrowest next to the panel, then roomy (the picture kept)
   ['chat-long', 1280, 860], ['chat-working', 1280, 860], ['new', 1280, 860], ['slash', 1280, 860],
   ['menu', 1280, 860], ['modal', 1280, 860], ['empty', 1280, 860], ['narrow', 720, 860], ['voice', 1280, 860],
   ['error', 1280, 860], ['attach', 1280, 860], ['hidden', 1280, 860], ['tucked', 1280, 860], ['fold', 1280, 860],
@@ -25,7 +25,7 @@ const STATES = [ // [state, width, height]
   ['run-think', 1280, 860], ['run-agent', 1280, 860], ['agents', 1280, 860], ['agents-after', 1280, 860], ['agents-quiet', 1280, 860], ['relay', 1280, 860], ['now', 720, 860], ['mixed', 1280, 860], ['mixed-menu', 1280, 860], ['helpers', 1280, 860], ['sent-files', 1280, 860], ['drafts', 1280, 860], ['viewer', 1280, 860], ['browsers', 1280, 860], ['browser-setup', 1280, 860], ['browser-chat', 1280, 860], ['browser-ask', 1280, 860],
 ];
 // the phone (Dec 3, 2026): each phone-* state at three common phone sizes (a small Android, an iPhone, a large Android)
-const PHONE_STATES = ['phone-select', 'phone-menu-sheet', 'phone-list', 'phone-chat', 'phone-working', 'phone-new', 'phone-ask', 'phone-menu', 'phone-accounts', 'phone-signin', 'phone-folders', 'phone-settings', 'phone-pair', 'phone-offline', 'phone-inactive', 'phone-sidechat', 'phone-readnow', 'phone-byok', 'phone-moved', 'phone-acctmenu', 'phone-autoswitch', 'phone-resets', 'phone-fork', 'phone-dot', 'phone-dot-waiting', 'phone-search-results', 'phone-search-none', 'phone-search-indexing', 'phone-search-off', 'phone-search-many', 'phone-search-long', 'phone-wt-new', 'phone-wt-gone', 'phone-needs'];
+const PHONE_STATES = ['phone-select', 'phone-menu-sheet', 'phone-list', 'phone-chat', 'phone-working', 'phone-resting', 'phone-new', 'phone-ask', 'phone-menu', 'phone-accounts', 'phone-signin', 'phone-folders', 'phone-settings', 'phone-pair', 'phone-offline', 'phone-inactive', 'phone-sidechat', 'phone-readnow', 'phone-byok', 'phone-moved', 'phone-acctmenu', 'phone-autoswitch', 'phone-resets', 'phone-fork', 'phone-dot', 'phone-dot-waiting', 'phone-search-results', 'phone-search-none', 'phone-search-indexing', 'phone-search-off', 'phone-search-many', 'phone-search-long', 'phone-wt-new', 'phone-wt-gone', 'phone-needs'];
 for (const s of PHONE_STATES) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // quick wins (Dec 18, 2026): the undo toast, the prompt stash, the context chip and the settings button, on the desktop and the phone
 for (const s of ['undo', 'undo-long', 'undo-test', 'stash', 'stash-list', 'stash-test', 'context', 'context-warn', 'context-codex', 'context-running', 'context-test', 'settings']) STATES.push([s, 1280, 860]);
@@ -36,6 +36,10 @@ for (const s of ['chg-open', 'chg-binary', 'chg-huge', 'chg-many', 'chg-branch',
 for (const s of ['chg-open', 'chg-comment', 'chg-commit', 'watch']) STEPS_REVIEW.push([s, 1100, 860]);
 STATES.push(...STEPS_REVIEW);
 for (const s of ['phone-chg-open', 'phone-chg-comment', 'phone-chg-chip', 'phone-chg-chip-list', 'phone-chg-commit', 'phone-chg-pr', 'phone-watch', 'phone-watch-strip', 'phone-chg-norepo', 'phone-chg-many', 'phone-chg-empty']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+// a jam (Dec 31, 2026): the page with its lanes, the chats beside it, the row, the dialog
+for (const s of ['jam-page', 'jam-own', 'jam-top', 'jam-plan', 'jam-two', 'jam-none', 'jam-empty', 'jam-asks', 'jam-done', 'jam-still', 'jam-memory', 'jam-due', 'jam-rests', 'jam-many', 'jam-long', 'jam-to', 'jam-who', 'jam-menu', 'jam-list', 'jam-chat', 'jam-new', 'jam-new-many', 'jam-new-find', 'jam-new-error', 'jam-add', 'jam-welcome', 'jam-test']) STATES.push([s, 1600, 900]);
+for (const s of ['jam-page', 'jam-two', 'jam-empty', 'jam-new', 'jam-new-many']) STATES.push([s, 1180, 800]);
+for (const s of ['phone-jam-page', 'phone-jam-own', 'phone-jam-empty', 'phone-jam-asks', 'phone-jam-done', 'phone-jam-still', 'phone-jam-many', 'phone-jam-long', 'phone-jam-to', 'phone-jam-new', 'phone-jam-new-many', 'phone-jam-who', 'phone-jam-one']) for (const [w, h] of [[360, 780], [390, 844]]) STATES.push([s, w, h]);
 // projects (Dec 24, 2026): the Tasks panel, one task, the project's own page, the dialog, the lead in the list
 for (const s of ['proj-tasks', 'proj-done', 'proj-task', 'proj-error', 'proj-review', 'proj-long', 'proj-working', 'proj-cloud', 'proj-other', 'proj-unsent', 'proj-queued', 'proj-ask', 'proj-empty', 'proj-context', 'proj-context-end', 'proj-menu', 'proj-list', 'proj-new', 'proj-new-error', 'proj-start', 'proj-worker', 'proj-test']) STATES.push([s, 1280, 860]);
 for (const s of ['proj-tasks', 'proj-task', 'proj-long']) STATES.push([s, 1100, 860]);
@@ -80,9 +84,9 @@ for (const s of ['phone-pal-open', 'phone-pal-results', 'phone-pal-none', 'phone
 // memory and learning (Dec 18, 2026, package I): notes, the note cards, learn from a chat, recipes, import, on the desktop and the phone
 for (const s of ['notes', 'notes-empty', 'notes-over', 'notes-test', 'remember-card', 'remember-many', 'remember-test', 'learn-intro', 'learn-working', 'learn-proposal', 'learn-diff', 'learn-error', 'learn-saved', 'learn-test', 'learn-offer', 'recipes-list', 'recipes-empty', 'recipes-many', 'recipes-long', 'recipe-edit', 'recipe-edit-new', 'recipe-error', 'recipe-from-chat', 'recipes-test', 'recipes-new', 'recipes-new-empty', 'import', 'import-test']) STATES.push([s, 1280, 860]);
 // the clean layout, the COMPOSER (Dec 21, 2026; builder clean-composer): its states
-for (const s of ['comp-idle', 'comp-picker', 'comp-mode', 'comp-low', 'comp-busy', 'comp-full', 'comp-wt', 'comp-dot', 'comp-test']) STATES.push([s, 1280, 860]);
+for (const s of ['comp-idle', 'comp-picker', 'comp-speed', 'comp-speed-pill', 'comp-mode', 'comp-low', 'comp-busy', 'comp-full', 'comp-wt', 'comp-dot', 'comp-test']) STATES.push([s, 1280, 860]);
 for (const s of ['comp-narrow', 'comp-full-narrow']) STATES.push([s, 720, 860]);
-for (const s of ['phone-comp', 'phone-comp-picker']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
+for (const s of ['phone-comp', 'phone-comp-picker', 'phone-comp-speed', 'phone-comp-speed-pill']) for (const [w, h] of [[360, 780], [390, 844], [412, 915]]) STATES.push([s, w, h]);
 // round 2, the LIST: folder names switch, official logos, the filter's logo (Dec 21, 2026; builder r2-side): its states
 for (const s of ['list2-names-off', 'list2-names-off-compact', 'list2-names-on', 'list2-filter-claude', 'list2-filter-codex', 'list2-filter-gemini', 'list2-filter-star', 'list2-logos', 'list2-logos-big']) STATES.push([s, 1280, 860]);
 for (const s of ['list2-names-off', 'list2-logos']) STATES.push([s, 720, 860]);

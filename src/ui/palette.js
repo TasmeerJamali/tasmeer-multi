@@ -24,6 +24,7 @@
     const out = [
       A('new-chat', 'New chat', 'start create fresh', () => press('#new')),
       A('search', 'Search chats', 'find messages text', () => H.focusSearch()),
+      ...(window.TMJam ? [A('new-jam', 'New jam', 'several chats together equals shared page claude gpt gemini', () => window.TMJam.openNew({})), ...window.TMJam.list().map((j) => A('jam:' + j.id, 'Jam: ' + j.name, 'chats page ' + j.words, () => M().open(j.key)))] : []), // (Dec 31, 2026)
       ...(window.TMProjects ? [A('new-project', 'New project', 'start lead workers tasks orchestrate cloud', () => window.TMProjects.openNew()), ...window.TMProjects.list().filter((p) => p.leadKey && !p.archived).map((p) => A('project:' + p.id, 'Tasks of ' + p.name, 'project workers ' + p.words, () => window.TMProjects.show(p.leadKey, '')))] : []),
       A('settings', 'Open Settings', 'preferences options keep awake', () => press(phone ? '#phone-more' : '#settings-btn')),
       A('schedules', 'Schedules', 'scheduled messages timer later', () => M().act('schedules')),

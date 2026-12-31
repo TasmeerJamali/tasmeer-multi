@@ -12,7 +12,7 @@ const lead = [{
     after: { type: 'array', items: { type: 'string' }, description: 'Ids of tasks that must be done before this one starts.' },
     account: { type: 'string', description: 'Only when the user named one: an account email, claude, or codex (Gemini cannot be a worker). Default: the Claude account with the most room left.' },
     model: { type: 'string', description: 'Only when the user asked for one, or for a task that is plainly small. Default: the model of this chat.' },
-    effort: { type: 'string', description: 'low, medium, high, xhigh or max. Default: the effort of this chat.' },
+    effort: { type: 'string', description: 'An effort level the model offers, such as low, high or max. Default: the effort of this chat.' },
     own_copy: { type: 'boolean', description: "false: work in the project's folder itself instead of a copy (nothing to change in the code, or files that are not in git)." },
   }, required: ['title', 'brief'] },
 }, {

@@ -137,7 +137,7 @@ function createProjHub(d) {
       if (!made.error) { patch(p, t, { copy: { path: made.path, branch: made.branch } }); cwd = made.path; } if (!mine(t, g)) return { error: 'It was stopped.' }; if (made.error) return fail(p, t, made.error); // (a copy that came after a stop is kept for when it goes on)
     }
     const same = acct.engine === lead.acct.engine; const now = store.task(p.id, t.id); const home = !!t.teleport; const s = home ? t.say : null;
-    const newChat = { accountId: acct.id, cwd, mode: lead.mode || 'edit', model: t.model || (same ? lead.model || '' : ''), effort: t.effort || (same ? lead.effort || '' : ''), title: t.title, ...(home ? { teleport: t.cloudId } : {}) };
+    const newChat = { accountId: acct.id, cwd, mode: lead.mode || 'edit', model: t.model || (same ? lead.model || '' : ''), effort: t.effort || (same ? lead.effort || '' : ''), speed: same ? lead.speed || '' : '', title: t.title, ...(home ? { teleport: t.cloudId } : {}) };
     step.set(t.id, 'Starting'); const st = d.startRun('new:' + Math.random().toString(36).slice(2, 10), home ? BACK + adds(p, s) : briefFor(p, now, acct.engine === 'claude' ? 'claude' : 'plain', cwd), { newChat, from: { key: p.leadKey, title: p.name }, hop: 0, reportBack: false, message: t.title, task: { pid: p.id, tid: t.id }, stay: !!t.accountId });
     if (st.error) return fail(p, t, st.error); g.entry = st.entry; g.took = s; patch(p, t, { accountId: acct.id }); d.keyOf(st.entry).then((key) => { if (key) named(st.entry, key); }); return { ok: true };
   }

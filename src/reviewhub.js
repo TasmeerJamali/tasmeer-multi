@@ -128,10 +128,10 @@ function createReviewHub(d) {
   d.handle('review-clear', (_e, key) => { key = norm(key); if (!key || !review.listOf(P(), key).length) return false; setReview(key, []); return true; });
   // The comments go in front of what was typed, and are cleared once the message is sent or waiting in the queue (never when it was refused).
   function wrapSend(baseSend) {
-    return (e, key, text, files) => {
+    return (e, key, text, files, ...more) => { // more: whom it is for, in a jam (Dec 31, 2026)
       const items = norm(key) ? review.listOf(P(), key) : [];
-      if (!items.length) return baseSend(e, key, text, files);
-      const out = baseSend(e, key, review.compose(items, text), files);
+      if (!items.length) return baseSend(e, key, text, files, ...more);
+      const out = baseSend(e, key, review.compose(items, text), files, ...more);
       const clear = (r) => { if (r && r !== 'refused') setReview(key, review.listOf(P(), key).filter((c) => !items.some((x) => x.id === c.id))); return r; };
       return out && typeof out.then === 'function' ? out.then(clear) : clear(out);
     };
