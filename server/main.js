@@ -98,8 +98,9 @@ async function startServer({ dataDir, port = 7878, srcDir = path.join(ROOT, 'src
   rpc.method('push-status', (c) => ({ on: push.has(c.deviceId) }));
   rpc.method('server-info', () => ({ build, hostname: os.hostname(), port: srv.address() && srv.address().port }));
   rpc.method('set-prefs', (_c, key, patch) => hub.handlers['set-prefs'](null, key, cleanPrefs(patch)));
-  rpc.method('send', (_c, key, text) => hub.handlers.send(null, key, text, []));
-  rpc.method('send-now', (_c, key, text) => hub.handlers['send-now'](null, key, text, []));
+  const whom = (to) => (Array.isArray(to) ? [to.filter((x) => typeof x === 'string').slice(0, 60)] : []); // in a jam: the chats it is for (Jan 1, 2027)
+  rpc.method('send', (_c, key, text, _files, to) => hub.handlers.send(null, key, text, [], ...whom(to)));
+  rpc.method('send-now', (_c, key, text, _files, to) => hub.handlers['send-now'](null, key, text, [], ...whom(to)));
   hub.start();
   hub.handlers.init(); // the usage checks and timers start with the server, not with the first phone
 

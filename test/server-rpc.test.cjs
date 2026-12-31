@@ -56,6 +56,20 @@ test('a window call that is not on the phone\'s list is refused, even one the ap
   } finally { await c.close(); web.close(); }
 });
 
+// Jan 1, 2027: the server took "for whom" away from a message, so from the phone "only you" woke every chat of the jam
+test('in a jam, a message from the phone goes to the chats it is for, and only to them', async () => {
+  const srv = await startTestServer();
+  try {
+    const c = await ready(await srv.client({ device: await srv.pair() })); const seat = { accountId: 'main-claude' };
+    const made = (await c.call('jam-create', { name: 'Shop', folder: srv.home, seats: [seat, seat] })).v; assert.ok(made && made.key, json(made)); await c.call('open', made.key);
+    const mine = (words) => c.waitFor(isEv('append', (d) => d.key === made.key && d.items.some((p) => p.by === 'you' && p.text === words)), 8000, words).then((m) => m.d.items.find((p) => p.by === 'you'));
+    assert.equal((await c.call('send', made.key, 'Only you.', [], ['s2'])).v, 'sent'); const one = await mine('Only you.'); assert.deepEqual([one.to, one.all], [['s2'], false]);
+    assert.equal((await c.call('send-now', made.key, 'You too.', [], ['s1'])).v, 'sent'); assert.deepEqual((await mine('You too.')).to, ['s1']);
+    assert.equal((await c.call('send', made.key, 'All of you.', [])).v, 'sent'); assert.equal((await mine('All of you.')).all, true);
+    await c.close();
+  } finally { await srv.stop(); }
+});
+
 test('a paired phone opens a chat, sends, and gets the reply', async () => {
   const srv = await startTestServer();
   try {
