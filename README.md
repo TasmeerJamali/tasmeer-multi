@@ -292,7 +292,7 @@ runs and you typed something).
 The **pill** shows the account's seat token (with its usage ring), the model and the effort word. One click (or
 Enter, Space or the down arrow on it) opens ONE popover above the box, in sections: **Account** (every account with
 its seat token, name and both limits by name, "5h 85%  week 22%"; "Auto-switch near a limit" under the list), **Model**,
-**Effort**, **Mode**, and two switches, **Browser in this chat** (or "Claude in Chrome" before any browser is plugged in)
+**Effort**, **Speed** (only for a model whose maker offers a faster one; the faster one can cost extra, and the row says so), **Mode**, and two switches, **Browser in this chat** (or "Claude in Chrome" before any browser is plugged in)
 and **Read replies aloud** (right-click its switch to read the last reply now). A pick closes it; so do Esc and a click outside. The arrow keys move through the rows, Enter picks. On the
 phone the popover is a sheet from the bottom with 44 px rows; the browser and read-aloud switches are not on the
 phone, as before. A Dot's box has no account, model or files; its pill says "Options" and holds only Read replies
