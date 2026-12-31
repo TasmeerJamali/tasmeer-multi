@@ -408,19 +408,19 @@ function run({ chat, prompt }, on) {
       }
       // Antigravity answers in the background; follow its conversation file until the reply settles.
       const file = path.join(CONV_DIR, id + '.db');
-      let lastSteps = -1; let still = 0; let shown = 0; const started = Date.now();
-      while (!stopped && Date.now() - started < 30 * 60 * 1000) {
+      let lastSteps = -1; let still = 0; let shown = 0; let moved = Date.now(); // moved: when it last did something. Given up only after 30 minutes of nothing: a long job works for hours (Dec 31, 2026; it was 30 minutes in all)
+      while (!stopped && Date.now() - moved < 30 * 60 * 1000) {
         await new Promise((r) => setTimeout(r, 1500));
         if (!fs.existsSync(file)) continue;
         const r = await items(file);
         const fresh = r.items.slice(before);
         for (const it of fresh.slice(shown)) {
-          if (it.role === 'tool') on({ kind: 'tool', name: it.name, detail: it.detail });
-          else if (it.role === 'assistant') on({ kind: 'text', text: it.text });
+          if (it.role === 'tool') on({ kind: 'tool', name: it.name, detail: it.detail, id: 'agy' }); // one id for all: the newest step is the one it is on
+          else if (it.role === 'assistant') { on({ kind: 'tool-done', id: 'agy' }); on({ kind: 'text', text: it.text }); }
         }
         shown = fresh.length;
         const answered = fresh.some((i) => i.role === 'assistant');
-        if (r.steps === lastSteps) still += 1; else still = 0;
+        if (r.steps === lastSteps) still += 1; else { still = 0; moved = Date.now(); }
         lastSteps = r.steps;
         if (answered && r.lastType === 15 && (r.lastStatus === 3 || r.lastStatus === 5) && still >= 2) return finish({});
       }
