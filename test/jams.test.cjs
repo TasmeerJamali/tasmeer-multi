@@ -159,6 +159,10 @@ test('the wake-up message is recognised again in a chat\'s history', () => {
   const own = J.directText(store.get(jam.id), 's1', 'What do you think?', { page: 'p' }); assert.strictEqual(J.readWake(own).direct, 'What do you think?');
 });
 
+test('in the list, a chat made for a jam is named by who it is in it, never by the first line of its instructions', () => {
+  const { cleanTitle } = require('../src/history.js'); const { store, jam } = made(); store.post(jam.id, { by: 'you', text: 'Go.' }); assert.strictEqual(cleanTitle(J.wakeText(store.get(jam.id), 's1', { page: 'p', first: true })), 'Claude 1 (Faster checkout)'); assert.strictEqual(cleanTitle(J.wakeText(store.get(jam.id), 's1', { page: 'p' })), 'From the jam "Faster checkout"');
+});
+
 // ---------- who starts next ----------
 const names = (jam, o) => J.due(jam, o).map((x) => x.id);
 test('the user\'s words start everybody; words to one start that one', () => {

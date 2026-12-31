@@ -183,7 +183,7 @@ function createJamHub(d) {
     for (const t of texts) { const i = r.sent.findIndex((x) => !x.taken && x.text === same(t)); if (i < 0) { out.push(t); continue; } const [m] = r.sent.splice(i, 1); if (m.own !== undefined) out.push(m.own); else if (m.read < w.s.read) store.read(w.j.id, w.s.id, m.read); } return out;
   }
   function onRunEnd(entry, ev = {}) {
-    const w = place(entry); const r = w && going.get(w.k); if (!r || r.entry !== entry) return; const { j, s, k } = w; going.delete(k); asking.delete(k); { const u = unnamed.get(k); if (u && u.entry === entry) { if (ev.error && !entry.sid) unnamed.delete(k); else u.until = d.now() + 60 * 1000; } } /* (it failed before it had a chat; or its name comes within the minute) */ hear(j, s); if (store.touched(j.id)) absorb(j, s.id);
+    if (stopped) return; /* the app closes: it stands as it stood, "working", and goes on when the app is open again (started) */ const w = place(entry); const r = w && going.get(w.k); if (!r || r.entry !== entry) return; const { j, s, k } = w; going.delete(k); asking.delete(k); { const u = unnamed.get(k); if (u && u.entry === entry) { if (ev.error && !entry.sid) unnamed.delete(k); else u.until = d.now() + 60 * 1000; } } /* (it failed before it had a chat; or its name comes within the minute) */ hear(j, s); if (store.touched(j.id)) absorb(j, s.id);
     if (ev.error) {
       if (r.direct && ev.error !== 'Stopped.' && !ev.limit) { push(); setTimeout(pump, 0); return; } // you see it in the chat itself: nothing of the jam's
       if (!r.direct && ev.error === 'Stopped.' && entry.cut) { store.stand(j.id, s.id, 'resting'); more.set(k, CUT); push(); setTimeout(pump, 0); return; } // 4: your "Send now" to a chat that cannot be joined
@@ -290,7 +290,7 @@ function createJamHub(d) {
   }
   d.every(() => { for (const [, r] of going) { const w = place(r.entry); if (w) hear(w.j, w.s, true); } lostRuns(); roomAgain(); pump(); }, 1500);
   d.every(look, 800);
-  function stop() { stopped = true; clearTimeout(timer); store.saveAll(); }
+  function stop() { stopped = true; clearTimeout(timer); store.saveAll(); } // the app closes. Called before its runs are stopped, and once more after it: words that never got into a turn are given again next time
   return { view, facts, rows, items, item, userSays, said, privately, onSaid, unlined, before, takeBack, onRunStart, onStep, onAsk, onTurn, onRunEnd, named, open, shut, remove, chatGone, started, pump, stop, jam: J, nameOf: (key) => { const j = J(key); return j ? j.name : ''; }, rename: (key, name) => { const j = J(key); if (j) { store.set(j.id, { name }); push(); } }, folderOf: (id) => store.folder(id), pageText: (key) => { const j = J(key); return j ? rules.pageText(j) : ''; }, engines: NAMES };
 }
 

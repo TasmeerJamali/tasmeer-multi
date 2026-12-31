@@ -81,7 +81,9 @@ function toolDetail(input) {
 const KEEP_INNER = /^(pasted_content|pasted|user_query|user_message|request)$/i;
 // A message one chat sent another (send_message / start_chat) starts with the app's own header line.
 const RELAY_HEAD = /^\[Tasmeer Multi: (?:Scheduled: [^\]\n]*\]|(?:message|reply) from the chat "[^"\n]*" \([^)\n]*\)[^\]\n]*\])\s*/; // or a scheduled message's mark (Dec 18, 2026)
+const JAM_HEAD = /^\[Tasmeer Multi jam "([^"\]]*)"[^\]]*\]\s*(?:You are "([^"]+)", one of )?/; // a chat made for a jam (Dec 31, 2026, src/jams.js): its first message is the app's
 function cleanTitle(t) {
+  const jam = JAM_HEAD.exec(String(t || '').trimStart()); if (jam) return jam[2] ? `${jam[2]} (${jam[1]})` : `From the jam "${jam[1]}"`;
   let s = String(t || '').replace(RELAY_HEAD, '').split(/\s+Attached files? \(open from these paths\):/)[0].trim();
   for (let i = 0; i < 8; i++) {
     const m = s.match(/^<([a-z_][\w-]*)(\s[^>]*)?>([\s\S]*?)<\/\1>\s*/i);
@@ -602,4 +604,4 @@ function agentLogTimes(file, ids) {
   }
   return out;
 }
-module.exports = { codexSays, setCodex, unfollow, segsOf, readTail, agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, itemsUpTo, findFile, loadCache, saveCache, toolItem, normalize };
+module.exports = { cleanTitle, codexSays, setCodex, unfollow, segsOf, readTail, agentLogTimes, lastTalk, rename, readAll, claudeModelsSeen, list, forgetAppChats, readBefore, readAfter, itemsUpTo, findFile, loadCache, saveCache, toolItem, normalize };

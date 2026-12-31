@@ -2650,8 +2650,8 @@ function restartApp() {
 }
 handle('restart', (_e, whenIdle) => {
   if ((runsHere().length || P.busy()) && whenIdle !== false) { restartWhenIdle = true; send('update', { ready: true, waiting: true }); return 'waiting'; }
-  for (const r of runsHere()) r.handle?.stop();
-  stopAllProcs(); killProcsNow();
+  noteRuns(); jamHub.stop(); for (const r of runsHere()) r.handle?.stop(); // (the jam first: what ends now goes on after the restart, you did not stop it)
+  stopAllProcs(); killProcsNow(); jamHub.stop();
   restartApp(); return 'now';
 });
 // Your answer to what a run asked. The reply sent to Claude Code is built here from the stored request,
@@ -3004,7 +3004,7 @@ let created = false; let started = false; let stopped = false;
 function start() { // what the desktop did once Electron was ready, before its window opened
   started = true;
   searchStart();
-  loadPrefs();
+  loadPrefs(); for (const [k, at] of Object.entries(prefs.ranAtClose || {})) if (Number(at)) lastRunEnd.set(k, at); if (prefs.ranAtClose) { delete prefs.ranAtClose; savePrefs(); }
   history.loadCache(path.join(root(), 'index-cache.json')); startCodexSync();
   mixed.init(root());
   if (!prefs.sideAsMain) { for (const m of mixed.all()) if (m.side && prefs.chat['mixed:' + m.id]) prefs.chat['mixed:' + m.id].mode = (prefs.chat[m.side.parent] || {}).mode || 'full'; prefs.sideAsMain = true; savePrefs(); } // once: the side chats made before Dec 31, 2026 could only Ask or Edit
@@ -3019,7 +3019,8 @@ function start() { // what the desktop did once Electron was ready, before its w
 function focused() { if (view) { markRead(view.key); cloudHub.opened(view.key); } if (Date.now() - lastUsageRun > 90000) refreshUsage(); refreshGemini(true); syncCodex({ minMs: 15000 }); } // back at the window: fresh numbers, and ChatGPT's chats as they are now
 // The window is closing: stop the runs politely and save. Only after start(): before it the settings were never
 // read, and saving them would write the defaults over the real ones.
-function closing() { if (!started) return; cloudHub.closing(); awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runsHere()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
+const noteRuns = () => { prefs.ranAtClose = Object.fromEntries(runsHere().map((r) => [r.key, Date.now()])); }; // the chats that worked when the app closed: what was written there last is ours, not another app's (Dec 31, 2026: after a restart their next message waited 40 s)
+function closing() { if (!started) return; noteRuns(); jamHub.stop(); cloudHub.closing(); awake.release(); stopOneOffs(); if (termHub) termHub.killAll(); for (const r of runsHere()) r.handle?.stop(); stopAllProcs(); history.saveCache(path.join(root(), 'index-cache.json')); savePrefsNow(); }
 // The app is quitting: end every process tree now, and the browsers and Antigravity services.
 function shutdown() { if (stopped) return; stopped = true; if (projHub) projHub.stop(); if (jamHub) jamHub.stop(); if (reviewHub) reviewHub.stopCounting(); history.unfollow(); cliup.stop(); awake.release(); if (termHub) termHub.killAll(); if (telegram) telegram.stop(); if (reach) reach.close(); stopOneOffs(); stopAllProcs(); killProcsNow(); if (srch) srch.close(); if (browsers) browsers.stop(); try { agy.quit(); } catch { /* best effort */ } }
 // A phone (re)connected or took over: everything it shows, fresh, then the chat it had open.
