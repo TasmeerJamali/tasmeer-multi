@@ -1673,10 +1673,10 @@ handle('send', (_e, key, text, files) => {
   if (key === 'new' && !runs.has('new')) { const pid = prefs.draft.projectId; const mk = newMixedChat(prompt); if (mk) { if (pid) { projHub.adopt(pid, mk); delete prefs.draft.projectId; savePrefs(); } startRun(mk, prompt, { fromDraft: true }); openChat(mk); send('select', mk); return 'sent'; } }
   if (runs.has(key) || queueOf(key).length) {
     if (key === 'new') return;
-    // Claude is working (Dec 3, 2026, Tasmeer: "new mesg and a force msg claude ona curent task it should and must read
-    // that"): the message goes into that reply at once and Claude reads it after the step it is on, as Claude Code
-    // itself takes a message typed while it works. It waits for the reply to end only behind messages already waiting,
-    // when the chat's settings changed since the reply started (it then runs with the new ones), or for Codex and Gemini.
+    // Claude or GPT is working (Dec 3, 2026, Tasmeer: "new mesg and a force msg claude ona curent task it should and must read
+    // that"): the message goes into that reply at once and it is read after the step it is on, as Claude Code and
+    // Codex themselves take a message typed while they work (GPT too since Dec 31, 2026). It waits for the reply to end only behind messages already waiting,
+    // when the chat's settings changed since the reply started (it then runs with the new ones), or for Gemini.
     const r = runs.get(key);
     if (r && !queueOf(key).length && runMatchesChat(key, r) && sayInto(key, r, prompt, false)) return 'sent-in';
     const q = enqueue(key, { prompt, by: 'you', hop: 0 });
@@ -1739,12 +1739,13 @@ function chatSettingsNow(key) {
 function runCwd(c) { return c && fs.existsSync(c) ? c : os.homedir(); }
 function runMatchesChat(key, entry) {
   if (entry.cloud) return !!entry.began && chatAccountOf(key) === entry.acct.id; // its session takes a message at any time (Dec 29, 2026)
-  const held = entry.proc && entry.proc.settings; const want = chatSettingsNow(key);
+  const held = entry.proc ? entry.proc.settings : entry.settings; const want = chatSettingsNow(key); // (a GPT run has no process that outlives it: its own, Dec 31, 2026)
   return !!(held && want && !changedKeys(held, want).length);
 }
-// A message into the reply that runs (Claude only): without `now` Claude reads it after the step it is on; with `now`
-// (Send now) Claude Code cuts that step if it has not ended 5 s later, and Claude reads it at once. Returns its id, or
-// null when this reply cannot take one (Codex, Gemini, a reply that just ended).
+// A message into the reply that runs (Claude and GPT): without `now` it is read after the step it is on. With `now`
+// (Send now) Claude Code cuts that step if it has not ended 5 s later, and Claude reads it at once; a resting GPT turn
+// wakes at once either way. Returns its id, or null when this reply cannot take one (Gemini, a reply that just ended,
+// a Codex too old to be joined).
 function sayInto(key, entry, prompt, now) {
   if (!(entry.handle && entry.handle.say && !entry.done)) return null;
   const id = entry.handle.say(prompt, { now });
@@ -1753,8 +1754,8 @@ function sayInto(key, entry, prompt, now) {
   entry.live.said = [...(entry.live.said || []), { id, text: prompt, at: Date.now(), taken: false, now: !!now }].slice(-10);
   pushLive(key); return id;
 }
-// "Send now": the message goes into the reply that is running and Claude reads it now (sayInto with `now`). Codex and
-// Gemini cannot take a message mid-reply: their reply stops, and this message goes first.
+// "Send now": the message goes into the reply that is running (sayInto with `now`). A reply that cannot take one
+// (Gemini, an older Codex) stops, and this message goes first.
 function sayNow(key, entry, prompt) {
   if (sayInto(key, entry, prompt, true)) return 'sent-now';
   if (entry.cloud) return enqueue(key, { prompt, by: 'you', hop: 0 }).error ? 'refused' : 'queued'; // it is just being moved: the words go as soon as it is there
@@ -1980,7 +1981,7 @@ function startRun(key, prompt, opts = {}) {
   }
   P.unblock(key);
   if (fresh) browserTabs.delete(key); // a new chat starts without another new chat's last tab
-  const entry = { live, handle: null, key, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: opts.tried || [], fromDraft: !!opts.fromDraft,
+  const entry = { live, handle: null, key, settings, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: opts.tried || [], fromDraft: !!opts.fromDraft,
     ...(part ? (part.role === 'lead' ? { project: part } : { task: { pid: part.pid, tid: part.tid } }) : {}),
     ...(news ? { news: acct.engine } : {}), unattended, schedule: opts.schedule || null, contAgain: !!opts.contAgain, contN: opts.contN || 0, contText: opts.contText || '', contRan: !!opts.contRan };
   if (mx) { // the turn is logged now (so its replies know who wrote them) and completed when the run ends
@@ -2060,14 +2061,16 @@ function onRunEvent(entry, ev) {
     if (entry.naming && ev.error && engine.looksLikeLimit(ev.error)) { entry.waiters.push(() => finishRun(entry, entry.halted ? { ...ev, error: 'Stopped.' } : ev)); return; }
     finishRun(entry, ev); return;
   }
-  if (ev.kind === 'handback') { // Claude Code never took these (the engine withdrew them): they go after this reply
+  if (ev.kind === 'rest') { live.phase = ev.until ? 'resting' : 'thinking'; live.until = ev.until || 0; if (ev.until) { live.text = ''; live.thinking = ''; } pushLive(entry.key); return; } // GPT asleep inside its turn, until then or until written to (Dec 31, 2026)
+  if (ev.kind === 'joins') { live.joins = ev.on; pushLive(entry.key); return; } // false: an older Codex, this reply cannot be joined
+  if (ev.kind === 'handback') { // never taken (the engine withdrew them, or the turn refused them): they go after this reply
     const back = (ev.untaken || []).filter((t) => typeof t === 'string' && t.trim());
     live.said = (live.said || []).filter((m) => m.taken || !back.includes(m.text));
     if (entry.turn) for (const t of back) entry.turn.user = entry.turn.user.replace('\n\n(sent while it worked) ' + t, '');
     if (back.length) requeueUnread(entry.key, back);
     pushLive(entry.key); return;
   }
-  if (ev.kind === 'said') { // Claude took a message sent into this reply: that very message (the engine matched its echo)
+  if (ev.kind === 'said') { // Claude or GPT took a message sent into this reply: that very message (the engine matched its echo)
     const said = live.said || []; const same = (t) => String(t || '').replace(/\r\n/g, '\n').trim() === String(ev.text || '').trim();
     const m = said.find((x) => !x.taken && same(x.text)) || said.find((x) => !x.taken); if (m) m.taken = true;
     if (!said.some((x) => !x.taken)) live.reading = false; // "Read it now" is done: Claude has them all

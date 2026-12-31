@@ -115,16 +115,16 @@ test('what does not fit is refused with the reason, and nothing is added', () =>
   assert.equal(got.same, true);
 });
 
-test('a chat answered by a key account (Codex through OpenRouter): the provider settings and the key reach codex exec; no real CLI starts', () => {
+test('a chat answered by a key account (Codex through OpenRouter): the provider settings and the key reach codex; no real CLI starts', () => {
   const got = inChild(`
     const { id } = await hub.handlers['add-key-account'](null, { provider: 'openrouter', engine: 'codex', key: KEY, model: 'openai/gpt-5' });
     await hub.handlers['set-prefs'](null, 'new', { accountId: id });
     await hub.handlers.send(null, 'new', 'hello there');
-    await until(() => argvs().some((x) => x.argv && x.argv[0] === 'exec'), 10000, 'codex exec');
+    await until(() => argvs().some((x) => x.method === 'turn/start'), 10000, 'codex');
     await until(() => ev('live').some((d) => d.live === null), 10000, 'the reply to end');
     await wait(1500); // the after-reply limit check would run by now
-    const x = argvs().find((y) => y.argv && y.argv[0] === 'exec');
-    return { id, model: x.argv[x.argv.indexOf('-m') + 1], provider: x.argv.includes('model_provider=tm_byok') || x.argv.includes('model_provider="tm_byok"'), key: x.env.TM_BYOK_KEY, onLine: x.argv.join(' ').includes(KEY) };`);
+    const x = argvs().find((y) => y.method === 'turn/start');
+    return { id, model: x.params.model, provider: x.argv.includes('model_provider=tm_byok') || x.argv.includes('model_provider="tm_byok"'), key: x.env.TM_BYOK_KEY, onLine: x.argv.join(' ').includes(KEY) };`);
   assert.equal(got.model, 'openai/gpt-5');
   assert.equal(got.provider, true);
   assert.equal(got.key, KEY);

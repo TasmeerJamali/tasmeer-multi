@@ -60,7 +60,7 @@ function inChild(body, { usage = {}, prefs = {}, env: extra = {}, more = [] } = 
     const DATA = ${JSON.stringify(data)}; const ARGV = ${JSON.stringify(argvFile)};
     const argvs = () => { try { return fs.readFileSync(ARGV, 'utf8').trim().split('\\n').filter(Boolean).map((l) => JSON.parse(l)).filter((x) => Array.isArray(x.argv)); } catch { return []; } };
     const short = (d) => (d ? d.replace(/.*[\\\\/]/, '') : 'main');
-    const runs = () => argvs().map((x) => (x.argv[0] === 'exec' ? 'codex:' + short(x.env.CODEX_HOME) : 'claude:' + short(x.env.CLAUDE_CONFIG_DIR)));
+    const runs = () => argvs().map((x) => (x.argv[0] === 'exec' || x.argv[0] === 'app-server' ? 'codex:' + short(x.env.CODEX_HOME) : 'claude:' + short(x.env.CLAUDE_CONFIG_DIR)));
     const lives = () => ev('live').filter((d) => d.key && d.key.startsWith('mixed:'));
     const ended = () => lives().some((d) => d.live === null || (d.live && d.live.done));
     const lastMenu = () => rec.filter(([c]) => c === '(menu)').pop()[1];
