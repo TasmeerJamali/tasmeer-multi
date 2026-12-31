@@ -1056,12 +1056,12 @@ function agentsNodes(k) {
 function queueNodes(k) { // your messages (and other chats') waiting for this chat to be free
   const out = [];
   for (const q of queues[k] || []) {
-    const rel = relayOf(q.text);
+    const rel = relayOf(q.text); const jw = window.TMJam && window.TMJam.wakeNode(q.text); // (a chat of a jam, Dec 31, 2026)
     const w = el('div', 'user-wrap live-part queued');
     const row = el('div', 'q-label');
-    row.append(el('span', null, q.note ? q.note : rel && rel.kind === 'scheduled' ? 'Scheduled: ' + rel.title + '. Goes when this chat is free.' : q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
+    row.append(el('span', null, q.jam ? `The jam "${q.jam}" wakes it. ${q.note || 'Goes when this chat is free'}` : q.note ? q.note : rel && rel.kind === 'scheduled' ? 'Scheduled: ' + rel.title + '. Goes when this chat is free.' : q.by === 'you' ? 'Queued, goes when this reply finishes' : `Waiting, from ${(q.from && q.from.title) || 'another chat'}`));
     const x = el('button', 'icon-btn q-drop'); x.type = 'button'; x.append(iconEl('close', 12));
-    x.title = q.by === 'you' ? 'Take it back: it goes back in the message box' : 'Remove it: that chat is not told';
+    x.title = q.jam ? 'Not now: this chat stops there until something calls it again' : q.by === 'you' ? 'Take it back: it goes back in the message box' : 'Remove it: that chat is not told';
     x.onclick = async () => { x.disabled = true; const t = await M.unqueue(k, q.id); if (t && cur && cur.key === k && !input.value.trim()) { input.value = t; grow(); saveDraft(); input.focus(); } };
     if (M.queueSendNow) { // or send it now, into the reply that is running
       const now = el('button', 'q-now', 'Send now'); now.type = 'button';
@@ -1070,7 +1070,7 @@ function queueNodes(k) { // your messages (and other chats') waiting for this ch
       row.append(now);
     }
     row.append(x);
-    w.append(row, ...userNodes(rel ? rel.body : q.text, 'msg user pending'));
+    w.append(row); if (jw) w.append(jw.node); if (!jw || jw.direct) w.append(...userNodes(jw ? jw.direct : rel ? rel.body : q.text, 'msg user pending'));
     out.push(w);
   }
   return out;
@@ -1109,7 +1109,7 @@ function saidNodes(k) {
       }
     }
     if (acts.childNodes.length) row.append(acts);
-    w.append(...userNodes(m.text, 'msg user pending'), row);
+    w.append(...userNodes(m.show || m.text, 'msg user pending'), row); // (show: your own words, when the app put something around them)
     enterOnce(w, 's:' + k + ':' + m.at, 'arrive', 500);
     return w;
   });
@@ -1132,10 +1132,10 @@ function liveNodes() {
     const noTimes = !cur.items.some((i) => i.ts);
     const saved = start != null || (noTimes && (cur.appended || 0) > p.appended);
     if (!saved) {
-      const rel = relayOf(live.user);
-      const w = el('div', 'user-wrap live-part' + (rel ? ' relay-in' : ''));
-      if (rel) w.append(relayFrom(rel));
-      w.append(...userNodes(rel ? rel.body : live.user, 'msg user pending'));
+      const rel = relayOf(live.user); const jw = window.TMJam && window.TMJam.wakeNode(live.user); // woken by its jam: one quiet line, not the page's news as your words (Dec 31, 2026)
+      const w = el('div', 'user-wrap live-part' + (rel ? ' relay-in' : '') + (jw && !jw.direct ? ' jam-in' : ''));
+      if (rel) w.append(relayFrom(rel)); if (jw) w.append(jw.node);
+      if (!jw || jw.direct) w.append(...userNodes(jw ? jw.direct : rel ? rel.body : live.user, 'msg user pending'));
       enterOnce(w, 'u:' + k + ':' + live.user, 'arrive', 500); landed = live.user.trim();
       out.push(w);
     }
@@ -1605,9 +1605,9 @@ function submit(opts = {}) { // opts.now: while a reply runs, send into it inste
   const sent = attachments; const files = sent.map((x) => x.path);
   if (!running) { lastSent[k] = text; lastFiles[k] = sent; } // to give them back if the send is refused before it starts
   attachments = []; renderAttach(); saveFiles(k, []);
-  const go = running && opts.now && M.sendNow ? M.sendNow : M.send; const to = inJam() && window.TMJam ? window.TMJam.to() : undefined; if (inJam() && window.TMJam) window.TMJam.sent(); // to: in a jam, the ones it is for
+  const go = running && opts.now && M.sendNow ? M.sendNow : M.send; const to = inJam() && window.TMJam ? window.TMJam.to() : undefined; const jam = inJam() ? window.TMJam : null; // to: in a jam, the ones it is for
   const giveBack = () => { if (cur && cur.key === k && !input.value.trim()) { input.value = text; grow(); saveDraft(); } filesBack(k, sent); };
-  go(k, out.text, files, ...(to ? [to] : [])).then((r) => { if (r === 'refused') giveBack(); }, (e) => {
+  go(k, out.text, files, ...(to ? [to] : [])).then((r) => { if (r === 'refused') giveBack(); else if (jam) jam.sent(k); }, (e) => {
     // the phone's link (the desktop never fails here): never sent -> the words come back (wordsBack); sent but the
     // link dropped before the answer -> it may have arrived, so it is not sent again and the box stays empty
     if (e && e.code === 'lost') { if (window.tmUI) window.tmUI.toast('The connection dropped while sending. Check the chat before you send it again.'); return; }

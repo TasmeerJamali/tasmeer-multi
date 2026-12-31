@@ -23,13 +23,22 @@
 const fs = require('fs');
 // `codex exec --json ... -` (Dec 5, 2026, key accounts): writes { argv, env } to TM_FAKE_ARGV_FILE (the variables a key
 // account sets; test keys are made up), reads the prompt, answers "ANSWER <prompt>" as Codex 0.155's JSON lines do.
+function keeper() {
+  if (process.env.TM_FAKE_HOME_WRITE !== '1') return { id: 'fake-thread-1', say() {} };
+  const path = require('path'); const at = process.argv.indexOf('resume'); const old = at > 0 ? process.argv.slice(at + 1).find((a) => /^[0-9a-f-]{36}$/.test(a)) : ''; const id = old || require('crypto').randomUUID(); const now = new Date();
+  const dir = path.join(process.env.CODEX_HOME || path.join(require('os').homedir(), '.codex'), 'sessions', String(now.getFullYear()), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0'));
+  let file = path.join(dir, 'rollout-' + now.toISOString().slice(0, 19).replace(/:/g, '-') + '-' + id + '.jsonl'); if (old) { const name = fs.existsSync(dir) && fs.readdirSync(dir).find((f) => f.endsWith(id + '.jsonl')); if (name) file = path.join(dir, name); }
+  const add = (o) => { fs.mkdirSync(dir, { recursive: true }); fs.appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), ...o }) + '\n'); }; if (!fs.existsSync(file)) add({ type: 'session_meta', payload: { id, cwd: process.cwd(), timestamp: now.toISOString(), originator: 'codex_exec', source: 'exec' } });
+  return { id, say: (role, text) => add({ type: 'response_item', payload: { type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] } }) };
+}
 if (process.argv[2] === 'exec') {
   const ENV_SEEN = ['TM_BYOK_KEY', 'CODEX_HOME', 'OPENAI_API_KEY'];
   if (process.env.TM_FAKE_ARGV_FILE) fs.appendFileSync(process.env.TM_FAKE_ARGV_FILE, JSON.stringify({ argv: process.argv.slice(2), env: Object.fromEntries(ENV_SEEN.filter((k) => k in process.env).map((k) => [k, process.env[k]])) }) + '\n');
   let prompt = ''; process.stdin.on('data', (d) => { prompt += d; });
-  process.stdin.on('end', () => {
+  process.stdin.on('end', async () => {
     const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
-    out({ type: 'thread.started', thread_id: 'fake-thread-1' }); out({ type: 'turn.started' });
+    // TM_FAKE_HOME_WRITE=1 (Dec 31, 2026): like the real one, the chat is kept in <home>/sessions, so the app lists it
+    const keep = keeper(); out({ type: 'thread.started', thread_id: keep.id }); out({ type: 'turn.started' }); keep.say('user', prompt);
     // FAKE_CODEX_EXEC_REFUSE: the service refuses the model, as Codex reports it (a refusal the app may retry around)
     if (process.env.FAKE_CODEX_EXEC_REFUSE) { out({ type: 'turn.failed', error: { message: 'The model does not exist or you do not have access to it.' } }); process.exitCode = 1; return; }
     // FAKE_CODEX_EXEC_LIMIT_FOR (Dec 6, 2026): on an account it names (a comma list of parts of CODEX_HOME, or "main" for
@@ -38,8 +47,8 @@ if (process.argv[2] === 'exec') {
     if (String(process.env.FAKE_CODEX_EXEC_LIMIT_FOR || '').split(',').filter(Boolean).some((p) => (p === 'main' ? !home : home.includes(p)))) {
       out({ type: 'turn.failed', error: { message: "You've hit your usage limit. Try again in 2 days 3 hours." } }); process.exitCode = 1; return;
     }
-    const jam = require('./jam-replies.cjs').reply(prompt); if (jam) for (const f of jam.say) { fs.mkdirSync(require('path').dirname(f.file), { recursive: true }); fs.writeFileSync(f.file, f.text); } // a chat of a jam answers from a script (Dec 31, 2026)
-    out({ type: 'item.completed', item: { id: 'item_1', type: 'agent_message', text: jam ? jam.text : 'ANSWER ' + prompt.trim() } });
+    const jam = require('./jam-replies.cjs').reply(prompt); if (process.env.FAKE_CODEX_EXEC_MS) { out({ type: 'item.started', item: { id: 'c0', type: 'command_execution', command: 'npm test' } }); await new Promise((go) => setTimeout(go, Number(process.env.FAKE_CODEX_EXEC_MS))); } /* a reply that takes a while: a step first */ if (jam) for (const f of jam.say) { fs.mkdirSync(require('path').dirname(f.file), { recursive: true }); fs.writeFileSync(f.file, f.text); } // a chat of a jam answers from a script (Dec 31, 2026)
+    keep.say('assistant', jam ? jam.text : 'ANSWER ' + prompt.trim()); out({ type: 'item.completed', item: { id: 'item_1', type: 'agent_message', text: jam ? jam.text : 'ANSWER ' + prompt.trim() } });
     out({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });
   });
   return;
@@ -65,7 +74,7 @@ const textOf = (input) => (input || []).map((c) => c.text || '').join('');
 function complete(status, error) { const t = turn; if (!t) return; turn = null; clearTimeout(t.timer); note('turn/completed', { threadId, turn: { id: t.id, items: [], status, error: error || null } }); }
 function reply(t) {
   if (turn !== t) return;
-  const words = 'ANSWER ' + t.prompt + t.got.map((g) => ' GOT ' + g).join(''); const mid = 'msg-' + t.id;
+  const words = t.jam ? t.jam.text : 'ANSWER ' + t.prompt + t.got.map((g) => ' GOT ' + g).join(''); const mid = 'msg-' + t.id;
   item('started', { type: 'agentMessage', id: mid, text: '', phase: 'final_answer' });
   note('item/agentMessage/delta', { threadId, turnId: t.id, itemId: mid, delta: words.slice(0, 6) });
   note('item/agentMessage/delta', { threadId, turnId: t.id, itemId: mid, delta: words.slice(6) });
@@ -75,10 +84,12 @@ function reply(t) {
   if (t.prompt.includes('[goal]') && goal && goal.status === 'active') setTimeout(() => begin('[goal] second', true), 80);
 }
 function endSleep() { const t = turn; if (!t || !t.sleeping) return; t.sleeping = false; clearTimeout(t.timer); item('completed', { type: 'sleep', id: 'sleep-' + t.id, durationMs: t.ms }); t.timer = setTimeout(() => reply(t), 150); }
+function byScript(t, words) { const jam = require('./jam-replies.cjs').reply(words); if (!jam) return; t.jam = jam; for (const f of jam.say) { fs.mkdirSync(path.dirname(f.file), { recursive: true }); fs.writeFileSync(f.file, f.text); } } // a chat of a jam answers from a script, words that joined its turn too (Dec 31, 2026)
 function begin(prompt, goalTurn) {
   turnN += 1; turn = { id: 'turn-' + turnN, prompt, got: [], goalTurn }; const t = turn;
   note('turn/started', { threadId, turn: { id: t.id, items: [], status: 'inProgress' } });
   if (!goalTurn) said({ type: 'userMessage', id: 'u-' + t.id, clientId: null, content: [{ type: 'text', text: prompt }] });
+  if (!goalTurn) byScript(t, prompt);
   const home = process.env.CODEX_HOME || '';
   const limited = String(process.env.FAKE_CODEX_EXEC_LIMIT_FOR || '').split(',').filter(Boolean).some((p) => (p === 'main' ? !home : home.includes(p)));
   if (process.env.FAKE_CODEX_EXEC_REFUSE || (process.env.FAKE_CODEX_REFUSE_MODEL && process.env.FAKE_CODEX_REFUSE_MODEL === model)) return complete('failed', { message: JSON.stringify({ error: { message: "The '" + model + "' model is not supported when using Codex with a ChatGPT account." } }) });
@@ -114,7 +125,7 @@ function turnCalls(m) {
   if (m.method === 'turn/start') { model = p.model || model; record('user', textOf(p.input)); answer(m.id, { turn: { id: 'turn-' + (turnN + 1), items: [], status: 'inProgress' } }); begin(textOf(p.input), false); return true; }
   if (m.method === 'turn/steer') {
     if (process.env.FAKE_CODEX_STEER === 'refuse' || !turn || turn.id !== p.expectedTurnId) { refuse(m.id, 'no active turn to steer'); return true; }
-    const words = textOf(p.input); answer(m.id, { turnId: turn.id }); turn.got.push(words);
+    const words = textOf(p.input); answer(m.id, { turnId: turn.id }); turn.got.push(words); byScript(turn, words);
     said({ type: 'userMessage', id: 'u-steer-' + turn.got.length, clientId: p.clientUserMessageId || null, content: [{ type: 'text', text: words }] }); record('user', words);
     endSleep(); return true;
   }

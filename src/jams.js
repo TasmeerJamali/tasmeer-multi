@@ -92,8 +92,16 @@ const pageText = (jam) => [`# ${jam.name}`, `The shared page of ${jam.seats.leng
 // ---------- what a chat is told ----------
 const HEAD = (jam) => `[Tasmeer Multi jam "${oneLine(jam.name, 80).replace(/["\]]/g, "'")}"`;
 const DIRECT = '[The user writes to you alone, in your own chat. The others do not see this:]';
+const REPORT = 'Your last message stayed in your own chat, because the user had written to you alone. Put on the page what the others must know of your work, and nothing of what the user said to you alone. If there is nothing, write only your JAM line.';
 const madeBy = (s) => NAME[s.engine] || 'Chat';
-const opener = (jam) => jam.seats[0];
+// The one that writes the plan and the result: the first of those your last words were for (one you left out is never woken for it).
+const opener = (jam) => { const p = jam.posts.filter((x) => x.by === 'you').pop(); return (p && !p.all && jam.seats.find((s) => p.to.includes(s.id))) || jam.seats[0]; };
+// Every name in some words, in the order the chats sit: "waiting for @Terms and Conditions and @GPT 1". 'you' for the user.
+function namesIn(text, seats, self) {
+  const t = String(text || ''); const long = [...seats].sort((a, b) => squash(b.name).length - squash(a.name).length); const hit = new Set();
+  for (let i = 0; i < t.length;) { if (!/[A-Za-z0-9]/.test(t[i]) || /[A-Za-z0-9]/.test(t[i - 1] || '')) { i += 1; continue; } const rest = t.slice(i); const s = long.find((x) => begins(rest, x.name)); if (s) { hit.add(s.id); i += begins(rest, s.name); continue; } const word = /^[A-Za-z0-9]+/.exec(rest)[0]; if (THE_USER.test(word)) hit.add('you'); else if (EVERYBODY.test(word)) for (const x of seats) hit.add(x.id); i += word.length; }
+  return [...(hit.has('you') ? ['you'] : []), ...seats.map((s) => s.id).filter((id) => hit.has(id) && id !== self)];
+}
 function intro(jam, me, { page = '', say = '', tool = '', heavy = '' } = {}) {
   const first = opener(jam); const copies = jam.seats.filter((s) => s.copy);
   return [
@@ -143,8 +151,10 @@ function wakeText(jam, id, { page = '', say = '', tool = '', heavy = '', first =
 function directText(jam, id, prompt, o = {}) {
   const me = whoOf(jam, id); const n = news(jam, me, o.page || ''); const from = [...new Set(n.list.map((p) => nameOf(jam, p.by)))];
   if (!o.first && !n.text) return prompt;
-  return [`${HEAD(jam)}${from.length ? ', new on the page from: ' + from.join(', ') : ''}]`, o.first ? intro(jam, me, o) : '', n.text, 'Your answer to the user below stays in this chat. Put on the page what the others must know.', DIRECT, prompt].filter(Boolean).join('\n\n');
+  return [`${HEAD(jam)}${from.length ? ', new on the page from: ' + from.join(', ') : ''}]`, o.first ? intro(jam, me, o) : '', n.text, n.list.some((p) => forIt(p, id)) ? 'What the page asks of you comes to you again as a turn of its own, after this one: now only answer the user.' : '', 'Your answer to the user below stays in this chat. Put on the page what the others must know.', DIRECT, prompt].filter(Boolean).join('\n\n');
 }
+// You write to it alone while it works for the jam: the words join its turn, and its last message then stays in its chat too.
+const midText = (jam, prompt, { say = '', tool = '' } = {}) => [`${HEAD(jam)}]`, `The user writes to you alone, in the middle of your work. Answer the user here, in this chat. Your last message of this turn stays in this chat too: what the others must know, say on the page yourself (${tool ? `send_message to "${tool}"` : `a new file, any name, ending in .md, in the folder "${say}"`}), and nothing of what the user says to you here.`, DIRECT, prompt].join('\n\n');
 // A wake-up message in a chat's own history, for the window: { name, from: [names], text, direct (the user's own words, when there are some) }
 function readWake(text) {
   const t = String(text || ''); const m = /^\[Tasmeer Multi jam "([^"\]]*)"(?:, new on the page from: ([^\]]*))?\]\s*/.exec(t); if (!m) return null;
@@ -169,6 +179,7 @@ function standing(jam) {
   const say = (s) => (s.stand === 'waiting' ? `${s.name} waits for ${(s.waits || []).map((id) => nameOf(jam, id)).join(', ') || 'something'}` : s.stand === 'stopped' ? `${s.name} stopped${s.note ? ': ' + s.note.replace(/\.$/, '') : ''}` : `${s.name} did not say that it is done`);
   return { is: 'still', why: open.map(say).join('. ') + '.', open: open.map((s) => s.id) };
 }
+const MANY = (jam) => Math.max(120, jam.seats.length * 40); // turns without a word from you, then they ask (the five hours of Dec 30: about 35 for each chat)
 const talkLimit = (jam) => Math.max(8, jam.seats.length * 4); // turns in a row in which nobody did anything but talk
 const onlyTalk = (jam) => (jam.talk || 0) >= talkLimit(jam);
 function words(jam, live = {}) { // a line under the jam in the list. live: { working, asks }
@@ -259,7 +270,8 @@ function createJams({ dir, now = Date.now, newId = () => crypto.randomBytes(5).t
     const i = load().findIndex((j) => j.id === id); if (i < 0) return false; clearTimeout(timers.get(id)); timers.delete(id); items.splice(i, 1); wrote.delete(id);
     if (/^[\w-]+$/.test(id)) { try { fs.rmSync(folder(id), { recursive: true, force: true }); } catch { /* open somewhere: only its page is left */ } } return true;
   }
-  return { list: () => load().slice(), get, seat, byChat, create, set, addSeat, setSeat, removeSeat, read, stand, turnEnded, post, takeForeign, remove, saveNow, saveAll, folder, pageFile, sayFolder: (id, sid) => path.join(folder(id), 'say', sid), home };
+  const touched = (id) => { const j = get(id); return !!j && sizeOf(pageFile(id)) !== wrote.get(id); }; // somebody else wrote into the page file
+  return { touched, list: () => load().slice(), get, seat, byChat, create, set, addSeat, setSeat, removeSeat, read, stand, turnEnded, post, takeForeign, remove, saveNow, saveAll, folder, pageFile, sayFolder: (id, sid) => path.join(folder(id), 'say', sid), home };
 }
 
-module.exports = { nameFor, cleanName, calls, readEnd, saysNothing, kindOf, whoOf, nameOf, toWords, postText, pageText, intro, wakeText, directText, readWake, due, standing, talkLimit, onlyTalk, words, createJams, NAME, PICTURE };
+module.exports = { nameFor, cleanName, namesIn, opener, midText, forIt, MANY, REPORT, calls, readEnd, saysNothing, kindOf, whoOf, nameOf, toWords, postText, pageText, intro, wakeText, directText, readWake, due, standing, talkLimit, onlyTalk, words, createJams, NAME, PICTURE };

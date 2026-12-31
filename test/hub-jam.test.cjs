@@ -45,6 +45,40 @@ test('Claude and GPT in one jam: GPT speaks in the middle of its turn through it
   assert.match(r.page, /## GPT 1 \|[^\n]*\n\nI take the tests\./); assert.match(r.page, /## GPT 1, to Claude 1[^\n]*\n\n@Claude 1 half of them are green\.[\s\S]*All of them are green\./); assert.deepEqual(r.left, []); assert.match(r.first, /ending in \.md/);
 });
 
+// Found by the review of Dec 31, 2026: words you write to a chat in its own window while it works for the jam.
+test('what you write to a chat alone while it works for the jam stays between you two, and can be taken back in your own words', () => {
+  const r = inChild({ 'Claude 1': [['Your last message stayed in your own chat', 'The job is ready.\nJAM: done'], ['', 'ok.\nJAM: done']], 'Claude 2': [['', 'ok.\nJAM: done']] },
+    `${make([{ accountId: 'main-claude' }, { accountId: 'main-claude' }])} await h('send', made.key, '[STEP] do the job', [], ['s1']); await until(() => seat('Claude 1').key.startsWith('claude:'), 'its name'); const key = seat('Claude 1').key; h('open', key); await wait(150);
+     const lines = () => (ev('live').filter((x) => x.key === key && x.live).pop() || { live: { said: [] } }).live.said; const one = await h('send', key, 'FIRST THOUGHT, not for the others'); const id = lines()[0].id; const back = await h('take-back', key, id); await wait(100); const left = lines().length;
+     const two = await h('send', key, 'PRIVATE: my number is 12345'); const row = lines()[0]; await until(() => prompts().some((p) => /Your last message stayed/.test(p.prompt)), 'the question for the page'); await until(() => !jam().seats.some((s) => s.stand === 'working'), 'the end'); await wait(200);
+     const all = fs.readdirSync(path.join(process.env.USERPROFILE, '.claude', 'projects'), { recursive: true }).map(String); const file = fs.readFileSync(path.join(process.env.USERPROFILE, '.claude', 'projects', all.find((f) => f.endsWith(key.split(':')[1] + '.jsonl'))), 'utf8'); return { one, back, left, two, show: row.show, sent: row.text, page: page(), file: /12345/.test(file), taken: /FIRST THOUGHT/.test(file), stand: seat('Claude 1').stand, turns: prompts().filter((p) => p.who === 'Claude 1').length }; `, { TM_FAKE_STEP_MS: '3000' });
+  assert.equal(r.one, 'sent-in'); assert.equal(r.back, 'FIRST THOUGHT, not for the others', 'your words come back, not what the app put around them'); assert.equal(r.left, 0); assert.equal(r.two, 'sent-in'); assert.equal(r.show, 'PRIVATE: my number is 12345'); assert.match(r.sent, /writes to you alone, in the middle of your work/);
+  assert.equal(r.file, true, 'it did get them'); assert.equal(r.taken, false); assert.doesNotMatch(r.page, /12345|STEP DONE|FIRST THOUGHT/, 'nothing of it is on the page'); assert.match(r.page, /The job is ready\./); assert.equal(r.stand, 'done');
+});
+
+test('a turn that waits in its chat (helpers with other settings still work there) goes away when the jam stops, and comes when it goes on', () => {
+  const r = inChild({ 'Claude 1': [['SECONDTASK', 'I did the second task.\nJAM: done'], ['', 'ok.\nJAM: done']], 'Claude 2': [['', 'ok.\nJAM: done']] },
+    `${make([{ accountId: 'main-claude', model: 'sonnet' }, { accountId: 'main-claude' }])} await h('send', made.key, '[BG] start', [], ['s1']); await until(() => seat('Claude 1').key.startsWith('claude:') && /LAUNCHED/.test(page()), 'the helper'); const key = seat('Claude 1').key; await h('set-prefs', key, { model: '' });
+     const waits = () => (ev('queue').filter((q) => q.key === key).pop() || { items: [] }).items; await h('send', made.key, 'SECONDTASK please', [], ['s1']); await until(() => waits().length, 'the row'); const row = waits()[0]; const before = prompts().length; await h('jam-go', made.id, false); await wait(200); const afterStop = [waits().length, jam().state, seat('Claude 1').stand];
+     await until(() => /HELPER DONE/.test(page()) || !ev('agents').length, 'the helper').catch(() => {}); await wait(4500); const ran = prompts().length - before; await h('jam-go', made.id, true); await until(() => /I did the second task/.test(page()), 'the second task'); return { jam: row.jam, afterStop, ran, last: prompts().filter((p) => p.who === 'Claude 1').pop().prompt }; `, { TM_FAKE_HELPER_MS: '3500' });
+  assert.equal(r.jam, 'Faster shop', 'the row says where it comes from'); assert.deepEqual(r.afterStop, [0, 'paused', 'stopped']); assert.equal(r.ran, 0, 'nothing started after Stop'); assert.match(r.last, /SECONDTASK please/, 'your message comes with the next turn');
+});
+
+test('a turn that waits in its chat, taken out by you: nothing lands in your box, it says what it waits for, and your next message brings both', () => {
+  const r = inChild({ 'Claude 1': [['SECONDTASK', 'I did the second task.\nJAM: done'], ['', 'ok.\nJAM: done']], 'Claude 2': [['', 'ok.\nJAM: done']] },
+    `${make([{ accountId: 'main-claude', model: 'sonnet' }, { accountId: 'main-claude' }])} await h('send', made.key, '[BG] start', [], ['s1']); await until(() => seat('Claude 1').key.startsWith('claude:') && /LAUNCHED/.test(page()), 'the helper'); const key = seat('Claude 1').key; await h('set-prefs', key, { model: '' });
+     const waits = () => (ev('queue').filter((q) => q.key === key).pop() || { items: [] }).items; await h('send', made.key, 'SECONDTASK please', [], ['s1']); await until(() => waits().length, 'the row'); const given = await h('unqueue', key, waits()[0].id); await wait(200); const dropped = [waits().length, seat('Claude 1').stand];
+     await h('send', made.key, 'SECONDTASK again', [], ['s1']); await wait(300); const why = seat('Claude 1').why; await until(() => /I did the second task/.test(page()), 'the second task'); return { given, dropped, why, last: prompts().filter((p) => p.who === 'Claude 1').pop().prompt }; `, { TM_FAKE_HELPER_MS: '3500' });
+  assert.equal(r.given, ''); assert.deepEqual(r.dropped, [0, 'stopped']); assert.match(r.why, /helpers/); assert.doesNotMatch(r.why, /another app/); assert.match(r.last, /SECONDTASK please[\s\S]*SECONDTASK again/);
+});
+
+test('Send now to a chat that cannot be joined: it answers you, then goes on with its part by itself', () => {
+  const r = inChild({ 'GPT 1': [['cut your last turn', 'My part is ready.\nJAM: done'], ['do your part', 'Never said.\nJAM: done']], 'Claude 1': [['', 'ok.\nJAM: done']] },
+    `${make([{ accountId: 'main-codex' }, { accountId: 'main-claude' }])} await h('send', made.key, 'Please do your part.', [], ['s1']); await until(() => seat('GPT 1').key.startsWith('codex:'), 'its name'); const key = seat('GPT 1').key; h('open', key); await wait(300); const how = await h('send-now', key, 'What is 2 plus 2?');
+     await until(() => /My part is ready/.test(page()), 'its part'); await wait(300); return { how, page: page(), stand: seat('GPT 1').stand, asked: prompts().filter((p) => p.who === 'GPT 1').length }; `, { FAKE_CODEX_NO_SERVER: '1', FAKE_CODEX_EXEC_MS: '2500' });
+  assert.equal(r.how, 'stopping'); assert.equal(r.stand, 'done'); assert.doesNotMatch(r.page, /Never said|2 plus 2/); assert.match(r.page, /My part is ready\./);
+});
+
 test('a chat from the list joins; what you write in its own window knows the page and stays there; menus lead both ways', () => {
   const r = inChild({ 'Claude 1': [['Everybody says that the job is done', 'RESULT\nWe met.\nJAM: done'], ['', 'Hello from the new one.\nJAM: done']], 'Plan the garden shed build': [['', 'It is all fine.']] },
     `${make([{ accountId: 'main-claude' }, { key: OLD }])} const name = jam().seats[1].name; await h('send', made.key, 'Say hello.', [], ['s1']); await until(() => jam().state !== 'on' || jam().seats[0].stand === 'done', 'the hello'); await wait(200);

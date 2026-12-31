@@ -44,7 +44,7 @@ const { createSearch, redact: redactSecrets } = require('../search'); // search 
 const { createWtChats } = require('../wtchat'); // a worktree for each chat (Dec 18, 2026)
 const { createTermHub } = require('../termhub'); // a terminal for each chat, pipes not a PTY (Dec 19, 2026)
 const { createProjects } = require('../projects'); const { createProjHub } = require('../projhub'); const { createCloud } = require('../cloud'); const changesLib = require('../changes'); const ghLib = require('../gh'); const treesLib = require('../worktrees'); // projects: a lead chat and its workers (Dec 24, 2026)
-const { createJams } = require('../jams'); const { createJamHub } = require('../jamhub'); // several chats on one job, one shared page (Dec 31, 2026)
+const { createJams, readWake } = require('../jams'); const { createJamHub } = require('../jamhub'); // several chats on one job, one shared page (Dec 31, 2026)
 const { createCloudHub } = require('../cloudhub'); const cloudChat = require('../cloudchat'); const cloudCopy = require('../cloudcopy'); // any chat to Claude's cloud and back (Dec 29, 2026)
 const { createReviewHub } = require('../reviewhub'); // the Changes panel, review comments, commit / push / PR, Watch this PR (Dec 18, 2026)
 const { createCheckpointHub } = require('../checkpointhub'); // a copy of the folder before each message, rewind to here, undo (Dec 18, 2026)
@@ -503,7 +503,7 @@ function pushLiveSoon(entry) {
 // Messages waiting for a chat to be free (yours, typed while it worked, or another chat's): shown under
 // the chat as "Queued" and sent, in order, the moment it is free.
 function queueOf(key) { return (prefs.queue && prefs.queue[key]) || []; }
-function pushQueue(key) { send('queue', { key, items: queueOf(key).map((i) => ({ id: i.id, text: i.prompt, by: i.by, from: i.from || null, at: i.at, note: i.note || '' })) }); }
+function pushQueue(key) { send('queue', { key, items: queueOf(key).map((i) => ({ id: i.id, text: i.prompt, by: i.by, from: i.from || null, at: i.at, note: i.note || '', ...(i.jam && !i.jam.direct ? { jam: (jamHub && jamHub.nameOf('jam:' + i.jam.jid)) || 'the jam' } : {}) })) }); } // jam: its own wake-up, not words of yours (Dec 31, 2026)
 
 // ---------- prompt stash (Dec 18, 2026; idea from T3 Code) ----------
 // "Stash" parks the message box (words and attached files) for its chat and empties the box; "Stashed (n)" brings one back
@@ -1765,12 +1765,13 @@ function runMatchesChat(key, entry) {
 // (Send now) Claude Code cuts that step if it has not ended 5 s later, and Claude reads it at once; a resting GPT turn
 // wakes at once either way. Returns its id, or null when this reply cannot take one (Gemini, a reply that just ended,
 // a Codex too old to be joined).
-function sayInto(key, entry, prompt, now) {
+function sayInto(key, entry, prompt, now, ofJam = false) {
   if (!(entry.handle && entry.handle.say && !entry.done)) return null;
-  const id = entry.handle.say(prompt, { now });
-  if (!id) return null;
+  const words = entry.jam && !entry.jam.direct && !ofJam ? jamHub.privately(entry, prompt) : prompt; // it works for a jam: you write to it alone, and the page must not get it (Dec 31, 2026)
+  const id = entry.handle.say(words, { now });
+  if (!id) { if (words !== prompt) jamHub.takeBack(entry, [words]); return null; }
   if (entry.turn) entry.turn.user = (entry.turn.user + '\n\n(sent while it worked) ' + prompt).slice(0, 8000);
-  entry.live.said = [...(entry.live.said || []), { id, text: prompt, at: Date.now(), taken: false, now: !!now }].slice(-10);
+  entry.live.said = [...(entry.live.said || []), { id, text: words, ...(words !== prompt ? { show: prompt } : {}), at: Date.now(), taken: false, now: !!now }].slice(-10);
   pushLive(key); return id;
 }
 // "Send now": the message goes into the reply that is running (sayInto with `now`). A reply that cannot take one
@@ -1781,6 +1782,7 @@ function sayNow(key, entry, prompt) {
   if (!prefs.queue) prefs.queue = {};
   (prefs.queue[key] = prefs.queue[key] || []).unshift({ id: newId(), at: Date.now(), by: 'you', prompt, from: null, hop: 0, reportBack: false, message: '' });
   savePrefs(); pushQueue(key);
+  if (entry.jam && !entry.jam.direct) entry.cut = true; // it goes on with its jam after it has answered you
   if (!entry.done) entry.handle?.stop();
   return 'stopping';
 }
@@ -1798,6 +1800,7 @@ handle('queue-send-now', (_e, key, id) => { // a waiting message goes now
   savePrefs(); pushQueue(key);
   const r = runs.get(key);
   if (!r) { const st = startRun(key, it.prompt, { ...it, force: true }); return st.error ? 'refused' : 'sent'; }
+  if (it.jam) { (prefs.queue[key] = prefs.queue[key] || []).unshift(it); savePrefs(); pushQueue(key); if (!r.done) r.handle?.stop(); return 'stopping'; } // a jam's wake-up is a turn of its own: never words inside another one
   return sayNow(key, r, it.prompt);
 });
 // "Read it now": a message sent into the reply waits for the step Claude is on (his Dec 2 message waited 9.5 minutes
@@ -1814,13 +1817,13 @@ handle('take-back', async (_e, key, id) => {
   const m = (r.live.said || []).find((x) => x.id === id && !x.taken); if (!m) return null;
   if (!(await r.handle.takeBack(id))) return null;
   r.live.said = (r.live.said || []).filter((x) => x.id !== id);
-  if (r.turn) r.turn.user = r.turn.user.replace('\n\n(sent while it worked) ' + m.text, '');
-  pushLive(key); return m.text;
+  if (r.turn) r.turn.user = r.turn.user.replace('\n\n(sent while it worked) ' + (m.show || m.text), '');
+  pushLive(key); if (r.jam && !r.jam.direct) { const own = jamHub.takeBack(r, [m.text]); return own[0] || ''; } return m.text;
 });
 handle('unqueue', (_e, key, id) => { // take back a message that is still waiting
   const q = queueOf(key); const i = q.findIndex((x) => x.id === id); if (i < 0) return null;
   const [it] = q.splice(i, 1); if (!q.length && prefs.queue) delete prefs.queue[key];
-  savePrefs(); pushQueue(key); return it.by === 'you' ? it.prompt : '';
+  savePrefs(); pushQueue(key); if (it.jam && !it.jam.direct) { jamHub.unlined(key, it.jam); return ''; } return it.by !== 'you' ? '' : (it.jam && (readWake(it.prompt) || {}).direct) || it.prompt; // (direct: your words, without the page's news around them)
 });
 handle('stop', (_e, key) => { if (isJam(key)) { handlers['jam-go'](null, key, false); return; } runs.get(key)?.handle?.stop(); for (const rec of P.forKey(renamed.get(key) || key)) stopProc(rec); }); // the reply that runs, and helpers working between turns
 
@@ -1888,7 +1891,7 @@ function moveAfterLimit(entry) {
   const untouched = !live.steps && !live.subSteps && !String(entry.reply || '').trim() && !String(live.text || '').trim()
     && !(live.said || []).some((m) => m.taken) && !!String(live.user || '').trim();
   const moved = { from: label(acct), to: label(to), why: 'limit', window: '', left: 0, resetsAt: 0, resent: true, carry: !untouched };
-  const prompt = untouched ? live.user : carryNote(moved);
+  const prompt = untouched ? (entry.jam && entry.asked) || live.user : carryNote(moved); // (a chat of a jam: with the page's news that went along)
   const opts = { ...(entry.jam ? { jam: entry.jam } : {}), from: entry.from, hop: entry.hop, reportBack: entry.reportBack, message: entry.message, tried, moved, fromDraft: !!entry.fromDraft, schedule: entry.schedule, unattended: entry.unattended };
   const busy = P.helpersOf(key);
   usageLog(`auto-switch: ${label(acct)} (${acct.id}) hit its limit; chat ${key} moves to ${label(to)} (${to.id}), ${untouched ? 'message sent again' : 'carries on'}${busy ? ' once its agents end' : ''}`);
@@ -1916,7 +1919,7 @@ function startRun(key, prompt, opts = {}) {
   else if (isMixed(key)) { mx = mixedOf(key); if (!mx) return { error: 'That chat is not in the list any more.' }; p = chatPrefs(key, 'mixed'); }
   else { s = sessions.find((x) => x.key === key); if (!s) return { error: 'That chat is not in the list any more.' }; if (s.engine === 'dot') return startDotRun(key, s, prompt, opts); p = chatPrefs(key, s.engine); }
   if (!fresh && cloudHub.away(key)) return cloudHub.start(key, prompt, opts); // the chat is in Claude's cloud (Dec 29, 2026)
-  const typed = prompt; let jam = opts.jam || null; if (!jam && !fresh) { const b = jamHub.before(key, prompt); if (b) { jam = b.jam; prompt = b.prompt; } } // a chat of a jam: what is new on the page goes along with what you write to it (Dec 31, 2026)
+  const typed = prompt; let jam = opts.jam || null; if (!jam && !fresh) { const b = jamHub.before(key, prompt, { typed: !opts.from && !opts.schedule && !opts.contRan && !opts.contAgain }); if (b) { jam = b.jam; prompt = b.prompt; } } // a chat of a jam: what is new on the page goes along with what you write to it (Dec 31, 2026)
   let acct = getAcct(p.accountId); if (!acct) return { error: 'No account is set for this chat.' };
   // Near a limit (Dec 6, 2026): the chat moves to the account of its kind with the most room before this message goes.
   // Not while the chat's live process can take the message (its agents still work between turns): it goes into that run
@@ -1998,14 +2001,14 @@ function startRun(key, prompt, opts = {}) {
     }
     if (opts.id) return { error: 'busy' }; // a message already waiting: it stays where it is
     const note = moved && moved.why === 'low' && changed.includes('accountId') ? movedQueueNote(moved) : inPlace && pinfo.switching ? inPlaceNote(changed) : queueNote(changed);
-    const q = enqueue(key, { prompt, ...(jam ? { jam } : {}), by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note, tried: opts.tried, moved: opts.moved, fromDraft: opts.fromDraft });
+    const mine = jam && jam.direct && !opts.jam; const q = enqueue(key, { prompt: mine ? typed : prompt, ...(jam && !mine ? { jam } : {}), by: opts.from ? 'chat' : 'you', from: opts.from || null, hop: opts.hop || 0, reportBack: !!opts.reportBack, message: opts.message || '', note, tried: opts.tried, moved: opts.moved, fromDraft: opts.fromDraft });
     return q.error ? { error: q.error } : { queued: true };
   }
   P.unblock(key);
   if (fresh) browserTabs.delete(key); // a new chat starts without another new chat's last tab
   const entry = { live, handle: null, key, settings, acct, p, cwd: chat.cwd, from: opts.from || null, reportBack: !!opts.reportBack, hop: opts.hop || 0, message: opts.message || '', reply: '', waiters: [], done: false, tried: opts.tried || [], fromDraft: !!opts.fromDraft,
     ...(part ? (part.role === 'lead' ? { project: part } : { task: { pid: part.pid, tid: part.tid } }) : {}),
-    ...(jam ? { jam } : {}), ...(news ? { news: acct.engine } : {}), unattended, schedule: opts.schedule || null, contAgain: !!opts.contAgain, contN: opts.contN || 0, contText: opts.contText || '', contRan: !!opts.contRan };
+    ...(jam ? { jam, asked: prompt } : {}), ...(news ? { news: acct.engine } : {}), unattended, schedule: opts.schedule || null, contAgain: !!opts.contAgain, contN: opts.contN || 0, contText: opts.contText || '', contRan: !!opts.contRan };
   if (mx) { // the turn is logged now (so its replies know who wrote them) and completed when the run ends
     entry.mixed = { id: mx.id, engine: acct.engine, sid: chat.sessionId };
     entry.turn = { at: live.startedAt, engine: acct.engine, accountId: acct.id, account: label(acct), model: p.model || (acct.engine === 'codex' ? engine.codexDefaultModel(root(), acct) : ''), sid: chat.sessionId, user: prompt.slice(0, 6000), reply: '', steps: [], stepCount: 0, pending: true };
@@ -2088,15 +2091,14 @@ function onRunEvent(entry, ev) {
   if (ev.kind === 'rest') { live.phase = ev.until ? 'resting' : 'thinking'; live.until = ev.until || 0; if (ev.until) { live.text = ''; live.thinking = ''; } pushLive(entry.key); return; } // GPT asleep inside its turn, until then or until written to (Dec 31, 2026)
   if (ev.kind === 'joins') { live.joins = ev.on; pushLive(entry.key); return; } // false: an older Codex, this reply cannot be joined
   if (ev.kind === 'handback') { // never taken (the engine withdrew them, or the turn refused them): they go after this reply
-    let back = (ev.untaken || []).filter((t) => typeof t === 'string' && t.trim()); if (entry.jam && back.length) back = jamHub.takeBack(entry, back);
-    live.said = (live.said || []).filter((m) => m.taken || !back.includes(m.text));
+    let back = (ev.untaken || []).filter((t) => typeof t === 'string' && t.trim()); live.said = (live.said || []).filter((m) => m.taken || !back.includes(m.text)); if (entry.jam && back.length) back = jamHub.takeBack(entry, back);
     if (entry.turn) for (const t of back) entry.turn.user = entry.turn.user.replace('\n\n(sent while it worked) ' + t, '');
     if (back.length) requeueUnread(entry.key, back);
     pushLive(entry.key); return;
   }
   if (ev.kind === 'said') { // Claude or GPT took a message sent into this reply: that very message (the engine matched its echo)
     const said = live.said || []; const same = (t) => String(t || '').replace(/\r\n/g, '\n').trim() === String(ev.text || '').trim();
-    const m = said.find((x) => !x.taken && same(x.text)) || said.find((x) => !x.taken); if (m) m.taken = true;
+    const m = said.find((x) => !x.taken && same(x.text)) || said.find((x) => !x.taken); if (m) m.taken = true; if (entry.jam) jamHub.onSaid(entry, m ? m.text : ev.text);
     if (!said.some((x) => !x.taken)) live.reading = false; // "Read it now" is done: Claude has them all
     pushLive(entry.key); return;
   }
@@ -3083,7 +3085,8 @@ function startJams() {
       if (s.file !== pos.file) return { again: true }; const r = history.readAfter(s.engine, s.file, pos.end); return r.end > pos.end ? { items: r.items, pos: { file: s.file, end: r.end } } : null;
     } };
   jamHub = createJamHub({ store: createJams({ dir: root }), send, handle, every, now: Date.now, log: usageLog, changed: () => { if (started) refreshSessions(true); }, feed,
-    startRun, runOf: (k) => runs.get(k) || null, busyElsewhere: (k) => busyElsewhere(chatOf(k)) || P.isBlocked(k), stopEntry: (e) => { if (e && e.handle) e.handle.stop(); }, sayInto: (e, text) => sayInto(e.key, e, text, false),
+    startRun, runOf: (k) => runs.get(k) || null, busyElsewhere: (k) => busyElsewhere(chatOf(k)), blocked: (k) => P.isBlocked(k), stopEntry: (e) => { if (e && e.handle) e.handle.stop(); }, sayInto: (e, text) => sayInto(e.key, e, text, false, true), queued: (k) => queueOf(k).length,
+    dropQueued: (key, jid) => { const q = queueOf(key); const keep = q.filter((x) => !(x.jam && x.jam.jid === jid && !x.jam.direct)); if (keep.length === q.length) return false; if (keep.length) prefs.queue[key] = keep; else delete prefs.queue[key]; savePrefs(); pushQueue(key); return true; },
     account: getAcct, label, prefsOf: (key) => { const s = chatOf(key); return chatPrefs(key, isMixed(key) ? 'mixed' : s ? s.engine : key.split(':')[0]); }, chat: chatOf, titleOf: titleFor, freeMb,
     room: (id, since) => { const u = (prefs.usage || {})[id]; const left = u && u.at > since ? autoswitch.roomOf(u) : null; return left != null && left > 3; }, // numbers read after that moment, with room in them
     isRepo: (f) => { const r = repos.get(f); if (r && Date.now() - r.at < 60000) return r.is; const is = !!wt.draftState(f).repo; repos.set(f, { is, at: Date.now() }); return is; }, prepareCopy: (folder, title) => wt.prepare(folder, title, { confirm: confirmSetup }),
@@ -3148,7 +3151,7 @@ function startProjects() {
 }
 // ---------- any chat to Claude's cloud, and back (Dec 29, 2026; src/cloudhub.js, src/cloudchat.js, src/cloudcopy.js) ----------
 startCloudHub();
-function placeItems(key) { const p = cloudHub.state(key); if (!p.can) return []; return [p.place === 'cloud' ? { label: 'Bring back to this PC...', icon: 'pc', click: () => act.place(key) } : { label: "Move to Claude's cloud...", icon: 'cloud', click: () => act.place(key) }]; }
+function placeItems(key) { const p = cloudHub.state(key); if (!p.can || isJam(key) || jamHub.facts(key).seat) return []; /* its jam could not wake it there */ return [p.place === 'cloud' ? { label: 'Bring back to this PC...', icon: 'pc', click: () => act.place(key) } : { label: "Move to Claude's cloud...", icon: 'cloud', click: () => act.place(key) }]; }
 const canGo = (keys) => keys.filter((k) => { const p = cloudHub.state(k); return p.can && p.place === 'pc'; }); const placeManyItems = (keys) => { const go = canGo(keys); return go.length ? [{ label: `Move ${chatsWord(go.length)} to Claude's cloud...`, icon: 'cloud', click: () => askMany(go) }] : []; };
 async function askMany(keys) { // from the list's menu, and from the line that says that memory runs low
     const go = canGo(keys); if (!go.length) return { moved: 0 }; if (!cloudHub.login()) { act.place(go[0]); return { moved: 0 }; } /* first the login that only you use is named, in the panel of one of them */ const word = go.length === 1 ? `"${titleFor(go[0])}"` : chatsWord(go.length); const r = process.env.CLAUDE_MULTI_TEST_CONFIRM ? { response: 1 } : await host.message({ type: 'question', buttons: ['Cancel', 'Move them'], defaultId: 1, cancelId: 0, noLink: true, message: `Move ${word} to Claude's cloud?`, detail: 'Each goes with its conversation and the project it works on, as it is on this PC now, and goes on there without using this PC. A chat that is working is stopped here and carries on there. You can bring each one back at any time.' });
@@ -3160,7 +3163,7 @@ function startCloudHub() {
   cloudHub = createCloudHub({ store, cloud: cloudCli, copy: cloudCopy, runs, send, handle, every, now: Date.now, log: usageLog, root, lookMs: Number(process.env.TM_CLOUD_LOOK_MS) || 0, skip: () => (process.env.TM_COPY_SKIP === 'none' ? [] : [os.tmpdir(), root()]), // (tests work in the temp folder)
     account: getAcct, claude: claudePlan, label, signedIn: (a) => engine.isSignedIn(root(), a), envFor: (a) => engine.envFor(root(), a), prefsOf: (key) => (key === 'new' ? prefs.draft : chatPrefs(key, engineOf(key))), setAccount: (key, id) => handlers['set-prefs'](null, key, { accountId: id }), draft: () => prefs.draft, setDraft: (x) => { Object.assign(prefs.draft, x); savePrefs(); pushPrefsFor('new'); },
     own: (id) => { if (id) { prefs.cloudWith = id; savePrefs(); } return prefs.cloudWith || ''; }, logins: () => prefs.accounts.filter((a) => a.engine === 'claude' && !a.byok), always: (on) => { if (on !== undefined) { if (on) prefs.cloudNew = true; else delete prefs.cloudNew; savePrefs(); } return !!prefs.cloudNew; }, side: isSideKey, helpers: (key) => P.agentsOf(key), commands: (key) => P.helpersOf(key) - P.agentsOf(key), elsewhere: (key) => busyElsewhere(sessions.find((x) => x.key === key)),
-    session: (key) => sessions.find((x) => x.key === key), part: (key) => { const p = projHub.partOf(key, {}); return p ? p.role : ''; }, filesOf: (key) => { const s = sessions.find((x) => x.key === key); return s ? partFiles(s) : []; }, folderOf: (key) => (sessions.find((x) => x.key === key) || {}).cwd || '', titleOf: (key) => titleFor(key),
+    session: (key) => sessions.find((x) => x.key === key), part: (key) => { const p = projHub.partOf(key, {}); return p ? p.role : jamHub.facts(key).seat ? 'jam' : ''; }, filesOf: (key) => { const s = sessions.find((x) => x.key === key); return s ? partFiles(s) : []; }, folderOf: (key) => (sessions.find((x) => x.key === key) || {}).cwd || '', titleOf: (key) => titleFor(key),
     modelOf: (p, a) => (a && a.engine === 'claude' && !a.byok ? byok.cleanModel(p.model) : ''), effortOf: (p, a) => effortFor(p, a) || '', isLimit: (t) => engine.looksLikeLimit(t), date: usDate, redact: redactSecrets, askMany,
     rulesOf: (a) => { const read = (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return ''; } }; return [read(path.join(engine.accountDir(root(), a), 'CLAUDE.md')) || read(path.join(os.homedir(), '.claude', 'CLAUDE.md')), mem.textForRun()].filter(Boolean).join('\n\n'); }, // what Claude Code and this app tell every chat on this PC
     // what goes along of the talk: everything since Claude Code last summarized the chat, and that summary

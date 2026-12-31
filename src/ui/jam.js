@@ -236,5 +236,5 @@
     rz.addEventListener('dblclick', () => { document.documentElement.style.removeProperty('--jam-w'); try { localStorage.removeItem('tm-jam-w'); } catch { /* storage off */ } });
     setInterval(() => { if (document.hidden || !here()) return; const now = Date.now(); document.querySelectorAll('#jam .act-time[data-since]').forEach((m) => { m.textContent = (m.dataset.pre || '') + runClock((Number(m.dataset.until || 0) || now) - Number(m.dataset.since)); }); }, 1000);
   });
-  window.TMJam = { postNode, tail, idle, wakeNode, openNew, to: toOf, working: () => { const j = here(); return j ? working(j) : 0; }, here, list: () => S.list, isOpen: () => !$('#jam').hidden && $('#shell').classList.contains('jam-on'), draw, sent: () => { const j = here(); if (j) { S.to[j.id] = []; renderTo(); } }, close: () => { const j = here(); if (j) { S.shown[j.id] = []; watch(j); draw(); } } };
+  window.TMJam = { postNode, tail, idle, wakeNode, openNew, to: toOf, working: () => { const j = here(); return j ? working(j) : 0; }, here, list: () => S.list, isOpen: () => !$('#jam').hidden && $('#shell').classList.contains('jam-on'), draw, sent: (key) => { const j = jamOf(key); if (j) { S.to[j.id] = []; renderTo(); } }, close: () => { const j = here(); if (j) { S.shown[j.id] = []; watch(j); draw(); } } };
 })();
