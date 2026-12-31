@@ -172,6 +172,12 @@ test('a chat is started when it is called, or when the one it waits for has spok
   store.read(jam.id, 's2', 2); store.stand(jam.id, 's3', 'waiting', ['s2']); assert.deepStrictEqual(names(store.get(jam.id)), []);
   store.post(jam.id, { by: 's2', text: 'All green.' }); assert.deepStrictEqual(names(store.get(jam.id)), ['s3']);
 });
+test('one that waits for another is not woken by what that one says in the middle of its work, only when it is called or the other one stops', () => {
+  const { store, jam } = made(); store.post(jam.id, { by: 'you', text: 'Go.' }); for (const s of jam.seats) store.read(jam.id, s.id, 1); store.stand(jam.id, 's3', 'waiting', ['s2']); store.stand(jam.id, 's2', 'working'); const up = () => names(store.get(jam.id)).includes('s3');
+  store.post(jam.id, { by: 's2', text: 'I take the tests.', mid: true }); assert.strictEqual(up(), false, 'only words on the way');
+  store.stand(jam.id, 's2', 'done'); assert.strictEqual(up(), true, 'it stopped, without a last word'); store.stand(jam.id, 's2', 'working'); assert.strictEqual(up(), false);
+  store.post(jam.id, { by: 's2', text: '@' + jam.seats[2].name + ' half of them are green.', mid: true }); assert.strictEqual(up(), true, 'called');
+});
 test('one that said it goes on is started again; one that is done waits to be called', () => {
   const { store, jam } = made(); store.post(jam.id, { by: 'you', text: 'Go.' }); for (const s of jam.seats) { store.read(jam.id, s.id, 1); store.stand(jam.id, s.id, 'done'); }
   store.stand(jam.id, 's1', 'working'); assert.deepStrictEqual(names(store.get(jam.id)), ['s1']);

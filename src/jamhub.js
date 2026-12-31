@@ -77,7 +77,7 @@ function createJamHub(d) {
   // Said by a chat in the middle of its work, through the app's own tool. -> { text } or { error }
   function said(entry, text) {
     const x = entry && entry.jam; const j = x && J(x.jid); const s = j && j.seats.find((o) => o.id === x.sid); if (!s) return { error: 'Only the chats that sit in the jam write on its page.' };
-    const p = put(j, { by: s.id, text: rules.readEnd(text).text }); if (!p) return { error: 'The message is empty.' }; { const r = going.get(at(j, s)); if (r) r.spoke = true; } pump(); const who = p.all ? 'everyone' : p.to.map((id) => rules.nameOf(j, id)).join(', '); return { text: `It is on the page.${who ? ` ${who[0].toUpperCase() + who.slice(1)} ${p.all || p.to.length > 1 ? 'are' : 'is'} told.` : ' Nobody was called with an @, so the others see it with their next message.'}` };
+    const p = put(j, { by: s.id, text: rules.readEnd(text).text, mid: true }); if (!p) return { error: 'The message is empty.' }; { const r = going.get(at(j, s)); if (r) r.spoke = true; } pump(); const who = p.all ? 'everyone' : p.to.map((id) => rules.nameOf(j, id)).join(', '); return { text: `It is on the page.${who ? ` ${who[0].toUpperCase() + who.slice(1)} ${p.all || p.to.length > 1 ? 'are' : 'is'} told.` : ' Nobody was called with an @, so the others see it with their next message.'}` };
   }
   // The other engines speak by putting a file into their folder (src/jams.js, the introduction). quiet: only files nobody writes to any more.
   // One that put its file into the folder above its own (the first real GPT did) is heard all the same: by a name in the file's name, else it is
@@ -89,7 +89,7 @@ function createJamHub(d) {
   function hear(j, s, quiet) {
     if (engineOf(s) !== 'claude') stray(j); const dir = store.sayFolder(j.id, s.id); let names; try { names = fs.readdirSync(dir); } catch { return 0; } let n = 0;
     const list = names.map((f) => { const file = path.join(dir, f); try { const st = fs.statSync(file); return st.isFile() ? { file, at: st.mtimeMs, size: st.size } : null; } catch { return null; } }).filter((x) => x && x.size < 200000 && !rules.PICTURE.test(x.file) && (!quiet || Date.now() - x.at > 400)).sort((a, b) => a.at - b.at);
-    for (const x of list) { let text; try { text = fs.readFileSync(x.file, 'utf8'); fs.unlinkSync(x.file); } catch { continue; } if (put(j, { by: s.id, text: rules.readEnd(text.replace(/^\uFEFF/, '')).text })) { n += 1; const r = going.get(at(j, s)); if (r) r.spoke = true; } }
+    for (const x of list) { let text; try { text = fs.readFileSync(x.file, 'utf8'); fs.unlinkSync(x.file); } catch { continue; } if (put(j, { by: s.id, text: rules.readEnd(text.replace(/^\uFEFF/, '')).text, mid: true })) { n += 1; const r = going.get(at(j, s)); if (r) r.spoke = true; } }
     return n;
   }
   // The user writes on the page. to: seat ids, none for everybody.

@@ -52,6 +52,10 @@ within('words to a working chat join its running turn; one that cannot take them
   assert.equal(w.into.length, 1); assert.match(w.into[0][1], /the cart test is wrong/); assert.equal(w.started.length, c, 'nobody is started twice');
   await w.answer('Claude 1', 'Fixed.\nJAM: done'); assert.equal(w.run('Claude 1'), null, 'it has read it already'); await w.answer('Gemini 1', 'Looked.\nJAM: done'); assert.ok(w.run('Gemini 1'), 'it had not'); assert.match(w.run('Gemini 1').prompt, /the cart test is wrong/);
 });
+within('a chat that waits for another sleeps through what that one says on the way, and gets all of it when its turn is over', {}, async (w) => {
+  await w.say('Go.'); await w.answer('GPT 1', 'Read it.\nJAM: waiting @Claude 1'); const n = w.started.length; w.hub.said(w.run('Claude 1'), 'I take the cart.'); await w.pass(1500); assert.equal(w.started.length, n, 'nobody was started for it');
+  await w.answer('Claude 1', 'The cart is ready.\nJAM: done'); assert.ok(w.run('GPT 1')); assert.match(w.run('GPT 1').prompt, /I take the cart\.[\s\S]*The cart is ready\./);
+});
 within('a joined message the turn never read is given again', {}, async (w) => {
   await w.say('Go.'); w.hub.said(w.run('GPT 1'), '@Claude 1 stop, wrong branch.'); await tick(); const e = w.run('Claude 1'); e.reply = 'Done.\nJAM: done'; const left = w.hub.takeBack(e, [w.into[0][1], 'my own words']); assert.deepEqual(left, ['my own words'], "the user's own words stay the user's");
   await w.end(e); assert.ok(w.run('Claude 1')); assert.match(w.run('Claude 1').prompt, /wrong branch/);

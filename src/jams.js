@@ -7,7 +7,7 @@
 //   jam:  { id, name, folder, createdAt, state: 'on'|'paused'|'still'|'over', why, untilDone, seats, gone: [seats that left], posts, turns, talk }
 //   seat: { id, name, hue, engine, key, keys, accountId, model, effort, speed, mode, made (its chat was made for the jam), copy: { path, branch },
 //           read (the last post it was given), stand: 'new'|'working'|'resting'|'waiting'|'done'|'stopped', waits: [seat ids], note, told, at }
-//   post: { n, at, by: 'you'|'app'|seat id, to: [seat ids] (none and !all: said to nobody), all, user (it asks you), kind: 'say'|'plan'|'result'|'note', text, files }
+//   post: { n, at, by: 'you'|'app'|seat id, to: [seat ids] (none and !all: said to nobody), all, user (it asks you), kind: 'say'|'plan'|'result'|'note', text, files, mid (said on the way, before its turn was over) }
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -128,7 +128,7 @@ function intro(jam, me, { page = '', say = '', tool = '', heavy = '' } = {}) {
     '- Merge, publish, send or delete something outside your folders only if the user asked for it.', '',
     'End every turn with one last line of its own. The app reads it and takes it away:',
     'JAM: working   (you have more to do: the app starts your next turn at once)',
-    'JAM: waiting @Name   (you need something from them first: you are woken when they speak)',
+    'JAM: waiting @Name   (you need something from them first: you are woken when they call you, or when their turn is over)',
     'JAM: done   (your part is finished and checked and nothing on the page still waits for you)'].join('\n');
 }
 // What is new on the page for one chat: the newest words in full, older ones shortened, about 24,000 characters in all.
@@ -164,12 +164,14 @@ function readWake(text) {
 // ---------- who starts next, and when it ends ----------
 const forIt = (p, id) => p.by !== id && (p.all || (p.to || []).includes(id));
 // The chats that have a reason to start now, in the order they sit: called, the one they wait for has spoken, or they said they go on.
+// What the other one says on the way does not wake a chat that waits for it: that comes when its turn is over (in the second real jam
+// chats were started for "I take the tests" and could do nothing yet).
 function due(jam) {
-  if (jam.state !== 'on') return [];
+  if (jam.state !== 'on') return []; const busy = (id) => jam.seats.some((s) => s.id === id && s.stand === 'working');
   return jam.seats.filter((s) => {
     const fresh = jam.posts.filter((p) => p.n > s.read && p.by !== s.id && p.kind !== 'note');
     if (fresh.some((p) => p.by === 'you' && forIt(p, s.id))) return true; if (!jam.untilDone || s.stand === 'stopped') return false;
-    return s.stand === 'working' || fresh.some((p) => forIt(p, s.id)) || (s.stand === 'waiting' && fresh.some((p) => (s.waits || []).includes(p.by)));
+    return s.stand === 'working' || fresh.some((p) => forIt(p, s.id)) || (s.stand === 'waiting' && fresh.some((p) => (s.waits || []).includes(p.by) && !(p.mid && busy(p.by))));
   });
 }
 // How the jam stands when nobody works and nobody is due.
@@ -253,7 +255,7 @@ function createJams({ dir, now = Date.now, newId = () => crypto.randomBytes(5).t
     const j = get(id); if (!j) return null; const i = input || {}; const by = i.by || 'app'; const files = (Array.isArray(i.files) ? i.files : []).filter((f) => typeof f === 'string' && fs.existsSync(f)).slice(0, 20).map((f) => ({ name: path.basename(f), path: PICTURE.test(f) ? keepPicture(id, f) : f }));
     const text = withPictures(id, block(i.text, 30000)); if (!text && !files.length) return null; const mine = by === 'you'; const kind = i.kind || (by === 'app' ? 'note' : mine ? 'say' : kindOf(text));
     const c = kind === 'note' ? { all: false, user: false, to: [] } : calls(text, j.seats, by); const picked = Array.isArray(i.to) ? i.to.filter((x) => j.seats.some((s) => s.id === x)) : [];
-    const to = mine ? (picked.length ? picked : c.to) : c.to; const p = { n: j.posts.length ? j.posts[j.posts.length - 1].n + 1 : 1, at: now(), by, to: c.all ? [] : to, all: c.all || (mine && !to.length), user: !mine && c.user, kind, text, ...(files.length ? { files } : {}) };
+    const to = mine ? (picked.length ? picked : c.to) : c.to; const p = { n: j.posts.length ? j.posts[j.posts.length - 1].n + 1 : 1, at: now(), by, to: c.all ? [] : to, all: c.all || (mine && !to.length), user: !mine && c.user, kind, text, ...(files.length ? { files } : {}), ...(i.mid ? { mid: true } : {}) };
     j.posts.push(p); if (j.posts.length > MAX_POSTS) j.posts.splice(0, j.posts.length - MAX_POSTS); j.updated = p.at;
     if (mine) { j.talk = 0; j.turns = 0; j.nudged = 0; if (!j.named && j.name === 'New jam' && text) { j.name = oneLine(text, 60) || j.name; writePage(j); } }
     try { if (sizeOf(pageFile(id)) !== wrote.get(id)) writePage(j); else { fs.appendFileSync(pageFile(id), '\n' + postText(j, p) + '\n'); wrote.set(id, sizeOf(pageFile(id))); } } catch { /* full or locked: the next one writes it whole */ wrote.set(id, -2); }
