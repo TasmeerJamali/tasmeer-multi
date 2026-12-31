@@ -173,7 +173,8 @@ const quoted = (p) => `"${String(p).replace(/"/g, '')}"`; // the run goes throug
 // every mode"). --allowedTools takes one comma-separated list.
 const BROWSER_ALLOW = BROWSER_TOOL_NAMES.map((n) => 'mcp__tasmeer_multi__' + n).join(',');
 const PROJECT_TOOLS = require('./mcp/project-tools.cjs'); // a lead's or a worker's own tools need no approval card either: making the project was the yes (Dec 24, 2026)
-function claudeBrowserArgs(on, part = '') { const names = [on && BROWSER_ALLOW, ...(PROJECT_TOOLS[part] || []).map((t) => 'mcp__tasmeer_multi__' + t.name)].filter(Boolean); return names.length ? ['--allowedTools', `"${names.join(',')}"`] : []; }
+const JAM_TOOLS = ['mcp__tasmeer_multi__send_message', 'mcp__tasmeer_multi__read_chat']; // a chat of a jam speaks on its page without a card: putting it into the jam was the yes (Dec 31, 2026)
+function claudeBrowserArgs(on, part = '', jam = false) { const names = [on && BROWSER_ALLOW, ...(jam ? JAM_TOOLS : []), ...(PROJECT_TOOLS[part] || []).map((t) => 'mcp__tasmeer_multi__' + t.name)].filter(Boolean); return names.length ? ['--allowedTools', `"${names.join(',')}"`] : []; }
 // GPT: Codex is handed the app's MCP server on its command line, with only the browser tools and this run's
 // key to the app's bridge. Each value is TOML, where literal strings ('...') keep Windows backslashes as they
 // are; each -c value sits in one double-quoted argument for cmd.exe. A path holding ' " or % would break
@@ -289,7 +290,7 @@ function runOnce(root, { acct, chat, prompt }, on) {
     // it asks for summaries (tested Nov 24, 2026, Claude Code 2.1.331: 0 characters without, 229 with).
     if (thinkingDisplayOk) args.push('--thinking-display', 'summarized');
     args.push('--mcp-config', quoted(mcpConfigFile(chat.bridge)), '--append-system-prompt-file', quoted(notesLib.claudeFile(root, RUN_NOTE, chat.notes, chat.project))); // the run note, and the shared notes after it when there are some (Dec 18, 2026)
-    args.push(...claudeBrowserArgs(!!(chat.browserTools && chat.bridge), (chat.bridge && chat.bridge.project) || ''));
+    args.push(...claudeBrowserArgs(!!(chat.browserTools && chat.bridge), (chat.bridge && chat.bridge.project) || '', !!(chat.jam && chat.bridge)));
     // The "never allow" list of an unattended run (Dec 18, 2026): Claude Code checks deny rules first, in Bypass mode too
     if (chat.unattended) args.push(...unattendedRules.disallowedArgs(chat.never));
     // A chat in a worktree may write next to it (sibling worktrees, the repo): the Claude app lets it, so

@@ -132,11 +132,11 @@ function news(jam, me, page) {
   if (left) out.unshift(`(${left} older ${left === 1 ? 'message is' : 'messages are'} not shown here. The whole page: ${page})`);
   return { text: out.join('\n\n'), list };
 }
-const SHORT = (me) => `(You are ${me.name}. Your last message of this turn goes on the page; @Name calls a chat; end with JAM: working, JAM: waiting @Name, or JAM: done.)`;
+const SHORT = (me, { say = '', tool = '' } = {}) => `(You are ${me.name}. Your last message of this turn goes on the page; @Name calls a chat; end with JAM: working, JAM: waiting @Name, or JAM: done.${tool ? ` To speak before that: send_message to "${tool}".` : say ? ` To speak before that: a new file (any name, ending in .md) in the folder ${say} .` : ''})`; // said again each time: a long work forgets its first message
 // The message that starts a chat's next turn. more: words of the app itself (go on; nobody works; write the result).
 function wakeText(jam, id, { page = '', say = '', tool = '', first = false, more = '' } = {}) {
   const me = whoOf(jam, id); const n = news(jam, me, page); const from = [...new Set(n.list.map((p) => nameOf(jam, p.by)))];
-  return [`${HEAD(jam)}${from.length ? ', new on the page from: ' + from.join(', ') : ''}]`, first ? intro(jam, me, { page, say, tool }) : '', first && n.text ? 'The page so far:' : '', n.text, more, first ? '' : SHORT(me)].filter(Boolean).join('\n\n');
+  return [`${HEAD(jam)}${from.length ? ', new on the page from: ' + from.join(', ') : ''}]`, first ? intro(jam, me, { page, say, tool }) : '', first && n.text ? 'The page so far:' : '', n.text, more, first ? '' : SHORT(me, { say, tool })].filter(Boolean).join('\n\n');
 }
 // The user wrote to a chat of the jam in its own window: it gets what is new on the page along, and answers there, not on the page.
 function directText(jam, id, prompt, o = {}) {

@@ -1,0 +1,56 @@
+// A jam in the real hub (Dec 31, 2026): real chats of the made-up Claude Code and Codex (test/fixtures) in a made-up home, which answer
+// from a script. What is real here: starting, naming and waking the chats, the page file, the queue, the tools' bridge, the list.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+
+const SRC = path.join(__dirname, '..', 'src'); const OLD = 'claude:0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'; const FIX = path.join(__dirname, 'fixtures');
+function clean(dir) { for (let i = 0; i < 12; i += 1) { try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250); } } }
+function inChild(replies, body, extra = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-hubjam-')); const home = path.join(tmp, 'home'); const data = path.join(tmp, 'data'); const work = path.join(tmp, 'shop');
+  fs.cpSync(path.join(FIX, 'home'), home, { recursive: true }); fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(work); fs.writeFileSync(path.join(data, 'prefs.json'), JSON.stringify({ unreadFix1: true, bypassDefaulted: true, mixedChats: false }));
+  fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), '{}'); fs.mkdirSync(path.join(home, '.codex'), { recursive: true }); fs.writeFileSync(path.join(home, '.codex', 'auth.json'), '{}'); const script = path.join(tmp, 'replies.json'); fs.writeFileSync(script, JSON.stringify(replies));
+  const code = `
+    const fs = require('fs'); const path = require('path'); const { createAppHub } = require(${JSON.stringify(path.join(SRC, 'hub', 'index.js'))}); let rec = []; let menus = [];
+    const host = { emit: (ch, d) => rec.push([ch, JSON.parse(JSON.stringify(d === undefined ? null : d))]), menu(t) { menus.push(t); }, message: async () => ({ response: 0 }), saveText: async (n, t) => { rec.push(['(saved)', [n, t]]); }, pickFolder: async () => null, openExternal() {}, openPath: () => '', reveal() {}, notify: (n) => rec.push(['(notify)', { title: n.title, body: n.body }]), attention() {}, setTheme() {}, isLooking: () => false, signIn() {}, restart() {}, clipboard() {}, caps: { files: true }, quit() {} };
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)); const ev = (ch) => rec.filter(([c]) => c === ch).map(([, d]) => d); const DATA = ${JSON.stringify(data)}; const WORK = ${JSON.stringify(work)}; const OLD = ${JSON.stringify(OLD)};
+    const until = async (f, what, ms = 25000) => { const t0 = Date.now(); for (;;) { const v = await f(); if (v) return v; if (Date.now() - t0 > ms) throw new Error('timed out waiting for ' + what + ' ' + JSON.stringify(jam()).slice(0, 1500)); await wait(30); } };
+    const hub = createAppHub({ root: DATA, host, opts: { where: 'desktop', browsers: false } }); const h = (n, ...a) => hub.handlers[n](null, ...a); const jam = () => (ev('jams').pop() || [])[0] || null; const seat = (n) => jam().seats.find((s) => s.name === n); const listed = (key) => (ev('sessions').pop() || []).find((s) => s.key === key);
+    const prompts = () => { try { return fs.readFileSync(${JSON.stringify(script + '.log')}, 'utf8').trim().split('\\n').map((l) => JSON.parse(l)); } catch { return []; } }; const page = () => fs.readFileSync(jam().page, 'utf8');
+    hub.start(); (async () => { await h('init'); await wait(300); ${body} })().then((v) => v, (e) => ({ threw: String(e && e.stack || e) })).then(async (v) => { hub.shutdown(); await wait(500); process.stdout.write(JSON.stringify(v === undefined ? null : v), () => process.exit(0)); });`;
+  const env = { ...process.env, HOME: home, USERPROFILE: home, LOCALAPPDATA: path.join(home, 'AppData', 'Local'), APPDATA: path.join(home, 'AppData', 'Roaming'), TM_CLAUDE_EXE: `node "${path.join(FIX, 'fake-claude.cjs')}"`, TM_CODEX_EXE: `node "${path.join(FIX, 'fake-codex.cjs')}"`, TM_FAKE_HOME_WRITE: '1', TM_FAKE_JAM: script, TM_BG_GRACE_MS: '300', TM_FAKE_STEP_MS: '1500', TM_FREE_MB: '9000', TM_NO_SEARCH: '1', CLAUDE_MULTI_TEST_CONFIRM: '1', ...extra };
+  for (const k of Object.keys(env)) if (/^(CLAUDE_CONFIG|CLAUDE_CODE|ANTHROPIC)/.test(k)) delete env[k]; delete env.ELECTRON_RUN_AS_NODE; delete env.CODEX_HOME;
+  try { const out = JSON.parse(execFileSync(process.execPath, ['-e', code], { env, encoding: 'utf8', windowsHide: true, timeout: 80000 })); if (out && out.threw) throw new Error(out.threw); return out; }
+  finally { clean(tmp); }
+}
+const make = (seats) => `const made = await h('jam-create', { name: 'Faster shop', folder: WORK, seats: ${JSON.stringify(seats)} }); if (made.error) throw new Error(made.error); h('open', made.key); await wait(100);`;
+
+test('two Claude chats do one job on one page: plan, call, answer, result; both are chats of their own', () => {
+  const r = inChild({ 'Claude 1': ['PLAN\n- Claude 2: the tests\n\n@Claude 2 please begin.\nJAM: waiting @Claude 2', 'I joined it and checked it.\nJAM: done', 'RESULT\nThe shop loads in 0.4 s.\nJAM: done'], 'Claude 2': ['I read the code.\nJAM: waiting @Claude 1', 'The tests are green. @Claude 1 your turn.\nJAM: done'] },
+    `${make([{ accountId: 'main-claude' }, { accountId: 'main-claude', model: 'sonnet', effort: 'low' }])} const sent = await h('send', made.key, 'Make the shop faster.'); await until(() => jam() && jam().state === 'over', 'the end'); await until(() => seat('Claude 2').key.startsWith('claude:') && seat('Claude 1').key.startsWith('claude:'), 'their names'); await h('jam-watch', made.id, ['s1', 's2']); await wait(900);
+     const fed = ev('jam-items').filter((x) => x.sid === 's2'); const items = ev('append').filter((x) => x.key === made.key).flatMap((x) => x.items); const row = listed(made.key); const own = listed(seat('Claude 1').key); await h('export-chat', made.key);
+     return { sent, page: page(), row: [row.engine, row.title, row.jam.words, row.done, row.jam.engines], own: own && own.seat, items: items.map((p) => [p.by, p.kind]), fed: fed[0] && fed[0].items.map((i) => i.role), prompts: prompts().map((p) => [p.who, p.prompt.length]), notes: ev('(notify)'), prefs: h0(), saved: ev('(saved)')[0][0], view: ev('view').filter((v) => v.key === made.key)[0].engine }; function h0() { return JSON.parse(fs.readFileSync(path.join(DATA, 'jams', made.id, 'jam.json'), 'utf8')).seats.map((s) => [s.name, s.stand, s.model, s.effort]); }`);
+  assert.equal(r.sent, 'sent'); assert.match(r.page, /## You, to everyone[\s\S]*Make the shop faster\.[\s\S]*PLAN[\s\S]*The tests are green[\s\S]*I joined it[\s\S]*RESULT/); assert.doesNotMatch(r.page, /JAM:/);
+  assert.deepEqual(r.row, ['jam', 'Faster shop', 'Finished', true, ['claude']]); assert.equal(r.own.made, true); assert.equal(r.own.jam, 'Faster shop'); assert.deepEqual(r.items.at(-2), ['s1', 'result']); assert.ok(r.fed.includes('assistant'), JSON.stringify(r.fed));
+  assert.deepEqual(r.prefs, [['Claude 1', 'done', '', ''], ['Claude 2', 'done', 'sonnet', 'low']]); assert.equal(r.notes.length, 1, 'one notice for the whole jam: ' + JSON.stringify(r.notes)); assert.match(r.notes[0].body, /Finished\. The shop loads in 0\.4 s/); assert.equal(r.saved, 'Faster shop.md'); assert.equal(r.view, 'jam');
+  assert.ok(r.prompts.filter(([w]) => w === 'Claude 2')[1][1] < 1500, 'the introduction comes only once');
+});
+
+test('Claude and GPT in one jam: GPT speaks in the middle of its turn through its folder', () => {
+  const r = inChild({ 'Claude 1': ['PLAN\n- GPT 1: the tests\n\n@GPT 1 please begin.\nJAM: waiting @GPT 1', 'Good.\nJAM: done', 'RESULT\nAll done.\nJAM: done'], 'GPT 1': ['SAY I take the tests.\nI have read it.\nJAM: waiting @Claude 1', 'SAY @Claude 1 half of them are green.\nAll of them are green.\nJAM: done'] },
+    `${make([{ accountId: 'main-claude' }, { accountId: 'main-codex' }])} await h('send', made.key, 'Make the shop faster.'); await until(() => jam() && jam().state === 'over', 'the end'); return { page: page(), left: fs.readdirSync(path.join(DATA, 'jams', made.id, 'say', 's2')), first: prompts().find((p) => p.who === 'GPT 1').prompt.slice(0, 4000) };`);
+  assert.match(r.page, /## GPT 1 \|[^\n]*\n\nI take the tests\./); assert.match(r.page, /## GPT 1, to Claude 1[^\n]*\n\n@Claude 1 half of them are green\.[\s\S]*All of them are green\./); assert.deepEqual(r.left, []); assert.match(r.first, /ending in \.md/);
+});
+
+test('a chat from the list joins; what you write in its own window knows the page and stays there; menus lead both ways', () => {
+  const r = inChild({ 'Claude 1': ['Hello from the new one.\nJAM: done', 'RESULT\nWe met.\nJAM: done'] },
+    `${make([{ accountId: 'main-claude' }, { key: OLD }])} const name = jam().seats[1].name; await h('send', made.key, 'Say hello.', [], ['s1']); await until(() => jam().state !== 'on' || jam().seats[0].stand === 'done', 'the hello'); await wait(200);
+     h('open', OLD); await wait(100); await h('send', OLD, 'What is new?'); const live = await until(() => ev('live').filter((x) => x.key === OLD && x.live).pop(), 'its answer'); await until(() => !ev('live').filter((x) => x.key === OLD).pop().live, 'the end of it'); await wait(900); const answer = ev('append').filter((x) => x.key === OLD).flatMap((x) => x.items).filter((i) => i.role === 'assistant').map((i) => i.text).join(' ');
+     const posts = page().split('## ').length; h('chat-menu', OLD); const chatM = menus.pop().map((m) => m.label); h('chat-menu', made.key); const jamM = menus.pop().map((m) => m.label); await h('jam-seat-remove', made.id, 's2'); await wait(200); const out = listed(OLD).seat || null;
+     await h('delete-chat', made.key); await wait(300); return { name, typed: live.live.user, answer, posts, chatM, jamM, out, gone: !listed(made.key), kept: !!listed(jamKey) , folder: fs.existsSync(path.join(DATA, 'jams', made.id)) };`.replace('const name = jam()', 'let jamKey = ""; const name = jam()').replace("await h('delete-chat'", "jamKey = seat('Claude 1').key; await h('delete-chat'"));
+  assert.ok(r.name && r.name !== 'Claude 2', r.name); assert.equal(r.typed, 'What is new?', 'the window shows your words, not the page'); assert.match(r.answer, /Hello from the new one/, 'it was told what is on the page'); assert.match(r.answer, /What is new\?/);
+  assert.ok(r.chatM.some((l) => /Back to the jam "Faster shop"/.test(l || '')), JSON.stringify(r.chatM)); assert.ok(r.jamM.includes('Delete the jam...')); assert.equal(r.out, null); assert.equal(r.gone, true); assert.equal(r.kept, true, 'the chats stay'); assert.equal(r.folder, false);
+});

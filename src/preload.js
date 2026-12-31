@@ -71,6 +71,9 @@ contextBridge.exposeInMainWorld('multi', {
   placeInfo: (key, o) => ipcRenderer.invoke('place-info', key, o), placeCloud: (key, o) => ipcRenderer.invoke('place-cloud', key, o), placePc: (key, o) => ipcRenderer.invoke('place-pc', key, o), placeAsk: (keys) => ipcRenderer.invoke('place-ask', keys), placeLogin: (id) => ipcRenderer.invoke('place-login', id), memoryNow: () => ipcRenderer.invoke('memory-now'), onPlaceShow: on('place-show'), onMemory: on('memory'), // this PC or Claude's cloud (Dec 29, 2026)
   projectWatch: (id) => ipcRenderer.invoke('project-watch', id),
   projectTask: (id, task, what, arg) => ipcRenderer.invoke('project-task', id, task, what, arg),
+  jams: () => ipcRenderer.invoke('jams'), jamCreate: (o) => ipcRenderer.invoke('jam-create', o), jamSet: (id, x) => ipcRenderer.invoke('jam-set', id, x), jamGo: (id, go) => ipcRenderer.invoke('jam-go', id, go), // a jam (Dec 31, 2026)
+  jamSeatAdd: (id, o) => ipcRenderer.invoke('jam-seat-add', id, o), jamSeatSet: (id, sid, x) => ipcRenderer.invoke('jam-seat-set', id, sid, x), jamSeatRemove: (id, sid) => ipcRenderer.invoke('jam-seat-remove', id, sid), jamWatch: (id, sids) => ipcRenderer.invoke('jam-watch', id, sids),
+  onJams: on('jams'), onJamItems: on('jam-items'), onJamNew: on('jam-new'),
   onProjects: on('projects'),
   onProjectShow: on('project-show'),
   settingsMenu: () => ipcRenderer.invoke('settings-menu'),
@@ -125,7 +128,7 @@ contextBridge.exposeInMainWorld('multi', {
   setCollapsed: (c) => ipcRenderer.invoke('set-collapsed', c),
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
   reveal: (key) => ipcRenderer.invoke('reveal', key),
-  send: (key, text, files) => ipcRenderer.invoke('send', key, text, files),
+  send: (key, text, files, to) => ipcRenderer.invoke('send', key, text, files, to), // to: only in a jam, the chats it is for
   saveAttachment: (name, bytes) => ipcRenderer.invoke('save-attachment', name, bytes),
   pathOf: (file) => { try { return webUtils.getPathForFile(file) || ''; } catch { return ''; } },
   stop: (key) => ipcRenderer.invoke('stop', key),
@@ -138,7 +141,7 @@ contextBridge.exposeInMainWorld('multi', {
   onSideGone: on('side-gone'),
   unqueue: (key, id) => ipcRenderer.invoke('unqueue', key, id),
   agentLiveness: (key, ids) => ipcRenderer.invoke('agent-liveness', key, ids),
-  sendNow: (key, text, files) => ipcRenderer.invoke('send-now', key, text, files),
+  sendNow: (key, text, files, to) => ipcRenderer.invoke('send-now', key, text, files, to),
   queueSendNow: (key, id) => ipcRenderer.invoke('queue-send-now', key, id),
   readNow: (key) => ipcRenderer.invoke('read-now', key), // a message waiting behind a step: Claude reads it now
   // key accounts (Dec 5, 2026): the person's own API key, any model; the key goes in once and never comes back

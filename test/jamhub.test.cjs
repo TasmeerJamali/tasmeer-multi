@@ -62,6 +62,11 @@ within('GPT speaks in the middle of its work by putting a file into its folder',
 within('several calls while a chat works become one message', {}, async (w) => {
   w.canSay.clear(); await w.say('Go.'); w.hub.said(w.run('GPT 1'), '@Claude 1 one'); w.hub.said(w.run('GPT 1'), '@Claude 1 two'); await tick(); const c = w.started.length; await w.answer('Claude 1', 'x\nJAM: done'); assert.equal(w.started.length, c + 1); assert.match(w.run('Claude 1').prompt, /one[\s\S]*two/);
 });
+within('one run with two finished answers: each is on the page by itself, and the last one says how the chat stands', {}, async (w) => {
+  await w.say('Go.'); const e = w.run('Claude 1'); e.reply = 'The cart is done.\nJAM: done'; w.hub.onTurn(e); e.reply = ''; await tick(); assert.equal(w.page().at(-1), 's1: The cart is done.'); assert.ok(w.run('Claude 1'), 'it still works');
+  e.reply = 'And the footer.\nJAM: waiting @GPT 1'; await w.end(e); assert.deepEqual(w.page().slice(-2), ['s1: The cart is done.', 's1: And the footer.']); assert.equal(w.seat('Claude 1').stand, 'waiting');
+  await w.answer('GPT 1', 'Read it.\nJAM: done'); const e2 = w.run('Claude 1'); e2.reply = 'All good.\nJAM: done'; w.hub.onTurn(e2); e2.reply = ''; const n = w.page().length; await w.end(e2); assert.match(w.run('Claude 1').prompt, /RESULT/, 'an empty end changes nothing: both are done, so it writes the result'); assert.ok(w.page().length >= n);
+});
 within('empty words are not put on the page', {}, async (w) => {
   await w.say('Go.'); await w.answer('GPT 1', 'Nothing to add.\nJAM: done'); assert.equal(w.page().length, 1); assert.equal(w.seat('GPT 1').stand, 'done');
 });

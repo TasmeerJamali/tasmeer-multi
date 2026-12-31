@@ -26,7 +26,8 @@ if (process.argv[2] === 'exec') {
     if (String(process.env.FAKE_CODEX_EXEC_LIMIT_FOR || '').split(',').filter(Boolean).some((p) => (p === 'main' ? !home : home.includes(p)))) {
       out({ type: 'turn.failed', error: { message: "You've hit your usage limit. Try again in 2 days 3 hours." } }); process.exitCode = 1; return;
     }
-    out({ type: 'item.completed', item: { id: 'item_1', type: 'agent_message', text: 'ANSWER ' + prompt.trim() } });
+    const jam = require('./jam-replies.cjs').reply(prompt); if (jam) for (const f of jam.say) { fs.mkdirSync(require('path').dirname(f.file), { recursive: true }); fs.writeFileSync(f.file, f.text); } // a chat of a jam answers from a script (Dec 31, 2026)
+    out({ type: 'item.completed', item: { id: 'item_1', type: 'agent_message', text: jam ? jam.text : 'ANSWER ' + prompt.trim() } });
     out({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });
   });
   return;

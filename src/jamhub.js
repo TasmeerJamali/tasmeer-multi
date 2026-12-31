@@ -158,13 +158,18 @@ function createJamHub(d) {
       else { fails.delete(k); halt(j, s, 'It stopped with an error: ' + clip(ev.error, 200)); }
       push(); setTimeout(pump, 0); return;
     }
-    fails.delete(k); retry.delete(k); const end = rules.readEnd(entry.reply);
+    fails.delete(k); retry.delete(k); if (!(r.turns && !String(entry.reply || '').trim())) endTurn(j, s, k, r, entry.reply); push(); pump();
+  }
+  // One run can hold several finished answers: words that joined it late are answered in a turn of their own (Claude Code). Each one
+  // goes on the page by itself, as soon as it is there.
+  function onTurn(entry) { const w = place(entry); const r = w && going.get(w.k); if (!r || r.entry !== entry || !String(entry.reply || '').trim()) return; r.turns = (r.turns || 0) + 1; endTurn(w.j, w.s, w.k, r, entry.reply); r.steps = 0; push(); setTimeout(pump, 0); }
+  function endTurn(j, s, k, r, reply) {
+    const end = rules.readEnd(reply);
     const named = (t) => { const c = rules.calls('@' + t.replace(/\band\b|,|&/gi, ' @').replace(/@\s*@/g, '@').replace(/@\s*(for|on)\s+@?/gi, '@').replace(/@\s+/g, '@'), j.seats, s.id); return [...(c.user ? ['you'] : []), ...(c.all ? j.seats.filter((x) => x.id !== s.id).map((x) => x.id) : c.to)]; };
     let stands = end.state; const waits = stands === 'waiting' ? named(end.rest) : [];
     if (stands === 'working' && !r.steps) { idle.set(k, (idle.get(k) || 0) + 1); if (idle.get(k) >= 2) stands = 'resting'; } else idle.delete(k); // it says it goes on, and does nothing
     if (!stands && r.direct) store.stand(j.id, s.id, r.before.stand === 'new' ? 'resting' : r.before.stand, r.before.waits, r.before.note); else store.stand(j.id, s.id, stands || 'resting', waits);
     if (!r.direct) { store.turnEnded(j.id, s.id, { steps: r.steps }); if (!rules.saysNothing(end.text)) put(j, { by: s.id, text: end.text }); }
-    push(); pump();
   }
 
   // ---------- when nobody works ----------
@@ -237,7 +242,7 @@ function createJamHub(d) {
   d.every(() => { for (const [, r] of going) { const w = place(r.entry); if (w) hear(w.j, w.s, true); } pump(); }, 1500);
   d.every(look, 800);
   function stop() { stopped = true; clearTimeout(timer); store.saveAll(); }
-  return { view, facts, rows, items, item, userSays, said, before, takeBack, onRunStart, onStep, onAsk, onRunEnd, open, shut, remove, chatGone, started, pump, stop, jam: J, nameOf: (key) => { const j = J(key); return j ? j.name : ''; }, rename: (key, name) => { const j = J(key); if (j) { store.set(j.id, { name }); push(); } }, pageText: (key) => { const j = J(key); return j ? rules.pageText(j) : ''; }, engines: NAMES };
+  return { view, facts, rows, items, item, userSays, said, before, takeBack, onRunStart, onStep, onAsk, onTurn, onRunEnd, open, shut, remove, chatGone, started, pump, stop, jam: J, nameOf: (key) => { const j = J(key); return j ? j.name : ''; }, rename: (key, name) => { const j = J(key); if (j) { store.set(j.id, { name }); push(); } }, pageText: (key) => { const j = J(key); return j ? rules.pageText(j) : ''; }, engines: NAMES };
 }
 
 module.exports = { createJamHub, NEED_MB };
