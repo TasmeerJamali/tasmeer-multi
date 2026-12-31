@@ -572,7 +572,7 @@ manage, so it ignores this.
 message. The numbers are the CLI's own, never our guess: for Claude, the latest reply's input, cache-read and
 cache-creation tokens against the model's window (200,000, or 1,000,000 for a model whose name ends "[1m]"); for
 Codex, its own `token_count` events, which carry the window. An idle chat shows it as soon as you open it. Codex has
-no compact command this app can send (`codex exec` has no slash commands), so for Codex the chip warns without the
+no compact command this app sends, so for Codex the chip warns without the
 button; Compact waits while a reply is running.
 
 <img src="docs/context-warn.png" width="880" alt="The amber context chip with Compact, in the header">
@@ -1045,7 +1045,8 @@ there (your browser handles the password, the app never sees it).
 - **Accounts:** every extra login lives in `%APPDATA%\Tasmeer Multi\accounts\<engine>\<id>`. Inside it,
   links point back to your normal `~/.claude` or `~/.codex` (history, skills, settings); only the login
   file is per account. A Claude chat continues on any Claude account, a Codex chat on any Codex account.
-- **Runs:** each message starts `claude -p` (or `codex exec`) with `--resume`. For Claude the app keeps
+- **Runs:** each message starts `claude -p` with `--resume` (or `codex app-server`, one process for the turn, so
+  a message can join it; `codex exec` for one-off helpers and an older Codex). For Claude the app keeps
   a two-way channel open (`--input-format stream-json --permission-prompt-tool stdio`), which is how
   questions, permissions and plans reach the window, and asks for thinking summaries
   (`--thinking-display summarized`).

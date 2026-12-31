@@ -28,7 +28,7 @@ function newChatFile(dir, cwd, version, now = new Date()) {
   const day = [String(now.getFullYear()), p(now.getMonth() + 1), p(now.getDate())];
   const file = path.join(dir, ...day, `rollout-${day.join('-')}T${p(now.getHours())}-${p(now.getMinutes())}-${p(now.getSeconds())}-${id}.jsonl`);
   const payload = { id, session_id: id, timestamp: now.toISOString(), cwd, originator: 'codex_exec', ...(version ? { cli_version: version } : {}), source: 'exec', thread_source: 'user', history_mode: 'paginated' };
-  try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ timestamp: now.toISOString(), type: 'session_meta', payload }) + '\n', { flag: 'wx' }); } catch { return null; }
+  try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ timestamp: now.toISOString(), ordinal: 0, type: 'session_meta', payload }) + '\n', { flag: 'wx' }); } catch { return null; }
   return { id, file };
 }
 

@@ -50,6 +50,7 @@ test('a new chat runs through the app server, is saved as the CLI\'s own kind of
   assert.ok(r.of('text').some((e) => e.partial && e.text === 'ANSWER'), 'the reply shows while it is written');
   const made = chatFiles().filter((f) => !before.includes(f)); assert.equal(made.length, 1);
   const m = meta(made[0]); assert.equal(m.source, 'exec', 'ChatGPT lists cli and vscode chats only: this stays as before'); assert.equal(m.originator, 'codex_exec'); assert.equal(m.cwd, tmp);
+  const head = JSON.parse(fs.readFileSync(made[0], 'utf8').split('\n')[0]); assert.deepEqual([m.history_mode, head.ordinal], ['paginated', 0], 'as codex exec writes it: without the number Codex 0.180.0 refuses the file');
   assert.equal(r.of('session')[0].id, m.id);
   assert.equal(r.calls('initialize')[0].params.clientInfo.name, 'codex_exec');
   assert.equal(r.calls('thread/start').length, 0);
