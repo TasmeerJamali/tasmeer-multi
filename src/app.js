@@ -942,7 +942,8 @@ function activityNodes(live, k = cur && cur.key) { // k: the chat it is for (the
       if (live.subSteps > 1) s.append(el('span', 'act-more', `${live.subSteps} steps inside`));
       out.push(s);
     }
-  } else if (!run.length && bg && ph !== 'thinking' && ph !== 'writing' && ph !== 'preparing') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${bg} agent${bg === 1 ? '' : 's'}`));
+  } else if (ph === 'resting') { a.classList.add('words', 'rest'); a.append(el('span', 'act-verb', restWords(live.until))); } // GPT asleep inside its turn (Dec 31, 2026): calm, no motion
+  else if (!run.length && bg && ph !== 'thinking' && ph !== 'writing' && ph !== 'preparing') a.append(el('span', 'act-verb', 'Waiting for'), el('span', 'act-name', `${bg} agent${bg === 1 ? '' : 's'}`));
   else if (ph === 'setup') { a.classList.add('words'); a.append(el('span', 'act-verb', live.setup || 'Setting up the worktree...')); } // a new chat in its own worktree, before its first message (Dec 18, 2026)
   else if (ph === 'preparing') { a.append(el('span', 'act-verb', 'Writing a step')); if (live.prep) a.append(el('span', 'act-name', niceTool(live.prep))); }
   else if (ph === 'writing') a.append(el('span', 'act-verb', 'Writing'));
@@ -961,6 +962,9 @@ function activityNodes(live, k = cur && cur.key) { // k: the chat it is for (the
   return out;
 }
 const actSaid = {}; // chat key -> the words last shown on its activity line
+const restWords = (until) => `Resting${until ? ', looks again at ' + new Date(until).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ''}. Write to it and it wakes.`;
+// Who reads what you type while a reply runs: 'Claude' or 'GPT' when it can join that reply, '' when it must wait (Gemini, an older Codex).
+const joinsReply = (k) => { const e = runEngine(k); return e === 'claude' ? 'Claude' : e === 'codex' && !(lives[k] && lives[k].joins === false) ? 'GPT' : ''; };
 const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || String(p || '');
 // What a running step is, in plain words: "Reading app.js", "Running Bash: npm test", "Searching the web".
 function toolSay(st) {
@@ -1061,7 +1065,7 @@ function queueNodes(k) { // your messages (and other chats') waiting for this ch
     x.onclick = async () => { x.disabled = true; const t = await M.unqueue(k, q.id); if (t && cur && cur.key === k && !input.value.trim()) { input.value = t; grow(); saveDraft(); input.focus(); } };
     if (M.queueSendNow) { // or send it now, into the reply that is running
       const now = el('button', 'q-now', 'Send now'); now.type = 'button';
-      now.title = q.note ? 'Stop the helpers and send it now' : runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude stops the step it is on and reads it now' : 'Stop this reply and send it now';
+      now.title = q.note ? 'Stop the helpers and send it now' : runEngine(k) === 'claude' ? 'Send it into the reply that is running: Claude stops the step it is on and reads it now' : joinsReply(k) ? 'Send it into the reply that is running: GPT reads it after the step it is on, at once if it rests' : 'Stop this reply and send it now';
       now.onclick = async () => { now.disabled = true; x.disabled = true; await M.queueSendNow(k, q.id); };
       row.append(now);
     }
@@ -1079,12 +1083,13 @@ function saidNodes(k) {
   const live = lives[k]; if (!live || live.done || live.error || !live.said || !live.said.length || !cur) return [];
   const landed = (m) => cur.items.some((it) => it.role === 'user' && it.text.trim() === m.text.trim() && (tsOf(it) || 0) >= m.at - 2000);
   const firstWaiting = live.said.find((m) => !m.taken && !m.now); // "Read it now" once: it stops the step for all of them
+  const gpt = live.engine === 'codex'; const who = gpt ? 'GPT' : 'Claude'; // (GPT has no "Read it now" or "Take back": it reads at its next step, at once when it rests)
   return live.said.filter((m) => !landed(m)).map((m) => {
     const w = el('div', 'user-wrap live-part said');
     const row = el('div', 'stamp said-row');
-    row.append(el('span', 'said-words', m.taken ? 'Claude has it' : live.reading ? 'Stopping the step it is on: Claude reads it now' : m.now ? 'Sent now: Claude stops the step it is on and reads it' : 'Sent: Claude reads it after the step it is on'));
+    row.append(el('span', 'said-words', m.taken ? who + ' has it' : live.reading ? 'Stopping the step it is on: Claude reads it now' : m.now && !gpt ? 'Sent now: Claude stops the step it is on and reads it' : `Sent${m.now ? ' now' : ''}: ${who} reads it after the step it is on`));
     const acts = el('span', 'said-acts'); // the two buttons stay together when the row wraps
-    if (!m.taken && m.id) {
+    if (!m.taken && m.id && !gpt) {
       if (m === firstWaiting && !live.reading && M.readNow) {
         const rd = el('button', 'q-now said-read', 'Read it now'); rd.type = 'button';
         rd.title = 'Stops the step Claude is on (its command, or a helper it waits for) so Claude reads your message now';
@@ -1426,22 +1431,22 @@ function renderSend() {
   const helpers = idleAgents(); const stop = (running || helpers > 0) && !typed;
   const go = $('#go'); const want = stop ? 'stop' : 'send';
   go.classList.toggle('stop', stop);
-  // While Claude works, Enter puts the message into its reply (read after the step it is on); Codex and Gemini queue it
-  const claudeRun = !!(running && cur && runEngine(cur.key) === 'claude'); if (inJam()) { go.title = stop ? 'Stop all its chats' : 'Send (Enter): it is on the page at once'; if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); } go.disabled = !running && !typed; if ($('#go-now')) $('#go-now').hidden = true; if (!/^Switched account/.test(input.placeholder) && input.dataset.idle) input.placeholder = input.dataset.idle; renderStash(); renderCtx(); return; } // (Dec 31, 2026)
+  if (inJam()) { go.title = stop ? 'Stop all its chats' : 'Send (Enter): it is on the page at once'; if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); } go.disabled = !running && !typed; if ($('#go-now')) $('#go-now').hidden = true; if (!/^Switched account/.test(input.placeholder) && input.dataset.idle) input.placeholder = input.dataset.idle; renderStash(); renderCtx(); return; } // (Dec 31, 2026)
+  // While Claude or GPT works, Enter puts the message into its reply (read after the step it is on); Gemini queues it
+  const joins = running && cur ? joinsReply(cur.key) : '';
   const dotRun = !!(running && cur && runEngine(cur.key) === 'dot'); // a Dot takes a message at once, every time
-  go.title = stop ? (running ? (dotRun ? 'Stop waiting for the answer (it still shows when it comes)' : 'Stop') : `Stop the ${helpers} helper agent${helpers === 1 ? '' : 's'}`) : claudeRun ? 'Send: Claude reads it after the step it is on (Enter). Ctrl+Enter: Claude reads it now.' : dotRun ? 'Send (Enter): it goes now, and the Dot reads it with the rest' : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? (running ? 'Stop' : 'Stop the helper agents') : running && !claudeRun && !dotRun ? 'Queue' : 'Send');
-  // Send now, next to it while a reply runs: into that reply, where Claude stops the step it is on and reads it (Claude),
-  // or stop the reply and send (Codex, Gemini)
+  go.title = stop ? (running ? (dotRun ? 'Stop waiting for the answer (it still shows when it comes)' : 'Stop') : `Stop the ${helpers} helper agent${helpers === 1 ? '' : 's'}`) : joins ? `Send: ${joins} reads it after the step it is on (Enter). Ctrl+Enter: ${joins} reads it now.` : dotRun ? 'Send (Enter): it goes now, and the Dot reads it with the rest' : running ? 'Queue: it goes when this reply finishes (Enter). Ctrl+Enter sends it now.' : 'Send (Enter)'; go.setAttribute('aria-label', stop ? (running ? 'Stop' : 'Stop the helper agents') : running && !joins && !dotRun ? 'Queue' : 'Send');
+  // Send now, next to it while a reply runs: into that reply (Claude stops the step it is on and reads it; GPT reads it
+  // after its step, and wakes at once when it rests), or stop the reply and send (Gemini, an older Codex)
   const now = $('#go-now');
   if (now) {
-    const claude = !!(cur && runEngine(cur.key) === 'claude');
     now.hidden = !(running && typed && cur && cur.key !== 'new' && M.sendNow && !dotRun);
-    now.textContent = claude ? 'Send now' : 'Stop and send';
-    now.title = claude ? 'Claude stops the step it is on and reads it now (Ctrl+Enter)' : 'Stops this reply and sends yours right away (Ctrl+Enter)';
+    now.textContent = joins ? 'Send now' : 'Stop and send';
+    now.title = joins === 'Claude' ? 'Claude stops the step it is on and reads it now (Ctrl+Enter)' : joins ? 'Goes into this reply: GPT reads it after the step it is on, at once if it rests (Ctrl+Enter)' : 'Stops this reply and sends yours right away (Ctrl+Enter)';
   }
   if (go._icon !== want) { go._icon = want; go.innerHTML = icon(want, stop ? 14 : 16); }
   go.disabled = !running && !typed && !helpers;
-  const ph = claudeRun ? 'Working. Claude reads your message after this step...' : dotRun ? input.dataset.idle : running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
+  const ph = joins ? `Working. ${joins} reads your message after this step...` : dotRun ? input.dataset.idle : running ? 'Working. Enter queues your message, Ctrl+Enter sends it now...' : input.dataset.idle;
   if (ph && input.placeholder !== ph && !/^Switched account/.test(input.placeholder)) input.placeholder = ph;
   renderStash(); renderCtx(); // the stash buttons follow what is typed; Compact waits while a reply runs (Dec 18, 2026)
 }

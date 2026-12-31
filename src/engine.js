@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const { BROWSER_TOOL_NAMES } = require('./browsers/schema');
 const byok = require('./byok'); // key accounts: the person's own API key, any model (Dec 5, 2026)
 const notesLib = require('./notes'); // the shared notes every run is given (Dec 18, 2026)
+const codexlive = require('./codexlive'); // a GPT turn that can be joined (Dec 31, 2026)
 const resets = require('./resets'); // limit resets: what each service says an account holds (Dec 8, 2026)
 const modelLists = require('./models'); // each Claude login's models, from Claude Code itself (Dec 22, 2026)
 // A key account whose model is not the maker's own (OpenRouter, a compatible service): Claude or OpenAI effort levels
@@ -228,9 +229,41 @@ function codexArgs(root, acct, chat) {
   const speed = offeredSpeed(root, acct, cm, chat.speed); if (speed) args.push('-c', `service_tier="${speed}"`);
   if (chat.browserTools && chat.bridge) args.push(...codexMcpArgs(chat.bridge));
   const cn = notesLib.codexNotes(chat.notes); if (cn.arg) args.push('-c', cn.arg); // the shared notes (Dec 18, 2026; see src/notes.js)
+  args.push(...codexRoots(chat));
   if (acct.byok) args.push(...byok.codexConfig(acct.byok)); // a key account's service (its key goes by environment only)
   args.push('-'); // prompt from stdin
   return args;
+}
+// The command line of `codex app-server` for one turn (src/codexlive.js): the same -c settings exec is given. What exec
+// takes as flags (model, resume, sandbox) goes in the calls instead, so the mode is said twice, here for Codex's own helpers.
+const CODEX_SANDBOX = { ask: 'read-only', edit: 'workspace-write', full: 'danger-full-access' };
+const codexMode = (chat) => (chat.unattended && (chat.mode || 'edit') === 'full' ? 'edit' : chat.mode || 'edit');
+const codexEffort = (acct, chat) => (chat.effort && !foreignModel(acct) ? String(chat.effort).replace(/[^\w-]/g, '').slice(0, 24) : '');
+// Folders outside its own that a run in the workspace-write sandbox may write to: a chat of a jam speaks by putting a file into its folder
+// there (Dec 31, 2026). TOML literal strings keep Windows backslashes; a path with a quote or % in it would break the command line, so it is left out.
+const codexRoots = (chat) => { const l = (chat.addDirs || []).filter((d) => d && !/['"%\r\n]/.test(d)); return l.length && codexMode(chat) === 'edit' ? ['-c', `"sandbox_workspace_write.writable_roots=[${l.map((d) => `'${d}'`).join(',')}]"`] : []; };
+function codexServerArgs(acct, chat) {
+  const args = ['-c', `sandbox_mode="${CODEX_SANDBOX[codexMode(chat)]}"`, '-c', 'approval_policy="never"'];
+  const effort = codexEffort(acct, chat); if (effort) args.push('-c', `model_reasoning_effort="${effort}"`); args.push(...codexRoots(chat));
+  if (chat.browserTools && chat.bridge) args.push(...codexMcpArgs(chat.bridge));
+  const cn = notesLib.codexNotes(chat.notes); if (cn.arg) args.push('-c', cn.arg);
+  if (acct.byok) args.push(...byok.codexConfig(acct.byok));
+  return args;
+}
+// A normal Codex turn runs through the app server, so a message can join it (Dec 31, 2026). `exec` stays for one-off
+// helpers and for a Codex too old for it (codexlive remembers that until the app starts again).
+function codexTurn(root, { acct, chat, prompt }, env, cwd, on) {
+  const model = byok.cleanModel(chat.model) || byok.cleanModel(codexDefaultModel(root, acct));
+  const speed = typeof chat.speed === 'string' && chat.speed ? { serviceTier: chat.speed } : {};
+  const thread = { cwd, ...(model ? { model } : {}), approvalPolicy: 'never', sandbox: CODEX_SANDBOX[codexMode(chat)], ...speed, ...(acct.byok ? { modelProvider: 'tm_byok' } : {}) };
+  const effort = codexEffort(acct, chat);
+  return codexlive.run({
+    exe: process.env.TM_CODEX_EXE || 'codex', args: codexServerArgs(acct, chat), cwd, env, version: appVersion,
+    sessionId: chat.sessionId || null, ephemeral: false, chatDir: path.join(accountDir(root, acct), 'sessions'),
+    thread, turn: { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...speed }, prompt: (notesLib.codexNotes(chat.notes).prefix || '') + prompt,
+    itemEvent: codexItemEvent, cleanErr, lastLines, outcome: (e) => (e.error ? { ...e, detail: e.detail || e.error, error: friendlyError(e.error) } : e),
+    fallback: (to) => runOnce(root, { acct, chat, prompt, exec: true }, to),
+  }, on);
 }
 // One line of `codex exec --json` about an item, as the window's event (or null: nothing to show).
 function codexItemEvent(m) {
@@ -251,6 +284,7 @@ function codexItemEvent(m) {
 let thinkingDisplayOk = true; // an older Claude Code that does not know --thinking-display: dropped after its first refusal
 
 // Starts one turn. Calls on(event) with: {kind:'session', id} | {kind:'text', text, partial} |
+// {kind:'rest', until} (GPT asleep inside its turn; 0: awake) |
 // {kind:'thinking', text} | {kind:'tool-start', name, id} | {kind:'tool', name, detail, id, sub} |
 // {kind:'tool-done', id, sub} | {kind:'ask', id, tool, input, detail} | {kind:'ask-cancel', id} |
 // {kind:'done', error?, cost?} . Returns {stop(), answer(id, response)}.
@@ -263,19 +297,24 @@ function run(root, opts, on) {
   // (a key account never retries: it has one model, and each try would be a paid call to its service)
   if (!opts || !opts.acct || opts.acct.engine !== 'codex' || opts.acct.byok || (opts.chat && opts.chat.model)) return runOnce(root, opts, on);
   const tried = new Set(); let inner = null; let stopped = false;
-  const outer = { pid: 0, alive: () => !!(inner && inner.alive()), answer: () => false, say: undefined, stop() { stopped = true; if (inner) inner.stop(); } };
+  const said = []; // typed into a try that is then refused: said again to the next one
+  const outer = { pid: 0, alive: () => !!(inner && inner.alive()), answer: () => false, say(text, o) { const id = inner && inner.say ? inner.say(text, o) : false; if (id) said.push(String(text)); return id; }, stop() { stopped = true; if (inner) inner.stop(); } };
   const attempt = () => {
     const model = codexDefaultModel(root, opts.acct, tried); tried.add(model);
-    let answered = false; let sid = null;
+    let answered = false; let sid = null; const held = []; // its handbacks, until it is known that this try is the one
     inner = runOnce(root, { ...opts, chat: { ...opts.chat, model } }, (ev) => {
       if (ev.kind === 'session') { sid = ev.id; return; }
-      if (ev.kind !== 'done') { if (!answered) { answered = true; if (sid) on({ kind: 'session', id: sid }); on({ kind: 'model', model }); } on(ev); return; }
+      if (!answered && ev.kind === 'handback') { held.push(ev); return; }
+      if (ev.kind === 'said' || ev.kind === 'joins') { on(ev); return; } // no words of a model yet
+      if (ev.kind !== 'done') { if (!answered) { answered = true; if (sid) on({ kind: 'session', id: sid }); on({ kind: 'model', model }); for (const h of held.splice(0)) on(h); } on(ev); return; }
       if (!answered && !stopped && tried.size < 3 && isModelRefusal(String(ev.detail || '') + ' ' + String(ev.error || ''))) {
         markRefused(root, opts.acct, model);
         if (sid && !(opts.chat && opts.chat.sessionId)) on({ kind: 'retired', engine: 'codex', id: sid });
-        attempt(); return;
+        attempt(); for (const t of said) if (!inner.say || !inner.say(t)) on({ kind: 'handback', untaken: [t] });
+        return;
       }
       if (!answered && sid) on({ kind: 'session', id: sid });
+      for (const h of held.splice(0)) on(h);
       on(ev);
     });
     outer.pid = inner.pid;
@@ -283,13 +322,14 @@ function run(root, opts, on) {
   attempt();
   return outer;
 }
-function runOnce(root, { acct, chat, prompt }, on) {
+function runOnce(root, { acct, chat, prompt, exec }, on) {
   let emit = on; // swappable: a next message or a wake turn is reported to whoever is listening now
   if (acct.engine === 'antigravity') return require('./agy').run({ chat, prompt }, on);
   prepare(root, acct);
   const env = envFor(root, acct);
   if (chat.env) Object.assign(env, chat.env); // a chat in its own worktree: TM_PORT_BASE (Dec 18, 2026)
   const cwd = chat.cwd && fs.existsSync(chat.cwd) ? chat.cwd : HOME;
+  if (acct.engine === 'codex' && !exec && !chat.ephemeral && codexlive.usable()) return codexTurn(root, { acct, chat, prompt }, env, cwd, on);
   let args; let exe;
   if (acct.engine === 'claude') {
     exe = process.env.TM_CLAUDE_EXE || 'claude'; // tests: a fake Claude Code (test/fixtures/fake-claude.cjs)

@@ -267,7 +267,7 @@ function createJamHub(d) {
   d.every(() => { for (const [, r] of going) { const w = place(r.entry); if (w) hear(w.j, w.s, true); } roomAgain(); pump(); }, 1500);
   d.every(look, 800);
   function stop() { stopped = true; clearTimeout(timer); store.saveAll(); }
-  return { view, facts, rows, items, item, userSays, said, before, takeBack, onRunStart, onStep, onAsk, onTurn, onRunEnd, named, open, shut, remove, chatGone, started, pump, stop, jam: J, nameOf: (key) => { const j = J(key); return j ? j.name : ''; }, rename: (key, name) => { const j = J(key); if (j) { store.set(j.id, { name }); push(); } }, pageText: (key) => { const j = J(key); return j ? rules.pageText(j) : ''; }, engines: NAMES };
+  return { view, facts, rows, items, item, userSays, said, before, takeBack, onRunStart, onStep, onAsk, onTurn, onRunEnd, named, open, shut, remove, chatGone, started, pump, stop, jam: J, nameOf: (key) => { const j = J(key); return j ? j.name : ''; }, rename: (key, name) => { const j = J(key); if (j) { store.set(j.id, { name }); push(); } }, folderOf: (id) => store.folder(id), pageText: (key) => { const j = J(key); return j ? rules.pageText(j) : ''; }, engines: NAMES };
 }
 
 module.exports = { createJamHub, NEED_MB };

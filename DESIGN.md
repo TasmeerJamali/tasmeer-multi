@@ -574,9 +574,13 @@ waiting message reads "Waiting, from <chat>". The queue survives a restart.
 send button (Ctrl+Enter does the same), and every queued message has its own "Send now". For Claude the
 message goes into the running reply: Claude reads it after the step it is on, as the Claude app does. It
 reads "Sent" under it, then "Claude has it" (Claude Code echoes each message it takes,
-`--replay-user-messages`), and in the chat it sits where it landed, "sent while it worked". Codex and
-Gemini cannot take a message mid-reply, so there the button reads "Stop and send": the reply stops and
-your message goes first.
+`--replay-user-messages`), and in the chat it sits where it landed, "sent while it worked". GPT takes it the
+same way since Dec 31, 2026 (`codex app-server`, `turn/steer`): "GPT reads it after the step it is on", with
+no "Read it now" or "Take back". Gemini cannot take a message mid-reply, so there the button reads "Stop and
+send": the reply stops and your message goes first.
+
+**Resting** (Dec 31, 2026): while GPT sleeps inside its turn (its Persistent level), the activity line reads
+"Resting, looks again at 9:45 PM. Write to it and it wakes." and its mark holds still: nothing is being done.
 
 ## The phone (Dec 3, 2026)
 

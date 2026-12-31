@@ -8,7 +8,7 @@
   // phone-* states (Dec 3, 2026): the page as the server serves it to a phone, on the data of a desktop state
   const PHONE = { 'phone-list': 'chat-long', 'phone-chat': 'chat-long', 'phone-working': 'chat-working', 'phone-new': 'new', 'phone-ask': 'ask',
     'phone-menu': 'chat-long', 'phone-accounts': 'accounts', 'phone-signin': 'chat-long', 'phone-folders': 'new', 'phone-settings': 'chat-long',
-    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts', 'phone-dot': 'dot', 'phone-dot-waiting': 'dot-waiting', 'phone-search-results': 'chat-long', 'phone-search-none': 'chat-long', 'phone-search-indexing': 'chat-long', 'phone-search-off': 'chat-long', 'phone-search-many': 'chat-long', 'phone-search-long': 'chat-long', 'phone-wt-new': 'wt-new', 'phone-wt-gone': 'wt-gone', 'phone-needs': 'needs' };
+    'phone-pair': 'empty', 'phone-offline': 'chat-long', 'phone-inactive': 'chat-long', 'phone-test': 'chat-long', 'phone-sidechat': 'chat-long', 'phone-readnow': 'chat-long', 'phone-resting': 'chat-long', 'phone-byok': 'chat-long', 'phone-moved': 'moved', 'phone-fork': 'chat-long', 'phone-acctmenu': 'accounts', 'phone-autoswitch': 'chat-long', 'phone-resets': 'accounts', 'phone-dot': 'dot', 'phone-dot-waiting': 'dot-waiting', 'phone-search-results': 'chat-long', 'phone-search-none': 'chat-long', 'phone-search-indexing': 'chat-long', 'phone-search-off': 'chat-long', 'phone-search-many': 'chat-long', 'phone-search-long': 'chat-long', 'phone-wt-new': 'wt-new', 'phone-wt-gone': 'wt-gone', 'phone-needs': 'needs' };
   // Dec 18, 2026 (quick wins): the undo toast, the prompt stash and the context chip on the phone
   // Dec 18, 2026 (review loop): the Changes panel, review comments and Watch this PR on the phone
   Object.assign(PHONE, Object.fromEntries(['phone-chg-open', 'phone-chg-comment', 'phone-chg-chip', 'phone-chg-chip-list', 'phone-chg-commit', 'phone-chg-pr', 'phone-watch', 'phone-watch-strip', 'phone-chg-norepo', 'phone-chg-many', 'phone-chg-empty'].map((s) => [s, 'chat-long'])));
@@ -539,8 +539,8 @@
     const s = sessions.find((x) => x.key === key); const p = prefsFor(key, s?.engine);
     const a = accounts.find((x) => x.id === p.accountId);
     if (lives[key] && !lives[key].done) {
-      const l = lives[key]; // Claude takes it into the reply that runs (Dec 3, 2026); Codex and Gemini queue it
-      if (l.engine !== 'codex' && l.engine !== 'antigravity' && !(queues[key] || []).length) { l.said = [...(l.said || []), { id: 's' + Date.now(), text, at: Date.now(), taken: false, now: false }]; emit('live', { key, live: { ...l } }); return 'sent-in'; }
+      const l = lives[key]; // Claude and GPT take it into the reply that runs (Dec 3 and Dec 31, 2026); Gemini queues it
+      if (l.engine !== 'antigravity' && !(queues[key] || []).length) { l.said = [...(l.said || []), { id: 's' + Date.now(), text, at: Date.now(), taken: false, now: false }]; emit('live', { key, live: { ...l } }); return 'sent-in'; }
       (queues[key] ||= []).push({ id: 'q' + Date.now(), text, by: 'you', at: Date.now() }); emit('queue', { key, items: queues[key].slice() }); return 'queued';
     }
     const live = { user: text, text: '', thinking: '', phase: 'starting', running: [], sub: null, subSteps: 0, account: a.label, error: null, suggest: null, startedAt: Date.now(), steps: 0, step: null };
@@ -1054,6 +1054,24 @@
         said: [{ id: 'sa', text: 'just answer the buyer one for now please', at: Date.now() - 50000, taken: false, now: false }, { id: 'sb', text: 'and skip the Deal Vision check today', at: Date.now() - 2000, taken: false, now: true }] };
       emit('live', { key, live: { ...lives[key] } });
     },
+    // ---------- GPT rests inside its turn (Dec 31, 2026): the line says when it looks again, calm; what you type wakes it ----------
+    resting: async () => {
+      const key = 'codex:mail'; $(`#chats .chat[data-key="${key}"]`)?.click(); await wait(400);
+      emit('append', { key, items: [{ role: 'user', text: 'Watch the release build and tell me when it is green. Look every half hour.', ts: new Date(Date.now() - 6 * 60000).toISOString(), via: 'Tasmeer Multi' }] });
+      const rest = () => ({ user: 'Watch the release build', text: '', thinking: '', phase: 'resting', until: Date.now() + 24 * 60000, running: [], step: null, steps: 3, sub: null, subSteps: 0, account: 'main@example.com', engine: 'codex', error: null, suggest: null, startedAt: Date.now() - 6 * 60000, said: [] });
+      lives[key] = rest(); emit('live', { key, live: { ...lives[key] } }); await wait(250);
+      const w = []; const inp = $('#input'); const act = () => document.querySelector('#log .activity.rest'); const type = (t) => { inp.value = t; inp.dispatchEvent(new Event('input', { bubbles: true })); };
+      if (!/^Resting, looks again at \d{1,2}:\d\d.*\. Write to it and it wakes\./.test(act()?.querySelector('.act-verb')?.textContent || '')) w.push('the line says: ' + (act()?.textContent || 'nothing'));
+      if (act() && [...act().querySelectorAll('.live-mark *')].some((x) => getComputedStyle(x).animationName !== 'none')) w.push('the mark moves while it rests');
+      type('how is it going?'); await wait(80);
+      const now = $('#go-now'); if (now.hidden || now.textContent !== 'Send now' || !/GPT reads it/.test(now.title)) w.push('the button: ' + (now.hidden ? '(hidden)' : now.textContent + ' / ' + now.title));
+      $('#go').click(); await wait(250); // (the send button: a phone's Enter is a new line)
+      const said = document.querySelector('#log .said'); if (!said || !/GPT reads it/.test(said.textContent) || document.querySelector('#log .queued')) w.push('it did not go into the reply: ' + (said?.textContent || 'queued'));
+      if (said?.querySelector('.said-read, .said-back')) w.push('GPT offers Read it now or Take back');
+      type(''); lives[key] = rest(); emit('live', { key, live: { ...lives[key] } }); await wait(200);
+      if (w.length) console.error('REST-CHECK FAILED: ' + w.join('; '));
+    },
+    'phone-resting': async () => { await STEPS.resting(); },
     // ---------- side chats (Dec 3, 2026): one open beside the chat, answering; and the side panel's self-test ----------
     sidechat: async () => {
       const key = makeSide('claude:long', 120); await wait(300);
@@ -1531,11 +1549,11 @@
       r.hintOnGpt = inp.dataset.idle;
       const sel = $('#acct'); sel.value = 'c-main'; sel.dispatchEvent(new Event('change', { bubbles: true })); await wait(150);
       r.hintOnClaude = inp.dataset.idle; r.modelOnClaude = $('#model').selectedOptions[0]?.textContent || '';
-      // GPT answering: the line names it, and the button stops its reply to send yours
+      // GPT answering: the line names it, and the button sends into its reply (Dec 31, 2026)
       lives[key] = { user: 'GPT, check the avatar tests too', text: '', phase: 'tool', running: [], step: null, steps: 0, account: 'main@example.com', engine: 'codex', startedAt: Date.now(), said: [] };
       emit('live', { key, live: { ...lives[key] } }); await wait(150);
       inp.value = 'and the banner'; inp.dispatchEvent(new Event('input', { bubbles: true })); await wait(50);
-      r.gptLine = whoText(); r.gptButton = btn().hidden ? '(hidden)' : btn().textContent;
+      r.gptLine = whoText(); r.gptButton = btn().hidden ? '(hidden)' : btn().textContent; if (r.gptButton !== 'Send now') console.error('MIXED-CHECK FAILED: a GPT reply offers ' + r.gptButton);
       delete lives[key]; emit('live', { key, live: null }); await wait(150);
       // Claude answering: the button sends into its reply
       lives[key] = { user: 'Claude, check the banner too', text: '', phase: 'tool', running: [], step: null, steps: 0, account: 'main@example.com', engine: 'claude', startedAt: Date.now(), said: [] };
