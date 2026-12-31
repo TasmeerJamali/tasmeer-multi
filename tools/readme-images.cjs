@@ -74,6 +74,7 @@ const PICS = {
   'projects': { state: 'proj-tasks' }, 'project-task': { state: 'proj-task' }, 'project-phone': { ...PHONE, state: 'phone-proj-task' },
   'cloud-move': { state: 'place-shot', blur: true, around: ['#place-pop', '#composer', '#usage-line'], pad: [18, 18, 18, 12] }, 'cloud-chat': { state: 'place-cloud' }, // Dec 29, 2026
   'talk': { state: 'talk', around: ['#composer'], pad: [18, 18, 14, 18] }, // Dec 30, 2026
+  'jam': { state: 'jam-page', w: 1600, h: 900 }, 'jam-new': { state: 'jam-new', w: 1600, h: 900, around: ['#jamdlg .dialog'], pad: [22, 22, 22, 22] }, // Dec 31, 2026
   'terminal': { state: 'term-run' },
   'palette': { state: 'pal-results', around: ['#palette .pal-box'], pad: [24, 24, 24, 24] },
   'dot': { state: 'dot-waiting' },
