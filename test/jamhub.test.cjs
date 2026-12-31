@@ -95,6 +95,9 @@ within('two that only thank each other are stopped, and it costs few turns', {},
 within('words to one chat start only that one, and the others can read them', {}, async (w) => {
   await w.say('Only you: check the cart.', ['s2']); assert.equal(w.started.length, 1); assert.equal(w.started[0].jam.sid, 's2'); assert.match(w.started[0].prompt, /You, to GPT 1/);
 });
+within('chats that were never spoken to do not hold a jam open, and are not started by its end', {}, async (w) => {
+  await w.say('Only you: say hello.', ['s1']); await w.answer('Claude 1', 'Hello.\nJAM: done'); assert.equal(w.started.length, 1, w.started.map((e) => e.prompt.slice(0, 200)).join(' // ')); assert.equal(w.jam().state, 'over'); assert.equal(w.seat('GPT 1').stand, 'new');
+});
 within('the user writes to a chat in its own window: it knows the jam, answers there, and nothing goes on the page', {}, async (w) => {
   await w.say('Go.'); await w.answer('GPT 1', 'Tests are green.\nJAM: done'); await w.answer('Claude 1', 'ok\nJAM: waiting @GPT 1'); const before = w.page().length; for (const e of [...w.runs.values()]) { e.reply = 'x\nJAM: done'; await w.end(e); }
   const key = w.seat('GPT 1').key; const r = w.hub.before(key, 'What did you test?'); assert.match(r.prompt, /What did you test\?$/); assert.equal(r.jam.direct, true); const p = w.page().length;

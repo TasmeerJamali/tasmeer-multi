@@ -2130,7 +2130,7 @@ function adoptNewChat(entry, id) {
     if (!found && tries <= 40) return;
     clearInterval(find); entry.naming = false;
     if (!found) { for (const w of entry.waiters.splice(0)) w(null); return; }
-    renamed.set(temp, found.key);
+    renamed.set(temp, found.key); if (lastRunEnd.has(temp)) lastRunEnd.set(found.key, lastRunEnd.get(temp)); // its first answer was over before it had its name: what was just written there is ours, not another app's (Dec 31, 2026: its next message waited 40 s)
     if (cph && entry.cpTag) cph.adopt(entry.cpTag, found.key); // the first message's checkpoint belongs to the chat now
     if (runs.get(temp) === entry) runs.delete(temp);
     entry.key = found.key; if (entry.project) projHub.adopt(entry.project.pid, found.key); if (entry.task) projHub.named(entry, found.key);

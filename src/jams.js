@@ -163,8 +163,8 @@ function due(jam) {
 }
 // How the jam stands when nobody works and nobody is due.
 function standing(jam) {
-  const open = jam.seats.filter((s) => s.stand !== 'done'); if (!open.length) return { is: 'over', why: '' };
-  if (open.length === jam.seats.length && open.every((s) => s.stand === 'new')) return { is: 'ready', why: '' };
+  if (jam.seats.every((s) => s.stand === 'new')) return { is: 'ready', why: '' };
+  const open = jam.seats.filter((s) => s.stand !== 'done' && s.stand !== 'new'); if (!open.length) return { is: 'over', why: '' }; // one that nobody has spoken to yet holds nothing up
   const say = (s) => (s.stand === 'waiting' ? `${s.name} waits for ${(s.waits || []).map((id) => nameOf(jam, id)).join(', ') || 'something'}` : s.stand === 'stopped' ? `${s.name} stopped${s.note ? ': ' + s.note.replace(/\.$/, '') : ''}` : `${s.name} did not say that it is done`);
   return { is: 'still', why: open.map(say).join('. ') + '.', open: open.map((s) => s.id) };
 }
