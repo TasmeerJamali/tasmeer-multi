@@ -55,6 +55,7 @@ if (process.argv[2] === 'exec') {
 }
 if (process.argv[2] !== 'app-server') { process.stderr.write('fake codex: only app-server or exec\n'); process.exit(2); }
 if (process.env.FAKE_CODEX_NO_SERVER) { process.stderr.write("error: unrecognized subcommand 'app-server'\n"); process.exit(2); }
+if (process.env.FAKE_CODEX_MUTE) { process.stdin.resume(); process.stdin.on('end', () => process.exit(0)); setInterval(() => {}, 1000); return; } // it never answers: a PC too busy to start it in time (Dec 31, 2026)
 const log = (m) => { if (process.env.TM_FAKE_ARGV_FILE) fs.appendFileSync(process.env.TM_FAKE_ARGV_FILE, JSON.stringify({ method: m.method, params: m.params || null, ...(m.method === 'turn/start' ? started() : {}) }) + '\n'); };
 const started = () => ({ argv: process.argv.slice(2), env: Object.fromEntries(['TM_BYOK_KEY', 'CODEX_HOME', 'OPENAI_API_KEY', 'TM_PORT_BASE'].filter((k) => k in process.env).map((k) => [k, process.env[k]])) });
 const answer = (id, result) => process.stdout.write(JSON.stringify({ id, result }) + '\n');
