@@ -18,6 +18,7 @@
 //   [ask]       the server asks to approve a command; the reply says what was answered
 //   [crash]     it dies in the middle of the turn     [limit]  the plan's usage is used up     [stubborn]  interrupt is ignored
 // FAKE_CODEX_REFUSE_MODEL (a model refused), FAKE_CODEX_STEER=refuse, FAKE_CODEX_OLD (does not know the calls),
+// FAKE_CODEX_REFUSE_FILE (a file it did not write itself is not taken up, as 0.180.0 did when its first line named no provider),
 // FAKE_CODEX_NO_SERVER (no app-server at all), FAKE_CODEX_BUSY_FILE (holds how many resumes are refused: another writer).
 const fs = require('fs');
 // `codex exec --json ... -` (Dec 5, 2026, key accounts): writes { argv, env } to TM_FAKE_ARGV_FILE (the variables a key
@@ -102,6 +103,7 @@ function turnCalls(m) {
   if (m.id === 'srv-1' && !m.method) { const t = asked; asked = null; if (t && turn === t) { t.prompt += ' answered ' + JSON.stringify(m.result || m.error); reply(t); } return true; }
   if (m.method === 'thread/start' || m.method === 'thread/resume') {
     if (process.env.FAKE_CODEX_OLD) { refuse(m.id, 'Invalid request: unknown variant `' + m.method + '`, expected one of `initialize`'); return true; }
+    if (m.method === 'thread/resume' && process.env.FAKE_CODEX_REFUSE_FILE) { refuse(m.id, 'This chat uses model provider "", which is no longer configured. Restore this provider\'s configuration to continue.'); return true; }
     if (m.method === 'thread/resume' && process.env.FAKE_CODEX_BUSY_FILE) {
       const n = Number(fs.readFileSync(process.env.FAKE_CODEX_BUSY_FILE, 'utf8')) || 0;
       if (n > 0) { fs.writeFileSync(process.env.FAKE_CODEX_BUSY_FILE, String(n - 1)); refuse(m.id, 'thread-store conflict: thread ' + p.threadId + ' already has an active writer'); return true; }

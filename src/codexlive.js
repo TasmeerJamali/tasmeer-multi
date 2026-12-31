@@ -20,14 +20,15 @@ const reset = () => { off = false; }; // tests
 // A new chat's file, made before the server is asked for it (Dec 31, 2026). A thread the app server starts itself is saved
 // as a "vscode" chat, which ChatGPT's own app lists; chats started by this app are not shown there and that must not change
 // by accident. A thread it only resumes keeps the source its first line names, so the file says what `codex exec` says.
-// (Checked on 0.180.0: resumed, listed as exec, not in the list ChatGPT asks for.) Returns { id, file } or null.
-function newChatFile(dir, cwd, version, now = new Date()) {
+// (Checked on 0.180.0: resumed, listed as exec, not in the list ChatGPT asks for.) Where Codex will not have the file (a newer one may want more in
+// it), the chat is begun the official way: it can be joined all the same, and only then ChatGPT lists it too. Returns { id, file } or null.
+function newChatFile(dir, cwd, version, provider = 'openai', now = new Date()) {
   const p = (x) => String(x).padStart(2, '0');
   const t = Date.now().toString(16).padStart(12, '0'); const r = crypto.randomBytes(10).toString('hex');
   const id = `${t.slice(0, 8)}-${t.slice(8)}-7${r.slice(0, 3)}-8${r.slice(3, 6)}-${r.slice(6, 18)}`; // a UUIDv7, as Codex names its chats
   const day = [String(now.getFullYear()), p(now.getMonth() + 1), p(now.getDate())];
   const file = path.join(dir, ...day, `rollout-${day.join('-')}T${p(now.getHours())}-${p(now.getMinutes())}-${p(now.getSeconds())}-${id}.jsonl`);
-  const payload = { id, session_id: id, timestamp: now.toISOString(), cwd, originator: 'tasmeer-multi', ...(version ? { cli_version: version } : {}), source: 'exec', thread_source: 'user', history_mode: 'paginated' };
+  const payload = { id, session_id: id, timestamp: now.toISOString(), cwd, originator: 'tasmeer-multi', ...(version ? { cli_version: version } : {}), source: 'exec', thread_source: 'user', model_provider: provider, history_mode: 'paginated' };
   try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ timestamp: now.toISOString(), ordinal: 0, type: 'session_meta', payload }) + '\n', { flag: 'wx' }); } catch { return null; }
   return { id, file };
 }
@@ -54,7 +55,7 @@ function run(o, on) {
   const up = () => child.exitCode === null && child.signalCode === null;
   let other = null; // the exec run that took over
   let started = false; let accepted = false; let finished = false; let stopping = false; let releasing = false; let ended = false;
-  let threadId = ''; let turnId = ''; let active = false; let made = null; let errText = ''; let buf = ''; let early = [];
+  let threadId = ''; let turnId = ''; let active = false; let made = null; let official = false; let errText = ''; let buf = ''; let early = [];
   let version = ''; let killTimer = null; let gapTimer = null; const startTimer = setTimeout(() => { if (!started) failOver(true); }, START_MS);
   const sentHere = []; // messages sent into this turn that it has not taken: { id, text, raw, state: 'waiting' | 'sent', aimed }
   const parts = new Map(); // item id -> the words of a reply so far
@@ -150,15 +151,16 @@ function run(o, on) {
   };
   const openThread = (tries = 0) => {
     let id = o.sessionId;
-    if (!id && !o.ephemeral) { made = made || newChatFile(o.chatDir, o.cwd, version); if (!made) { failOver(false); return; } id = made.id; }
+    if (!id && !o.ephemeral && !official) { made = made || newChatFile(o.chatDir, o.cwd, version, o.thread.modelProvider); if (made) id = made.id; else official = true; }
     const then = (r, error) => {
       if (stopping || finished) return;
       if (error && BUSY.test(error) && tries < 8) { setTimeout(() => { if (!stopping && !finished) openThread(tries + 1); }, 600); return; } // a turn that was just stopped may still be letting go
-      if (error) { if (made && !OLD.test(error)) failOver(false); else refusedStart(error); return; }
+      if (error && made && !OLD.test(error)) { drop(); official = true; openThread(tries); return; } // Codex will not have our file: it makes one of its own
+      if (error) { refusedStart(error); return; }
       threadId = (r.thread && r.thread.id) || id; beginTurn();
     };
     if (id) ask('thread/resume', { threadId: id, ...o.thread, excludeTurns: true }, then);
-    else ask('thread/start', { ...o.thread, ephemeral: true }, then);
+    else ask('thread/start', { ...o.thread, ...(o.ephemeral ? { ephemeral: true } : {}) }, then);
   };
 
   child.stdout.on('data', (d) => {

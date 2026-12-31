@@ -50,7 +50,7 @@ test('a new chat runs through the app server, is saved as the CLI\'s own kind of
   assert.ok(r.of('text').some((e) => e.partial && e.text === 'ANSWER'), 'the reply shows while it is written');
   const made = chatFiles().filter((f) => !before.includes(f)); assert.equal(made.length, 1);
   const m = meta(made[0]); assert.equal(m.source, 'exec', 'ChatGPT lists cli and vscode chats only: this stays as before'); assert.equal(m.originator, 'tasmeer-multi', 'it says who made it'); assert.equal(m.cwd, tmp);
-  const head = JSON.parse(fs.readFileSync(made[0], 'utf8').split('\n')[0]); assert.deepEqual([m.history_mode, head.ordinal], ['paginated', 0], 'as codex exec writes it: without the number Codex 0.180.0 refuses the file');
+  const head = JSON.parse(fs.readFileSync(made[0], 'utf8').split('\n')[0]); assert.equal(m.model_provider, 'openai', 'without it the real Codex refuses the file'); assert.deepEqual([m.history_mode, head.ordinal], ['paginated', 0], 'as codex exec writes it: without the number Codex 0.180.0 refuses the file');
   assert.equal(r.of('session')[0].id, m.id);
   assert.equal(r.calls('initialize')[0].params.clientInfo.name, 'tasmeer-multi');
   assert.equal(r.calls('thread/start').length, 0);
@@ -121,6 +121,11 @@ test('a message sent before the turn has started is steered into it when it does
   assert.deepEqual(r.words(), ['ANSWER [slow] one GOT early']); assert.equal(r.of('said').length, 1);
 });
 
+test('a new chat whose prepared file Codex will not have begins the official way, and can be joined from its first turn', async () => {
+  const before = chatFiles(); const r = start('[slow] hello', {}, { FAKE_CODEX_REFUSE_FILE: '1' }); await new Promise((ok) => { const t = setInterval(() => { if (r.of('session').length) { clearInterval(t); ok(); } }, 10); });
+  assert.ok(r.h.say('and this')); const end = await r.done(); assert.ok(!end.error, end.error); assert.equal(r.calls('thread/start').length, 1); assert.ok(!r.calls('thread/start')[0].params.ephemeral, 'it is kept'); assert.equal(r.of('joins').length, 0, 'not the old way, which nobody can join'); assert.ok(r.of('said').length, 'the words joined it');
+  assert.deepEqual(chatFiles().filter((f) => !before.includes(f)), [], 'the refused file is gone');
+});
 test('a message the turn refuses is handed back, never lost', async () => {
   const r = start('[slow] two', { sessionId: 'sid-f' }, { FAKE_CODEX_STEER: 'refuse' });
   r.h.say('keep me');
