@@ -13,7 +13,7 @@ const NEED_MB = { claude: 1000, codex: 700, antigravity: 400 }; // what one more
 const HOLD_MS = 60 * 1000; // a chat that just started has not taken its memory yet: it is counted for this long
 const AGAIN_MS = 30 * 1000; // after an error, once
 const LONG_AGO = 2 * 3600 * 1000; // a jam left longer than this does not start by itself with the app
-const STOPPED = 'You stopped it.'; const CLOSED = 'The app was closed while you worked. Look at what is there, then go on where you stopped.';
+const LIMIT = 'Its account reached the usage limit. It goes on by itself when there is room again.'; const STOPPED = 'You stopped it.'; const CLOSED = 'The app was closed while you worked. Look at what is there, then go on where you stopped.';
 const RESULT = 'Everybody says that the job is done. Write the last message, for the user: begin it with the word RESULT, then in plain words what was made (with links and files), what was checked and by whom, what is still open, and what the user has to do or decide, if anything. At most 15 lines. If you see that something is not finished after all, say that instead and call who has to do it.';
 const clip = (t, n) => { const s = String(t || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n).trimEnd() + '...' : s; };
 const bare = (t) => String(t || '').replace(/^[\s#*_`]*RESULT[\s*_`:.-]*/i, '').replace(/[*_`#>|]+/g, '');
@@ -24,6 +24,7 @@ function createJamHub(d) {
   const going = new Map(); // what works now, by jam/seat: { entry, direct, before, steps, sent: [{ text, read }] }
   const starting = new Set(); const why = new Map(); const fails = new Map(); const idle = new Map(); const retry = new Map(); const asking = new Map(); const holds = [];
   const more = new Map(); // words of the app for a chat's next turn
+  const limits = new Map(); let looked = 0; // the ones their account's limit stopped, and since when
   const unnamed = new Map(); // a new chat whose name (its history file) is not there yet: { entry, until }. Its next turn waits for it, or it would begin another chat without any memory
   let copies = Promise.resolve(); let watch = null; let feeds = new Map(); let feeding = false; let stopped = false;
   // The script that lets one heavy run go at a time (src/heavy.cjs), where every chat's own Node can read it. '' when it cannot be put there.
@@ -165,7 +166,7 @@ function createJamHub(d) {
     if (ev.error) {
       if (r.direct && ev.error === 'Stopped.') { store.stand(j.id, s.id, r.before.stand === 'new' ? 'resting' : r.before.stand, r.before.waits, r.before.note); }
       else if (ev.error === 'Stopped.') store.stand(j.id, s.id, 'stopped', [], STOPPED);
-      else if (ev.limit) halt(j, s, 'Its account reached the usage limit.');
+      else if (ev.limit) { limits.set(k, d.now()); halt(j, s, LIMIT); }
       else if (!fails.get(k)) { fails.set(k, 1); retry.set(k, d.now() + AGAIN_MS); more.set(k, 'Your last turn stopped with an error. Look at what is done already, then go on where you stopped.'); store.stand(j.id, s.id, 'working'); }
       else { fails.delete(k); halt(j, s, 'It stopped with an error: ' + clip(ev.error, 200)); }
       push(); setTimeout(pump, 0); return;
@@ -182,6 +183,17 @@ function createJamHub(d) {
     if (stands === 'working' && !r.steps) { idle.set(k, (idle.get(k) || 0) + 1); if (idle.get(k) >= 2) stands = 'resting'; } else idle.delete(k); // it says it goes on, and does nothing
     if (!stands && r.direct) store.stand(j.id, s.id, r.before.stand === 'new' ? 'resting' : r.before.stand, r.before.waits, r.before.note); else store.stand(j.id, s.id, stands || 'resting', waits);
     if (!r.direct) { store.turnEnded(j.id, s.id, { steps: r.steps }); if (!rules.saysNothing(end.text)) put(j, { by: s.id, text: end.text }); }
+  }
+
+  // An account has room again (its limit was reset): whoever it stopped goes on by itself, as you would let it with "Go on". Only with numbers
+  // read after the stop, and not more often than every ten minutes, so that a wrong number cannot start it over and over.
+  function roomAgain() {
+    if (d.now() - looked < 30 * 1000) return; looked = d.now();
+    for (const j of store.list()) for (const s of j.seats) {
+      const k = at(j, s); if (s.stand !== 'stopped' || s.note !== LIMIT || !['on', 'still'].includes(j.state) || going.has(k)) continue; if (!limits.has(k)) limits.set(k, s.at || 0); if (d.now() - limits.get(k) < 10 * 60 * 1000) continue;
+      const p = (s.key && d.prefsOf(s.key)) || s; if (!d.room(p.accountId, limits.get(k))) continue; limits.set(k, d.now()); store.stand(j.id, s.id, 'resting'); more.set(k, 'Your account had reached its usage limit and has room again. Read what is new on the page, then go on where you stopped.');
+      if (j.state === 'still') store.set(j.id, { state: 'on', why: '', nudged: 0 }); put(j, { by: 'app', text: `${s.name} goes on: its account has room again.` }); push(); setTimeout(pump, 0);
+    }
   }
 
   // ---------- when nobody works ----------
@@ -252,7 +264,7 @@ function createJamHub(d) {
     }
     push(); pump();
   }
-  d.every(() => { for (const [, r] of going) { const w = place(r.entry); if (w) hear(w.j, w.s, true); } pump(); }, 1500);
+  d.every(() => { for (const [, r] of going) { const w = place(r.entry); if (w) hear(w.j, w.s, true); } roomAgain(); pump(); }, 1500);
   d.every(look, 800);
   function stop() { stopped = true; clearTimeout(timer); store.saveAll(); }
   return { view, facts, rows, items, item, userSays, said, before, takeBack, onRunStart, onStep, onAsk, onTurn, onRunEnd, named, open, shut, remove, chatGone, started, pump, stop, jam: J, nameOf: (key) => { const j = J(key); return j ? j.name : ''; }, rename: (key, name) => { const j = J(key); if (j) { store.set(j.id, { name }); push(); } }, pageText: (key) => { const j = J(key); return j ? rules.pageText(j) : ''; }, engines: NAMES };

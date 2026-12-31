@@ -2261,7 +2261,7 @@ function finishRun(entry, ev) {
     send('live', { key, live: { ...live, user: null, text: '', thinking: '', running: [], done: true } });
   } else send('live', { key, live: null });
   refreshSessions();
-  if (!live.error && prefs.readAloud) { if (entry.dot || entry.cloud) voice.speak(entry.reply); else readLastReply(key); } // a Dot's answer is the run's own words
+  if (!live.error && prefs.readAloud && !(entry.jam && !entry.jam.direct)) { if (entry.dot || entry.cloud) voice.speak(entry.reply); else readLastReply(key); } // a Dot's answer is the run's own words
   const looking = host.isLooking() && (view?.key === key || sideView?.key === key); // a side chat is read in its panel
   // "done" mark: only for a run started here (by you or by another chat), and only if you were not looking at it
   const quietJam = !!(entry.jam && !entry.jam.direct); // the jam says when something needs you, not each of its turns
@@ -3081,6 +3081,7 @@ function startJams() {
   jamHub = createJamHub({ store: createJams({ dir: root }), send, handle, every, now: Date.now, log: usageLog, changed: () => { if (started) refreshSessions(true); }, feed,
     startRun, runOf: (k) => runs.get(k) || null, busyElsewhere: (k) => busyElsewhere(chatOf(k)) || P.isBlocked(k), stopEntry: (e) => { if (e && e.handle) e.handle.stop(); }, sayInto: (e, text) => sayInto(e.key, e, text, false),
     account: getAcct, label, prefsOf: (key) => { const s = chatOf(key); return chatPrefs(key, isMixed(key) ? 'mixed' : s ? s.engine : key.split(':')[0]); }, chat: chatOf, titleOf: titleFor, freeMb,
+    room: (id, since) => { const u = (prefs.usage || {})[id]; const left = u && u.at > since ? autoswitch.roomOf(u) : null; return left != null && left > 3; }, // numbers read after that moment, with room in them
     isRepo: (f) => { const r = repos.get(f); if (r && Date.now() - r.at < 60000) return r.is; const is = !!wt.draftState(f).repo; repos.set(f, { is, at: Date.now() }); return is; }, prepareCopy: (folder, title) => wt.prepare(folder, title, { confirm: confirmSetup }),
     viewing: (key) => !!(view && view.key === key), looking: (key) => !!(host && host.isLooking() && view && view.key === key), show: showChat, mark: (key) => { if (!prefs.unread) prefs.unread = {}; prefs.unread[key] = Date.now(); savePrefs(); },
     notify: (n) => { notifyAway({ kind: n.kind || 'done', key: n.key, title: n.title, detail: n.body }); host.notify({ title: n.title, body: n.body, onClick: () => showChat(n.key) }); } });

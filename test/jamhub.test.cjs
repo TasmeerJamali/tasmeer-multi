@@ -23,7 +23,7 @@ function world({ seats, free = 9000, ...more } = {}) {
     runOf: (k) => w.runs.get(k) || null, busyElsewhere: (k) => w.elsewhere === k, stopEntry: (e) => { w.stopped.push(e.key); setTimeout(() => w.end(e, { error: 'Stopped.' }), 0); },
     sayInto: (e, text) => { if (!w.canSay.has(e.acct.engine) || e.done) return null; w.into.push([e.key, text]); return 'm' + w.into.length; },
     account: (r) => ACCTS[r] || null, label: (a) => a.id + '@example.com', prefsOf: (k) => w.prefs[k] || { accountId: { claude: 'a1', codex: 'c1', antigravity: 'g1' }[k.split(':')[0]], mode: 'full', model: '', effort: '' }, chat: (k) => w.chats[k] || null, titleOf: (k) => (w.chats[k] || {}).title || k,
-    isRepo: () => w.repo, prepareCopy: async (f, title) => { w.copies.push(title); return w.copyError ? { error: w.copyError } : { path: path.join(dir, 'copy-' + w.copies.length), branch: 'tm/' + title.toLowerCase().replace(/\W+/g, '-') }; },
+    isRepo: () => w.repo, room: (id, since) => w.roomAt > since, prepareCopy: async (f, title) => { w.copies.push(title); return w.copyError ? { error: w.copyError } : { path: path.join(dir, 'copy-' + w.copies.length), branch: 'tm/' + title.toLowerCase().replace(/\W+/g, '-') }; },
     freeMb: () => w.free, notify: (x) => w.notes.push(x), looking: () => w.looking, show() {}, mark: (k) => w.marks.push(k), dialog: async () => 1, viewing: () => true, changed() {}, feed: { start: async (k) => { w.feedAsked.push(k); return { items: [{ role: 'user', text: 'hi' }], pos: { n: 1 } }; }, more: async (k, pos) => (pos.n < 2 ? { items: [{ role: 'assistant', text: 'yo' }], pos: { n: 2 } } : null) } };
   Object.assign(w.d, more); w.hub = createJamHub(w.d);
   w.make = async (over = {}) => { const r = await w.handlers['jam-create']({ name: 'Faster checkout', folder: dir, seats: seats || [{ accountId: 'a1' }, { accountId: 'c1' }], ...over }); assert.ok(!r.error, r.error); w.id = r.id; w.key = r.key; return r; };
@@ -130,6 +130,11 @@ within('Stop ends every turn and starts none; Go on lets the same ones carry on'
 });
 within('a chat that runs out of usage is named to the ones that wait for it, and the rest goes on', {}, async (w) => {
   await w.say('Go.'); await w.answer('Claude 1', 'x\nJAM: waiting @GPT 1'); const e = w.run('GPT 1'); await w.end(e, { error: 'You have hit your limit', limit: true }); assert.equal(w.seat('GPT 1').stand, 'stopped'); assert.match(w.seat('GPT 1').note, /usage limit/); assert.ok(w.run('Claude 1')); assert.match(w.run('Claude 1').prompt, /GPT 1 stopped/);
+});
+within('one its account\'s limit stopped goes on by itself when there is room again, also when the jam had come to a stand', {}, async (w) => {
+  await w.say('Go.'); await w.end(w.run('GPT 1'), { error: 'You have hit your limit', limit: true }); for (let i = 0; i < 9 && w.runs.size; i += 1) { const e = [...w.runs.values()][0]; e.reply = 'My part is ready, I wait for the rest of it.\nJAM: waiting @GPT 1'; await w.end(e); } assert.equal(w.jam().state, 'still'); const c = w.started.length;
+  await w.pass(5 * 60000); await w.pass(6 * 60000); assert.equal(w.started.length, c, 'no room yet'); w.roomAt = w.t; await w.pass(60000); assert.equal(w.jam().state, 'on'); assert.equal(w.started.length, c + 1); assert.match(w.run('GPT 1').prompt, /has room again/); assert.match(w.page().join(' '), /GPT 1 goes on: its account has room again/);
+  await w.end(w.run('GPT 1'), { error: 'You have hit your limit', limit: true }); const n = w.started.length; await w.pass(60000); assert.ok(w.started.slice(n).every((e) => e.jam.sid !== 's2'), 'not over and over');
 });
 within('an error is tried once more, then it stops and says so', {}, async (w) => {
   await w.say('Go.'); await w.end(w.run('GPT 1'), { error: 'API error 500' }); assert.equal(w.run('GPT 1'), null); await w.pass(40000); assert.ok(w.run('GPT 1'), 'once more after half a minute'); await w.end(w.run('GPT 1'), { error: 'API error 500' }); await w.pass(40000); assert.equal(w.run('GPT 1'), null); assert.match(w.seat('GPT 1').note, /API error 500/);
