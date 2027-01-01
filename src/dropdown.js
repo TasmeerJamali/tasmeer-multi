@@ -92,7 +92,7 @@
     new MutationObserver(() => sync(sel)).observe(sel, { childList: true, subtree: true });
     sync(sel);
   }
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close(); } }, true); // only the list goes, not the dialog it was opened in
   window.addEventListener('resize', close);
   window.syncDropdowns = () => { document.querySelectorAll('.select select').forEach((s) => { enhance(s); sync(s); }); };
   window.syncDropdowns();
