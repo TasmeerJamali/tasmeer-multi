@@ -584,7 +584,7 @@ button.relay-head:hover .relay-label { text-decoration: underline; text-underlin
 .dd-meta { margin-left: auto; padding-left: 18px; color: var(--fg-3); font-size: 11.5px; font-variant-numeric: tabular-nums; flex: none; }
 /* a list never runs off the screen (Dec 7, 2026: a long email did, on a phone): it is at most the screen's width, and a
    long name ends in "..." so its "% left" stays in view */
-.dd-pop { max-width: calc(100vw - 16px); }
+.dd-pop { max-width: calc(100vw - 16px); z-index: 85; } /* a list belongs to a setting, and that can sit in a dialog (60), a small pop-up (70) or a sheet (72): always above them, under the menus (90). Jan 1, 2027: the models opened underneath "New jam" */
 .dd-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dd-meta.low { color: var(--warn); } .dd-meta.crit { color: var(--err); }
 .dd-item:hover { background: var(--sel); }
